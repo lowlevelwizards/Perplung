@@ -2,6 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <script>
+    // Fresh document on each new visit; preserve other URL parameters.
+    const visitUrl = new URL(location.href);
+    if (!visitUrl.searchParams.has("_fresh")) {
+      visitUrl.searchParams.set("_fresh", Date.now().toString(36));
+      location.replace(visitUrl.href);
+    } else {
+      visitUrl.searchParams.delete("_fresh");
+      history.replaceState(history.state, "", visitUrl.href);
+    }
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Low Level Wizards</title>
   <style>
