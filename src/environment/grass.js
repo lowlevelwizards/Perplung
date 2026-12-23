@@ -12,7 +12,8 @@ function randomStream(seed) {
   };
 }
 
-export function createGrassPatches(scene, groundY, contacts) {
+export function createGrassPatches(scene, groundY, contacts, clearingRadius) {
+  const rootY = groundY - 0.028; // Bury the transparent atlas margin and silhouette roots.
   const positions = [], normals = [], uvs = [], indices = [], colors = [], tufts = [];
   const random = randomStream(1739);
   const variety = randomStream(9137);
@@ -24,7 +25,7 @@ export function createGrassPatches(scene, groundY, contacts) {
     height *= 1.18 + (variety() - 0.5) * 0.24;
     const bend = height * (variety() - 0.5) * 0.28;
     const lean = width * (variety() - 0.5) * 0.20;
-    if (Math.hypot(x,z) < 2.4 + width / 2 + Math.abs(bend) + Math.abs(lean)) return;
+    if (Math.hypot(x,z) < clearingRadius + width / 2 + Math.abs(bend) + Math.abs(lean)) return;
 
     const hue = variety() * 2 - 1;
     const brightness = 1 + (variety() - 0.5) * 0.14 + hue * 0.055;
@@ -41,7 +42,7 @@ export function createGrassPatches(scene, groundY, contacts) {
       const blue = color[2] * (0.91 + light * 0.03);
       // Shared vertices between the four strips: only the positions rotate with the camera.
       for (let side = 0; side < 2; side++) {
-        positions.push(x + (side - 0.5) * width, groundY - 0.005 + height * t, z);
+        positions.push(x + (side - 0.5) * width, rootY + height * t, z);
         normals.push(0, 1, 0);
         uvs.push((side ? right : left) / 512, 1 - (bottom + (top - bottom) * t) / 512);
         colors.push(red, green, blue, 1);
@@ -58,14 +59,14 @@ export function createGrassPatches(scene, groundY, contacts) {
     const patches = 6 + ring * 2;
     for (let p = 0; p < patches; p++) {
       const angle = (p + random() * 0.75) / patches * Math.PI * 2;
-      const radius = 3.1 + ring * 2.4 + random() * 0.85;
+      const radius = clearingRadius + 0.7 + ring * 2.4 + random() * 0.85;
       const cx = Math.cos(angle) * radius, cz = Math.sin(angle) * radius;
       const count = 3 + Math.floor(random() * 3);
       for (let i = 0; i < count; i++) {
         const a = random() * Math.PI * 2, r = Math.sqrt(random()) * 0.65;
         const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
         const height = 0.30 + random() * 0.20;
-        if (Math.hypot(x,z) < 2.4 + height * 0.6) continue;
+        if (Math.hypot(x,z) < clearingRadius + height * 0.6) continue;
         random(); // Preserve the seeded layout after removing crossed-plane rotation.
         tuft(x, z, height, cells[Math.floor(random() * cells.length)]);
       }
@@ -89,7 +90,7 @@ export function createGrassPatches(scene, groundY, contacts) {
     maxHeight = Math.max(maxHeight, t.height);
   }
   mesh.setBoundingInfo(new BABYLON.BoundingInfo(
-    new BABYLON.Vector3(-extent, groundY - 0.005, -extent),
+    new BABYLON.Vector3(-extent, rootY, -extent),
     new BABYLON.Vector3(extent, groundY + maxHeight, extent)));
 
   let lastX = Infinity, lastZ = Infinity;

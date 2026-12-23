@@ -33,5 +33,24 @@ export function createStone(scene) {
   stoneMaterial.diffuseColor = BABYLON.Color3.FromHexString("#999999");
   stoneMaterial.specularColor = BABYLON.Color3.Black();
   stone.material = stoneMaterial;
-  return { mesh: stone, shade: shadeStone };
+
+  // Shared mineral palette; every variant keeps the same authored geometry and matte finish.
+  const palette = {
+    gray: "#999999",
+    dustyTan: "#B4A18A",
+    slate: "#7F8D98",
+    olive: "#929780",
+    chalk: "#C7C1B5",
+    rose: "#AE938D"
+  };
+  const materials = new Map([["gray", stoneMaterial]]);
+  function materialFor(color) {
+    if (!materials.has(color)) {
+      const variant = stoneMaterial.clone("stone " + color);
+      variant.diffuseColor = BABYLON.Color3.FromHexString(palette[color]);
+      materials.set(color, variant);
+    }
+    return materials.get(color);
+  }
+  return { mesh: stone, shade: shadeStone, materialFor };
 }

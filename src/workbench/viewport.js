@@ -64,16 +64,17 @@ export function createViewport(canvas) {
   grass.diffuseTexture = tile;
   ground.material = grass;
   const contacts = [];
-  const grassPatches = createGrassPatches(scene, ground.position.y, contacts);
+  const clearingSize = 4.4 * Math.sqrt(3); // Triple the area, not the texture pixel size.
+  const grassPatches = createGrassPatches(scene, ground.position.y, contacts, clearingSize / 2 + 0.2);
   const tuftColor = grassPatches.material.diffuseColor.clone();
   // One painted clearing overlay, with a soft irregular alpha boundary.
-  const clearing = BABYLON.MeshBuilder.CreateGround("bare earth clearing", {width: 4.4, height: 4.4}, scene);
+  const clearing = BABYLON.MeshBuilder.CreateGround("bare earth clearing", {width: clearingSize, height: clearingSize}, scene);
   clearing.position.y = ground.position.y + 0.001;
   clearing.isPickable = false;
   const dirt = new BABYLON.StandardMaterial("study dirt", scene);
   dirt.specularColor = BABYLON.Color3.Black();
   const dirtSize = 256;
-  const dirtTile = terrainTexture("dirt", 0.25);
+  const dirtTile = terrainTexture("dirt", 0.25 * clearingSize / 4.4);
   const mask = new Uint8Array(dirtSize*dirtSize*4);
   for(let y=0;y<dirtSize;y++) for(let x=0;x<dirtSize;x++) {
     const nx=(x+0.5-dirtSize/2)/(dirtSize/2), ny=(y+0.5-dirtSize/2)/(dirtSize/2);

@@ -12,26 +12,39 @@ export function createCampfire(scene, stick, stone, material, pot) {
     return part;
   }
 
-  // Stones face around the ring rather than repeating in the same orientation.
+  // Intentionally mix tall, squat, broad and narrow stones instead of repeating a perfect ring.
+  // Position, rotation (all axes), non-uniform scale and shared mineral color.
   const ringStones = [
-    [0.75, 0.01, 1.53, 0.66, 0.56, 0.62],
-    [0.53, 0.54, 0.81, 0.67, 0.61, 0.60],
-    [0.01, 0.76, 0.04, 0.65, 0.52, 0.65],
-    [-0.54, 0.53, -0.86, 0.68, 0.63, 0.62],
-    [-0.76, -0.01, -1.51, 0.65, 0.59, 0.61],
-    [-0.53, -0.54, 0.80, 0.68, 0.54, 0.64],
-    [0.00, -0.75, -0.05, 0.65, 0.57, 0.60],
-    [0.54, -0.53, -0.75, 0.67, 0.60, 0.65]
+    [0.75, 0.01, [0.10, 1.44, -0.12], [0.73, 0.54, 0.65], "slate"],
+    [0.53, 0.54, [-0.18, 0.90, 0.10], [0.58, 0.65, 0.67], "dustyTan"],
+    [0.01, 0.76, [0.06, 0.04, 0.13], [0.77, 0.45, 0.64], "chalk"],
+    [-0.54, 0.53, [0.16, -0.91, -0.11], [0.60, 0.67, 0.54], "olive"],
+    [-0.76, -0.01, [-0.08, -1.42, 0.16], [0.72, 0.50, 0.56], "rose"],
+    [-0.53, -0.54, [0.14, 0.74, -0.08], [0.63, 0.58, 0.72], "slate"],
+    [0.00, -0.75, [-0.13, -0.14, 0.05], [0.68, 0.42, 0.64], "dustyTan"],
+    [0.54, -0.53, [0.11, -0.79, -0.17], [0.68, 0.72, 0.58], "chalk"]
   ];
   const groundContacts = [[0, 0, 1.4, 1.4, 0.28]];
-  ringStones.forEach(([x, z, yaw, sx, sy, sz], i) => {
-    placeCampfirePart(stone, "ring stone " + i,
-      [x, 0.23 * sy, z], [0, yaw, 0], [sx, sy, sz]);
-    groundContacts.push([x, z, 0.50 * sx + 0.09, 0.40 * sz + 0.09, 0.31, yaw]);
+  const vertex = new BABYLON.Vector3();
+  ringStones.forEach(([x, z, rotation, scale, color], i) => {
+    const part = placeCampfirePart(stone.mesh, "ring stone " + i,
+      [x, 0, z], rotation, scale);
+    part.material = stone.materialFor(color);
+    // Seat the lowest real vertex, not the rotated bounding-box corner.
+    const matrix = part.computeWorldMatrix(true);
+    const positions = part.getVerticesData(BABYLON.VertexBuffer.PositionKind);
+    let minY = Infinity;
+    for (let j = 0; j < positions.length; j += 3) {
+      BABYLON.Vector3.TransformCoordinatesFromFloatsToRef(positions[j], positions[j+1], positions[j+2], matrix, vertex);
+      minY = Math.min(minY, vertex.y);
+    }
+    part.position.y += campfire.position.y - 0.010 - minY;
+    const [sx,,sz] = scale;
+    groundContacts.push([x, z, 0.50 * sx + 0.09, 0.40 * sz + 0.09, 0.31, rotation[1]]);
   });
 
   // A squat irregular mound reuses the stone silhouette, but not its material.
-  const ash = placeCampfirePart(stone, "ash mound",
+  const ash = placeCampfirePart(stone.mesh, "ash mound",
     [0, 0.039, 0], [0, 0.10, 0], [1.30, 0.17, 1.72]);
   const ashMaterial = new BABYLON.StandardMaterial("ash", scene);
   ashMaterial.diffuseColor = BABYLON.Color3.FromHexString("#57534F");

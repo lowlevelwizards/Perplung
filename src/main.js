@@ -19,7 +19,7 @@ try {
   const stone = createStone(scene);
   const mushroom = createMushroom(scene);
   const pot = createPot(scene);
-  const campfire = createCampfire(scene, stick.mesh, stone.mesh, stick.material, pot);
+  const campfire = createCampfire(scene, stick.mesh, stone, stick.material, pot);
   viewport.buildGroundContacts(campfire.groundContacts);
   const water = createWater(scene);
   const particles = createParticleFactory(scene, campfire.root.position.y);
