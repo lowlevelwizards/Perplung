@@ -63,6 +63,7 @@ export function createGrassPatches(scene, groundY) {
 
   const material = new BABYLON.StandardMaterial("grass tufts", scene);
   material.diffuseTexture = atlas;
+  material.useAlphaFromDiffuseTexture = true;
   material.diffuseColor = BABYLON.Color3.FromHexString("#69AD42");
   material.specularColor = BABYLON.Color3.Black();
   material.backFaceCulling = false;
