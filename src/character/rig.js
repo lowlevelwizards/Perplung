@@ -1,6 +1,7 @@
 // One bind pose for body, garments and equipment. Y up, front -Z;
 // X is lateral, origin at the soles. Distances are in scene world units.
 export const characterHeight = 1.65;
+export const headDepthScale = 1.20;
 export const joints = {
   pelvis: [null, [0,.45,0]],
   spine: ["pelvis", [0,.60,0]],
@@ -37,9 +38,9 @@ export function createCharacterRig(scene) {
   function createSockets(mesh) {
     const definitions = {
       headwear: ["head", [0,.65,0]],
-      facewear: ["head", [0,.27,-.26]],
+      facewear: ["head", [0,.27,-.26*headDepthScale]],
       neckwear: ["neck", [0,.025,0]],
-      chest: ["chest", [0,0,-.155]],
+      chest: ["chest", [0,0,-.184]],
       back: ["chest", [0,0,.165]],
       waist: ["spine", [0,-.04,0]],
       handL: ["handL", [.012,-.024,0]],
