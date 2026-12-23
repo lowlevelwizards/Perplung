@@ -22,7 +22,7 @@
       scene.clearColor = new BABYLON.Color4(0.2, 0.2, 0.2, 1);
 
       const camera = new BABYLON.ArcRotateCamera(
-        "inspection", -Math.PI / 3, Math.PI / 3, 4,
+        "inspection", -Math.PI / 3, Math.PI / 3, 5,
         BABYLON.Vector3.Zero(), scene
       );
       camera.lowerRadiusLimit = 1.5;
@@ -38,11 +38,71 @@
       );
       key.intensity = 0.7;
 
-      const cube = BABYLON.MeshBuilder.CreateBox("diagnostic-cube", { size: 1 }, scene);
+      // Authored stick: seven irregular trunk sections and a single fork.
+      const sections = [
+        [-0.94, -0.07,  0.02, 0.109, 0.099],
+        [-0.67, -0.03,  0.00, 0.102, 0.096],
+        [-0.42,  0.00, -0.02, 0.095, 0.090],
+        [-0.12, -0.035, 0.02, 0.084, 0.078],
+        [ 0.22,  0.015, 0.04, 0.067, 0.063],
+        [ 0.56,  0.095, 0.00, 0.049, 0.046],
+        [ 0.91,  0.18, -0.045, 0.018, 0.022]
+      ];
+      const profile = [
+        [1, 0.03], [0.46, 0.86], [-0.50, 0.79],
+        [-1, -0.08], [-0.48, -0.88], [0.45, -0.82]
+      ];
+      const positions = sections.flatMap(([x, y, z, ry, rz]) =>
+        profile.flatMap(([py, pz]) => [x, y + py * ry, z + pz * rz])
+      );
+
+      // The fork shares the trunk's opening rather than intersecting a second mesh.
+      positions.push(
+        -0.51, 0.25, -0.059, -0.55, 0.27, 0.002, -0.51, 0.25, 0.064,
+        -0.39, 0.20,  0.054, -0.36, 0.19, 0.000, -0.39, 0.20, -0.053,
+        -0.39, 0.43, -0.021, -0.42, 0.445, 0.022, -0.39, 0.43, 0.054,
+        -0.34, 0.40,  0.048, -0.32, 0.39, 0.017, -0.34, 0.40, -0.019
+      );
+
+      const indices = [];
+      // Babylon's default left-handed winding.
+      const quad = (a, b, c, d) => indices.push(a, c, b, a, d, c);
+      const cap = (ring, reverse = false) => {
+        for (let j = 1; j < ring.length - 1; j++) {
+          const [a, b, c] = [ring[0], ring[j], ring[j + 1]];
+          indices.push(a, reverse ? b : c, reverse ? c : b);
+        }
+      };
+
+      for (let i = 0; i < sections.length - 1; i++) {
+        for (let j = 0; j < 6; j++) {
+          if (i === 1 && (j === 5 || j === 0)) continue;
+          const next = (j + 1) % 6;
+          quad(i * 6 + j, i * 6 + next, (i + 1) * 6 + next, (i + 1) * 6 + j);
+        }
+      }
+      const forkBase = [11, 6, 7, 13, 12, 17];
+      for (let j = 0; j < 6; j++) {
+        const next = (j + 1) % 6;
+        quad(forkBase[j], forkBase[next], 42 + next, 42 + j);
+        quad(42 + j, 42 + next, 48 + next, 48 + j);
+      }
+      cap([0, 1, 2, 3, 4, 5], true);
+      cap([36, 37, 38, 39, 40, 41]);
+      cap([48, 49, 50, 51, 52, 53]);
+
+      const stick = new BABYLON.Mesh("stick", scene);
+      const data = new BABYLON.VertexData();
+      data.positions = positions;
+      data.indices = indices;
+      data.normals = [];
+      BABYLON.VertexData.ComputeNormals(positions, indices, data.normals);
+      data.applyToMesh(stick);
+      stick.convertToFlatShadedMesh();
       const material = new BABYLON.StandardMaterial("neutral", scene);
       material.diffuseColor = new BABYLON.Color3(0.65, 0.65, 0.65);
       material.specularColor = BABYLON.Color3.Black();
-      cube.material = material;
+      stick.material = material;
 
       engine.runRenderLoop(() => scene.render());
       window.addEventListener("resize", () => engine.resize());
