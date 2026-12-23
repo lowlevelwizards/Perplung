@@ -57,6 +57,10 @@
       <label for="fire-toggle">Campfire</label>
       <button type="button" id="fire-toggle" aria-pressed="true">Fire: On</button>
     </div>
+    <div class="control" id="pot-control" hidden>
+      <label for="pot-toggle">Cooking</label>
+      <button type="button" id="pot-toggle" aria-pressed="false">Pot: Off</button>
+    </div>
   </section>
   <script src="https://cdn.jsdelivr.net/npm/babylonjs@9.40.0/babylon.js"></script>
   <script>
@@ -491,6 +495,9 @@
       stack.forEach(([position, rotation, scale], i) =>
         placeCampfirePart(stick, "firewood " + i, position, rotation, scale));
 
+      const cookingPot = placeCampfirePart(pot, "pot over fire", [0, 0.78, 0], [0, 0, 0], [1.12, 1.12, 1.12]);
+      cookingPot.setEnabled(false);
+
       // One soft-edged circular billboard texture shared by every fire effect.
       const circleSize = 32;
       const circlePixels = new Uint8Array(circleSize * circleSize * 4);
@@ -587,7 +594,39 @@
 
       const fireControl = document.getElementById("fire-control");
       const fireToggle = document.getElementById("fire-toggle");
+      const potControl = document.getElementById("pot-control");
+      const potToggle = document.getElementById("pot-toggle");
+      let potOn = false;
       let fireOn = true, fireActive = false, fireTime = 0;
+      // Keep the same emitters; redirect births around the pot when present.
+      const openEmission = fireSystems.map(system => ({ position: system.startPositionFunction, direction: system.startDirectionFunction }));
+      function configureCookingFire() {
+        fireSystems.forEach((system, index) => {
+          system.reset();
+          system.startPositionFunction = potOn ? (world, result, particle, local) => {
+            const angle = Math.random() * Math.PI * 2;
+            const radius = (index === 0 ? 0.66 : 0.78) + Math.random() * 0.09;
+            const height = campfire.position.y + (index === 0 ? 0.42 : index === 1 ? 0.94 : 0.55);
+            result.set(Math.cos(angle) * radius, height, Math.sin(angle) * radius);
+          } : openEmission[index].position;
+          system.startDirectionFunction = potOn ? (world, result, particle, local) => {
+            const x = particle.position.x, z = particle.position.z;
+            const radius = Math.hypot(x, z) || 1;
+            const outward = index === 0 ? 0.14 : index === 1 ? 0.28 : 0.38;
+            result.set(x / radius * outward, index === 0 ? 0.85 : index === 1 ? 0.56 : 1.22, z / radius * outward);
+          } : openEmission[index].direction;
+        });
+        // Keep the glow below the vessel, rather than projecting through its opening.
+        glow.position.y = potOn ? 0.18 : 0.30;
+        glowMaterial.alpha = potOn ? 0.07 : 0.12;
+      }
+      potToggle.addEventListener("click", () => {
+        potOn = !potOn;
+        cookingPot.setEnabled(potOn);
+        potToggle.textContent = potOn ? "Pot: On" : "Pot: Off";
+        potToggle.setAttribute("aria-pressed", String(potOn));
+        configureCookingFire();
+      });
       function setFireActive(active) {
         if (active === fireActive) return;
         fireActive = active;
@@ -606,7 +645,7 @@
         fireTime += Math.min(engine.getDeltaTime() / 1000, 0.05);
         const pulse = 1 + 0.14 * Math.sin(fireTime * 9) + 0.08 * Math.sin(fireTime * 23);
         firelight.intensity = 0.85 * pulse;
-        glowMaterial.alpha = 0.12 * pulse;
+        glowMaterial.alpha = (potOn ? 0.07 : 0.12) * pulse;
         glow.scaling.set(pulse, pulse, pulse);
         flame.emitRate = 58 * pulse;
       }
@@ -643,6 +682,7 @@
         campfire.setEnabled(showCampfire);
         pot.setEnabled(showPot);
         fireControl.hidden = !showCampfire;
+        potControl.hidden = !showCampfire;
         setFireActive(showCampfire && fireOn);
         woodPalette.hidden = !showStick && !showCampfire;
         finishControl.hidden = !showStick && !showMushroom && !showCampfire && !showPot;
