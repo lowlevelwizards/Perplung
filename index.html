@@ -25,13 +25,14 @@
       <select id="model">
         <option value="stick">Stick</option>
         <option value="stone">Stone</option>
+        <option value="mushroom">Mushroom</option>
       </select>
     </div>
     <div class="control">
       <label for="shading">Shading</label>
       <select id="shading">
         <option value="flat">Flat</option>
-        <option value="smooth">Smooth</option>
+        <option value="smooth" selected>Smooth</option>
       </select>
     </div>
     <div class="control" id="wood-palette">
@@ -43,7 +44,7 @@
         <option value="weathered">Weathered brown</option>
       </select>
     </div>
-    <div class="control" id="wood-finish">
+    <div class="control" id="material-finish">
       <label for="finish">Finish</label>
       <input id="finish" type="range" min="0" max="100" value="0">
       <div class="endpoints" aria-hidden="true"><span>Matte</span><span>Glossy</span></div>
@@ -214,17 +215,15 @@
         stick.setVerticesData(BABYLON.VertexBuffer.ColorKind, colors);
       }
 
-      function applyFinish() {
-        const gloss = Number(finish.value) / 100;
-        material.specularColor = new BABYLON.Color3(gloss, gloss, gloss);
-        material.specularPower = 8 + gloss * 88;
-        finish.setAttribute("aria-valuetext", gloss === 0 ? "Matte" : gloss === 1 ? "Glossy" : finish.value + "% gloss");
+      function applyFinish(target, value) {
+        const gloss = Number(value) / 100;
+        target.specularColor = new BABYLON.Color3(gloss, gloss, gloss);
+        target.specularPower = 8 + gloss * 88;
+        finish.setAttribute("aria-valuetext", gloss === 0 ? "Matte" : gloss === 1 ? "Glossy" : value + "% gloss");
       }
 
       palette.addEventListener("change", applyPalette);
-      finish.addEventListener("input", applyFinish);
       applyPalette();
-      applyFinish();
 
       // Authored stone: three offset rings form broad planar sides.
       const stoneOutline = [
@@ -266,23 +265,108 @@
       stoneMaterial.specularColor = BABYLON.Color3.Black();
       stone.material = stoneMaterial;
 
+      // Authored mushroom: a stocky stem supporting a broad, offset cap.
+      const mushroomOutline = [
+        [1, 0], [0.85, 0.59], [0.31, 0.94], [-0.34, 0.98], [-0.83, 0.57],
+        [-0.98, -0.04], [-0.79, -0.62], [-0.29, -0.96], [0.35, -0.91], [0.81, -0.56]
+      ];
+      const mushroomRings = [
+        [-0.43, 0.17, -0.025, 0.00],
+        [-0.34, 0.205, -0.025, 0.00],
+        [-0.065, 0.16, -0.01, 0.015],
+        [0.005, 0.43, 0.025, 0.015],
+        [0.085, 0.50, 0.035, 0.015],
+        [0.275, 0.40, 0.045, 0.01],
+        [0.39, 0.19, 0.055, 0.005]
+      ];
+      const mushroomPositions = mushroomRings.flatMap(([y, radius, dx, dz]) =>
+        mushroomOutline.flatMap(([x, z]) => [x * radius + dx, y, z * radius + dz])
+      );
+      const mushroomSides = mushroomOutline.length;
+      const bottom = mushroomPositions.length / 3;
+      mushroomPositions.push(-0.025, -0.43, 0, 0.06, 0.425, 0.005);
+      const top = bottom + 1;
+      const mushroomIndices = [], mushroomFaceColors = [];
+      const [stemColor, undersideColor, capColor] =
+        ["#DCC4A0", "#BA9574", "#B56A39"].map(hex => BABYLON.Color3.FromHexString(hex));
+      const ringColors = [stemColor, stemColor, undersideColor, capColor, capColor, capColor];
+      function mushroomTriangle(a, b, c, color) {
+        mushroomIndices.push(a, b, c);
+        mushroomFaceColors.push(color);
+      }
+      for (let ring = 0; ring < mushroomRings.length - 1; ring++) {
+        for (let j = 0; j < mushroomSides; j++) {
+          const a = ring * mushroomSides + j;
+          const b = ring * mushroomSides + (j + 1) % mushroomSides;
+          const c = b + mushroomSides, d = a + mushroomSides;
+          mushroomTriangle(a, b, c, ringColors[ring]);
+          mushroomTriangle(a, c, d, ringColors[ring]);
+        }
+      }
+      const lastRing = (mushroomRings.length - 1) * mushroomSides;
+      for (let j = 0; j < mushroomSides; j++) {
+        const next = (j + 1) % mushroomSides;
+        mushroomTriangle(bottom, next, j, stemColor);
+        mushroomTriangle(top, lastRing + j, lastRing + next, capColor);
+      }
+
+      const mushroom = new BABYLON.Mesh("mushroom", scene);
+      const mushroomData = new BABYLON.VertexData();
+      mushroomData.positions = mushroomPositions;
+      mushroomData.indices = mushroomIndices;
+      mushroomData.normals = [];
+      BABYLON.VertexData.ComputeNormals(mushroomPositions, mushroomIndices, mushroomData.normals);
+      mushroomData.applyToMesh(mushroom);
+      const shadeMushroom = shadingVariants(mushroom, mushroomIndices, mushroomData.normals);
+
+      const mushroomFaces = mushroom.getIndices();
+      const mushroomColors = new Float32Array(mushroom.getTotalVertices() * 4);
+      for (let i = 0; i < mushroomFaces.length; i++) {
+        const color = mushroomFaceColors[Math.floor(i / 3)];
+        mushroomColors.set([color.r, color.g, color.b, 1], mushroomFaces[i] * 4);
+      }
+      mushroom.setVerticesData(BABYLON.VertexBuffer.ColorKind, mushroomColors);
+
+      const mushroomMaterial = new BABYLON.StandardMaterial("mushroom", scene);
+      mushroomMaterial.diffuseColor = BABYLON.Color3.White();
+      mushroomMaterial.specularColor = BABYLON.Color3.Black();
+      mushroom.material = mushroomMaterial;
+
       const shading = document.getElementById("shading");
       function applyShading() {
         shadeStick(shading.value);
         shadeStone(shading.value);
+        shadeMushroom(shading.value);
       }
       shading.addEventListener("change", applyShading);
 
       const model = document.getElementById("model");
-      const woodControls = [document.getElementById("wood-palette"), document.getElementById("wood-finish")];
+      const woodPalette = document.getElementById("wood-palette");
+      const finishControl = document.getElementById("material-finish");
+      const finishValues = { stick: "0", mushroom: "0" };
+      function applySelectedFinish() {
+        const selectedMaterial = model.value === "stick" ? material :
+          model.value === "mushroom" ? mushroomMaterial : null;
+        if (!selectedMaterial) return;
+        finishValues[model.value] = finish.value;
+        applyFinish(selectedMaterial, finish.value);
+      }
       function selectModel() {
         const showStick = model.value === "stick";
+        const showMushroom = model.value === "mushroom";
         stick.setEnabled(showStick);
-        stone.setEnabled(!showStick);
-        for (const control of woodControls) control.hidden = !showStick;
+        stone.setEnabled(model.value === "stone");
+        mushroom.setEnabled(showMushroom);
+        woodPalette.hidden = !showStick;
+        finishControl.hidden = !showStick && !showMushroom;
+        if (!finishControl.hidden) {
+          finish.value = finishValues[model.value];
+          applySelectedFinish();
+        }
         camera.radius = showStick ? 5 : 3.2;
         engine.resize();
       }
+      finish.addEventListener("input", applySelectedFinish);
       model.addEventListener("change", selectModel);
       selectModel();
       applyShading();
