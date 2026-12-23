@@ -2,6 +2,14 @@ export function bindControls(viewport, models) {
   const { engine, camera } = viewport;
   const { stick, stone, mushroom, pot, campfire, fire, water, heat } = models;
   const cooking = campfire.cooking;
+  const tray = document.getElementById("model-controls");
+  const trayToggle = document.getElementById("controls-toggle");
+  trayToggle.addEventListener("click", () => {
+    tray.hidden = !tray.hidden;
+    trayToggle.setAttribute("aria-expanded", String(!tray.hidden));
+    trayToggle.setAttribute("aria-label", tray.hidden ? "Show controls" : "Hide controls");
+    engine.resize();
+  });
   const palette = document.getElementById("palette");
   const finish = document.getElementById("finish");
   palette.addEventListener("change", () => stick.applyPalette(palette.value));

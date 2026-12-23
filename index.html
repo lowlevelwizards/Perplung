@@ -53,7 +53,10 @@
 </head>
 <body>
   <canvas id="viewport" aria-label="3D visual workbench"></canvas>
-  <section class="controls" aria-label="Model controls">
+  <button type="button" id="controls-toggle" class="controls-handle" aria-controls="model-controls" aria-expanded="true" aria-label="Hide controls">
+    <span>Controls</span><span class="controls-chevron" aria-hidden="true"></span>
+  </button>
+  <section id="model-controls" class="controls" aria-label="Model controls">
     <div class="control">
       <label for="model">Model</label>
       <select id="model">
