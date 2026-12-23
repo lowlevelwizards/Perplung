@@ -87,12 +87,21 @@
       );
 
       const indices = [];
+      const cornerUVs = [];
+      // Unwrap each side around its ring; grain runs along the trunk or fork.
+      const grainU = j => (0.5 + 16 * j / 6) / 32;
       // Babylon's default left-handed winding.
-      const quad = (a, b, c, d) => indices.push(a, c, b, a, d, c);
+      const quad = (a, b, c, d, j, v0, v1) => {
+        const u0 = grainU(j), u1 = grainU(j + 1);
+        indices.push(a, c, b, a, d, c);
+        cornerUVs.push(u0, v0, u1, v1, u1, v0, u0, v0, u0, v1, u1, v1);
+      };
       const cap = (ring, reverse = false) => {
         for (let j = 1; j < ring.length - 1; j++) {
           const [a, b, c] = [ring[0], ring[j], ring[j + 1]];
           indices.push(a, reverse ? b : c, reverse ? c : b);
+          // Exposed ends sample the plain white part of the texture.
+          cornerUVs.push(0.875, 0.5, 0.875, 0.5, 0.875, 0.5);
         }
       };
 
@@ -100,14 +109,15 @@
         for (let j = 0; j < 6; j++) {
           if (i === 1 && (j === 5 || j === 0)) continue;
           const next = (j + 1) % 6;
-          quad(i * 6 + j, i * 6 + next, (i + 1) * 6 + next, (i + 1) * 6 + j);
+          quad(i * 6 + j, i * 6 + next, (i + 1) * 6 + next, (i + 1) * 6 + j,
+            j, i / (sections.length - 1), (i + 1) / (sections.length - 1));
         }
       }
       const forkBase = [11, 6, 7, 13, 12, 17];
       for (let j = 0; j < 6; j++) {
         const next = (j + 1) % 6;
-        quad(forkBase[j], forkBase[next], 42 + next, 42 + j);
-        quad(42 + j, 42 + next, 48 + next, 48 + j);
+        quad(forkBase[j], forkBase[next], 42 + next, 42 + j, j, 0, 0.5);
+        quad(42 + j, 42 + next, 48 + next, 48 + j, j, 0.5, 1);
       }
       const capStart = indices.length;
       cap([0, 1, 2, 3, 4, 5], true);
@@ -122,8 +132,33 @@
       BABYLON.VertexData.ComputeNormals(positions, indices, data.normals);
       data.applyToMesh(stick);
       stick.convertToFlatShadedMesh();
+
+      const faceIndices = stick.getIndices();
+      const uvs = new Float32Array(stick.getTotalVertices() * 2);
+      for (let i = 0; i < faceIndices.length; i++) {
+        uvs[faceIndices[i] * 2] = cornerUVs[i * 2];
+        uvs[faceIndices[i] * 2 + 1] = cornerUVs[i * 2 + 1];
+      }
+      stick.setVerticesData(BABYLON.VertexBuffer.UVKind, uvs);
+
+      // One authored grayscale grain strip, with a white region for plain ends.
+      const shades = [255, 255, 229, 229, 255, 245, 255, 255, 218, 218, 255, 255, 239, 255, 232, 255];
+      const pixels = new Uint8Array(32 * 4 * 4);
+      for (let y = 0; y < 4; y++) {
+        for (let x = 0; x < 32; x++) {
+          const gray = x < 16 ? shades[x] : 255;
+          pixels.set([gray, gray, gray, 255], (y * 32 + x) * 4);
+        }
+      }
+      const grain = BABYLON.RawTexture.CreateRGBATexture(
+        pixels, 32, 4, scene, true, false, BABYLON.Texture.NEAREST_SAMPLINGMODE
+      );
+      grain.name = "wood grain";
+      grain.wrapU = grain.wrapV = BABYLON.Texture.CLAMP_ADDRESSMODE;
+
       const material = new BABYLON.StandardMaterial("wood", scene);
       material.diffuseColor = BABYLON.Color3.White();
+      material.diffuseTexture = grain;
       stick.material = material;
 
       // Each palette pairs bark with exposed wood.
@@ -135,7 +170,6 @@
       };
       const palette = document.getElementById("palette");
       const finish = document.getElementById("finish");
-      const faceIndices = stick.getIndices();
       const colors = new Float32Array(stick.getTotalVertices() * 4);
 
       function applyPalette() {
