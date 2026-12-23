@@ -509,33 +509,39 @@
       const cookingWoodMaterial = material.clone("cooking wood");
       cookingWoodMaterial.clipPlane = new BABYLON.Plane(0, 1, 0, -(campfire.position.y + 0.76 - 0.20 * 1.12 - 0.015));
 
-      const cookingPot = placeCampfirePart(pot, "pot over fire", [0, 0.76, 0], [0, 0, 0], [1.12, 1.12, 1.12]);
-      cookingPot.setEnabled(false);
-      // Separate only the cooking preview cavity so the fire cannot illuminate through iron.
-      const cookingInterior = cookingPot.clone("cooking cavity", cookingPot, true);
-      cookingInterior.position.set(0, 0, 0);
-      cookingInterior.rotation.set(0, 0, 0);
-      cookingInterior.scaling.set(1, 1, 1);
-      cookingInterior.makeGeometryUnique();
-      cookingPot.makeGeometryUnique();
-      const cookingFaces = Array.from(pot.getIndices());
-      const insideFaces = [], outsideFaces = [];
-      for (let i = 0; i < cookingFaces.length; i += 3) {
+      // Build separate receivers directly from the authored face ranges.
+      // Do not edit the index buffers of cloned meshes: they can share geometry.
+      const cookingPot = new BABYLON.Mesh("pot over fire", scene);
+      cookingPot.parent = campfire;
+      cookingPot.position.y = 0.76;
+      cookingPot.scaling.setAll(1.12);
+      const cookingInterior = new BABYLON.Mesh("cooking cavity", scene);
+      cookingInterior.parent = cookingPot;
+      const outsideFaces = [], insideFaces = [];
+      for (let i = 0; i < potFaces.length; i += 3) {
         const inside = (i >= 6 * potSides * 6 && i < potCapStart) ||
           (i >= potCapStart && i < potCapEnd && (i - potCapStart) % 6 === 3);
-        (inside ? insideFaces : outsideFaces).push(...cookingFaces.slice(i, i + 3));
+        (inside ? insideFaces : outsideFaces).push(potFaces[i], potFaces[i + 1], potFaces[i + 2]);
       }
-      cookingPot.setIndices(outsideFaces);
-      cookingInterior.setIndices(insideFaces);
-      // Interior lighting mask: only the two neutral studio lights may shade the cavity.
-      const cavityMaterial = potMaterial.clone("iron cavity - no firelight");
+      const cookingPositions = pot.getVerticesData(BABYLON.VertexBuffer.PositionKind);
+      const cookingNormals = pot.getVerticesData(BABYLON.VertexBuffer.NormalKind);
+      function buildCookingSurface(mesh, faces) {
+        const data = new BABYLON.VertexData();
+        data.positions = faces.flatMap(i => Array.from(cookingPositions.slice(i * 3, i * 3 + 3)));
+        data.normals = faces.flatMap(i => Array.from(cookingNormals.slice(i * 3, i * 3 + 3)));
+        data.colors = faces.flatMap(i => Array.from(potColors.slice(i * 4, i * 4 + 4)));
+        data.indices = faces.map((_, i) => i);
+        data.applyToMesh(mesh);
+      }
+      buildCookingSurface(cookingPot, outsideFaces);
+      buildCookingSurface(cookingInterior, insideFaces);
+      cookingPot.material = potMaterial;
+      const cavityMaterial = new BABYLON.StandardMaterial("iron cavity", scene);
+      cavityMaterial.diffuseColor = potMaterial.diffuseColor.clone();
+      cavityMaterial.specularColor = BABYLON.Color3.Black();
       cavityMaterial.maxSimultaneousLights = 2;
       cookingInterior.material = cavityMaterial;
-      // Rebuild draw ranges after partitioning the original face list.
-      cookingPot.releaseSubMeshes();
-      cookingInterior.releaseSubMeshes();
-      new BABYLON.SubMesh(0, 0, cookingPot.getTotalVertices(), 0, outsideFaces.length, cookingPot);
-      new BABYLON.SubMesh(0, 0, cookingInterior.getTotalVertices(), 0, insideFaces.length, cookingInterior);
+      cookingPot.setEnabled(false);
 
       // One soft-edged circular billboard texture shared by every fire effect.
       const circleSize = 32;
@@ -627,6 +633,10 @@
       // Positive light mask: the cavity is never a receiver, even if mesh exclusion changes.
       firelight.includedOnlyMeshes = campfire.getChildMeshes().filter(mesh => mesh !== cookingInterior);
       firelight.excludedMeshes = [cookingInterior];
+      // A separate receiver layer also excludes the cavity from firelight.
+      const fireReceiverLayer = 0x01000000;
+      cookingInterior.layerMask &= ~fireReceiverLayer;
+      firelight.includeOnlyWithLayerMask = fireReceiverLayer;
       firelight.diffuse = BABYLON.Color3.FromHexString("#FFAA53");
       firelight.specular = BABYLON.Color3.FromHexString("#FFAA53");
       firelight.range = 2.1;
@@ -728,8 +738,10 @@
         shadeMushroom(shading.value);
         shadePot(shading.value);
         const normals = pot.getVerticesData(BABYLON.VertexBuffer.NormalKind);
-        cookingPot.setVerticesData(BABYLON.VertexBuffer.NormalKind, normals);
-        cookingInterior.setVerticesData(BABYLON.VertexBuffer.NormalKind, normals);
+        for (const [mesh, faces] of [[cookingPot, outsideFaces], [cookingInterior, insideFaces]]) {
+          mesh.setVerticesData(BABYLON.VertexBuffer.NormalKind,
+            faces.flatMap(i => Array.from(normals.slice(i * 3, i * 3 + 3))));
+        }
       }
       shading.addEventListener("change", applyShading);
 
