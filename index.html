@@ -85,7 +85,7 @@
       key.intensity = 0.7;
 
       // Preserve shared-vertex normals before splitting faces for UVs and flat shading.
-      function shadingVariants(mesh, sourceIndices, sourceNormals) {
+      function shadingVariants(mesh, sourceIndices, sourceNormals, hardFaceRange = null) {
         const originalIndices = sourceIndices.slice();
         const originalNormals = sourceNormals.slice();
         mesh.convertToFlatShadedMesh();
@@ -95,9 +95,13 @@
         const faceIndices = mesh.getIndices();
         for (let i = 0; i < faceIndices.length; i++) {
           const from = originalIndices[i] * 3, to = faceIndices[i] * 3;
-          smooth[to] = originalNormals[from];
-          smooth[to + 1] = originalNormals[from + 1];
-          smooth[to + 2] = originalNormals[from + 2];
+          if (hardFaceRange && i >= hardFaceRange[0] && i < hardFaceRange[1]) {
+            smooth.set(flat.subarray(to, to + 3), to);
+          } else {
+            smooth[to] = originalNormals[from];
+            smooth[to + 1] = originalNormals[from + 1];
+            smooth[to + 2] = originalNormals[from + 2];
+          }
         }
         return mode => mesh.setVerticesData(kind, mode === "smooth" ? smooth : flat);
       }
@@ -344,18 +348,30 @@
       const potProfile = [
         [-0.28, 0.35], [-0.22, 0.47], [-0.035, 0.56],
         [0.15, 0.50], [0.17, 0.56], [0.27, 0.55],
-        [0.27, 0.43], [0.15, 0.43], [-0.06, 0.465], [-0.20, 0.33]
+        [0.27, 0.43], [0.15, 0.43], [-0.06, 0.465], [-0.20, 0.38]
       ];
       const potSides = 12;
-      const potPositions = [], potIndices = [];
-      for (const [y, radius] of potProfile) {
+      const potPositions = [], potIndices = [], potNormals = [];
+      // Profile normals are rotationally symmetric, independent of triangle diagonals.
+      const profileEdgeNormal = ([y0, r0], [y1, r1]) => {
+        const dy = y1 - y0, dr = r1 - r0;
+        const length = Math.hypot(dy, dr);
+        return [dy / length, -dr / length];
+      };
+      for (let ring = 0; ring < potProfile.length; ring++) {
+        const [y, radius] = potProfile[ring];
+        const before = ring > 0 ? profileEdgeNormal(potProfile[ring - 1], potProfile[ring]) : [0, -1];
+        const after = ring < potProfile.length - 1 ? profileEdgeNormal(potProfile[ring], potProfile[ring + 1]) : [0, 1];
+        const radial = before[0] + after[0], vertical = before[1] + after[1];
+        const length = Math.hypot(radial, vertical);
         for (let j = 0; j < potSides; j++) {
           const angle = j * Math.PI * 2 / potSides;
           potPositions.push(radius * Math.cos(angle), y, radius * Math.sin(angle));
+          potNormals.push(radial / length * Math.cos(angle), vertical / length, radial / length * Math.sin(angle));
         }
       }
-      function connectPotRings(first, second, count) {
-        for (let j = 0; j < count; j++) {
+      function connectPotRings(first, second, count, closed = true) {
+        for (let j = 0; j < count - (closed ? 0 : 1); j++) {
           const next = (j + 1) % count;
           potIndices.push(first + j, first + next, second + next,
             first + j, second + next, second + j);
@@ -366,40 +382,57 @@
       }
       const potBase = potPositions.length / 3;
       potPositions.push(0, potProfile[0][0], 0, 0, potProfile[potProfile.length - 1][0], 0);
+      potNormals.push(0, -1, 0, 0, 1, 0);
+      const potCapStart = potIndices.length;
       const innerFloor = (potProfile.length - 1) * potSides;
       for (let j = 0; j < potSides; j++) {
         const next = (j + 1) % potSides;
         potIndices.push(potBase, next, j, potBase + 1, innerFloor + j, innerFloor + next);
       }
 
-      // Two oversized, low-profile loop handles with real openings.
+      const potCapEnd = potIndices.length;
+
+      // Short open semicircular handles; both ends are embedded only in the outer wall.
       const handleOutside = [
-        [0.40, -0.20], [0.65, -0.28], [0.81, -0.23], [0.88, -0.12],
-        [0.88, 0.12], [0.81, 0.23], [0.65, 0.28], [0.40, 0.20]
+        [0.45, -0.22], [0.585, -0.205], [0.69, -0.14], [0.735, 0],
+        [0.69, 0.14], [0.585, 0.205], [0.45, 0.22]
       ];
       const handleInside = [
-        [0.55, -0.095], [0.64, -0.14], [0.73, -0.115], [0.76, -0.055],
-        [0.76, 0.055], [0.73, 0.115], [0.64, 0.14], [0.55, 0.095]
+        [0.45, -0.115], [0.55, -0.11], [0.62, -0.07], [0.64, 0],
+        [0.62, 0.07], [0.55, 0.11], [0.45, 0.115]
       ];
       for (const side of [1, -1]) {
         const first = potPositions.length / 3;
         const count = handleOutside.length;
-        for (const [outline, y] of [[handleOutside, 0.09], [handleOutside, 0.22],
-          [handleInside, 0.22], [handleInside, 0.09]]) {
-          for (const [x, z] of outline) potPositions.push(x * side, y, z * side);
+        for (const [outline, y, outward, vertical] of [
+          [handleOutside, 0.095, 1, -1], [handleOutside, 0.20, 1, 1],
+          [handleInside, 0.20, -1, 1], [handleInside, 0.095, -1, -1]
+        ]) {
+          for (let j = 0; j < count; j++) {
+            const [x, z] = outline[j];
+            potPositions.push(x * side, y, z * side);
+            const a = outline[Math.max(0, j - 1)], b = outline[Math.min(count - 1, j + 1)];
+            const dx = b[0] - a[0], dz = b[1] - a[1];
+            const length = Math.hypot(dx, dz) * Math.SQRT2;
+            potNormals.push(outward * side * dz / length, vertical / Math.SQRT2,
+              -outward * side * dx / length);
+          }
         }
         for (let ring = 0; ring < 4; ring++) {
-          connectPotRings(first + ring * count, first + (ring + 1) % 4 * count, count);
+          connectPotRings(first + ring * count, first + (ring + 1) % 4 * count, count, false);
         }
+        const a = first, b = first + count, c = first + 2 * count, d = first + 3 * count;
+        potIndices.push(a, b, c, a, c, d);
+        const e = count - 1;
+        potIndices.push(a + e, c + e, b + e, a + e, d + e, c + e);
       }
       const pot = new BABYLON.Mesh("cooking pot", scene);
       const potData = new BABYLON.VertexData();
       potData.positions = potPositions;
       potData.indices = potIndices;
-      potData.normals = [];
-      BABYLON.VertexData.ComputeNormals(potPositions, potIndices, potData.normals);
+      potData.normals = potNormals;
       potData.applyToMesh(pot);
-      const shadePot = shadingVariants(pot, potIndices, potData.normals);
+      const shadePot = shadingVariants(pot, potIndices, potNormals, [potCapStart, potCapEnd]);
 
       const potMaterial = new BABYLON.StandardMaterial("iron", scene);
       potMaterial.diffuseColor = BABYLON.Color3.FromHexString("#64676B");
