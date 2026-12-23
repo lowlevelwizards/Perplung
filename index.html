@@ -18,6 +18,7 @@
       "./src/compositions/campfire.js",
       "./src/character/rig.js",
       "./src/character/ik.js",
+      "./src/character/walk.js",
       "./src/character/limbs.js",
       "./src/character/model.js",
       "./src/effects/fire.js",
@@ -36,6 +37,7 @@
       "./src/objects/stone.js",
       "./src/workbench/controls.js",
       "./src/workbench/pose.js",
+      "./src/workbench/movement.js",
       "./src/workbench/viewport.js",
     ]) {
       const url = new URL(path, document.baseURI);
@@ -57,11 +59,16 @@
   <title>Low Level Wizards</title>
 </head>
 <body>
-  <canvas id="viewport" aria-label="3D visual workbench"></canvas>
-  <button type="button" id="controls-toggle" class="controls-handle" aria-controls="model-controls" aria-expanded="true" aria-label="Hide controls">
+  <div id="scene-view">
+    <canvas id="viewport" aria-label="3D visual workbench"></canvas>
+    <div id="move-stick" role="group" aria-label="Movement thumbstick" hidden>
+      <span id="move-knob"></span>
+    </div>
+  </div>
+  <button type="button" id="controls-toggle" class="controls-handle" aria-controls="model-controls" aria-expanded="false" aria-label="Show controls">
     <span>Controls</span><span class="controls-chevron" aria-hidden="true"></span>
   </button>
-  <section id="model-controls" class="controls" aria-label="Model controls">
+  <section id="model-controls" class="controls" aria-label="Model controls" hidden>
     <div class="control">
       <label for="model">Model</label>
       <select id="model">
@@ -70,7 +77,7 @@
         <option value="mushroom">Mushroom</option>
         <option value="campfire">Campfire</option>
         <option value="pot">Cooking pot</option>
-        <option value="character">Character</option>
+        <option value="character" selected>Character</option>
       </select>
     </div>
     <div class="control" id="shading-control">
@@ -82,7 +89,7 @@
     </div>
     <div class="control" id="character-pose-control" hidden>
       <label for="character-pose">Pose</label>
-      <select id="character-pose"><option value="relaxed">Relaxed</option><option value="bind">T-pose</option><option value="joints">Joint test</option><option value="ik">IK test</option></select>
+      <select id="character-pose"><option value="walk" selected>Walk</option><option value="relaxed">Relaxed</option><option value="bind">T-pose</option><option value="joints">Joint test</option><option value="ik">IK test</option></select>
     </div>
     <div class="control" id="character-outfit-control" hidden>
       <label for="character-outfit">Clothing</label>
@@ -109,6 +116,12 @@
         <div id="ik-status" role="status" class="pose-status">Target reached</div>
       </div>
     </div>
+    <div id="walk-controls" class="pose-grid walk-controls" hidden>
+      <div class="control"><label for="walk-speed">Target speed <output id="walk-speed-value">0.62 m/s</output></label><input type="range" id="walk-speed" data-walk="speed" min="30" max="90" value="62"></div>
+      <div class="control"><label for="walk-stride">Step length <output id="walk-stride-value">21 cm</output></label><input type="range" id="walk-stride" data-walk="stride" min="12" max="25" value="21"></div>
+      <div class="control"><label for="walk-height">Step height <output id="walk-height-value">7 cm</output></label><input type="range" id="walk-height" data-walk="height" min="3" max="10" value="7"></div>
+      <button type="button" id="walk-preview" aria-pressed="false">Walk preview</button>
+    </div>
     <div class="control" id="wood-palette">
       <label for="palette">Palette</label>
       <select id="palette">
@@ -125,7 +138,7 @@
     </div>
     <div class="control" id="environment-control" hidden>
       <label for="environment">Setting</label>
-      <select id="environment"><option value="studio">Studio</option><option value="outdoors">Outdoors</option></select>
+      <select id="environment"><option value="studio">Studio</option><option value="outdoors" selected>Outdoors</option></select>
     </div>
     <div class="control" id="ground-control" hidden>
       <label for="ground-color">Ground color</label>

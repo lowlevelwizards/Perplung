@@ -1,5 +1,6 @@
 import { characterHeight } from "../character/rig.js";
 import { bindPoseWorkbench } from "./pose.js";
+import { bindMovement } from "./movement.js";
 
 export function bindControls(viewport, models) {
   const { engine, camera } = viewport;
@@ -14,6 +15,9 @@ export function bindControls(viewport, models) {
     engine.resize();
   });
   const poseWorkbench = bindPoseWorkbench(viewport,character);
+  const movement=bindMovement(viewport,character,poseWorkbench);
+  const pose=document.getElementById("character-pose");
+  document.getElementById("pose-reset").addEventListener("click",()=>movement.reset());
   const outfitToggle = document.getElementById("character-outfit");
   let outfitOn = true;
   outfitToggle.addEventListener("click",()=>{
@@ -90,8 +94,13 @@ export function bindControls(viewport, models) {
     document.getElementById("sky-control").hidden = !active;
     document.getElementById("dirt-control").hidden = !active;
     viewport.setEnvironment(active, groundColor.value, skyColor.value, dirtColor.value, person);
-    if(reference) character.root.position.copyFrom(viewport.referenceSpot);
-    else character.root.position.set(0,-characterHeight/2,0);
+    if(resetCamera){
+      if(reference) character.root.position.copyFrom(viewport.referenceSpot);
+      else character.root.position.set(0,-characterHeight/2,0);
+      character.root.rotation.setAll(0);
+      viewport.moveReferenceShadow(character.root.position);
+    }
+    movement.setActive(person&&pose.value==="walk",reference,resetCamera);
     campfire.root.setEnabled(camp || reference);
     fire.setFireActive((camp || reference) && fireOn);
     fireControl.hidden = !(camp || reference);
@@ -100,12 +109,13 @@ export function bindControls(viewport, models) {
     viewport.setReferenceVisible(reference);
     camera.fovMode=reference ? BABYLON.Camera.FOVMODE_HORIZONTAL_FIXED : BABYLON.Camera.FOVMODE_VERTICAL_FIXED;
     if(person && resetCamera) {
-      camera.radius=reference ? 6.5 : 3.2;
-      camera.target.set(reference ? -.5 : 0,reference ? .25 : 0,0);
+      camera.radius=reference ? 4.0 : 3.2;
+      camera.target.set(reference ? character.root.position.x+.25 : 0,reference ? .55 : 0,reference ? character.root.position.z : 0);
     } else if(!person && resetCamera) camera.target.setAll(0);
     engine.resize();
   }
   environment.addEventListener("change", () => updateEnvironment(true));
+  pose.addEventListener("change",()=>movement.setActive(model.value==="character"&&pose.value==="walk",environment.value==="outdoors",true));
   groundColor.addEventListener("input", () => updateEnvironment());
   skyColor.addEventListener("input", () => updateEnvironment());
   dirtColor.addEventListener("input", () => updateEnvironment());
@@ -175,5 +185,5 @@ export function bindControls(viewport, models) {
     }
     heat.update({ dt, target: heatTarget, visible });
   }
-  return { updateWater, updateHeat };
+  return { updateWater, updateHeat, updateMovement:movement.update };
 }

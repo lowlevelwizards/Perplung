@@ -31,6 +31,7 @@ try {
 
   engine.runRenderLoop(() => {
     const dt = Math.min(engine.getDeltaTime() / 1000, 0.05);
+    controls.updateMovement(dt);
     fire.update(dt);
     controls.updateWater(dt);
     controls.updateHeat(dt);

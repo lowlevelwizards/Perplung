@@ -32,7 +32,7 @@ export function createLimbIK(rig, bind) {
     const z=B.Vector3.Cross(x,y).normalize();
     bone.setRotationQuaternion(B.Quaternion.RotationQuaternionFromAxis(x,y,z),B.Space.WORLD);
   }
-  function solve(name,target){
+  function solve(name,target,footRotation=null){
     const c=chains[name], origin=position(c.upper);
     const delta=target.subtract(origin), distance=delta.length();
     const direction=distance>1e-6?delta.scale(1/distance):position(c.end).subtract(origin).normalize();
@@ -56,7 +56,7 @@ export function createLimbIK(rig, bind) {
     orient(bones[c.middle],second,normal,c);
     skeleton.computeAbsoluteMatrices(true);
     // A planted foot keeps its sole orientation independent of the leg bend.
-    if(c.kind==="foot") bones[c.end].setRotationQuaternion(B.Quaternion.Identity(),B.Space.WORLD);
+    if(c.kind==="foot") bones[c.end].setRotationQuaternion(footRotation||B.Quaternion.Identity(),B.Space.WORLD);
     else bones[c.end].setRotationQuaternion(B.Quaternion.Identity(),B.Space.LOCAL);
     const actual=position(c.end);
     return {requested:target.clone(),actual,error:B.Vector3.Distance(actual,target)};

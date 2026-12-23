@@ -106,6 +106,7 @@ export function createViewport(canvas) {
     if (referenceFootprint) {
       referenceShadow = createContactShadows(scene, ground.position.y + clearingLift, [[referenceSpot.x,referenceSpot.z,...referenceFootprint]], shadow.material);
       referenceShadow.name = "character contact shadow";
+      referenceShadow.unfreezeWorldMatrix();
       referenceShadow.setEnabled(false);
     }
     for (const mesh of [shadow, ...scatter]) mesh.setEnabled(ground.isEnabled());
@@ -128,5 +129,11 @@ export function createViewport(canvas) {
   }
   setEnvironment(false, "#AAED71", "#7FD4E9");
   return { engine, scene, camera, setEnvironment, buildOutdoorDetails, referenceSpot,
-    setReferenceVisible: visible => referenceShadow?.setEnabled(visible) };
+    setReferenceVisible: visible => referenceShadow?.setEnabled(visible),
+    moveReferenceShadow: point => {
+      if(referenceShadow){
+        referenceShadow.position.x=point.x-referenceSpot.x;
+        referenceShadow.position.z=point.z-referenceSpot.z;
+      }
+    } };
 }

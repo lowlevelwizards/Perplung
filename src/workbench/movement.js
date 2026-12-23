@@ -1,0 +1,84 @@
+import { createWalkController, walkDefaults } from "../character/walk.js";
+
+// Touch/keyboard only describe a camera-relative desired direction.
+// The locomotion controller alone owns step placement and the character root.
+export function bindMovement(viewport,character,poseWorkbench){
+  const B=BABYLON,{camera}=viewport,walk=createWalkController(character);
+  const byId=id=>document.getElementById(id);
+  const stick=byId("move-stick"),knob=byId("move-knob"),panel=byId("walk-controls"),preview=byId("walk-preview");
+  const inputs=[...panel.querySelectorAll("input")],keys=new Set();
+  let pointer=null,x=0,y=0,active=false,outdoors=false,previewing=false;
+  const options={...walkDefaults};
+  const zero=B.Vector3.Zero();
+  function setStick(nx,ny){
+    const length=Math.hypot(nx,ny),scale=length>1?1/length:1;
+    x=nx*scale;y=ny*scale;
+    knob.style.transform=`translate(${x*34}px,${y*34}px)`;
+  }
+  function readPointer(e){
+    const r=stick.getBoundingClientRect();
+    setStick((e.clientX-r.left-r.width/2)/34,(e.clientY-r.top-r.height/2)/34);
+  }
+  function release(){pointer=null;setStick(0,0);keys.clear();}
+  stick.addEventListener("pointerdown",e=>{
+    if(pointer!==null||!active||!outdoors) return;
+    e.preventDefault();pointer=e.pointerId;stick.setPointerCapture(pointer);readPointer(e);
+  });
+  stick.addEventListener("pointermove",e=>{if(e.pointerId===pointer)readPointer(e);});
+  for(const event of ["pointerup","pointercancel","lostpointercapture"])
+    stick.addEventListener(event,e=>{if(e.pointerId===pointer)release();});
+  const mapping={KeyW:[0,-1],ArrowUp:[0,-1],KeyS:[0,1],ArrowDown:[0,1],KeyA:[-1,0],ArrowLeft:[-1,0],KeyD:[1,0],ArrowRight:[1,0]};
+  window.addEventListener("keydown",e=>{
+    if(!active||!outdoors||!mapping[e.code]||["INPUT","SELECT","BUTTON"].includes(e.target.tagName))return;
+    e.preventDefault();keys.add(e.code);
+  });
+  window.addEventListener("keyup",e=>keys.delete(e.code));
+  window.addEventListener("blur",release);
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)release();});
+  for(const input of inputs) input.addEventListener("input",()=>{
+    options[input.dataset.walk]=Number(input.value)/100;
+    walk.configure(options);
+    byId(input.id+"-value").textContent=input.dataset.walk==="speed"?options.speed.toFixed(2)+" m/s":input.value+" cm";
+  });
+  function setPreview(on){
+    previewing=on;preview.setAttribute("aria-pressed",String(on));preview.textContent=on?"Stop preview":"Walk preview";
+  }
+  preview.addEventListener("click",()=>setPreview(!previewing));
+  function setActive(enabled,external,reset=false){
+    if(active!==enabled||outdoors!==external||reset){
+      release();setPreview(false);
+      if(enabled)walk.reset();
+    }
+    active=enabled;outdoors=external;
+    stick.hidden=!(active&&outdoors);panel.hidden=!active;preview.hidden=outdoors;
+  }
+  function reset(){
+    release();setPreview(false);if(active)walk.reset();
+  }
+  function update(dt){
+    if(!active)return;
+    let direction=zero;
+    if(outdoors){
+      let nx=x,ny=y;
+      for(const k of keys){nx+=mapping[k][0];ny+=mapping[k][1];}
+      const magnitude=Math.hypot(nx,ny);
+      if(magnitude>.10){
+        const strength=Math.min(1,(magnitude-.10)/.90);
+        const forward=camera.target.subtract(camera.position);forward.y=0;forward.normalize();
+        const right=B.Vector3.Cross(B.Axis.Y,forward);
+        direction=right.scale(nx/magnitude*strength).add(forward.scale(-ny/magnitude*strength));
+      }
+    }else if(previewing){
+      const yaw=character.root.rotation.y;
+      direction=new B.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
+    }
+    const beforeX=character.root.position.x,beforeZ=character.root.position.z;
+    if(walk.update(dt,direction)){
+      camera.target.x+=character.root.position.x-beforeX;
+      camera.target.z+=character.root.position.z-beforeZ;
+      viewport.moveReferenceShadow(character.root.position);
+      poseWorkbench.updateWalkOverlay();
+    }
+  }
+  return {setActive,update,reset};
+}

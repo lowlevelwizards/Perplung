@@ -115,5 +115,5 @@ export function bindPoseWorkbench(viewport, character) {
     if(visible&&Object.keys(targets).length===0) selectPose();
     else refreshOverlay();
   }
-  return {setVisible};
+  return {setVisible,updateWalkOverlay:()=>{if(skeletonOn)refreshOverlay();}};
 }
