@@ -539,7 +539,6 @@
       const cavityMaterial = new BABYLON.StandardMaterial("iron cavity", scene);
       cavityMaterial.diffuseColor = potMaterial.diffuseColor.clone();
       cavityMaterial.specularColor = BABYLON.Color3.Black();
-      cavityMaterial.maxSimultaneousLights = 2;
       cookingInterior.material = cavityMaterial;
       cookingPot.setEnabled(false);
 
@@ -630,13 +629,8 @@
 
       const firelight = new BABYLON.PointLight("firelight",
         new BABYLON.Vector3(0, campfire.position.y + 0.48, 0), scene);
-      // Positive light mask: the cavity is never a receiver, even if mesh exclusion changes.
-      firelight.includedOnlyMeshes = campfire.getChildMeshes().filter(mesh => mesh !== cookingInterior);
-      firelight.excludedMeshes = [cookingInterior];
-      // A separate receiver layer also excludes the cavity from firelight.
-      const fireReceiverLayer = 0x01000000;
-      cookingInterior.layerMask &= ~fireReceiverLayer;
-      firelight.includeOnlyWithLayerMask = fireReceiverLayer;
+      // One explicit receiver list; the iron cavity receives only studio lighting.
+      firelight.includedOnlyMeshes = campfire.getChildMeshes().filter(mesh => mesh !== cookingInterior && mesh !== glow);
       firelight.diffuse = BABYLON.Color3.FromHexString("#FFAA53");
       firelight.specular = BABYLON.Color3.FromHexString("#FFAA53");
       firelight.range = 2.1;
