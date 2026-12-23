@@ -1,3 +1,5 @@
+import { createLimbIK } from "./ik.js";
+
 // One bind pose for body, garments and equipment. Y up, front -Z;
 // X is lateral, origin at the soles. Distances are in scene world units.
 export const characterHeight = 1.65;
@@ -63,5 +65,18 @@ export function createCharacterRig(scene) {
       bones["elbow"+side].setRotation(new B.Vector3(0,relaxed ? sign*.12 : 0,0),B.Space.LOCAL);
     }
   }
-  return { skeleton, bones, createSockets, setPose };
+  const jointDefaults={shoulder:34,elbow:7,hip:0,knee:0,ankle:0};
+  function setJointAngles(side, angles) {
+    const sign=side==="L"?1:-1, rad=Math.PI/180;
+    const rotate=(name,x,y,z)=>bones[name+side].setRotation(new B.Vector3(x*rad,y*rad,z*rad),B.Space.LOCAL);
+    rotate("shoulder",0,0,sign*(angles.shoulder-90));
+    rotate("elbow",0,sign*angles.elbow,0);
+    rotate("hip",angles.hip,0,0);
+    rotate("knee",-angles.knee,0,0);
+    rotate("ankle",angles.ankle,0,0);
+    skeleton.computeAbsoluteMatrices(true);
+  }
+  const rig={ skeleton, bones, createSockets, setPose, jointDefaults, setJointAngles };
+  rig.ik=createLimbIK(rig,joints);
+  return rig;
 }

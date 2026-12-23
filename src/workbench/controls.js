@@ -1,4 +1,5 @@
 import { characterHeight } from "../character/rig.js";
+import { bindPoseWorkbench } from "./pose.js";
 
 export function bindControls(viewport, models) {
   const { engine, camera } = viewport;
@@ -12,10 +13,9 @@ export function bindControls(viewport, models) {
     trayToggle.setAttribute("aria-label", tray.hidden ? "Show controls" : "Hide controls");
     engine.resize();
   });
-  const characterPose = document.getElementById("character-pose");
+  const poseWorkbench = bindPoseWorkbench(viewport,character);
   const outfitToggle = document.getElementById("character-outfit");
   let outfitOn = true;
-  characterPose.addEventListener("change",()=>character.setPose(characterPose.value));
   outfitToggle.addEventListener("click",()=>{
     outfitOn = !outfitOn;
     character.setOutfit(outfitOn);
@@ -133,6 +133,7 @@ export function bindControls(viewport, models) {
     const showPot = model.value === "pot";
     const showCharacter = model.value === "character";
     character.root.setEnabled(showCharacter);
+    poseWorkbench.setVisible(showCharacter);
     document.getElementById("character-pose-control").hidden = !showCharacter;
     document.getElementById("shading-control").hidden = showCharacter;
     document.getElementById("character-outfit-control").hidden = !showCharacter;

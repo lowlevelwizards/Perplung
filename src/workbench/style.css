@@ -26,3 +26,11 @@ input[type="range"] { width: 100%; margin: 0; accent-color: #c5c5c5; }
 }
 .controls-handle[aria-expanded="false"] { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
 .controls-handle[aria-expanded="false"] .controls-chevron { transform: translateY(2px) rotate(225deg); }
+/* Pose tools use one selected limb/side so touch controls stay compact. */
+.pose-tools { flex: 1 0 100%; display: flex; flex-direction: column; gap: 8px; }
+.pose-actions { display: flex; gap: 8px; }
+.pose-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(140px,1fr)); gap: 8px 14px; }
+.pose-grid label { display: flex; justify-content: space-between; gap: 6px; }
+.pose-grid output { color: #bcbcbc; white-space: nowrap; }
+.pose-status { grid-column: 1 / -1; font-size: 12px; color: #bcbcbc; }
+.pose-tools[hidden], .pose-grid[hidden] { display: none; }

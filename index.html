@@ -17,6 +17,7 @@
     for (const path of [
       "./src/compositions/campfire.js",
       "./src/character/rig.js",
+      "./src/character/ik.js",
       "./src/character/limbs.js",
       "./src/character/model.js",
       "./src/effects/fire.js",
@@ -34,6 +35,7 @@
       "./src/objects/stick.js",
       "./src/objects/stone.js",
       "./src/workbench/controls.js",
+      "./src/workbench/pose.js",
       "./src/workbench/viewport.js",
     ]) {
       const url = new URL(path, document.baseURI);
@@ -80,11 +82,32 @@
     </div>
     <div class="control" id="character-pose-control" hidden>
       <label for="character-pose">Pose</label>
-      <select id="character-pose"><option value="relaxed">Relaxed</option><option value="bind">T-pose</option></select>
+      <select id="character-pose"><option value="relaxed">Relaxed</option><option value="bind">T-pose</option><option value="joints">Joint test</option><option value="ik">IK test</option></select>
     </div>
     <div class="control" id="character-outfit-control" hidden>
       <label for="character-outfit">Clothing</label>
       <button type="button" id="character-outfit" aria-pressed="true">Outfit: On</button>
+    </div>
+    <div id="pose-tools" class="pose-tools" hidden>
+      <div class="pose-actions">
+        <button type="button" id="skeleton-toggle" aria-pressed="false">Skeleton: Off</button>
+        <button type="button" id="pose-reset">Reset pose</button>
+      </div>
+      <div id="joint-controls" class="pose-grid" hidden>
+        <div class="control"><label for="pose-side">Side</label><select id="pose-side"><option value="L">Left</option><option value="R">Right</option></select></div>
+        <div class="control"><label for="joint-shoulder">Shoulder lift <output id="joint-shoulder-value">34°</output></label><input type="range" id="joint-shoulder" data-joint="shoulder" min="0" max="150" value="34"></div>
+        <div class="control"><label for="joint-elbow">Elbow bend <output id="joint-elbow-value">7°</output></label><input type="range" id="joint-elbow" data-joint="elbow" min="0" max="135" value="7"></div>
+        <div class="control"><label for="joint-hip">Hip flex <output id="joint-hip-value">0°</output></label><input type="range" id="joint-hip" data-joint="hip" min="-35" max="90" value="0"></div>
+        <div class="control"><label for="joint-knee">Knee bend <output id="joint-knee-value">0°</output></label><input type="range" id="joint-knee" data-joint="knee" min="0" max="140" value="0"></div>
+        <div class="control"><label for="joint-ankle">Ankle tilt <output id="joint-ankle-value">0°</output></label><input type="range" id="joint-ankle" data-joint="ankle" min="-45" max="45" value="0"></div>
+      </div>
+      <div id="ik-controls" class="pose-grid" hidden>
+        <div class="control"><label for="ik-limb">Target</label><select id="ik-limb"><option value="handL">Left hand (wrist)</option><option value="handR">Right hand (wrist)</option><option value="footL">Left foot (ankle)</option><option value="footR">Right foot (ankle)</option></select></div>
+        <div class="control"><label for="ik-x">Side <output id="ik-x-value">0 cm</output></label><input type="range" id="ik-x" data-axis="x" min="-40" max="40" value="0"></div>
+        <div class="control"><label for="ik-y">Up / down <output id="ik-y-value">0 cm</output></label><input type="range" id="ik-y" data-axis="y" min="-30" max="35" value="0"></div>
+        <div class="control"><label for="ik-z">Forward / back <output id="ik-z-value">0 cm</output></label><input type="range" id="ik-z" data-axis="z" min="-35" max="35" value="0"></div>
+        <div id="ik-status" role="status" class="pose-status">Target reached</div>
+      </div>
     </div>
     <div class="control" id="wood-palette">
       <label for="palette">Palette</label>
