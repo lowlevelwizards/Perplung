@@ -12,6 +12,10 @@ export function createOutdoorScatter(scene, assets, groundY, clearingRadius, gra
   const placements = { pebble: [], stick: [], stone: [], mushroom: [] };
   const minerals = Object.values(stonePalette).map(hex => BABYLON.Color3.FromHexString(hex));
   const mineral = () => minerals[Math.floor(random() * minerals.length)];
+  // Pale dust-colored pebbles retain their underlying mineral hues.
+  const dust = BABYLON.Color3.FromHexString("#E6CCA5");
+  const pebbleColor = () => BABYLON.Color3.Lerp(mineral(), dust, 0.65);
+  const embedFraction = { pebble: 0, stick: 0.20, stone: 0.34, mushroom: 0.10 };
 
   // Random area samples with a bounded rejection pass; no props are generated each frame.
   function anchor(min, max, radius) {
@@ -42,7 +46,7 @@ export function createOutdoorScatter(scene, assets, groundY, clearingRadius, gra
       const width = range(0.055,0.145), depth = width*range(0.60,1.05);
       place("pebble", x+Math.cos(angle)*radius, z+Math.sin(angle)*radius,
         [width,range(0.035,0.085),depth], [range(-0.13,0.13),turn(),range(-0.13,0.13)],
-        mineral(), [width*0.8,depth*0.85,0.16]);
+        pebbleColor(), [width*0.8,depth*0.85,0.12]);
     }
   }
 
@@ -51,7 +55,7 @@ export function createOutdoorScatter(scene, assets, groundY, clearingRadius, gra
     const p = anchor(inside ? 1.8 : clearingRadius + 0.2, inside ? clearingRadius-0.45 : 12, length*0.9);
     if (!p) continue;
     place("stick", ...p, [length,range(0.30,0.48),range(0.32,0.47)],
-      [range(-0.60,0.60),yaw,range(-0.12,0.12)], null, [length*0.95,0.13,0.22]);
+      [Math.PI/2 + range(-0.16,0.16),yaw,range(-0.05,0.05)], null, [length*0.95,0.19,0.18]);
   }
 
   for (let i = 0; i < 17; i++) {
@@ -59,7 +63,7 @@ export function createOutdoorScatter(scene, assets, groundY, clearingRadius, gra
     const p = anchor(inside ? 1.8 : clearingRadius+0.2, inside ? clearingRadius-0.45 : 12, size*0.75);
     if (!p) continue;
     place("stone", ...p, [width,size*range(0.55,1.25),depth],
-      [range(-0.25,0.25),turn(),range(-0.25,0.25)], mineral(), [width*0.62,depth*0.56,0.24]);
+      [range(-0.16,0.16),turn(),range(-0.16,0.16)], mineral(), [width*0.62,depth*0.56,0.24]);
   }
 
   for (let i = 0; i < 13; i++) {
@@ -104,7 +108,8 @@ export function createOutdoorScatter(scene, assets, groundY, clearingRadius, gra
 
   const scale = new BABYLON.Vector3(), position = new BABYLON.Vector3(), vertex = new BABYLON.Vector3();
   const quaternion = new BABYLON.Quaternion(), matrix = new BABYLON.Matrix();
-  function batch(mesh, items, colored=false) {
+  function batch(mesh, kind, colored=false) {
+    const items = placements[kind];
     const matrices = new Float32Array(items.length*16);
     const colors = colored ? new Float32Array(items.length*4) : null;
     const vertices = mesh.getVerticesData(BABYLON.VertexBuffer.PositionKind);
@@ -113,14 +118,15 @@ export function createOutdoorScatter(scene, assets, groundY, clearingRadius, gra
       BABYLON.Quaternion.RotationYawPitchRollToRef(item.rotation[1],item.rotation[0],item.rotation[2],quaternion);
       position.set(item.x,0,item.z);
       BABYLON.Matrix.ComposeToRef(scale,quaternion,position,matrix);
-      let minY = Infinity;
+      let minY = Infinity, maxY = -Infinity;
       for (let j=0;j<vertices.length;j+=3) {
         BABYLON.Vector3.TransformCoordinatesFromFloatsToRef(vertices[j],vertices[j+1],vertices[j+2],matrix,vertex);
         minY=Math.min(minY,vertex.y);
+        maxY=Math.max(maxY,vertex.y);
       }
-      // Seat on the ground even with independent scale and pitch/roll.
+      // Embed a measured fraction of the rotated silhouette, not just its lowest point.
       const insideDirt = Math.hypot(item.x,item.z) < clearingRadius * 0.90;
-      position.y = groundY + (insideDirt ? clearingLift : 0) - minY - 0.002;
+      position.y = groundY + (insideDirt ? clearingLift : 0) - minY - 0.002 - (maxY-minY)*embedFraction[kind];
       BABYLON.Matrix.ComposeToRef(scale,quaternion,position,matrix);
       matrix.copyToArray(matrices,i*16);
       if (colors) colors.set([item.color.r,item.color.g,item.color.b,1],i*4);
@@ -144,9 +150,9 @@ export function createOutdoorScatter(scene, assets, groundY, clearingRadius, gra
   const mushrooms=clone(assets.mushroom,"scattered mushrooms");
   stones.material=mineralMaterial;
   return {contacts, meshes:[
-    batch(pebbleMesh(),placements.pebble,true),
-    batch(sticks,placements.stick),
-    batch(stones,placements.stone,true),
-    batch(mushrooms,placements.mushroom)
+    batch(pebbleMesh(), "pebble",true),
+    batch(sticks, "stick"),
+    batch(stones, "stone",true),
+    batch(mushrooms, "mushroom")
   ]};
 }

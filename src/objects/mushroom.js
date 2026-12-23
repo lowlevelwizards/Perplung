@@ -24,7 +24,7 @@ export function createMushroom(scene) {
   const top = bottom + 1;
   const mushroomIndices = [], mushroomFaceColors = [];
   const [stemColor, undersideColor, capColor] =
-    ["#DCC4A0", "#BA9574", "#B56A39"].map(hex => BABYLON.Color3.FromHexString(hex));
+    ["#F0D8BC", "#D9A991", "#D98B7D"].map(hex => BABYLON.Color3.FromHexString(hex));
   const ringColors = [stemColor, stemColor, undersideColor, capColor, capColor, capColor];
   function mushroomTriangle(a, b, c, color) {
     mushroomIndices.push(a, b, c);

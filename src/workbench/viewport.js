@@ -25,14 +25,14 @@ export function createViewport(canvas) {
   // One reusable sky fill and sun. Keep the neutral studio for asset inspection.
   const neutral = BABYLON.Color3.White(), studioGround = BABYLON.Color3.Black();
   const skyFill = BABYLON.Color3.FromHexString("#E4F0FF");
-  const groundBounce = BABYLON.Color3.FromHexString("#829779");
+  const groundBounce = BABYLON.Color3.FromHexString("#B2C3A4");
   const sunlight = BABYLON.Color3.FromHexString("#FFF0D0");
   function setLighting(outdoors) {
-    fill.intensity = outdoors ? 0.59 : 0.65;
+    fill.intensity = outdoors ? 0.76 : 0.65;
     fill.diffuse.copyFrom(outdoors ? skyFill : neutral);
     fill.specular.copyFrom(outdoors ? skyFill : neutral);
     fill.groundColor.copyFrom(outdoors ? groundBounce : studioGround);
-    key.intensity = outdoors ? 0.76 : 0.7;
+    key.intensity = outdoors ? 0.60 : 0.7;
     key.diffuse.copyFrom(outdoors ? sunlight : neutral);
     key.specular.copyFrom(outdoors ? sunlight : neutral);
   }

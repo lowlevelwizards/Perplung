@@ -99,7 +99,7 @@ export function createStick(scene) {
   const palettes = {
     neutral: ["#A6A6A6", "#A6A6A6"],
     ochre: ["#93613A", "#D4A66D"],
-    redwood: ["#884C32", "#CC8D60"],
+    redwood: ["#C17B4A", "#E8B17D"],
     weathered: ["#77695A", "#B8A38A"]
   };
   const colors = new Float32Array(stick.getTotalVertices() * 4);
@@ -112,6 +112,6 @@ export function createStick(scene) {
     }
     stick.setVerticesData(BABYLON.VertexBuffer.ColorKind, colors);
   }
-  applyPalette("ochre");
+  applyPalette("redwood");
   return { mesh: stick, material, shade: shadeStick, applyPalette };
 }
