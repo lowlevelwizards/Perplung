@@ -10,6 +10,7 @@
     canvas { display: block; width: 100%; height: 0; flex: 1; min-height: 0; touch-action: none; }
     .controls { display: flex; flex-wrap: wrap; gap: 12px 24px; padding: 12px 16px; padding-bottom: max(12px, env(safe-area-inset-bottom)); background: #262626; border-top: 1px solid #494949; font-size: 14px; }
     .control { flex: 1 1 144px; display: flex; flex-direction: column; gap: 4px; }
+    .control[hidden] { display: none; }
     select, input { font: inherit; color-scheme: dark; min-height: 36px; }
     select { width: 100%; padding: 4px 8px; border: 1px solid #666; border-radius: 4px; background: #333; color: inherit; }
     input[type="range"] { width: 100%; margin: 0; accent-color: #c5c5c5; }
@@ -18,8 +19,15 @@
 </head>
 <body>
   <canvas id="viewport" aria-label="3D visual workbench"></canvas>
-  <section class="controls" aria-label="Material controls">
+  <section class="controls" aria-label="Model controls">
     <div class="control">
+      <label for="model">Model</label>
+      <select id="model">
+        <option value="stick">Stick</option>
+        <option value="stone">Stone</option>
+      </select>
+    </div>
+    <div class="control" id="wood-palette">
       <label for="palette">Palette</label>
       <select id="palette">
         <option value="neutral">Neutral</option>
@@ -28,7 +36,7 @@
         <option value="weathered">Weathered brown</option>
       </select>
     </div>
-    <div class="control">
+    <div class="control" id="wood-finish">
       <label for="finish">Finish</label>
       <input id="finish" type="range" min="0" max="100" value="0">
       <div class="endpoints" aria-hidden="true"><span>Matte</span><span>Glossy</span></div>
@@ -192,6 +200,59 @@
       finish.addEventListener("input", applyFinish);
       applyPalette();
       applyFinish();
+
+      // Authored stone: three offset rings form broad planar sides.
+      const stoneOutline = [
+        [-0.46, -0.06], [-0.32, -0.29], [0.07, -0.34],
+        [0.40, -0.18], [0.44, 0.10], [0.15, 0.31], [-0.29, 0.25]
+      ];
+      const stoneRings = [
+        [-0.23, 0.73, -0.015, 0.015],
+        [-0.025, 1, 0, 0],
+        [0.23, 0.68, 0.055, -0.035]
+      ];
+      const stonePositions = stoneRings.flatMap(([y, scale, dx, dz]) =>
+        stoneOutline.flatMap(([x, z]) => [x * scale + dx, y, z * scale + dz])
+      );
+      const stoneIndices = [];
+      const sides = stoneOutline.length;
+      for (let ring = 0; ring < stoneRings.length - 1; ring++) {
+        for (let j = 0; j < sides; j++) {
+          const a = ring * sides + j;
+          const b = ring * sides + (j + 1) % sides;
+          const c = b + sides, d = a + sides;
+          stoneIndices.push(a, b, c, a, c, d);
+        }
+      }
+      for (let j = 1; j < sides - 1; j++) {
+        stoneIndices.push(0, j + 1, j, 2 * sides, 2 * sides + j, 2 * sides + j + 1);
+      }
+      const stone = new BABYLON.Mesh("stone", scene);
+      const stoneData = new BABYLON.VertexData();
+      stoneData.positions = stonePositions;
+      stoneData.indices = stoneIndices;
+      stoneData.normals = [];
+      BABYLON.VertexData.ComputeNormals(stonePositions, stoneIndices, stoneData.normals);
+      stoneData.applyToMesh(stone);
+      stone.convertToFlatShadedMesh();
+
+      const stoneMaterial = new BABYLON.StandardMaterial("stone", scene);
+      stoneMaterial.diffuseColor = BABYLON.Color3.FromHexString("#999999");
+      stoneMaterial.specularColor = BABYLON.Color3.Black();
+      stone.material = stoneMaterial;
+
+      const model = document.getElementById("model");
+      const woodControls = [document.getElementById("wood-palette"), document.getElementById("wood-finish")];
+      function selectModel() {
+        const showStick = model.value === "stick";
+        stick.setEnabled(showStick);
+        stone.setEnabled(!showStick);
+        for (const control of woodControls) control.hidden = !showStick;
+        camera.radius = showStick ? 5 : 3.2;
+        engine.resize();
+      }
+      model.addEventListener("change", selectModel);
+      selectModel();
 
       engine.runRenderLoop(() => scene.render());
       window.addEventListener("resize", () => engine.resize());
