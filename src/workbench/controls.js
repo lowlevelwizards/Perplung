@@ -55,6 +55,21 @@ export function bindControls(viewport, models) {
   shading.addEventListener("change", applyShading);
 
   const model = document.getElementById("model");
+  const environment = document.getElementById("environment");
+  const groundColor = document.getElementById("ground-color");
+  const skyColor = document.getElementById("sky-color");
+  function updateEnvironment() {
+    const camp = model.value === "campfire";
+    const active = camp && environment.value === "outdoors";
+    document.getElementById("environment-control").hidden = !camp;
+    document.getElementById("ground-control").hidden = !active;
+    document.getElementById("sky-control").hidden = !active;
+    viewport.setEnvironment(active, groundColor.value, skyColor.value);
+    engine.resize();
+  }
+  environment.addEventListener("change", updateEnvironment);
+  groundColor.addEventListener("input", updateEnvironment);
+  skyColor.addEventListener("input", updateEnvironment);
   const woodPalette = document.getElementById("wood-palette");
   const finishControl = document.getElementById("material-finish");
   const finishValues = { stick: "0", mushroom: "0", pot: "0" };
@@ -87,6 +102,7 @@ export function bindControls(viewport, models) {
       applySelectedFinish();
     }
     camera.radius = showCampfire ? 5.4 : showStick ? 5 : showPot ? 4.1 : 3.2;
+    updateEnvironment();
     engine.resize();
   }
   fireToggle.addEventListener("click", () => {

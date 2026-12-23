@@ -81,6 +81,18 @@
       <input id="finish" type="range" min="0" max="100" value="0">
       <div class="endpoints" aria-hidden="true"><span>Matte</span><span>Glossy</span></div>
     </div>
+    <div class="control" id="environment-control" hidden>
+      <label for="environment">Setting</label>
+      <select id="environment"><option value="studio">Studio</option><option value="outdoors">Outdoors</option></select>
+    </div>
+    <div class="control" id="ground-control" hidden>
+      <label for="ground-color">Ground color</label>
+      <input type="color" id="ground-color" value="#82945b">
+    </div>
+    <div class="control" id="sky-control" hidden>
+      <label for="sky-color">Sky color</label>
+      <input type="color" id="sky-color" value="#9bbbc4">
+    </div>
     <div class="control" id="fire-control" hidden>
       <label for="fire-toggle">Campfire</label>
       <button type="button" id="fire-toggle" aria-pressed="true">Fire: On</button>
