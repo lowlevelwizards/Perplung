@@ -59,6 +59,55 @@ export function createViewport(canvas) {
   tile.anisotropicFilteringLevel = 4;
   grass.diffuseTexture = tile;
   ground.material = grass;
+  // One painted clearing overlay, with a soft irregular alpha boundary.
+  const clearing = BABYLON.MeshBuilder.CreateGround("bare earth clearing", {width: 4.4, height: 4.4}, scene);
+  clearing.position.y = ground.position.y + 0.001;
+  clearing.isPickable = false;
+  const dirt = new BABYLON.StandardMaterial("study dirt", scene);
+  dirt.diffuseColor = BABYLON.Color3.FromHexString("#D4BA8E");
+  dirt.specularColor = BABYLON.Color3.Black();
+  const dirtSize = 256;
+  const dirtTile = new BABYLON.DynamicTexture("painted earth", {width: dirtSize, height: dirtSize}, scene, true);
+  const dc = dirtTile.getContext();
+  dc.fillStyle = "#eeeeee";
+  dc.fillRect(0, 0, dirtSize, dirtSize);
+  function dirtMark(x,y,rx,ry,angle,color) {
+    dc.fillStyle = color;
+    dc.beginPath();
+    dc.ellipse(x,y,rx,ry,angle,0,Math.PI*2);
+    dc.fill();
+  }
+  for (let i=0;i<90;i++) {
+    dirtMark(random()*dirtSize,random()*dirtSize,5+random()*20,3+random()*9,random()*Math.PI,
+      i%3===0 ? "rgba(255,255,255,0.18)" : "rgba(150,150,150,0.09)");
+  }
+  for (let i=0;i<35;i++) {
+    dirtMark(random()*dirtSize,random()*dirtSize,2+random()*5,0.6+random()*0.7,random()*Math.PI,"rgba(120,120,120,0.22)");
+  }
+  for (let i=0;i<18;i++) {
+    const x=random()*dirtSize,y=random()*dirtSize,r=1.2+random()*2;
+    dirtMark(x,y,r,r*0.65,0.3,"rgba(100,100,100,0.40)");
+    dirtMark(x-0.4,y-0.5,r*0.7,r*0.4,0.3,"rgba(255,255,255,0.60)");
+  }
+  dirtTile.update();
+  dirtTile.wrapU = dirtTile.wrapV = BABYLON.Texture.CLAMP_ADDRESSMODE;
+  const mask = new Uint8Array(dirtSize*dirtSize*4);
+  for(let y=0;y<dirtSize;y++) for(let x=0;x<dirtSize;x++) {
+    const nx=(x+0.5-dirtSize/2)/(dirtSize/2), ny=(y+0.5-dirtSize/2)/(dirtSize/2);
+    const angle=Math.atan2(ny,nx);
+    const edge=0.84+0.045*Math.sin(angle*3+0.7)+0.025*Math.cos(angle*7);
+    const t=Math.max(0,Math.min(1,(edge-Math.hypot(nx,ny))/0.17));
+    const i=(y*dirtSize+x)*4;
+    mask.set([255,255,255,Math.round(255*t*t*(3-2*t))],i);
+  }
+  const dirtMask = BABYLON.RawTexture.CreateRGBATexture(mask,dirtSize,dirtSize,scene,true,false,BABYLON.Texture.BILINEAR_SAMPLINGMODE);
+  dirtMask.hasAlpha=true;
+  dirtMask.wrapU=dirtMask.wrapV=BABYLON.Texture.CLAMP_ADDRESSMODE;
+  dirt.diffuseTexture=dirtTile;
+  dirt.opacityTexture=dirtMask;
+  dirt.transparencyMode=BABYLON.Material.MATERIAL_ALPHABLEND;
+  clearing.material=dirt;
+  clearing.alphaIndex=0;
   const shadow = BABYLON.MeshBuilder.CreateGround("campfire contact shadow", {width: 2.8, height: 2.8}, scene);
   shadow.position.y = ground.position.y + 0.002;
   shadow.isPickable = false;
@@ -77,7 +126,10 @@ export function createViewport(canvas) {
   shade.opacityTexture.getAlphaFromRGB = false;
   shade.transparencyMode = BABYLON.Material.MATERIAL_ALPHABLEND;
   shadow.material = shade;
-  function setEnvironment(active, groundColor, skyColor) {
+  shadow.alphaIndex = 1;
+  function setEnvironment(active, groundColor, skyColor, dirtColor = "#D4BA8E") {
+    clearing.setEnabled(active);
+    dirt.diffuseColor = BABYLON.Color3.FromHexString(dirtColor);
     ground.setEnabled(active);
     shadow.setEnabled(active);
     grass.diffuseColor = BABYLON.Color3.FromHexString(groundColor);
