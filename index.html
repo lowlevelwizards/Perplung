@@ -77,6 +77,11 @@
       <input id="water-level" type="range" min="0" max="4" step="1" value="0">
       <div class="endpoints"><span>Empty</span><span>¼</span><span>½</span><span>¾</span><span>Full</span></div>
     </div>
+    <div class="control" id="heat-control" hidden>
+      <label for="heat-level">Heat: <output id="heat-label">Cold</output></label>
+      <input id="heat-level" type="range" min="0" max="3" step="1" value="0">
+      <div class="endpoints"><span>Cold</span><span>Warm</span><span>Simmer</span><span>Boil</span></div>
+    </div>
   </section>
   <script src="https://cdn.jsdelivr.net/npm/babylonjs@9.40.0/babylon.js"></script>
   <script>
@@ -672,6 +677,88 @@
       sparks.addColorGradient(1, fireColor("#E95A21", 0));
       const fireSystems = [flame, smoke, sparks];
 
+      // Heat is a visual preview parameter, independent of fuel and liquid quantity.
+      const heatControl = document.getElementById("heat-control");
+      const heatSlider = document.getElementById("heat-level");
+      const heatLabel = document.getElementById("heat-label");
+      let heat = 0, heatTarget = 0, steamActive = false, bubbleClock = 0;
+      heatSlider.addEventListener("input", () => {
+        heatTarget = Number(heatSlider.value);
+        heatLabel.textContent = ["Cold", "Warm", "Simmering", "Boiling"][heatTarget];
+      });
+      const steam = fireParticles("water steam", 24, 0, 0.10, 0, [0.8, 1.6],
+        [[-0.08, 0.32, -0.08], [0.08, 0.58, 0.08]]);
+      steam.addSizeGradient(0, 0.08, 0.13);
+      steam.addSizeGradient(1, 0.24, 0.38);
+      steam.addColorGradient(0, fireColor("#E8F1F2", 0));
+      steam.addColorGradient(0.2, fireColor("#E8F1F2", 0.28));
+      steam.addColorGradient(1, fireColor("#DDE8EA", 0));
+
+      // A small reusable pool: a rising bubble becomes a surface ripple.
+      const bubblePool = Array.from({length: 12}, (_, i) => {
+        const bubble = BABYLON.MeshBuilder.CreateSphere("water bubble " + i, {diameter: 1, segments: 6}, scene);
+        const ripple = BABYLON.MeshBuilder.CreateTorus("water ripple " + i, {diameter: 1, thickness: 0.045, tessellation: 16}, scene);
+        const mat = new BABYLON.StandardMaterial("bubble sheen " + i, scene);
+        mat.disableLighting = true;
+        mat.emissiveColor = BABYLON.Color3.FromHexString("#C7E0E4");
+        mat.alpha = 0.35;
+        bubble.material = ripple.material = mat;
+        bubble.setEnabled(false);
+        ripple.setEnabled(false);
+        return {bubble, ripple, mat, age: 2, x: 0, z: 0, size: 0.05};
+      });
+      function updateHeat() {
+        const dt = Math.min(engine.getDeltaTime() / 1000, 0.05);
+        heat += (heatTarget - heat) * (1 - Math.exp(-dt * 3));
+        const visible = water.isEnabled() && !waterControl.hidden;
+        heatControl.hidden = !visible;
+        const active = visible && heat > 0.03;
+        if (active !== steamActive) {
+          steamActive = active;
+          if (active) steam.start();
+          else { steam.stop(); steam.reset(); }
+        }
+        if (active) {
+          water.computeWorldMatrix(true);
+          steam.emitter.copyFrom(water.getAbsolutePosition());
+          steam.emitRate = Math.max(0, heat - 0.25) * 3;
+        }
+        const radius = water.scaling.x;
+        const rate = Math.max(0, heat - 1) * 4;
+        if (visible && rate > 0.05) {
+          bubbleClock += dt * rate;
+          if (bubbleClock >= 1) {
+            bubbleClock -= 1;
+            const b = bubblePool.find(b => b.age >= 1);
+            if (b) {
+              const angle = Math.random() * Math.PI * 2;
+              const r = Math.sqrt(Math.random()) * Math.max(0, radius - 0.12);
+              b.x = Math.cos(angle) * r; b.z = Math.sin(angle) * r;
+              b.size = 0.035 + Math.random() * 0.035;
+              b.age = 0;
+            }
+          }
+        } else bubbleClock = 0;
+        for (const b of bubblePool) {
+          b.age = visible ? b.age + dt * (0.8 + heat * 0.25) : 2;
+          const rising = b.age < 0.45, rippling = b.age >= 0.45 && b.age < 1;
+          b.bubble.setEnabled(visible && rising);
+          b.ripple.setEnabled(visible && rippling);
+          if (!visible || b.age >= 1) continue;
+          b.bubble.parent = b.ripple.parent = water.parent;
+          if (rising) {
+            b.bubble.position.set(b.x, water.position.y - 0.025 + b.age * 0.10, b.z);
+            b.bubble.scaling.setAll(b.size);
+            b.mat.alpha = 0.42;
+          } else {
+            const t = (b.age - 0.45) / 0.55;
+            b.ripple.position.set(b.x, water.position.y + 0.003, b.z);
+            b.ripple.scaling.setAll(b.size * (1 + t * 1.8));
+            b.mat.alpha = 0.35 * (1 - t);
+          }
+        }
+      }
+
       const glow = BABYLON.MeshBuilder.CreatePlane("base glow", { size: 0.92 }, scene);
       glow.parent = campfire;
       glow.position.y = 0.30;
@@ -848,6 +935,7 @@
       engine.runRenderLoop(() => {
         updateFire();
         updateWater();
+        updateHeat();
         scene.render();
       });
       window.addEventListener("resize", () => engine.resize());
