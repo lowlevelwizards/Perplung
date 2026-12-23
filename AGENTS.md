@@ -7,6 +7,7 @@ Each addition must justify its existence by making something more itself.
 ## Visual direction
 
 - Maximum visual identity with minimum geometry.
+- Low polygon count, not an intentionally triangulated aesthetic.
 - Silhouette before surface detail.
 - Exaggerate defining characteristics.
 - Broad, intentional geometric planes.
