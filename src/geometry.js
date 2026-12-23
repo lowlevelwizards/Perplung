@@ -1,5 +1,5 @@
 // Preserve shared-vertex normals before splitting faces for UVs and flat shading.
-export function shadingVariants(mesh, sourceIndices, sourceNormals, hardFaceRange = null) {
+function shadingVariants(mesh, sourceIndices, sourceNormals, hardFaceRange = null) {
   const originalIndices = sourceIndices.slice();
   const originalNormals = sourceNormals.slice();
   mesh.convertToFlatShadedMesh();
@@ -18,4 +18,16 @@ export function shadingVariants(mesh, sourceIndices, sourceNormals, hardFaceRang
     }
   }
   return mode => mesh.setVerticesData(kind, mode === "smooth" ? smooth : flat);
+}
+
+// Build authored geometry once; callers can supply custom normals where needed.
+export function createShadedMesh(scene, name, positions, indices, normals = null, hardFaceRange = null) {
+  const mesh = new BABYLON.Mesh(name, scene);
+  const data = new BABYLON.VertexData();
+  data.positions = positions;
+  data.indices = indices;
+  data.normals = normals ?? [];
+  if (normals === null) BABYLON.VertexData.ComputeNormals(positions, indices, data.normals);
+  data.applyToMesh(mesh);
+  return { mesh, shade: shadingVariants(mesh, indices, data.normals, hardFaceRange) };
 }

@@ -1,4 +1,4 @@
-import { shadingVariants } from "../geometry.js";
+import { createShadedMesh } from "../geometry.js";
 
 export function createStick(scene) {
   // Authored stick: seven irregular trunk sections and a single fork.
@@ -65,14 +65,7 @@ export function createStick(scene) {
   cap([36, 37, 38, 39, 40, 41]);
   cap([48, 49, 50, 51, 52, 53]);
 
-  const stick = new BABYLON.Mesh("stick", scene);
-  const data = new BABYLON.VertexData();
-  data.positions = positions;
-  data.indices = indices;
-  data.normals = [];
-  BABYLON.VertexData.ComputeNormals(positions, indices, data.normals);
-  data.applyToMesh(stick);
-  const shadeStick = shadingVariants(stick, indices, data.normals);
+  const { mesh: stick, shade: shadeStick } = createShadedMesh(scene, "stick", positions, indices);
 
   const faceIndices = stick.getIndices();
   const uvs = new Float32Array(stick.getTotalVertices() * 2);

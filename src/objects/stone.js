@@ -1,4 +1,4 @@
-import { shadingVariants } from "../geometry.js";
+import { createShadedMesh } from "../geometry.js";
 
 export function createStone(scene) {
   // Authored stone: three offset rings form broad planar sides.
@@ -27,14 +27,7 @@ export function createStone(scene) {
   for (let j = 1; j < sides - 1; j++) {
     stoneIndices.push(0, j + 1, j, 2 * sides, 2 * sides + j, 2 * sides + j + 1);
   }
-  const stone = new BABYLON.Mesh("stone", scene);
-  const stoneData = new BABYLON.VertexData();
-  stoneData.positions = stonePositions;
-  stoneData.indices = stoneIndices;
-  stoneData.normals = [];
-  BABYLON.VertexData.ComputeNormals(stonePositions, stoneIndices, stoneData.normals);
-  stoneData.applyToMesh(stone);
-  const shadeStone = shadingVariants(stone, stoneIndices, stoneData.normals);
+  const { mesh: stone, shade: shadeStone } = createShadedMesh(scene, "stone", stonePositions, stoneIndices);
 
   const stoneMaterial = new BABYLON.StandardMaterial("stone", scene);
   stoneMaterial.diffuseColor = BABYLON.Color3.FromHexString("#999999");

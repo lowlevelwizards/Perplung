@@ -27,9 +27,10 @@ try {
   const controls = bindControls(viewport, { stick, stone, mushroom, pot, campfire, fire, water, heat });
 
   engine.runRenderLoop(() => {
-    fire.update(Math.min(engine.getDeltaTime() / 1000, 0.05));
-    controls.updateWater(Math.min(engine.getDeltaTime() / 1000, 0.05));
-    controls.updateHeat(Math.min(engine.getDeltaTime() / 1000, 0.05));
+    const dt = Math.min(engine.getDeltaTime() / 1000, 0.05);
+    fire.update(dt);
+    controls.updateWater(dt);
+    controls.updateHeat(dt);
     scene.render();
   });
   window.addEventListener("resize", () => engine.resize());

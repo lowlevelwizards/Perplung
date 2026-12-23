@@ -1,4 +1,4 @@
-import { shadingVariants } from "../geometry.js";
+import { createShadedMesh } from "../geometry.js";
 
 export function createMushroom(scene) {
   // Authored mushroom: a stocky stem supporting a broad, offset cap.
@@ -46,14 +46,7 @@ export function createMushroom(scene) {
     mushroomTriangle(top, lastRing + j, lastRing + next, capColor);
   }
 
-  const mushroom = new BABYLON.Mesh("mushroom", scene);
-  const mushroomData = new BABYLON.VertexData();
-  mushroomData.positions = mushroomPositions;
-  mushroomData.indices = mushroomIndices;
-  mushroomData.normals = [];
-  BABYLON.VertexData.ComputeNormals(mushroomPositions, mushroomIndices, mushroomData.normals);
-  mushroomData.applyToMesh(mushroom);
-  const shadeMushroom = shadingVariants(mushroom, mushroomIndices, mushroomData.normals);
+  const { mesh: mushroom, shade: shadeMushroom } = createShadedMesh(scene, "mushroom", mushroomPositions, mushroomIndices);
 
   const mushroomFaces = mushroom.getIndices();
   const mushroomColors = new Float32Array(mushroom.getTotalVertices() * 4);

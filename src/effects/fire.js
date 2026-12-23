@@ -3,7 +3,12 @@ import { fireColor } from "./particles.js";
 export function createFire(scene, composition, { circle, fireParticles }) {
   const campfire = composition.root;
   const cookingInterior = composition.cooking.interior;
-  const flame = fireParticles("flame circles", 96, 0.36, 0.17, 58, [0.55, 0.90],
+  const open = { flameRate: 58, smokeRate: 9, sparkRate: 8, lightColor: "#FFAA53", lightHeight: 0.48,
+    intensity: 0.85, glowHeight: 0.30, glowAlpha: 0.12 };
+  const covered = { flameRate: 19, smokeRate: 5, sparkRate: 4, lightColor: "#FF862F", lightHeight: 0.23,
+    intensity: 2.4, glowHeight: 0.18, glowAlpha: 0.07 };
+  let profile = open;
+  const flame = fireParticles("flame circles", 96, 0.36, 0.17, open.flameRate, [0.55, 0.90],
     [[-0.12, 0.75, -0.12], [0.12, 1.04, 0.12]]);
   flame.addSizeGradient(0, 0.38, 0.52);
   flame.addSizeGradient(0.55, 0.21, 0.32);
@@ -13,7 +18,7 @@ export function createFire(scene, composition, { circle, fireParticles }) {
   flame.addColorGradient(0.85, fireColor("#F66B26", 0.5));
   flame.addColorGradient(1, fireColor("#E94C1B", 0));
 
-  const smoke = fireParticles("drifting smoke circles", 32, 0.88, 0.10, 9, [1.5, 2.4],
+  const smoke = fireParticles("drifting smoke circles", 32, 0.88, 0.10, open.smokeRate, [1.5, 2.4],
     [[0.12, 0.43, -0.12], [0.31, 0.68, 0.12]]);
   smoke.addSizeGradient(0, 0.15, 0.26);
   smoke.addSizeGradient(0.48, 0.26, 0.43);
@@ -23,7 +28,7 @@ export function createFire(scene, composition, { circle, fireParticles }) {
   smoke.addColorGradient(0.6, fireColor("#928B83", 0.26), fireColor("#595651", 0.32));
   smoke.addColorGradient(1, fireColor("#A49C94", 0));
 
-  const sparks = fireParticles("rising ember sparks", 24, 0.43, 0.14, 8, [1.0, 1.8],
+  const sparks = fireParticles("rising ember sparks", 24, 0.43, 0.14, open.sparkRate, [1.0, 1.8],
     [[-0.21, 0.95, -0.19], [0.25, 1.4, 0.19]]);
   sparks.addSizeGradient(0, 0.032, 0.065);
   sparks.addSizeGradient(1, 0.012, 0.026);
@@ -33,7 +38,7 @@ export function createFire(scene, composition, { circle, fireParticles }) {
   const fireSystems = [flame, smoke, sparks];
   const glow = BABYLON.MeshBuilder.CreatePlane("base glow", { size: 0.92 }, scene);
   glow.parent = campfire;
-  glow.position.y = 0.30;
+  glow.position.y = open.glowHeight;
   glow.billboardMode = BABYLON.Mesh.BILLBOARDMODE_ALL;
   glow.isPickable = false;
   const glowMaterial = new BABYLON.StandardMaterial("base glow", scene);
@@ -43,17 +48,17 @@ export function createFire(scene, composition, { circle, fireParticles }) {
   glowMaterial.opacityTexture = circle;
   glowMaterial.alphaMode = BABYLON.Engine.ALPHA_ADD;
   glowMaterial.backFaceCulling = false;
-  glowMaterial.alpha = 0.12;
+  glowMaterial.alpha = open.glowAlpha;
   glow.material = glowMaterial;
 
   const firelight = new BABYLON.PointLight("firelight",
-    new BABYLON.Vector3(0, campfire.position.y + 0.48, 0), scene);
+    new BABYLON.Vector3(0, campfire.position.y + open.lightHeight, 0), scene);
   // One explicit receiver list; the iron cavity receives only studio lighting.
   firelight.includedOnlyMeshes = campfire.getChildMeshes().filter(mesh => mesh !== cookingInterior && mesh !== glow);
-  firelight.diffuse = BABYLON.Color3.FromHexString("#FFAA53");
-  firelight.specular = BABYLON.Color3.FromHexString("#FFAA53");
+  firelight.diffuse = BABYLON.Color3.FromHexString(open.lightColor);
+  firelight.specular = firelight.diffuse.clone();
   firelight.range = 2.1;
-  firelight.intensity = 0.85;
+  firelight.intensity = open.intensity;
   glow.setEnabled(false);
   firelight.setEnabled(false);
 
@@ -83,6 +88,7 @@ export function createFire(scene, composition, { circle, fireParticles }) {
   };
   function configureCookingFire(enabled) {
     potOn = enabled;
+    profile = potOn ? covered : open;
     fireSystems.forEach((system, index) => {
       system.reset();
       system.startPositionFunction = potOn ? (world, result, particle, local) => {
@@ -102,13 +108,13 @@ export function createFire(scene, composition, { circle, fireParticles }) {
     composition.setCookingWood(potOn);
     flame.minLifeTime = potOn ? 0.85 : openFlameLifetime[0];
     flame.maxLifeTime = potOn ? 1.25 : openFlameLifetime[1];
-    smoke.emitRate = potOn ? 5 : 9;
-    sparks.emitRate = potOn ? 4 : 8;
-    firelight.diffuse = BABYLON.Color3.FromHexString(potOn ? "#FF862F" : "#FFAA53");
+    smoke.emitRate = profile.smokeRate;
+    sparks.emitRate = profile.sparkRate;
+    firelight.diffuse = BABYLON.Color3.FromHexString(profile.lightColor);
     firelight.specular = firelight.diffuse.clone();
-    firelight.position.y = campfire.position.y + (potOn ? 0.23 : 0.48);
-    glow.position.y = potOn ? 0.18 : 0.30;
-    glowMaterial.alpha = potOn ? 0.07 : 0.12;
+    firelight.position.y = campfire.position.y + profile.lightHeight;
+    glow.position.y = profile.glowHeight;
+    glowMaterial.alpha = profile.glowAlpha;
   }
   function setFireActive(active) {
     if (active === fireActive) return;
@@ -127,10 +133,10 @@ export function createFire(scene, composition, { circle, fireParticles }) {
     if (!fireActive) return;
     fireTime += dt;
     const pulse = 1 + 0.14 * Math.sin(fireTime * 9) + 0.08 * Math.sin(fireTime * 23);
-    firelight.intensity = (potOn ? 2.4 : 0.85) * pulse;
-    glowMaterial.alpha = (potOn ? 0.07 : 0.12) * pulse;
+    firelight.intensity = profile.intensity * pulse;
+    glowMaterial.alpha = profile.glowAlpha * pulse;
     glow.scaling.set(pulse, pulse, pulse);
-    flame.emitRate = (potOn ? 19 : 58) * pulse;
+    flame.emitRate = profile.flameRate * pulse;
   }
   return { configureCookingFire, setFireActive, update: updateFire };
 }

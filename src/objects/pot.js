@@ -1,11 +1,15 @@
-import { shadingVariants } from "../geometry.js";
+import { createShadedMesh } from "../geometry.js";
 
 // Authored iron pot: continuous profile from flat base through the thick rim to the inner floor.
-export const potProfile = [
+const outerProfile = [
   [-0.28, 0.35], [-0.22, 0.47], [-0.035, 0.56],
-  [0.15, 0.50], [0.17, 0.56], [0.27, 0.55],
+  [0.15, 0.50], [0.17, 0.56], [0.27, 0.55]
+];
+export const innerProfile = [
   [0.27, 0.43], [0.15, 0.43], [-0.06, 0.465], [-0.20, 0.38]
 ];
+const potProfile = [...outerProfile, ...innerProfile];
+export const potFloorY = innerProfile[innerProfile.length - 1][0];
 export const potSides = 12;
 
 export function createPot(scene) {
@@ -84,13 +88,9 @@ export function createPot(scene) {
     const e = count - 1;
     potIndices.push(a + e, c + e, b + e, a + e, d + e, c + e);
   }
-  const pot = new BABYLON.Mesh("cooking pot", scene);
-  const potData = new BABYLON.VertexData();
-  potData.positions = potPositions;
-  potData.indices = potIndices;
-  potData.normals = potNormals;
-  potData.applyToMesh(pot);
-  const shadePot = shadingVariants(pot, potIndices, potNormals, [potCapStart, potCapEnd]);
+  const { mesh: pot, shade: shadePot } = createShadedMesh(
+    scene, "cooking pot", potPositions, potIndices, potNormals, [potCapStart, potCapEnd]
+  );
 
   // Subtle scorching on the two flat bottom surfaces only.
   const potFaces = pot.getIndices();
@@ -113,7 +113,7 @@ export function createPot(scene) {
     cookingInterior.parent = cookingPot;
     const outsideFaces = [], insideFaces = [];
     for (let i = 0; i < potFaces.length; i += 3) {
-      const inside = (i >= 6 * potSides * 6 && i < potCapStart) ||
+      const inside = (i >= outerProfile.length * potSides * 6 && i < potCapStart) ||
         (i >= potCapStart && i < potCapEnd && (i - potCapStart) % 6 === 3);
       (inside ? insideFaces : outsideFaces).push(potFaces[i], potFaces[i + 1], potFaces[i + 2]);
     }

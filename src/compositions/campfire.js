@@ -1,3 +1,5 @@
+import { potFloorY } from "../objects/pot.js";
+
 export function createCampfire(scene, stick, stone, material, pot) {
   // First composition: shared meshes, individually authored placements.
   const campfire = new BABYLON.TransformNode("campfire", scene);
@@ -42,15 +44,16 @@ export function createCampfire(scene, stick, stone, material, pot) {
   ];
   const firewood = stack.map(([position, rotation, scale], i) =>
     placeCampfirePart(stick, "firewood " + i, position, rotation, scale));
-  // Cooking-only wood clipping plane, just below the interior floor.
-  const cookingWoodMaterial = material.clone("cooking wood");
-  cookingWoodMaterial.clipPlane = new BABYLON.Plane(0, 1, 0, -(campfire.position.y + 0.76 - 0.20 * 1.12 - 0.015));
-
   const cooking = pot.createCookingVariant();
   const cookingPot = cooking.mesh;
   cookingPot.parent = campfire;
   cookingPot.position.y = 0.76;
   cookingPot.scaling.setAll(1.12);
+
+  // Cooking-only wood clipping plane, just below the interior floor.
+  const cookingWoodMaterial = material.clone("cooking wood");
+  const floorY = campfire.position.y + cookingPot.position.y + potFloorY * cookingPot.scaling.y;
+  cookingWoodMaterial.clipPlane = new BABYLON.Plane(0, 1, 0, -(floorY - 0.015));
 
   function setCookingWood(potOn) {
     firewood.forEach(part => { part.material = potOn ? cookingWoodMaterial : material; });

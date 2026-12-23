@@ -1,4 +1,8 @@
-import { potProfile, potSides } from "../objects/pot.js";
+import { innerProfile, potFloorY, potSides } from "../objects/pot.js";
+
+const inner = innerProfile.slice().reverse();
+const emptyY = potFloorY + 0.002;
+const fullY = innerProfile[0][0] - 0.045;
 
 export function createWater(scene) {
   const water = new BABYLON.Mesh("water surface", scene);
@@ -13,6 +17,7 @@ export function createWater(scene) {
     waterData.indices.push(0, j + 1, (j + 1) % potSides + 1);
   }
   waterData.applyToMesh(water, true);
+  const normals = waterData.normals.slice();
   const waterMaterial = new BABYLON.StandardMaterial("water", scene);
   waterMaterial.diffuseColor = BABYLON.Color3.FromHexString("#75949F");
   waterMaterial.specularColor = new BABYLON.Color3(0.55, 0.55, 0.55);
@@ -28,8 +33,7 @@ export function createWater(scene) {
     water.setEnabled(visible && waterLevel > 0.001);
     if (!visible || waterLevel <= 0.001) return;
     if (water.parent !== parent) water.parent = parent;
-    const y = -0.198 + waterLevel * 0.423;
-    const inner = potProfile.slice(6).reverse();
+    const y = emptyY + waterLevel * (fullY - emptyY);
     let radius = inner[0][1];
     for (let j = 1; j < inner.length; j++) {
       const [lo, r0] = inner[j - 1], [hi, r1] = inner[j];
@@ -38,7 +42,6 @@ export function createWater(scene) {
     water.position.y = y;
     water.scaling.set(radius - 0.001, 1, radius - 0.001);
     // Subtle moving sheen, without moving the boundary or simulating fluid.
-    const normals = waterData.normals.slice();
     normals[0] = 0.035 * Math.sin(waterTime * 1.5);
     normals[2] = 0.035 * Math.cos(waterTime * 1.2);
     water.updateVerticesData(BABYLON.VertexBuffer.NormalKind, normals);

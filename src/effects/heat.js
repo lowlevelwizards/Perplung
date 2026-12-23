@@ -12,9 +12,12 @@ export function createHeat(scene, fireParticles, water) {
   steam.addColorGradient(1, fireColor("#DDE8EA", 0));
 
   // A small reusable pool: a rising bubble becomes a surface ripple.
+  const firstBubble = BABYLON.MeshBuilder.CreateSphere("water bubble 0", {diameter: 1, segments: 6}, scene);
+  const firstRipple = BABYLON.MeshBuilder.CreateTorus("water ripple 0", {diameter: 1, thickness: 0.045, tessellation: 16}, scene);
   const bubblePool = Array.from({length: 12}, (_, i) => {
-    const bubble = BABYLON.MeshBuilder.CreateSphere("water bubble " + i, {diameter: 1, segments: 6}, scene);
-    const ripple = BABYLON.MeshBuilder.CreateTorus("water ripple " + i, {diameter: 1, thickness: 0.045, tessellation: 16}, scene);
+    // Share geometry; each pair retains independent transforms and opacity.
+    const bubble = i === 0 ? firstBubble : firstBubble.clone("water bubble " + i, null, true);
+    const ripple = i === 0 ? firstRipple : firstRipple.clone("water ripple " + i, null, true);
     const mat = new BABYLON.StandardMaterial("bubble sheen " + i, scene);
     mat.disableLighting = true;
     mat.emissiveColor = BABYLON.Color3.FromHexString("#C7E0E4");
