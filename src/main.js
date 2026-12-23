@@ -1,0 +1,39 @@
+import { createViewport } from "./workbench/viewport.js";
+import { bindControls } from "./workbench/controls.js";
+import { createStick } from "./objects/stick.js";
+import { createStone } from "./objects/stone.js";
+import { createMushroom } from "./objects/mushroom.js";
+import { createPot } from "./objects/pot.js";
+import { createCampfire } from "./compositions/campfire.js";
+import { createWater } from "./effects/water.js";
+import { createParticleFactory } from "./effects/particles.js";
+import { createFire } from "./effects/fire.js";
+import { createHeat } from "./effects/heat.js";
+
+const canvas = document.getElementById("viewport");
+
+try {
+  const viewport = createViewport(canvas);
+  const { engine, scene } = viewport;
+  const stick = createStick(scene);
+  const stone = createStone(scene);
+  const mushroom = createMushroom(scene);
+  const pot = createPot(scene);
+  const campfire = createCampfire(scene, stick.mesh, stone.mesh, stick.material, pot);
+  const water = createWater(scene);
+  const particles = createParticleFactory(scene, campfire.root.position.y);
+  const fire = createFire(scene, campfire, particles);
+  const heat = createHeat(scene, particles.fireParticles, water.mesh);
+  const controls = bindControls(viewport, { stick, stone, mushroom, pot, campfire, fire, water, heat });
+
+  engine.runRenderLoop(() => {
+    fire.update(Math.min(engine.getDeltaTime() / 1000, 0.05));
+    controls.updateWater(Math.min(engine.getDeltaTime() / 1000, 0.05));
+    controls.updateHeat(Math.min(engine.getDeltaTime() / 1000, 0.05));
+    scene.render();
+  });
+  window.addEventListener("resize", () => engine.resize());
+} catch (error) {
+  console.error(error);
+  canvas.replaceWith("Unable to start the 3D viewport. Reload to try again.");
+}
