@@ -1,5 +1,7 @@
 import { characterHeight, headDepthScale, createCharacterRig, joints } from "./rig.js";
 
+import { createLimbProfiles } from "./limbs.js";
+
 const skin = "#F6C2A9";
 const tunic = "#719E97", belt = "#BD624A", trousers = "#BCCAC2", boot = "#BB604A";
 const one = name => [[name,1]];
@@ -113,34 +115,12 @@ export function createCharacter(scene) {
     ring(0,.919,0,.115,.095,mix("chest","neck")),
     ring(0,.99,0,.083,.074,one("neck"))
   ],12,.97);
-  for(const [side,sign] of [["L",1],["R",-1]]){
-    const shoulder="shoulder"+side,elbow="elbow"+side,wrist="wrist"+side,hand="hand"+side;
-    const hip="hip"+side,knee="knee"+side,ankle="ankle"+side,foot="foot"+side;
-    // The same landmarks define both bind-pose geometry and IK chain lengths.
-    const x=name=>joints[name][1][0], y=name=>joints[name][1][1];
-    body.arm([
-      ring(x(shoulder)-sign*.10,y(shoulder)-.02,0,.074,.074,mix("chest",shoulder,.15)),
-      ring(x(shoulder)-sign*.025,y(shoulder),0,.078,.077,mix("chest",shoulder,.65)),
-      ring(x(shoulder)+sign*.045,y(shoulder),0,.073,.070,one(shoulder)),
-      ring(x(elbow)-sign*.025,y(elbow),0,.053,.054,mix(shoulder,elbow,.2)),
-      ring(x(elbow),y(elbow),0,.052,.052,mix(shoulder,elbow)),
-      ring(x(elbow)+sign*.035,y(elbow),0,.049,.048,one(elbow)),
-      ring(x(wrist)-sign*.025,y(wrist),0,.043,.043,one(elbow)),
-      ring(x(wrist),y(wrist),0,.039,.040,mix(elbow,wrist)),
-      ring(x(hand),y(hand),-.005,.052,.047,one(hand)),
-      ring(x(hand)+sign*.033,y(hand),-.005,.043,.038,one(hand)),
-      ring(x(hand)+sign*.049,y(hand),-.005,.022,.025,one(hand))
-    ],sign);
-    body.vertical([
-      ring(x(foot),.018,-.045,.060,.107,one(foot)),
-      ring(x(ankle),.077,-.022,.076,.105,mix(foot,ankle)),
-      ring(x(ankle),y(ankle)+.033,0,.068,.068,one(ankle)),
-      ring(x(knee),y(knee)-.035,0,.074,.073,one(knee)),
-      ring(x(knee),y(knee),0,.081,.075,mix(hip,knee)),
-      ring(x(knee),y(knee)+.045,0,.092,.087,one(hip)),
-      ring(x(hip),y(hip)-.025,0,.103,.101,one(hip)),
-      ring(x(hip),y(hip)+.02,0,.088,.088,mix("pelvis",hip,.55))
-    ],10,.88);
+  // One skeleton-driven profile per side, reused for skin and clothing.
+  const limbs=["L","R"].map(side=>createLimbProfiles(joints,side));
+  const colored=(rings,color)=>rings.map(r=>[...r,color]);
+  for(const limb of limbs){
+    body.arm(colored(limb.arm,skin),limb.sign);
+    body.vertical(colored(limb.leg,skin),10,.88);
   }
   const skinMesh=body.mesh("character body",matte);
   // The head is a single low-resolution rounded-square surface (not a detailed face mesh).
@@ -183,31 +163,10 @@ export function createCharacter(scene) {
     ring(0,.592,0,.242,.170,one("spine"),belt),
     ring(0,.597,0,.235,.163,one("spine"),belt)
   ],12,.86);
-  for(const [side,sign] of [["L",1],["R",-1]]){
-    const shoulder="shoulder"+side,hip="hip"+side,knee="knee"+side,ankle="ankle"+side,foot="foot"+side;
-    top.arm([
-      ring(sign*.13,.821,0,.076,.085,one("chest"),tunic),
-      ring(sign*.165,.82,0,.087,.088,mix("chest",shoulder,.15),tunic),
-      ring(sign*.240,.84,0,.091,.092,mix("chest",shoulder,.65),tunic),
-      ring(sign*.310,.84,0,.085,.085,one(shoulder),tunic),
-      ring(sign*.35,.84,0,.081,.082,one(shoulder),tunic),
-      ring(sign*.365,.84,0,.079,.081,one(shoulder),tunic)
-    ],sign);
-    bottom.vertical([
-      ring(sign*.113,.11,0,.076,.08,one(ankle),trousers),
-      ring(sign*.113,.2,0,.088,.087,one(knee),trousers),
-      ring(sign*.113,.245,0,.095,.09,mix(hip,knee),trousers),
-      ring(sign*.113,.34,0,.112,.108,one(hip),trousers),
-      ring(sign*.113,.48,0,.113,.127,one(hip),trousers)
-    ],10,.84);
-    shoes.vertical([
-      ring(sign*.113,0,-.056,.086,.137,one(foot),"#975142"),
-      ring(sign*.113,.027,-.058,.096,.148,one(foot),boot),
-      ring(sign*.113,.08,-.041,.094,.132,mix(foot,ankle),boot),
-      ring(sign*.113,.125,0,.081,.088,one(ankle),boot),
-      ring(sign*.113,.16,0,.091,.092,one(ankle),boot),
-      ring(sign*.113,.18,0,.091,.092,one(ankle),boot)
-    ],10,.82);
+  for(const limb of limbs){
+    top.arm(colored(limb.sleeve,tunic),limb.sign);
+    bottom.vertical(colored(limb.trouser,trousers),10,.84);
+    shoes.vertical(limb.shoe.map((r,i)=>[...r,i===0?"#975142":boot]),10,.82);
   }
   const garments={
     torso: top.mesh("character tunic",matte),
