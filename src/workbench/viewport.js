@@ -1,3 +1,5 @@
+import { createGrassPatches } from "../environment/grass.js";
+
 export function createViewport(canvas) {
   const engine = new BABYLON.Engine(canvas, true);
   const scene = new BABYLON.Scene(engine);
@@ -45,6 +47,8 @@ export function createViewport(canvas) {
   const tile = terrainTexture("grass", 12.5);
   grass.diffuseTexture = tile;
   ground.material = grass;
+  const grassPatches = createGrassPatches(scene, ground.position.y);
+  const tuftColor = grassPatches.material.diffuseColor.clone();
   // One painted clearing overlay, with a soft irregular alpha boundary.
   const clearing = BABYLON.MeshBuilder.CreateGround("bare earth clearing", {width: 4.4, height: 4.4}, scene);
   clearing.position.y = ground.position.y + 0.001;
@@ -93,8 +97,10 @@ export function createViewport(canvas) {
     clearing.setEnabled(active);
     dirt.diffuseColor = terrainTint(dirtColor, "#D4BA8E");
     ground.setEnabled(active);
+    grassPatches.setEnabled(active);
     shadow.setEnabled(active);
     grass.diffuseColor = terrainTint(groundColor, "#AAED71");
+    grassPatches.material.diffuseColor = tuftColor.multiply(grass.diffuseColor);
     const sky = BABYLON.Color3.FromHexString(skyColor);
     scene.clearColor = active ? new BABYLON.Color4(sky.r, sky.g, sky.b, 1) : studioColor.clone();
     camera.upperBetaLimit = active ? Math.PI / 2 - 0.025 : null;
