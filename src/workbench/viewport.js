@@ -1,4 +1,4 @@
-import { createGrassPatches } from "../environment/grass.js";
+import { createGrassPatches, createGrassGroundTexture } from "../environment/grass.js";
 
 export function createViewport(canvas) {
   const engine = new BABYLON.Engine(canvas, true);
@@ -27,7 +27,9 @@ export function createViewport(canvas) {
     const url = new URL("../../assets/textures/" + name + ".webp", import.meta.url);
     const fresh = new URL(import.meta.url).searchParams.get("_fresh");
     if (fresh) url.searchParams.set("_fresh", fresh);
-    const texture = new BABYLON.Texture(url.href, scene, false, true, BABYLON.Texture.TRILINEAR_SAMPLINGMODE);
+    const texture = name === "grass"
+      ? createGrassGroundTexture(scene, url.href)
+      : new BABYLON.Texture(url.href, scene, false, true, BABYLON.Texture.TRILINEAR_SAMPLINGMODE);
     texture.wrapU = texture.wrapV = BABYLON.Texture.WRAP_ADDRESSMODE;
     texture.uScale = texture.vScale = repeat;
     texture.anisotropicFilteringLevel = 4;
