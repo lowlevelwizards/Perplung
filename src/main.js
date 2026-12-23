@@ -20,7 +20,7 @@ try {
   const mushroom = createMushroom(scene);
   const pot = createPot(scene);
   const campfire = createCampfire(scene, stick.mesh, stone, stick.material, pot);
-  viewport.buildGroundContacts(campfire.groundContacts);
+  viewport.buildOutdoorDetails({stick, stone, mushroom}, campfire.groundContacts);
   const water = createWater(scene);
   const particles = createParticleFactory(scene, campfire.root.position.y);
   const fire = createFire(scene, campfire, particles);

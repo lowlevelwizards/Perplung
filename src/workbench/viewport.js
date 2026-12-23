@@ -1,5 +1,6 @@
 import { createGrassPatches, createGrassGroundTexture } from "../environment/grass.js";
 import { createContactShadows } from "../environment/contact-shadows.js";
+import { createOutdoorScatter } from "../environment/scatter.js";
 
 export function createViewport(canvas) {
   const engine = new BABYLON.Engine(canvas, true);
@@ -69,7 +70,8 @@ export function createViewport(canvas) {
   const tuftColor = grassPatches.material.diffuseColor.clone();
   // One painted clearing overlay, with a soft irregular alpha boundary.
   const clearing = BABYLON.MeshBuilder.CreateGround("bare earth clearing", {width: clearingSize, height: clearingSize}, scene);
-  clearing.position.y = ground.position.y + 0.001;
+  const clearingLift = 0.007; // Slight physical separation avoids depth fighting at shallow camera angles.
+  clearing.position.y = ground.position.y + clearingLift;
   clearing.isPickable = false;
   const dirt = new BABYLON.StandardMaterial("study dirt", scene);
   dirt.specularColor = BABYLON.Color3.Black();
@@ -92,11 +94,12 @@ export function createViewport(canvas) {
   dirt.transparencyMode=BABYLON.Material.MATERIAL_ALPHABLEND;
   clearing.material=dirt;
   clearing.alphaIndex=0;
-  let shadow;
-  function buildGroundContacts(propContacts) {
-    shadow?.dispose(false, true);
-    shadow = createContactShadows(scene, ground.position.y, [...contacts, ...propContacts]);
-    shadow.setEnabled(ground.isEnabled());
+  let shadow, scatter = [];
+  function buildOutdoorDetails(assets, propContacts) {
+    const outdoor = createOutdoorScatter(scene, assets, ground.position.y, clearingSize / 2, contacts, clearingLift);
+    scatter = outdoor.meshes;
+    shadow = createContactShadows(scene, ground.position.y, [...contacts, ...propContacts, ...outdoor.contacts]);
+    for (const mesh of [shadow, ...scatter]) mesh.setEnabled(ground.isEnabled());
   }
   function setEnvironment(active, groundColor, skyColor, dirtColor = "#D4BA8E") {
     clearing.setEnabled(active);
@@ -104,6 +107,7 @@ export function createViewport(canvas) {
     ground.setEnabled(active);
     grassPatches.setEnabled(active);
     shadow?.setEnabled(active);
+    for (const mesh of scatter) mesh.setEnabled(active);
     setLighting(active);
     grass.diffuseColor = terrainTint(groundColor, "#AAED71");
     grassPatches.material.diffuseColor = tuftColor.multiply(grass.diffuseColor);
@@ -113,5 +117,5 @@ export function createViewport(canvas) {
     if (active) camera.beta = Math.min(camera.beta, camera.upperBetaLimit);
   }
   setEnvironment(false, "#AAED71", "#7FD4E9");
-  return { engine, scene, camera, setEnvironment, buildGroundContacts };
+  return { engine, scene, camera, setEnvironment, buildOutdoorDetails };
 }
