@@ -1,6 +1,6 @@
 // A static batch of soft ground contacts, shared by vegetation and placed props.
 // Each footprint is [x, z, halfWidth, halfDepth, strength, optional yaw].
-export function createContactShadows(scene, surfaceY, contacts) {
+export function createContactShadows(scene, surfaceY, contacts, sharedMaterial = null) {
   const positions = [], normals = [], uvs = [], indices = [], colors = [];
   for (const [x, z, rx, rz, strength, yaw = 0] of contacts) {
     const start = positions.length / 3;
@@ -24,6 +24,10 @@ export function createContactShadows(scene, surfaceY, contacts) {
   mesh.alphaIndex = 1;
   mesh.freezeWorldMatrix();
 
+  if (sharedMaterial) {
+    mesh.material = sharedMaterial;
+    return mesh;
+  }
   // One tiny, reusable radial alpha mask. Vertex alpha supplies each object's strength.
   const size = 32, pixels = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {

@@ -1,5 +1,6 @@
 import { createViewport } from "./workbench/viewport.js";
 import { bindControls } from "./workbench/controls.js";
+import { createCharacter } from "./character/model.js";
 import { createStick } from "./objects/stick.js";
 import { createStone } from "./objects/stone.js";
 import { createMushroom } from "./objects/mushroom.js";
@@ -19,13 +20,14 @@ try {
   const stone = createStone(scene);
   const mushroom = createMushroom(scene);
   const pot = createPot(scene);
+  const character = createCharacter(scene);
   const campfire = createCampfire(scene, stick.mesh, stone, stick.material, pot);
-  viewport.buildOutdoorDetails({stick, stone, mushroom}, campfire.groundContacts);
+  viewport.buildOutdoorDetails({stick, stone, mushroom}, campfire.groundContacts, [.44,.32,.34]);
   const water = createWater(scene);
   const particles = createParticleFactory(scene, campfire.root.position.y);
   const fire = createFire(scene, campfire, particles);
   const heat = createHeat(scene, particles.fireParticles, water.mesh);
-  const controls = bindControls(viewport, { stick, stone, mushroom, pot, campfire, fire, water, heat });
+  const controls = bindControls(viewport, { stick, stone, mushroom, pot, campfire, fire, water, heat, character });
 
   engine.runRenderLoop(() => {
     const dt = Math.min(engine.getDeltaTime() / 1000, 0.05);

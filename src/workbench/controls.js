@@ -1,6 +1,8 @@
+import { characterHeight } from "../character/rig.js";
+
 export function bindControls(viewport, models) {
   const { engine, camera } = viewport;
-  const { stick, stone, mushroom, pot, campfire, fire, water, heat } = models;
+  const { stick, stone, mushroom, pot, campfire, fire, water, heat, character } = models;
   const cooking = campfire.cooking;
   const tray = document.getElementById("model-controls");
   const trayToggle = document.getElementById("controls-toggle");
@@ -9,6 +11,16 @@ export function bindControls(viewport, models) {
     trayToggle.setAttribute("aria-expanded", String(!tray.hidden));
     trayToggle.setAttribute("aria-label", tray.hidden ? "Show controls" : "Hide controls");
     engine.resize();
+  });
+  const characterPose = document.getElementById("character-pose");
+  const outfitToggle = document.getElementById("character-outfit");
+  let outfitOn = true;
+  characterPose.addEventListener("change",()=>character.setPose(characterPose.value));
+  outfitToggle.addEventListener("click",()=>{
+    outfitOn = !outfitOn;
+    character.setOutfit(outfitOn);
+    outfitToggle.textContent = outfitOn ? "Outfit: On" : "Outfit: Off";
+    outfitToggle.setAttribute("aria-pressed",String(outfitOn));
   });
   const palette = document.getElementById("palette");
   const finish = document.getElementById("finish");
@@ -69,20 +81,34 @@ export function bindControls(viewport, models) {
   const groundColor = document.getElementById("ground-color");
   const skyColor = document.getElementById("sky-color");
   const dirtColor = document.getElementById("dirt-color");
-  function updateEnvironment() {
-    const camp = model.value === "campfire";
-    const active = camp && environment.value === "outdoors";
-    document.getElementById("environment-control").hidden = !camp;
+  function updateEnvironment(resetCamera=false) {
+    const camp = model.value === "campfire", person = model.value === "character";
+    const active = (camp || person) && environment.value === "outdoors";
+    const reference = person && active;
+    document.getElementById("environment-control").hidden = !(camp || person);
     document.getElementById("ground-control").hidden = !active;
     document.getElementById("sky-control").hidden = !active;
     document.getElementById("dirt-control").hidden = !active;
-    viewport.setEnvironment(active, groundColor.value, skyColor.value, dirtColor.value);
+    viewport.setEnvironment(active, groundColor.value, skyColor.value, dirtColor.value, person);
+    if(reference) character.root.position.copyFrom(viewport.referenceSpot);
+    else character.root.position.set(0,-characterHeight/2,0);
+    campfire.root.setEnabled(camp || reference);
+    fire.setFireActive((camp || reference) && fireOn);
+    fireControl.hidden = !(camp || reference);
+    potControl.hidden = !(camp || reference);
+    updateCookingControls();
+    viewport.setReferenceVisible(reference);
+    camera.fovMode=reference ? BABYLON.Camera.FOVMODE_HORIZONTAL_FIXED : BABYLON.Camera.FOVMODE_VERTICAL_FIXED;
+    if(person && resetCamera) {
+      camera.radius=reference ? 6.5 : 3.2;
+      camera.target.set(reference ? -.5 : 0,reference ? .25 : 0,0);
+    } else if(!person && resetCamera) camera.target.setAll(0);
     engine.resize();
   }
-  environment.addEventListener("change", updateEnvironment);
-  groundColor.addEventListener("input", updateEnvironment);
-  skyColor.addEventListener("input", updateEnvironment);
-  dirtColor.addEventListener("input", updateEnvironment);
+  environment.addEventListener("change", () => updateEnvironment(true));
+  groundColor.addEventListener("input", () => updateEnvironment());
+  skyColor.addEventListener("input", () => updateEnvironment());
+  dirtColor.addEventListener("input", () => updateEnvironment());
   const woodPalette = document.getElementById("wood-palette");
   const finishControl = document.getElementById("material-finish");
   const finishValues = { stick: "0", mushroom: "0", pot: "0" };
@@ -96,7 +122,7 @@ export function bindControls(viewport, models) {
     if (finishKey === "pot") applyFinish(cooking.cavityMaterial, finish.value);
   }
   function updateCookingControls() {
-    waterVisible = model.value === "pot" || (model.value === "campfire" && potOn);
+    waterVisible = model.value === "pot" || ((model.value === "campfire" || (model.value === "character" && environment.value === "outdoors")) && potOn);
     waterParent = model.value === "pot" ? pot.mesh : cooking.mesh;
     waterControl.hidden = !waterVisible;
   }
@@ -105,30 +131,29 @@ export function bindControls(viewport, models) {
     const showMushroom = model.value === "mushroom";
     const showCampfire = model.value === "campfire";
     const showPot = model.value === "pot";
+    const showCharacter = model.value === "character";
+    character.root.setEnabled(showCharacter);
+    document.getElementById("character-pose-control").hidden = !showCharacter;
+    document.getElementById("shading-control").hidden = showCharacter;
+    document.getElementById("character-outfit-control").hidden = !showCharacter;
     stick.mesh.setEnabled(showStick);
     stone.mesh.setEnabled(model.value === "stone");
     mushroom.mesh.setEnabled(showMushroom);
-    campfire.root.setEnabled(showCampfire);
     pot.mesh.setEnabled(showPot);
-    fireControl.hidden = !showCampfire;
-    potControl.hidden = !showCampfire;
-    fire.setFireActive(showCampfire && fireOn);
     woodPalette.hidden = !showStick && !showCampfire;
     finishControl.hidden = !showStick && !showMushroom && !showCampfire && !showPot;
     if (!finishControl.hidden) {
       finish.value = finishValues[showCampfire ? "stick" : model.value];
       applySelectedFinish();
     }
-    updateCookingControls();
     camera.radius = showCampfire ? 5.4 : showStick ? 5 : showPot ? 4.1 : 3.2;
-    updateEnvironment();
-    engine.resize();
+    updateEnvironment(true);
   }
   fireToggle.addEventListener("click", () => {
     fireOn = !fireOn;
     fireToggle.textContent = fireOn ? "Fire: On" : "Fire: Off";
     fireToggle.setAttribute("aria-pressed", String(fireOn));
-    fire.setFireActive(model.value === "campfire" && fireOn);
+    fire.setFireActive((model.value === "campfire" || (model.value === "character" && environment.value === "outdoors")) && fireOn);
   });
   finish.addEventListener("input", applySelectedFinish);
   model.addEventListener("change", selectModel);

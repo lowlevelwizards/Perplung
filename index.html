@@ -16,6 +16,8 @@
     const imports = {};
     for (const path of [
       "./src/compositions/campfire.js",
+      "./src/character/rig.js",
+      "./src/character/model.js",
       "./src/effects/fire.js",
       "./src/effects/heat.js",
       "./src/effects/particles.js",
@@ -65,14 +67,23 @@
         <option value="mushroom">Mushroom</option>
         <option value="campfire">Campfire</option>
         <option value="pot">Cooking pot</option>
+        <option value="character">Character</option>
       </select>
     </div>
-    <div class="control">
+    <div class="control" id="shading-control">
       <label for="shading">Shading</label>
       <select id="shading">
         <option value="flat">Flat</option>
         <option value="smooth" selected>Smooth</option>
       </select>
+    </div>
+    <div class="control" id="character-pose-control" hidden>
+      <label for="character-pose">Pose</label>
+      <select id="character-pose"><option value="relaxed">Relaxed</option><option value="bind">T-pose</option></select>
+    </div>
+    <div class="control" id="character-outfit-control" hidden>
+      <label for="character-outfit">Clothing</label>
+      <button type="button" id="character-outfit" aria-pressed="true">Outfit: On</button>
     </div>
     <div class="control" id="wood-palette">
       <label for="palette">Palette</label>

@@ -1,0 +1,66 @@
+// One bind pose for body, garments and equipment. Y up, front -Z;
+// X is lateral, origin at the soles. Distances are in scene world units.
+export const characterHeight = 1.65;
+export const joints = {
+  pelvis: [null, [0,.45,0]],
+  spine: ["pelvis", [0,.60,0]],
+  chest: ["spine", [0,.79,0]],
+  neck: ["chest", [0,.94,0]],
+  head: ["neck", [0,1.00,0]],
+  shoulderL: ["chest", [.265,.84,0]],
+  elbowL: ["shoulderL", [.46,.84,0]],
+  wristL: ["elbowL", [.64,.84,0]],
+  handL: ["wristL", [.705,.84,0]],
+  shoulderR: ["chest", [-.265,.84,0]],
+  elbowR: ["shoulderR", [-.46,.84,0]],
+  wristR: ["elbowR", [-.64,.84,0]],
+  handR: ["wristR", [-.705,.84,0]],
+  hipL: ["pelvis", [.113,.45,0]],
+  kneeL: ["hipL", [.113,.245,0]],
+  ankleL: ["kneeL", [.113,.095,0]],
+  footL: ["ankleL", [.113,.045,-.05]],
+  hipR: ["pelvis", [-.113,.45,0]],
+  kneeR: ["hipR", [-.113,.245,0]],
+  ankleR: ["kneeR", [-.113,.095,0]],
+  footR: ["ankleR", [-.113,.045,-.05]]
+};
+
+export function createCharacterRig(scene) {
+  const B = BABYLON, skeleton = new B.Skeleton("character rig", "character-rig", scene);
+  const bones = {};
+  for (const [name, [parent, point]] of Object.entries(joints)) {
+    const origin = parent ? joints[parent][1] : [0,0,0];
+    bones[name] = new B.Bone(name, skeleton, parent ? bones[parent] : null,
+      B.Matrix.Translation(...point.map((n,i)=>n-origin[i])));
+  }
+  // Equipment attaches to the same bones that move the skin and garments.
+  function createSockets(mesh) {
+    const definitions = {
+      headwear: ["head", [0,.65,0]],
+      facewear: ["head", [0,.27,-.26]],
+      neckwear: ["neck", [0,.025,0]],
+      chest: ["chest", [0,0,-.155]],
+      back: ["chest", [0,0,.165]],
+      waist: ["spine", [0,-.04,0]],
+      handL: ["handL", [.012,-.024,0]],
+      handR: ["handR", [-.012,-.024,0]],
+      footL: ["footL", [0,-.045,0]],
+      footR: ["footR", [0,-.045,0]]
+    };
+    return Object.fromEntries(Object.entries(definitions).map(([name,[bone,offset]])=>{
+      const socket = new B.TransformNode("socket "+name,scene);
+      socket.attachToBone(bones[bone],mesh);
+      socket.position.set(...offset);
+      return [name,socket];
+    }));
+  }
+  function setPose(pose) {
+    skeleton.returnToRest();
+    const relaxed = pose !== "bind";
+    for (const [side,sign] of [["L",1],["R",-1]]) {
+      bones["shoulder"+side].setRotation(new B.Vector3(0,0,relaxed ? -sign*.98 : 0),B.Space.LOCAL);
+      bones["elbow"+side].setRotation(new B.Vector3(0,relaxed ? sign*.12 : 0,0),B.Space.LOCAL);
+    }
+  }
+  return { skeleton, bones, createSockets, setPose };
+}

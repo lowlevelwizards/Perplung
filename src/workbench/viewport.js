@@ -27,11 +27,13 @@ export function createViewport(canvas) {
   const skyFill = BABYLON.Color3.FromHexString("#E4F0FF");
   const groundBounce = BABYLON.Color3.FromHexString("#B2C3A4");
   const sunlight = BABYLON.Color3.FromHexString("#FFF0D0");
-  function setLighting(outdoors) {
+  const characterStudioBounce = BABYLON.Color3.FromHexString("#A8A8A8");
+  function setLighting(outdoors, characterStudy) {
     fill.intensity = outdoors ? 0.76 : 0.65;
     fill.diffuse.copyFrom(outdoors ? skyFill : neutral);
     fill.specular.copyFrom(outdoors ? skyFill : neutral);
-    fill.groundColor.copyFrom(outdoors ? groundBounce : studioGround);
+    fill.groundColor.copyFrom(outdoors ? groundBounce : characterStudy ? characterStudioBounce : studioGround);
+    key.direction.set(-1,-2,!outdoors && characterStudy ? 1 : -1);
     key.intensity = outdoors ? 0.60 : 0.7;
     key.diffuse.copyFrom(outdoors ? sunlight : neutral);
     key.specular.copyFrom(outdoors ? sunlight : neutral);
@@ -72,6 +74,7 @@ export function createViewport(canvas) {
   const clearing = BABYLON.MeshBuilder.CreateGround("bare earth clearing", {width: clearingSize, height: clearingSize}, scene);
   const clearingLift = 0.007; // Slight physical separation avoids depth fighting at shallow camera angles.
   clearing.position.y = ground.position.y + clearingLift;
+  const referenceSpot = new BABYLON.Vector3(-1.55, clearing.position.y, -.2);
   clearing.isPickable = false;
   const dirt = new BABYLON.StandardMaterial("study dirt", scene);
   dirt.specularColor = BABYLON.Color3.Black();
@@ -94,22 +97,28 @@ export function createViewport(canvas) {
   dirt.transparencyMode=BABYLON.Material.MATERIAL_ALPHABLEND;
   clearing.material=dirt;
   clearing.alphaIndex=0;
-  let shadow, scatter = [];
-  function buildOutdoorDetails(assets, propContacts) {
+  let shadow, referenceShadow, scatter = [];
+  function buildOutdoorDetails(assets, propContacts, referenceFootprint) {
     const outdoor = createOutdoorScatter(scene, assets, ground.position.y, clearingSize / 2, contacts, clearingLift);
     scatter = outdoor.meshes;
     // One shadow receiver above both ground layers; no dirt overlay can cover the shadows.
     shadow = createContactShadows(scene, ground.position.y + clearingLift, [...contacts, ...propContacts, ...outdoor.contacts]);
+    if (referenceFootprint) {
+      referenceShadow = createContactShadows(scene, ground.position.y + clearingLift, [[referenceSpot.x,referenceSpot.z,...referenceFootprint]], shadow.material);
+      referenceShadow.name = "character contact shadow";
+      referenceShadow.setEnabled(false);
+    }
     for (const mesh of [shadow, ...scatter]) mesh.setEnabled(ground.isEnabled());
   }
-  function setEnvironment(active, groundColor, skyColor, dirtColor = "#D4BA8E") {
+  function setEnvironment(active, groundColor, skyColor, dirtColor = "#D4BA8E", characterStudy = false) {
     clearing.setEnabled(active);
     dirt.diffuseColor = terrainTint(dirtColor, "#D4BA8E");
     ground.setEnabled(active);
     grassPatches.setEnabled(active);
     shadow?.setEnabled(active);
+    if (!active) referenceShadow?.setEnabled(false);
     for (const mesh of scatter) mesh.setEnabled(active);
-    setLighting(active);
+    setLighting(active, characterStudy);
     grass.diffuseColor = terrainTint(groundColor, "#AAED71");
     grassPatches.material.diffuseColor = tuftColor.multiply(grass.diffuseColor);
     const sky = BABYLON.Color3.FromHexString(skyColor);
@@ -118,5 +127,6 @@ export function createViewport(canvas) {
     if (active) camera.beta = Math.min(camera.beta, camera.upperBetaLimit);
   }
   setEnvironment(false, "#AAED71", "#7FD4E9");
-  return { engine, scene, camera, setEnvironment, buildOutdoorDetails };
+  return { engine, scene, camera, setEnvironment, buildOutdoorDetails, referenceSpot,
+    setReferenceVisible: visible => referenceShadow?.setEnabled(visible) };
 }
