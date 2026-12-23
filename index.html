@@ -27,6 +27,13 @@
         <option value="stone">Stone</option>
       </select>
     </div>
+    <div class="control">
+      <label for="shading">Shading</label>
+      <select id="shading">
+        <option value="flat">Flat</option>
+        <option value="smooth">Smooth</option>
+      </select>
+    </div>
     <div class="control" id="wood-palette">
       <label for="palette">Palette</label>
       <select id="palette">
@@ -67,6 +74,24 @@
         "key", new BABYLON.Vector3(-1, -2, -1), scene
       );
       key.intensity = 0.7;
+
+      // Preserve shared-vertex normals before splitting faces for UVs and flat shading.
+      function shadingVariants(mesh, sourceIndices, sourceNormals) {
+        const originalIndices = sourceIndices.slice();
+        const originalNormals = sourceNormals.slice();
+        mesh.convertToFlatShadedMesh();
+        const kind = BABYLON.VertexBuffer.NormalKind;
+        const flat = Float32Array.from(mesh.getVerticesData(kind));
+        const smooth = new Float32Array(flat.length);
+        const faceIndices = mesh.getIndices();
+        for (let i = 0; i < faceIndices.length; i++) {
+          const from = originalIndices[i] * 3, to = faceIndices[i] * 3;
+          smooth[to] = originalNormals[from];
+          smooth[to + 1] = originalNormals[from + 1];
+          smooth[to + 2] = originalNormals[from + 2];
+        }
+        return mode => mesh.setVerticesData(kind, mode === "smooth" ? smooth : flat);
+      }
 
       // Authored stick: seven irregular trunk sections and a single fork.
       const sections = [
@@ -139,7 +164,7 @@
       data.normals = [];
       BABYLON.VertexData.ComputeNormals(positions, indices, data.normals);
       data.applyToMesh(stick);
-      stick.convertToFlatShadedMesh();
+      const shadeStick = shadingVariants(stick, indices, data.normals);
 
       const faceIndices = stick.getIndices();
       const uvs = new Float32Array(stick.getTotalVertices() * 2);
@@ -234,12 +259,19 @@
       stoneData.normals = [];
       BABYLON.VertexData.ComputeNormals(stonePositions, stoneIndices, stoneData.normals);
       stoneData.applyToMesh(stone);
-      stone.convertToFlatShadedMesh();
+      const shadeStone = shadingVariants(stone, stoneIndices, stoneData.normals);
 
       const stoneMaterial = new BABYLON.StandardMaterial("stone", scene);
       stoneMaterial.diffuseColor = BABYLON.Color3.FromHexString("#999999");
       stoneMaterial.specularColor = BABYLON.Color3.Black();
       stone.material = stoneMaterial;
+
+      const shading = document.getElementById("shading");
+      function applyShading() {
+        shadeStick(shading.value);
+        shadeStone(shading.value);
+      }
+      shading.addEventListener("change", applyShading);
 
       const model = document.getElementById("model");
       const woodControls = [document.getElementById("wood-palette"), document.getElementById("wood-finish")];
@@ -253,6 +285,7 @@
       }
       model.addEventListener("change", selectModel);
       selectModel();
+      applyShading();
 
       engine.runRenderLoop(() => scene.render());
       window.addEventListener("resize", () => engine.resize());
