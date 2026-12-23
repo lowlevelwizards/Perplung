@@ -29,6 +29,7 @@
         <option value="stone">Stone</option>
         <option value="mushroom">Mushroom</option>
         <option value="campfire">Campfire</option>
+        <option value="pot">Cooking pot</option>
       </select>
     </div>
     <div class="control">
@@ -339,6 +340,72 @@
       mushroomMaterial.specularColor = BABYLON.Color3.Black();
       mushroom.material = mushroomMaterial;
 
+      // Authored iron pot: continuous profile from flat base through the thick rim to the inner floor.
+      const potProfile = [
+        [-0.28, 0.35], [-0.22, 0.47], [-0.035, 0.56],
+        [0.15, 0.50], [0.17, 0.56], [0.27, 0.55],
+        [0.27, 0.43], [0.15, 0.43], [-0.06, 0.465], [-0.20, 0.33]
+      ];
+      const potSides = 12;
+      const potPositions = [], potIndices = [];
+      for (const [y, radius] of potProfile) {
+        for (let j = 0; j < potSides; j++) {
+          const angle = j * Math.PI * 2 / potSides;
+          potPositions.push(radius * Math.cos(angle), y, radius * Math.sin(angle));
+        }
+      }
+      function connectPotRings(first, second, count) {
+        for (let j = 0; j < count; j++) {
+          const next = (j + 1) % count;
+          potIndices.push(first + j, first + next, second + next,
+            first + j, second + next, second + j);
+        }
+      }
+      for (let ring = 0; ring < potProfile.length - 1; ring++) {
+        connectPotRings(ring * potSides, (ring + 1) * potSides, potSides);
+      }
+      const potBase = potPositions.length / 3;
+      potPositions.push(0, potProfile[0][0], 0, 0, potProfile[potProfile.length - 1][0], 0);
+      const innerFloor = (potProfile.length - 1) * potSides;
+      for (let j = 0; j < potSides; j++) {
+        const next = (j + 1) % potSides;
+        potIndices.push(potBase, next, j, potBase + 1, innerFloor + j, innerFloor + next);
+      }
+
+      // Two oversized, low-profile loop handles with real openings.
+      const handleOutside = [
+        [0.40, -0.20], [0.65, -0.28], [0.81, -0.23], [0.88, -0.12],
+        [0.88, 0.12], [0.81, 0.23], [0.65, 0.28], [0.40, 0.20]
+      ];
+      const handleInside = [
+        [0.55, -0.095], [0.64, -0.14], [0.73, -0.115], [0.76, -0.055],
+        [0.76, 0.055], [0.73, 0.115], [0.64, 0.14], [0.55, 0.095]
+      ];
+      for (const side of [1, -1]) {
+        const first = potPositions.length / 3;
+        const count = handleOutside.length;
+        for (const [outline, y] of [[handleOutside, 0.09], [handleOutside, 0.22],
+          [handleInside, 0.22], [handleInside, 0.09]]) {
+          for (const [x, z] of outline) potPositions.push(x * side, y, z * side);
+        }
+        for (let ring = 0; ring < 4; ring++) {
+          connectPotRings(first + ring * count, first + (ring + 1) % 4 * count, count);
+        }
+      }
+      const pot = new BABYLON.Mesh("cooking pot", scene);
+      const potData = new BABYLON.VertexData();
+      potData.positions = potPositions;
+      potData.indices = potIndices;
+      potData.normals = [];
+      BABYLON.VertexData.ComputeNormals(potPositions, potIndices, potData.normals);
+      potData.applyToMesh(pot);
+      const shadePot = shadingVariants(pot, potIndices, potData.normals);
+
+      const potMaterial = new BABYLON.StandardMaterial("iron", scene);
+      potMaterial.diffuseColor = BABYLON.Color3.FromHexString("#64676B");
+      potMaterial.specularColor = BABYLON.Color3.Black();
+      pot.material = potMaterial;
+
       // First composition: shared meshes, individually authored placements.
       const campfire = new BABYLON.TransformNode("campfire", scene);
       campfire.position.y = -0.22;
@@ -508,17 +575,18 @@
         shadeStick(shading.value);
         shadeStone(shading.value);
         shadeMushroom(shading.value);
+        shadePot(shading.value);
       }
       shading.addEventListener("change", applyShading);
 
       const model = document.getElementById("model");
       const woodPalette = document.getElementById("wood-palette");
       const finishControl = document.getElementById("material-finish");
-      const finishValues = { stick: "0", mushroom: "0" };
+      const finishValues = { stick: "0", mushroom: "0", pot: "0" };
       function applySelectedFinish() {
         const finishKey = model.value === "campfire" ? "stick" : model.value;
         const selectedMaterial = finishKey === "stick" ? material :
-          finishKey === "mushroom" ? mushroomMaterial : null;
+          finishKey === "mushroom" ? mushroomMaterial : finishKey === "pot" ? potMaterial : null;
         if (!selectedMaterial) return;
         finishValues[finishKey] = finish.value;
         applyFinish(selectedMaterial, finish.value);
@@ -527,19 +595,21 @@
         const showStick = model.value === "stick";
         const showMushroom = model.value === "mushroom";
         const showCampfire = model.value === "campfire";
+        const showPot = model.value === "pot";
         stick.setEnabled(showStick);
         stone.setEnabled(model.value === "stone");
         mushroom.setEnabled(showMushroom);
         campfire.setEnabled(showCampfire);
+        pot.setEnabled(showPot);
         fireControl.hidden = !showCampfire;
         setFireActive(showCampfire && fireOn);
         woodPalette.hidden = !showStick && !showCampfire;
-        finishControl.hidden = !showStick && !showMushroom && !showCampfire;
+        finishControl.hidden = !showStick && !showMushroom && !showCampfire && !showPot;
         if (!finishControl.hidden) {
           finish.value = finishValues[showCampfire ? "stick" : model.value];
           applySelectedFinish();
         }
-        camera.radius = showCampfire ? 5.4 : showStick ? 5 : 3.2;
+        camera.radius = showCampfire ? 5.4 : showStick ? 5 : showPot ? 4.1 : 3.2;
         engine.resize();
       }
       fireToggle.addEventListener("click", () => {
