@@ -42,7 +42,7 @@ export function createViewport(canvas) {
   ground.isPickable = false;
   const grass = new BABYLON.StandardMaterial("study grass", scene);
   grass.specularColor = BABYLON.Color3.Black();
-  const tile = terrainTexture("grass", 50);
+  const tile = terrainTexture("grass", 12.5);
   grass.diffuseTexture = tile;
   ground.material = grass;
   // One painted clearing overlay, with a soft irregular alpha boundary.
@@ -52,7 +52,7 @@ export function createViewport(canvas) {
   const dirt = new BABYLON.StandardMaterial("study dirt", scene);
   dirt.specularColor = BABYLON.Color3.Black();
   const dirtSize = 256;
-  const dirtTile = terrainTexture("dirt", 1);
+  const dirtTile = terrainTexture("dirt", 0.25);
   const mask = new Uint8Array(dirtSize*dirtSize*4);
   for(let y=0;y<dirtSize;y++) for(let x=0;x<dirtSize;x++) {
     const nx=(x+0.5-dirtSize/2)/(dirtSize/2), ny=(y+0.5-dirtSize/2)/(dirtSize/2);
