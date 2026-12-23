@@ -30,8 +30,9 @@ export function createWater(scene) {
     waterTime += dt;
     waterLevel += (waterTarget - waterLevel) * (1 - Math.exp(-dt * 8));
     if (Math.abs(waterTarget - waterLevel) < 0.001) waterLevel = waterTarget;
-    water.setEnabled(visible && waterLevel > 0.001);
-    if (!visible || waterLevel <= 0.001) return;
+    const active = visible && waterLevel > 0.001;
+    if (active !== water.isEnabled()) water.setEnabled(active);
+    if (!active) return;
     if (water.parent !== parent) water.parent = parent;
     const y = emptyY + waterLevel * (fullY - emptyY);
     let radius = inner[0][1];

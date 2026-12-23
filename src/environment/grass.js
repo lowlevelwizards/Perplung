@@ -1,16 +1,11 @@
+import { randomStream, sampleAnnulus } from "./generation.js";
+
 // Atlas pixel bounds include a small transparent margin; the lower edge anchors each tuft.
 const cells = [
   [29, 41, 222, 222], [283, 35, 475, 222],
   [32, 286, 219, 476], [281, 305, 483, 476]
 ];
 const segments = 4;
-
-export function randomStream(seed) {
-  return () => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-}
 
 export function createGrassPatches(scene, groundY, contacts, clearingRadius) {
   const rootY = groundY - 0.028; // Bury the transparent atlas margin and silhouette roots.
@@ -32,7 +27,7 @@ export function createGrassPatches(scene, groundY, contacts, clearingRadius) {
     const color = [brightness * (1 + hue * 0.14), brightness, brightness * (1 - hue * 0.18), 1];
     const start = positions.length / 3;
     tufts.push({x, z, width, start, height, bend, lean});
-    contacts.push([x, z, width * 0.69, width * 0.55, 0.24]);
+    contacts.push([x, z, width * 0.77, width * 0.62, 0.32]);
     for (let row = 0; row <= segments; row++) {
       const t = row / segments;
       // Cool, occluded roots fade into warmer tips using the existing vertex colors.
@@ -63,8 +58,8 @@ export function createGrassPatches(scene, groundY, contacts, clearingRadius) {
       const cx = Math.cos(angle) * radius, cz = Math.sin(angle) * radius;
       const count = 3 + Math.floor(random() * 3);
       for (let i = 0; i < count; i++) {
-        const a = random() * Math.PI * 2, r = Math.sqrt(random()) * 0.65;
-        const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+        const [dx,dz] = sampleAnnulus(random,0,0.65);
+        const x = cx + dx, z = cz + dz;
         const height = 0.30 + random() * 0.20;
         if (Math.hypot(x,z) < clearingRadius + height * 0.6) continue;
         random(); // Preserve the seeded layout after removing crossed-plane rotation.

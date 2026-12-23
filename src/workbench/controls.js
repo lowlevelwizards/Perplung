@@ -36,6 +36,7 @@ export function bindControls(viewport, models) {
   const potControl = document.getElementById("pot-control");
   const potToggle = document.getElementById("pot-toggle");
   let potOn = false;
+  let waterVisible = false, waterParent = pot.mesh;
 
   let fireOn = true;
   potToggle.addEventListener("click", () => {
@@ -44,6 +45,7 @@ export function bindControls(viewport, models) {
     potToggle.textContent = potOn ? "Pot: On" : "Pot: Off";
     potToggle.setAttribute("aria-pressed", String(potOn));
     fire.configureCookingFire(potOn);
+    updateCookingControls();
   });
   const shading = document.getElementById("shading");
   function applyShading() {
@@ -85,6 +87,11 @@ export function bindControls(viewport, models) {
     applyFinish(selectedMaterial, finish.value);
     if (finishKey === "pot") applyFinish(cooking.cavityMaterial, finish.value);
   }
+  function updateCookingControls() {
+    waterVisible = model.value === "pot" || (model.value === "campfire" && potOn);
+    waterParent = model.value === "pot" ? pot.mesh : cooking.mesh;
+    waterControl.hidden = !waterVisible;
+  }
   function selectModel() {
     const showStick = model.value === "stick";
     const showMushroom = model.value === "mushroom";
@@ -104,6 +111,7 @@ export function bindControls(viewport, models) {
       finish.value = finishValues[showCampfire ? "stick" : model.value];
       applySelectedFinish();
     }
+    updateCookingControls();
     camera.radius = showCampfire ? 5.4 : showStick ? 5 : showPot ? 4.1 : 3.2;
     updateEnvironment();
     engine.resize();
@@ -119,16 +127,18 @@ export function bindControls(viewport, models) {
   selectModel();
   applyShading();
 
+  let heatVisible = false;
+  heatControl.hidden = true;
   function updateWater(dt) {
-    const visible = model.value === "pot" || (model.value === "campfire" && potOn);
-    waterControl.hidden = !visible;
-    const parent = model.value === "pot" ? pot.mesh : cooking.mesh;
-    water.update({ dt, target: waterTarget, visible, parent });
+    water.update({ dt, target: waterTarget, visible: waterVisible, parent: waterParent });
   }
 
   function updateHeat(dt) {
-    const visible = water.mesh.isEnabled() && !waterControl.hidden;
-    heatControl.hidden = !visible;
+    const visible = waterVisible && water.mesh.isEnabled();
+    if (visible !== heatVisible) {
+      heatVisible = visible;
+      heatControl.hidden = !visible;
+    }
     heat.update({ dt, target: heatTarget, visible });
   }
   return { updateWater, updateHeat };

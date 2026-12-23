@@ -1,0 +1,27 @@
+// Independent deterministic streams let placement and appearance evolve without rerolling a scene.
+export function randomStream(seed) {
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}
+
+export function sampleAnnulus(random, min, max) {
+  const angle = random() * Math.PI * 2;
+  const distance = Math.sqrt(min * min + random() * (max * max - min * min));
+  return [Math.cos(angle) * distance, Math.sin(angle) * distance];
+}
+
+// The study is small: bounded startup-only rejection beats maintaining a spatial index.
+export function createAnchorSampler(random, occupied) {
+  return (min, max, radius) => {
+    if (max < min) return null;
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const [x,z] = sampleAnnulus(random, min, max);
+      if (occupied.some(([px,pz,r]) => (x-px)**2 + (z-pz)**2 < (r+radius)**2)) continue;
+      occupied.push([x,z,radius]);
+      return [x,z];
+    }
+    return null;
+  };
+}

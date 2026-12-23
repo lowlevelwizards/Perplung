@@ -1,3 +1,4 @@
+import { transformedYRange } from "../geometry.js";
 import { potFloorY } from "../objects/pot.js";
 
 export function createCampfire(scene, stick, stone, material, pot) {
@@ -33,11 +34,7 @@ export function createCampfire(scene, stick, stone, material, pot) {
     // Seat the lowest real vertex, not the rotated bounding-box corner.
     const matrix = part.computeWorldMatrix(true);
     const positions = part.getVerticesData(BABYLON.VertexBuffer.PositionKind);
-    let minY = Infinity;
-    for (let j = 0; j < positions.length; j += 3) {
-      BABYLON.Vector3.TransformCoordinatesFromFloatsToRef(positions[j], positions[j+1], positions[j+2], matrix, vertex);
-      minY = Math.min(minY, vertex.y);
-    }
+    const [minY] = transformedYRange(positions, matrix, vertex);
     part.position.y += campfire.position.y - 0.010 - minY;
     const [sx,,sz] = scale;
     groundContacts.push([x, z, 0.50 * sx + 0.09, 0.40 * sz + 0.09, 0.31, rotation[1]]);

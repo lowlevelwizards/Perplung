@@ -98,7 +98,8 @@ export function createViewport(canvas) {
   function buildOutdoorDetails(assets, propContacts) {
     const outdoor = createOutdoorScatter(scene, assets, ground.position.y, clearingSize / 2, contacts, clearingLift);
     scatter = outdoor.meshes;
-    shadow = createContactShadows(scene, ground.position.y, [...contacts, ...propContacts, ...outdoor.contacts]);
+    // One shadow receiver above both ground layers; no dirt overlay can cover the shadows.
+    shadow = createContactShadows(scene, ground.position.y + clearingLift, [...contacts, ...propContacts, ...outdoor.contacts]);
     for (const mesh of [shadow, ...scatter]) mesh.setEnabled(ground.isEnabled());
   }
   function setEnvironment(active, groundColor, skyColor, dirtColor = "#D4BA8E") {

@@ -2,7 +2,7 @@ import { fireColor } from "./particles.js";
 
 export function createHeat(scene, fireParticles, water) {
   // Heat is a visual preview parameter, independent of fuel and liquid quantity.
-  let heat = 0, steamActive = false, bubbleClock = 0;
+  let heat = 0, steamActive = false, bubbleClock = 0, wasVisible = false;
   const steam = fireParticles("water steam", 24, 0, 0.10, 0, [0.8, 1.6],
     [[-0.08, 0.32, -0.08], [0.08, 0.58, 0.08]]);
   steam.addSizeGradient(0, 0.08, 0.13);
@@ -35,6 +35,20 @@ export function createHeat(scene, fireParticles, water) {
       if (active) steam.start();
       else { steam.stop(); steam.reset(); }
     }
+    if (!visible) {
+      // Clear the pool once on exit, then do no mesh work while the pot is hidden.
+      if (wasVisible) {
+        for (const b of bubblePool) {
+          b.age = 2;
+          b.bubble.setEnabled(false);
+          b.ripple.setEnabled(false);
+        }
+        bubbleClock = 0;
+      }
+      wasVisible = false;
+      return;
+    }
+    wasVisible = true;
     if (active) {
       water.computeWorldMatrix(true);
       steam.emitter.copyFrom(water.getAbsolutePosition());
@@ -57,11 +71,12 @@ export function createHeat(scene, fireParticles, water) {
       }
     } else bubbleClock = 0;
     for (const b of bubblePool) {
-      b.age = visible ? b.age + dt * (0.8 + heat * 0.25) : 2;
+      if (b.age >= 1 && !b.bubble.isEnabled() && !b.ripple.isEnabled()) continue;
+      b.age += dt * (0.8 + heat * 0.25);
       const rising = b.age < 0.45, rippling = b.age >= 0.45 && b.age < 1;
-      b.bubble.setEnabled(visible && rising);
-      b.ripple.setEnabled(visible && rippling);
-      if (!visible || b.age >= 1) continue;
+      if (rising !== b.bubble.isEnabled()) b.bubble.setEnabled(rising);
+      if (rippling !== b.ripple.isEnabled()) b.ripple.setEnabled(rippling);
+      if (b.age >= 1) continue;
       b.bubble.parent = b.ripple.parent = water.parent;
       if (rising) {
         b.bubble.position.set(b.x, water.position.y - 0.025 + b.age * 0.10, b.z);

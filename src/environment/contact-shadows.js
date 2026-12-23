@@ -1,13 +1,13 @@
 // A static batch of soft ground contacts, shared by vegetation and placed props.
 // Each footprint is [x, z, halfWidth, halfDepth, strength, optional yaw].
-export function createContactShadows(scene, groundY, contacts) {
+export function createContactShadows(scene, surfaceY, contacts) {
   const positions = [], normals = [], uvs = [], indices = [], colors = [];
   for (const [x, z, rx, rz, strength, yaw = 0] of contacts) {
     const start = positions.length / 3;
     const cosine = Math.cos(yaw), sine = Math.sin(yaw);
     for (const [u, v] of [[0,0], [0,1], [1,1], [1,0]]) {
       const dx = (2*u-1)*rx, dz = (2*v-1)*rz;
-      positions.push(x + dx*cosine + dz*sine, groundY + 0.002, z - dx*sine + dz*cosine);
+      positions.push(x + dx*cosine + dz*sine, surfaceY + 0.002, z - dx*sine + dz*cosine);
       normals.push(0,1,0);
       uvs.push(u,v);
       colors.push(1,1,1,strength);

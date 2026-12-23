@@ -31,3 +31,17 @@ export function createShadedMesh(scene, name, positions, indices, normals = null
   data.applyToMesh(mesh);
   return { mesh, shade: shadingVariants(mesh, indices, data.normals, hardFaceRange) };
 }
+
+
+// One grounding measurement for authored compositions and instanced world props.
+// Transform the actual vertices: rotated AABBs can make irregular shapes float.
+export function transformedYRange(positions, matrix, vertex) {
+  let min = Infinity, max = -Infinity;
+  for (let j = 0; j < positions.length; j += 3) {
+    BABYLON.Vector3.TransformCoordinatesFromFloatsToRef(
+      positions[j], positions[j+1], positions[j+2], matrix, vertex);
+    min = Math.min(min, vertex.y);
+    max = Math.max(max, vertex.y);
+  }
+  return [min, max];
+}
