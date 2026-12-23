@@ -527,6 +527,15 @@
       }
       cookingPot.setIndices(outsideFaces);
       cookingInterior.setIndices(insideFaces);
+      // Interior lighting mask: only the two neutral studio lights may shade the cavity.
+      const cavityMaterial = potMaterial.clone("iron cavity - no firelight");
+      cavityMaterial.maxSimultaneousLights = 2;
+      cookingInterior.material = cavityMaterial;
+      // Rebuild draw ranges after partitioning the original face list.
+      cookingPot.releaseSubMeshes();
+      cookingInterior.releaseSubMeshes();
+      new BABYLON.SubMesh(0, 0, cookingPot.getTotalVertices(), 0, outsideFaces.length, cookingPot);
+      new BABYLON.SubMesh(0, 0, cookingInterior.getTotalVertices(), 0, insideFaces.length, cookingInterior);
 
       // One soft-edged circular billboard texture shared by every fire effect.
       const circleSize = 32;
@@ -615,6 +624,8 @@
 
       const firelight = new BABYLON.PointLight("firelight",
         new BABYLON.Vector3(0, campfire.position.y + 0.48, 0), scene);
+      // Positive light mask: the cavity is never a receiver, even if mesh exclusion changes.
+      firelight.includedOnlyMeshes = campfire.getChildMeshes().filter(mesh => mesh !== cookingInterior);
       firelight.excludedMeshes = [cookingInterior];
       firelight.diffuse = BABYLON.Color3.FromHexString("#FFAA53");
       firelight.specular = BABYLON.Color3.FromHexString("#FFAA53");
@@ -733,6 +744,7 @@
         if (!selectedMaterial) return;
         finishValues[finishKey] = finish.value;
         applyFinish(selectedMaterial, finish.value);
+        if (finishKey === "pot") applyFinish(cavityMaterial, finish.value);
       }
       function selectModel() {
         const showStick = model.value === "stick";
