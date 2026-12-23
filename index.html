@@ -72,6 +72,11 @@
       <label for="pot-toggle">Cooking</label>
       <button type="button" id="pot-toggle" aria-pressed="false">Pot: Off</button>
     </div>
+    <div class="control" id="water-control" hidden>
+      <label for="water-level">Water: <output id="water-label">Empty</output></label>
+      <input id="water-level" type="range" min="0" max="4" step="1" value="0">
+      <div class="endpoints"><span>Empty</span><span>¼</span><span>½</span><span>¾</span><span>Full</span></div>
+    </div>
   </section>
   <script src="https://cdn.jsdelivr.net/npm/babylonjs@9.40.0/babylon.js"></script>
   <script>
@@ -542,6 +547,61 @@
       cookingInterior.material = cavityMaterial;
       cookingPot.setEnabled(false);
 
+      // One shared water surface, fitted to the authored inner profile.
+      const waterControl = document.getElementById("water-control");
+      const waterSlider = document.getElementById("water-level");
+      const waterLabel = document.getElementById("water-label");
+      const water = new BABYLON.Mesh("water surface", scene);
+      const waterData = new BABYLON.VertexData();
+      waterData.positions = [0, 0, 0];
+      waterData.normals = [0, 1, 0];
+      waterData.indices = [];
+      for (let j = 0; j < potSides; j++) {
+        const angle = j * Math.PI * 2 / potSides;
+        waterData.positions.push(Math.cos(angle), 0, Math.sin(angle));
+        waterData.normals.push(0, 1, 0);
+        waterData.indices.push(0, j + 1, (j + 1) % potSides + 1);
+      }
+      waterData.applyToMesh(water, true);
+      const waterMaterial = new BABYLON.StandardMaterial("water", scene);
+      waterMaterial.diffuseColor = BABYLON.Color3.FromHexString("#75949F");
+      waterMaterial.specularColor = new BABYLON.Color3(0.55, 0.55, 0.55);
+      waterMaterial.specularPower = 48;
+      waterMaterial.alpha = 0.83;
+      water.material = waterMaterial;
+      water.setEnabled(false);
+      let waterLevel = 0, waterTarget = 0, waterTime = 0;
+      waterSlider.addEventListener("input", () => {
+        waterTarget = Number(waterSlider.value) / 4;
+        waterLabel.textContent = ["Empty", "¼ full", "½ full", "¾ full", "Full"][Number(waterSlider.value)];
+      });
+      function updateWater() {
+        const dt = Math.min(engine.getDeltaTime() / 1000, 0.05);
+        waterTime += dt;
+        waterLevel += (waterTarget - waterLevel) * (1 - Math.exp(-dt * 8));
+        if (Math.abs(waterTarget - waterLevel) < 0.001) waterLevel = waterTarget;
+        const visible = model.value === "pot" || (model.value === "campfire" && potOn);
+        waterControl.hidden = !visible;
+        water.setEnabled(visible && waterLevel > 0.001);
+        if (!visible || waterLevel <= 0.001) return;
+        const parent = model.value === "pot" ? pot : cookingPot;
+        if (water.parent !== parent) water.parent = parent;
+        const y = -0.198 + waterLevel * 0.423;
+        const inner = potProfile.slice(6).reverse();
+        let radius = inner[0][1];
+        for (let j = 1; j < inner.length; j++) {
+          const [lo, r0] = inner[j - 1], [hi, r1] = inner[j];
+          if (y <= hi) { radius = r0 + (r1 - r0) * Math.max(0, (y - lo) / (hi - lo)); break; }
+        }
+        water.position.y = y;
+        water.scaling.set(radius - 0.001, 1, radius - 0.001);
+        // Subtle moving sheen, without moving the boundary or simulating fluid.
+        const normals = waterData.normals.slice();
+        normals[0] = 0.035 * Math.sin(waterTime * 1.5);
+        normals[2] = 0.035 * Math.cos(waterTime * 1.2);
+        water.updateVerticesData(BABYLON.VertexBuffer.NormalKind, normals);
+      }
+
       // One soft-edged circular billboard texture shared by every fire effect.
       const circleSize = 32;
       const circlePixels = new Uint8Array(circleSize * circleSize * 4);
@@ -787,6 +847,7 @@
 
       engine.runRenderLoop(() => {
         updateFire();
+        updateWater();
         scene.render();
       });
       window.addEventListener("resize", () => engine.resize());
