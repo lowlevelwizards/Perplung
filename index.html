@@ -4,6 +4,52 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Low Level Wizards</title>
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+    body { background: #333333; color: #eeeeee; font-family: system-ui, sans-serif; }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  </style>
 </head>
-<body></body>
+<body>
+  <canvas id="viewport" aria-label="3D visual workbench"></canvas>
+  <script src="https://cdn.jsdelivr.net/npm/babylonjs@9.40.0/babylon.js"></script>
+  <script>
+    const canvas = document.getElementById("viewport");
+
+    try {
+      const engine = new BABYLON.Engine(canvas, true);
+      const scene = new BABYLON.Scene(engine);
+      scene.clearColor = new BABYLON.Color4(0.2, 0.2, 0.2, 1);
+
+      const camera = new BABYLON.ArcRotateCamera(
+        "inspection", -Math.PI / 3, Math.PI / 3, 4,
+        BABYLON.Vector3.Zero(), scene
+      );
+      camera.lowerRadiusLimit = 1.5;
+      camera.upperRadiusLimit = 12;
+      camera.panningSensibility = 0;
+      camera.useNaturalPinchZoom = true;
+      camera.attachControl(canvas, true);
+
+      const fill = new BABYLON.HemisphericLight("fill", BABYLON.Vector3.Up(), scene);
+      fill.intensity = 0.65;
+      const key = new BABYLON.DirectionalLight(
+        "key", new BABYLON.Vector3(-1, -2, -1), scene
+      );
+      key.intensity = 0.7;
+
+      const cube = BABYLON.MeshBuilder.CreateBox("diagnostic-cube", { size: 1 }, scene);
+      const material = new BABYLON.StandardMaterial("neutral", scene);
+      material.diffuseColor = new BABYLON.Color3(0.65, 0.65, 0.65);
+      material.specularColor = BABYLON.Color3.Black();
+      cube.material = material;
+
+      engine.runRenderLoop(() => scene.render());
+      window.addEventListener("resize", () => engine.resize());
+    } catch (error) {
+      console.error(error);
+      canvas.replaceWith("Unable to start the 3D viewport. Reload to try again.");
+    }
+  </script>
+</body>
 </html>
