@@ -503,10 +503,13 @@
         [[-0.13, 0.40, 0.025], [0.65, 1.40, -0.07], [0.64, 0.64, 0.64]],
         [[0.13, 0.405, -0.02], [-0.48, 1.72, 0.08], [0.62, 0.62, 0.62]]
       ];
-      stack.forEach(([position, rotation, scale], i) =>
+      const firewood = stack.map(([position, rotation, scale], i) =>
         placeCampfirePart(stick, "firewood " + i, position, rotation, scale));
+      // Cooking-only wood clipping plane, just below the interior floor.
+      const cookingWoodMaterial = material.clone("cooking wood");
+      cookingWoodMaterial.clipPlane = new BABYLON.Plane(0, 1, 0, -(campfire.position.y + 0.76 - 0.20 * 1.12 - 0.015));
 
-      const cookingPot = placeCampfirePart(pot, "pot over fire", [0, 0.91, 0], [0, 0, 0], [1.12, 1.12, 1.12]);
+      const cookingPot = placeCampfirePart(pot, "pot over fire", [0, 0.76, 0], [0, 0, 0], [1.12, 1.12, 1.12]);
       cookingPot.setEnabled(false);
       // Separate only the cooking preview cavity so the fire cannot illuminate through iron.
       const cookingInterior = cookingPot.clone("cooking cavity", cookingPot, true);
@@ -612,7 +615,7 @@
 
       const firelight = new BABYLON.PointLight("firelight",
         new BABYLON.Vector3(0, campfire.position.y + 0.48, 0), scene);
-      firelight.excludedMeshes.push(cookingInterior);
+      firelight.excludedMeshes = [cookingInterior];
       firelight.diffuse = BABYLON.Color3.FromHexString("#FFAA53");
       firelight.specular = BABYLON.Color3.FromHexString("#FFAA53");
       firelight.range = 2.1;
@@ -629,6 +632,7 @@
       // Keep the same emitters; redirect births around the pot when present.
       const openEmission = fireSystems.map(system => ({ position: system.startPositionFunction, direction: system.startDirectionFunction }));
       const openFlameUpdate = flame.updateFunction;
+      const openFlameLifetime = [flame.minLifeTime, flame.maxLifeTime];
       const flamePaths = new WeakMap();
       flame.updateFunction = function(particles) {
         openFlameUpdate.call(flame, particles);
@@ -641,8 +645,8 @@
           }
           path.age = p.age;
           const t = Math.min(1, p.age / p.lifeTime);
-          const outward = Math.min(1, t / 0.52);
-          const rise = Math.max(0, (t - 0.42) / 0.58);
+          const outward = Math.min(1, t / 0.60);
+          const rise = Math.max(0, (t - 0.50) / 0.50);
           const r = 0.10 + 0.64 * Math.sin(outward * Math.PI / 2);
           p.position.set(Math.cos(path.angle) * r, campfire.position.y + 0.30 + 0.12 * outward + 0.64 * rise, Math.sin(path.angle) * r);
           p.scale.set(0.65, 0.65);
@@ -665,7 +669,14 @@
           } : openEmission[index].direction;
         });
         // Keep the glow below the vessel, rather than projecting through its opening.
-        firelight.position.y = campfire.position.y + (potOn ? 0.18 : 0.48);
+        firewood.forEach(part => { part.material = potOn ? cookingWoodMaterial : material; });
+        flame.minLifeTime = potOn ? 0.85 : openFlameLifetime[0];
+        flame.maxLifeTime = potOn ? 1.25 : openFlameLifetime[1];
+        smoke.emitRate = potOn ? 5 : 9;
+        sparks.emitRate = potOn ? 4 : 8;
+        firelight.diffuse = BABYLON.Color3.FromHexString(potOn ? "#FF862F" : "#FFAA53");
+        firelight.specular = firelight.diffuse.clone();
+        firelight.position.y = campfire.position.y + (potOn ? 0.23 : 0.48);
         glow.position.y = potOn ? 0.18 : 0.30;
         glowMaterial.alpha = potOn ? 0.07 : 0.12;
       }
@@ -693,10 +704,10 @@
         if (!fireActive) return;
         fireTime += Math.min(engine.getDeltaTime() / 1000, 0.05);
         const pulse = 1 + 0.14 * Math.sin(fireTime * 9) + 0.08 * Math.sin(fireTime * 23);
-        firelight.intensity = (potOn ? 1.35 : 0.85) * pulse;
+        firelight.intensity = (potOn ? 2.4 : 0.85) * pulse;
         glowMaterial.alpha = (potOn ? 0.07 : 0.12) * pulse;
         glow.scaling.set(pulse, pulse, pulse);
-        flame.emitRate = (potOn ? 38 : 58) * pulse;
+        flame.emitRate = (potOn ? 19 : 58) * pulse;
       }
 
       const shading = document.getElementById("shading");
