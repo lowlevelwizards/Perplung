@@ -12,7 +12,7 @@ function randomStream(seed) {
   };
 }
 
-export function createGrassPatches(scene, groundY) {
+export function createGrassPatches(scene, groundY, contacts) {
   const positions = [], normals = [], uvs = [], indices = [], colors = [], tufts = [];
   const random = randomStream(1739);
   const variety = randomStream(9137);
@@ -31,14 +31,20 @@ export function createGrassPatches(scene, groundY) {
     const color = [brightness * (1 + hue * 0.14), brightness, brightness * (1 - hue * 0.18), 1];
     const start = positions.length / 3;
     tufts.push({x, z, width, start, height, bend, lean});
+    contacts.push([x, z, width * 0.69, width * 0.55, 0.24]);
     for (let row = 0; row <= segments; row++) {
       const t = row / segments;
+      // Cool, occluded roots fade into warmer tips using the existing vertex colors.
+      const light = t*t*(3-2*t);
+      const red = color[0] * (0.62 + light * 0.44);
+      const green = color[1] * (0.74 + light * 0.30);
+      const blue = color[2] * (0.91 + light * 0.03);
       // Shared vertices between the four strips: only the positions rotate with the camera.
       for (let side = 0; side < 2; side++) {
         positions.push(x + (side - 0.5) * width, groundY - 0.005 + height * t, z);
         normals.push(0, 1, 0);
         uvs.push((side ? right : left) / 512, 1 - (bottom + (top - bottom) * t) / 512);
-        colors.push(...color);
+        colors.push(red, green, blue, 1);
       }
       if (row < segments) {
         const i = start + row * 2;

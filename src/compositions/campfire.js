@@ -23,9 +23,11 @@ export function createCampfire(scene, stick, stone, material, pot) {
     [0.00, -0.75, -0.05, 0.65, 0.57, 0.60],
     [0.54, -0.53, -0.75, 0.67, 0.60, 0.65]
   ];
+  const groundContacts = [[0, 0, 1.4, 1.4, 0.28]];
   ringStones.forEach(([x, z, yaw, sx, sy, sz], i) => {
     placeCampfirePart(stone, "ring stone " + i,
       [x, 0.23 * sy, z], [0, yaw, 0], [sx, sy, sz]);
+    groundContacts.push([x, z, 0.50 * sx + 0.09, 0.40 * sz + 0.09, 0.31, yaw]);
   });
 
   // A squat irregular mound reuses the stone silhouette, but not its material.
@@ -58,5 +60,5 @@ export function createCampfire(scene, stick, stone, material, pot) {
   function setCookingWood(potOn) {
     firewood.forEach(part => { part.material = potOn ? cookingWoodMaterial : material; });
   }
-  return { root: campfire, cooking, setCookingWood };
+  return { root: campfire, cooking, groundContacts, setCookingWood };
 }
