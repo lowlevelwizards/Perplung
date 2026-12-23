@@ -117,10 +117,12 @@
       </div>
     </div>
     <div id="walk-controls" class="pose-grid walk-controls" hidden>
-      <div class="control"><label for="walk-speed">Target speed <output id="walk-speed-value">0.62 m/s</output></label><input type="range" id="walk-speed" data-walk="speed" min="30" max="90" value="62"></div>
+      <div class="control"><label for="walk-speed">Walk speed <output id="walk-speed-value">0.62 m/s</output></label><input type="range" id="walk-speed" data-walk="speed" min="30" max="90" value="62"></div>
       <div class="control"><label for="walk-stride">Step length <output id="walk-stride-value">21 cm</output></label><input type="range" id="walk-stride" data-walk="stride" min="12" max="25" value="21"></div>
       <div class="control"><label for="walk-height">Step height <output id="walk-height-value">7 cm</output></label><input type="range" id="walk-height" data-walk="height" min="3" max="10" value="7"></div>
+      <div class="control" id="preview-pace-control"><label for="preview-pace">Preview pace</label><select id="preview-pace"><option value=".20">Relaxed walk</option><option value=".44" selected>Steady walk</option><option value=".73">Jog</option><option value="1">Run</option></select></div>
       <button type="button" id="walk-preview" aria-pressed="false">Walk preview</button>
+      <output class="pose-status" id="walk-pace">Idle</output>
     </div>
     <div class="control" id="wood-palette">
       <label for="palette">Palette</label>

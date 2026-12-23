@@ -7,6 +7,8 @@ export function bindMovement(viewport,character,poseWorkbench){
   const byId=id=>document.getElementById(id);
   const stick=byId("move-stick"),knob=byId("move-knob"),panel=byId("walk-controls"),preview=byId("walk-preview");
   const inputs=[...panel.querySelectorAll("input")],keys=new Set();
+  const previewPace=byId("preview-pace"),paceLabel=byId("walk-pace");
+  let lastPace="Idle",shift=false;
   let pointer=null,x=0,y=0,active=false,outdoors=false,previewing=false;
   const options={...walkDefaults};
   const zero=B.Vector3.Zero();
@@ -19,7 +21,7 @@ export function bindMovement(viewport,character,poseWorkbench){
     const r=stick.getBoundingClientRect();
     setStick((e.clientX-r.left-r.width/2)/34,(e.clientY-r.top-r.height/2)/34);
   }
-  function release(){pointer=null;setStick(0,0);keys.clear();}
+  function release(){pointer=null;setStick(0,0);keys.clear();shift=false;}
   stick.addEventListener("pointerdown",e=>{
     if(pointer!==null||!active||!outdoors) return;
     e.preventDefault();pointer=e.pointerId;stick.setPointerCapture(pointer);readPointer(e);
@@ -29,10 +31,11 @@ export function bindMovement(viewport,character,poseWorkbench){
     stick.addEventListener(event,e=>{if(e.pointerId===pointer)release();});
   const mapping={KeyW:[0,-1],ArrowUp:[0,-1],KeyS:[0,1],ArrowDown:[0,1],KeyA:[-1,0],ArrowLeft:[-1,0],KeyD:[1,0],ArrowRight:[1,0]};
   window.addEventListener("keydown",e=>{
+    shift=e.shiftKey;
     if(!active||!outdoors||!mapping[e.code]||["INPUT","SELECT","BUTTON"].includes(e.target.tagName))return;
     e.preventDefault();keys.add(e.code);
   });
-  window.addEventListener("keyup",e=>keys.delete(e.code));
+  window.addEventListener("keyup",e=>{keys.delete(e.code);shift=e.shiftKey;});
   window.addEventListener("blur",release);
   document.addEventListener("visibilitychange",()=>{if(document.hidden)release();});
   for(const input of inputs) input.addEventListener("input",()=>{
@@ -50,7 +53,7 @@ export function bindMovement(viewport,character,poseWorkbench){
       if(enabled)walk.reset();
     }
     active=enabled;outdoors=external;
-    stick.hidden=!(active&&outdoors);panel.hidden=!active;preview.hidden=outdoors;
+    stick.hidden=!(active&&outdoors);panel.hidden=!active;preview.hidden=outdoors;byId("preview-pace-control").hidden=outdoors;
   }
   function reset(){
     release();setPreview(false);if(active)walk.reset();
@@ -63,14 +66,14 @@ export function bindMovement(viewport,character,poseWorkbench){
       for(const k of keys){nx+=mapping[k][0];ny+=mapping[k][1];}
       const magnitude=Math.hypot(nx,ny);
       if(magnitude>.10){
-        const strength=Math.min(1,(magnitude-.10)/.90);
+        const strength=pointer!==null?Math.min(1,(magnitude-.10)/.90):shift?1:.44;
         const forward=camera.target.subtract(camera.position);forward.y=0;forward.normalize();
         const right=B.Vector3.Cross(B.Axis.Y,forward);
         direction=right.scale(nx/magnitude*strength).add(forward.scale(-ny/magnitude*strength));
       }
     }else if(previewing){
       const yaw=character.root.rotation.y;
-      direction=new B.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
+      direction=new B.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)).scale(Number(previewPace.value));
     }
     const beforeX=character.root.position.x,beforeZ=character.root.position.z;
     if(walk.update(dt,direction)){
@@ -79,6 +82,7 @@ export function bindMovement(viewport,character,poseWorkbench){
       viewport.moveReferenceShadow(character.root.position);
       poseWorkbench.updateWalkOverlay();
     }
+    const gait=walk.paceName();if(gait!==lastPace){lastPace=gait;paceLabel.textContent=gait;}
   }
   return {setActive,update,reset};
 }
