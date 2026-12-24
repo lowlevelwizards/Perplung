@@ -32,12 +32,13 @@ export function createLimbIK(rig, bind) {
     const z=B.Vector3.Cross(x,y).normalize();
     bone.setRotationQuaternion(B.Quaternion.RotationQuaternionFromAxis(x,y,z),B.Space.WORLD);
   }
-  function solve(name,target,footRotation=null){
+  function solve(name,target,footRotation=null,poleOverride=null){
     const c=chains[name], origin=position(c.upper);
     const delta=target.subtract(origin), distance=delta.length();
     const direction=distance>1e-6?delta.scale(1/distance):position(c.end).subtract(origin).normalize();
     const reach=Math.max(c.min,Math.min(c.max,distance));
-    let bend=c.pole.subtract(direction.scale(B.Vector3.Dot(c.pole,direction)));
+    const pole=poleOverride??c.pole;
+    let bend=pole.subtract(direction.scale(B.Vector3.Dot(pole,direction)));
     // At the pole singularity, keep a deterministic side-facing bend.
     if(bend.lengthSquared()<1e-6){
       const axis=Math.abs(direction.x)<.8?B.Axis.X:B.Axis.Y;
@@ -56,10 +57,10 @@ export function createLimbIK(rig, bind) {
     if(c.kind==="foot") bones[c.end].setRotationQuaternion(footRotation||B.Quaternion.Identity(),B.Space.WORLD);
     else bones[c.end].setRotationQuaternion(B.Quaternion.Identity(),B.Space.LOCAL);
   }
-  function blendHand(side,target,weight){
+  function blendHand(side,target,weight,pole=null){
     const name="hand"+side,c=chains[name],names=[c.upper,c.middle,c.end];
     const rests=names.map(n=>bones[n].getRotationQuaternion(B.Space.LOCAL).clone());
-    solve(name,target);
+    solve(name,target,null,pole);
     names.forEach((n,i)=>bones[n].setRotationQuaternion(B.Quaternion.Slerp(rests[i],bones[n].getRotationQuaternion(B.Space.LOCAL),weight),B.Space.LOCAL));
   }
   return {chains,position,solve,blendHand};

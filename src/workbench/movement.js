@@ -82,6 +82,7 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
       direction=new B.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)).scale(Number(previewPace.value));
     }
     if(!outdoors)client.stop();
+    pickups.beforePose();
     const beforeX=character.root.position.x,beforeZ=character.root.position.z;
     if(pickups.busy()?pickups.advance(dt,direction):walk.update(dt,direction)){
       const dx=character.root.position.x-beforeX,dz=character.root.position.z-beforeZ;

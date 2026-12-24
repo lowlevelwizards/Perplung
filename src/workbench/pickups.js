@@ -396,5 +396,5 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(!pending&&!toss){check+=dt;if(check>=.10){check=0;refresh();}}
   }
   hotbar.render();
-  return {setActive,advance,update,cancel:(resetRig=true)=>{hotbar.clearDrag();finishDrop();if(pending)cancel(null,resetRig);},interruptApproach:()=>{if(pending&&!pending.action&&(pending.pit||pending.potDrop||distance(pending.item)>.92))cancel(null,false);},busy:()=>!!pending||!!toss};
+  return {setActive,advance,update,beforePose:eating.restore,cancel:(resetRig=true)=>{hotbar.clearDrag();finishDrop();if(pending)cancel(null,resetRig);},interruptApproach:()=>{if(pending&&!pending.action&&(pending.pit||pending.potDrop||distance(pending.item)>.92))cancel(null,false);},busy:()=>!!pending||!!toss};
 }

@@ -123,7 +123,7 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
         if(!old.turnOnly&&!old.settling&&!old.braking&&old.flight>.25&&old.average>1.45)
           surfaceEffects?.footfall(old.goal,old.heading,old.average);
       }
-      a.plan=frame.plan;a.walk.present(frame.motion,dt,frame.lookYaw);
+      a.eating.restore();a.plan=frame.plan;a.walk.present(frame.motion,dt,frame.lookYaw);
       if(a.pickup&&a.pickup.update(dt,a.walk))a.pickup=null;
       if(s){
         if(!s.released&&s.item.kind==="pot")posePotCarry(a.character,s.mesh,a.walk);
