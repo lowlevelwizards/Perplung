@@ -69,7 +69,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt){
       for(let axis=0;axis<3;axis++)m[4+axis]+=item.lean[0]*m[axis]+item.lean[1]*m[8+axis];
     }
     const [minY,maxY]=transformedYRange(vertices,matrix,vertex),height=maxY-minY;
-    const surface=surfaceAt(item.x,item.z).y;
+    const surface=item.surfaceY??surfaceAt(item.x,item.z).y;
     matrix.setTranslationFromFloats(item.x,surface-minY-.002-height*item.burial,item.z);
     const [rx,rz,strength]=profile.shadow,offset=height*(1-item.burial)*.16;
     return {matrix:matrix.clone(),x:item.x,z:item.z,y:surface+height*(1-item.burial)*.76,surface,burial:item.burial,

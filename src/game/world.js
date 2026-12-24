@@ -6,7 +6,7 @@ import { rockColliders } from "./collision.js";
 import * as fire from "./campfire-state.js";
 import { inventorySlots, slotItems, pocketSlot, planPickup, pileMembers, pileTarget, planGroundDrop, commitGroundDrop } from "./items.js";
 
-export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=7;
+export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=8;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),origin={x:0,z:0};
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=100&&Math.abs(p.z)<=100;
@@ -17,12 +17,12 @@ const ground=item=>item?.location.type==="ground";
 const ticks=seconds=>Math.ceil(seconds*tickRate);
 const collisionCache=new WeakMap();
 function obstacles(state){
-  if(!collisionCache.has(state))collisionCache.set(state,rockColliders(generateLayout(state.seed).placements.boulder));
+  if(!collisionCache.has(state))collisionCache.set(state,generateLayout(state.seed).rockHulls);
   return collisionCache.get(state);
 }
 export function createWorld(seed=0,layout=generateLayout(seed)){
   const state={version:protocolVersion,layoutVersion,seed,tick:0,itemRevision:0,players:{},items:Object.fromEntries(layout.items.map(item=>[item.id,{...item,location:{type:"ground"}}])),campfire:{...fire.createCampfireState(),id:firepitId,x:0,z:0}};
-  collisionCache.set(state,rockColliders(layout.placements.boulder));return state;
+  collisionCache.set(state,layout.rockHulls??rockColliders(layout.placements.boulder));return state;
 }
 export function joinPlayer(state,id){
   if(typeof id!=="string"||!id||id.length>128||["__proto__","constructor","prototype"].includes(id))throw Error("Invalid player identifier");

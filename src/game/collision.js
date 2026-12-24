@@ -1,4 +1,4 @@
-import { rockGeometry } from "../environment/rock-geometry.js";
+import { rockWorldVertices } from "../environment/rock-geometry.js";
 
 // The motor uses the same authored rock envelopes as the renderer. Project
 // the rotated loft once, then expand its convex edges by the actor radius.
@@ -14,19 +14,13 @@ function hull(points){
 }
 export function rockColliders(rocks){
   return rocks.map(rock=>{
-    const [pitch,yaw,roll]=rock.rotation,[sx,sy,sz]=rock.scale;
-    const cp=Math.cos(pitch),sp=Math.sin(pitch),cy=Math.cos(yaw),sn=Math.sin(yaw),cr=Math.cos(roll),sr=Math.sin(roll);
-    const vertices=(rockGeometry[rock.shape]??rockGeometry.round).positions,points=[];
-    for(let i=0;i<vertices.length;i+=3){
-      const x=vertices[i]*sx,y=vertices[i+1]*sy,z=vertices[i+2]*sz;
-      const a=x*cr-y*sr,b=x*sr+y*cr,c=b*sp+z*cp;
-      points.push({x:rock.x+a*cy+c*sn,z:rock.z-a*sn+c*cy});
-    }
+    const points=rockWorldVertices(rock);
+    const radius=Math.max(...points.map(p=>Math.hypot(p.x-rock.x,p.z-rock.z)));
     const polygon=hull(points),edges=polygon.map((p,i)=>{
       const q=polygon[(i+1)%polygon.length],dx=q.x-p.x,dz=q.z-p.z,l=Math.hypot(dx,dz);
       const nx=dz/l,nz=-dx/l;return {nx,nz,offset:p.x*nx+p.z*nz};
     });
-    return {edges,minX:Math.min(...points.map(p=>p.x)),maxX:Math.max(...points.map(p=>p.x)),minZ:Math.min(...points.map(p=>p.z)),maxZ:Math.max(...points.map(p=>p.z))};
+    return {edges,x:rock.x,z:rock.z,radius,minX:Math.min(...points.map(p=>p.x)),maxX:Math.max(...points.map(p=>p.x)),minZ:Math.min(...points.map(p=>p.z)),maxZ:Math.max(...points.map(p=>p.z))};
   });
 }
 function hit(colliders,start,end,radius){

@@ -41,3 +41,30 @@ export const rockGeometry={
     [[-.47,-.05],[-.34,-.32],[.12,-.39],[.30,-.22],[.49,.07],[.30,.26],[-.15,.37],[-.42,.24]],
     [[-.23,.74,-.025,.018],[-.09,1,0,0],[.10,.85,-.07,.04,.10,.04],[.23,.50,-.10,.04,-.07,.05]])
 };
+
+// Same yaw/pitch/roll and burial as the placed rigid mesh. Pure world-space
+// vertices support collision footprints and ecology surface anchors.
+export function rockWorldVertices(rock,surface=0){
+  const [pitch,yaw,roll]=rock.rotation,[sx,sy,sz]=rock.scale;
+  const cp=Math.cos(pitch),sp=Math.sin(pitch),cy=Math.cos(yaw),sn=Math.sin(yaw),cr=Math.cos(roll),sr=Math.sin(roll);
+  const vertices=(rockGeometry[rock.shape]??rockGeometry.round).positions,points=[];
+  let min=Infinity,max=-Infinity;
+  for(let i=0;i<vertices.length;i+=3){
+    const x=vertices[i]*sx,y=vertices[i+1]*sy,z=vertices[i+2]*sz;
+    const a=x*cr-y*sr,b=x*sr+y*cr,c=b*sp+z*cp,h=b*cp-z*sp;
+    points.push({x:rock.x+a*cy+c*sn,y:h,z:rock.z-a*sn+c*cy});
+    min=Math.min(min,h);max=Math.max(max,h);
+  }
+  const lift=surface-min-.002-(max-min)*(rock.burial??0);
+  for(const p of points)p.y+=lift;
+  return points;
+}
+
+// Select a point on an actual top-cap triangle, away from its corners.
+export function sampleRockTop(rock,surface,random){
+  const geo=rockGeometry[rock.shape]??rockGeometry.round,points=rockWorldVertices(rock,surface);
+  const top=(geo.rings.length-1)*geo.sides,j=1+Math.floor(random()*(geo.sides-2));
+  const [a,b,c]=[points[top],points[top+j],points[top+j+1]];
+  const u=.16+random()*.56,v=(1-u)*(.18+random()*.64),w=1-u-v;
+  return {x:a.x*u+b.x*v+c.x*w,y:a.y*u+b.y*v+c.y*w,z:a.z*u+b.z*v+c.z*w};
+}
