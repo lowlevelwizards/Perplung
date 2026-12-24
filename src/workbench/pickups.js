@@ -1,20 +1,13 @@
+import { angleDelta } from "../math.js";
+import { bindHotbar, itemTitle } from "./hotbar.js";
 import { createThrowAction } from "../character/throw.js";
 import { createPickupAction } from "../character/pickup.js";
-import { gripRotation, setGripScale } from "../character/held.js";
+import { attachHeldModel, createHeldModel, disposeHeldModel, setGripScale } from "../character/held.js";
 
-const icons={
-  stick:'<svg viewBox="0 0 40 40"><path d="M9 33 30 9M17 24 10 13M25 15 34 17" fill="none" stroke="#C17B4A" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="M11 30 28 11" stroke="#E8B17D" stroke-width="2.6" stroke-linecap="round"/></svg>',
-  stone:'<svg viewBox="0 0 40 40"><path d="m5 26 5-14 15-5 11 11-4 13-18 4z" fill="currentColor"/><path d="m10 12 15-5 11 11-22 4z" fill="#ffffff" opacity=".24"/><path d="m5 26 9-4 18 9-18 4z" fill="#000000" opacity=".16"/></svg>',
-  mushroom:'<svg viewBox="0 0 40 40"><path d="M17 19h7l3 14-7 3-7-3z" fill="#EBD8BE"/><path d="M5 19C5 4 35 3 35 19l-5 5H10z" fill="#D98B7D"/><path d="M9 16c2-6 9-8 14-7" fill="none" stroke="#ECA59A" stroke-width="3" stroke-linecap="round"/></svg>'
-};
-const title=kind=>kind[0].toUpperCase()+kind.slice(1);
 export function bindPickups(viewport,character,walk,release,assets,firepit){
-  const B=BABYLON,{scene}=viewport,root=character.root,slots=Array(4).fill(null);
-  const hotbar=document.getElementById("hotbar"),button=document.getElementById("pickup-button");
-  const buttons=[...hotbar.querySelectorAll("button")],feedback=document.getElementById("pickup-feedback");
-  let selected=0,enabled=false,candidate=null,pending=null,action=null,held=null,check=0,feedbackTime=0;
-  let equipWanted=false,equipped=null,equippedSlot=-1,popTime=0,toss=null,drag=null,suppressClick=false;
-  const ghost=document.getElementById("drop-ghost");
+  const B=BABYLON,root=character.root,slots=Array(4).fill(null);
+  let selected=0,enabled=false,candidate=null,pending=null,held=null,check=0;
+  let equipWanted=false,equipped=null,equippedSlot=-1,popTime=0,toss=null;
   const range=.64,approachRange=4.5;
   const outlines=Object.fromEntries(Object.entries(assets).map(([kind,asset])=>[kind,viewport.outlines.proxy(asset.mesh,"selected "+kind)]));
   let outlined=null;
@@ -24,72 +17,24 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     outlined=item;
     if(item)outlines[item.kind].show(item.matrix);
   }
-  function renderSlots(){
-    buttons.forEach((slot,i)=>{
-      const item=slots[i];
-      slot.setAttribute("aria-pressed",String(i===selected));
-      slot.setAttribute("aria-label",`Slot ${i+1}: ${item?title(item.kind):"Empty"}${i===selected&&equipWanted&&item?", equipped":""}`);
-      slot.querySelector(".slot-icon").innerHTML=item?icons[item.kind]:"";
-      slot.querySelector(".slot-icon").style.color=item?.color||"#99948b";
-      slot.classList.toggle("occupied",!!item);
-      slot.classList.toggle("equipped",i===selected&&equipWanted&&!!item);
-    });
-    firepit.setEmptyHand(!equipWanted);
-  }
-  function selectSlot(i){
-    if(pending||toss)return;
-    equipWanted=i===selected&&equipWanted?false:!!slots[i];
-    selected=i;renderSlots();syncEquip();
-  }
-  function clearDrag(){
-    if(drag){clearTimeout(drag.timer);buttons[drag.index].classList.remove("dragging");drag=null;}
-    ghost.hidden=true;firepit.setHover(false);
-  }
-  function startDrag(e,i){
-    if(!enabled||pending||toss||!slots[i]||drag)return;
-    drag={index:i,pointer:e.pointerId,x:e.clientX,y:e.clientY,started:performance.now(),held:false};
-    buttons[i].setPointerCapture(e.pointerId);
-    drag.timer=setTimeout(()=>{
-      if(!drag)return;drag.held=true;buttons[i].classList.add("dragging");
-    },220);
-  }
-  function moveDrag(e){
-    if(!drag||drag.pointer!==e.pointerId)return;
-    const d=Math.hypot(e.clientX-drag.x,e.clientY-drag.y);
-    if(drag.held&&d>12){
-      const item=slots[drag.index];
-      ghost.innerHTML=icons[item.kind];ghost.style.color=item.color||"#99948b";
-      ghost.hidden=false;ghost.style.left=e.clientX+"px";ghost.style.top=e.clientY+"px";
-      firepit.setHover(item.kind==="stick"&&firepit.hit(e.clientX,e.clientY));
-    }
-  }
-  function endDrag(e,canceled=false){
-    if(!drag||drag.pointer!==e.pointerId)return;
-    const current=drag,rect=hotbar.getBoundingClientRect(),dx=e.clientX-current.x,dy=e.clientY-current.y;
-    const outside=e.clientX<rect.left-8||e.clientX>rect.right+8||e.clientY<rect.top-8||e.clientY>rect.bottom+8;
-    const held=current.held||performance.now()-current.started>=220;
-    clearDrag();
-    if(held||canceled){
-      suppressClick=true;setTimeout(()=>{suppressClick=false;},400);
-      if(!canceled&&outside&&Math.hypot(dx,dy)>28)drop(current.index,dx,dy,e.clientX,e.clientY);
-    }
-  }
-  buttons.forEach((slot,i)=>{
-    slot.addEventListener("click",()=>{if(suppressClick){suppressClick=false;return;}selectSlot(i);});
-    slot.addEventListener("pointerdown",e=>startDrag(e,i));
-    slot.addEventListener("pointermove",moveDrag);
-    slot.addEventListener("pointerup",e=>endDrag(e));
-    slot.addEventListener("pointercancel",e=>endDrag(e,true));
-    slot.addEventListener("lostpointercapture",e=>{if(drag?.pointer===e.pointerId)endDrag(e,true);});
+  const busy=()=>!!pending||!!toss;
+  const hotbar=bindHotbar({
+    state:()=>({slots,selected,equipWanted,enabled,busy:busy()}),
+    onSelect:selectSlot,onDrop:drop,onPickup:()=>begin(),
+    onHover:(item,x,y)=>firepit.setHover(item?.kind==="stick"&&firepit.hit(x,y))
   });
+  firepit.setHandSource(()=>equipped?slots[equippedSlot]?.kind:held?slots[selected]?.kind:null);
+  function selectSlot(i){
+    if(busy())return;
+    equipWanted=i===selected&&equipWanted?false:!!slots[i];
+    selected=i;hotbar.render();syncEquip();
+  }
   function emptySlot(){return slots[selected]===null?selected:slots.indexOf(null);}
   function distance(item){return Math.hypot(item.x-root.position.x,item.z-root.position.z);}
-  function flash(message){feedback.textContent=message;feedback.hidden=false;feedbackTime=1.6;}
+  const flash=hotbar.flash;
   function setCandidate(item){
     candidate=item;outline(item&&item.active&&enabled?item:null);
-    button.hidden=!item||!enabled;
-    button.disabled=emptySlot()<0||!!pending||!!toss;
-    button.textContent=toss?"Dropping…":pending?"Picking up…":emptySlot()<0?"Hotbar full":item?`Pick up ${title(item.kind).toLowerCase()}`:"Pick up";
+    hotbar.candidate(item,{enabled,busy:busy(),toss:!!toss,full:emptySlot()<0});
   }
   function refresh(){
     let nearest=null,best=range;
@@ -111,7 +56,6 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     pending={item,slot,grabbed:false};
     clearEquipped();setCandidate(item);
   }
-  button.addEventListener("click",()=>begin());
   viewport.onTap((x,y)=>{
     if(!enabled||toss||pending)return false;
     const item=viewport.pickCollectible(x,y);
@@ -123,7 +67,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     if(mode==="feed"&&n>=5){flash("Firepit full · 5/5");return;}
     if(mode==="take"&&emptySlot()<0){flash("Hotbar full");return;}
     if(Math.hypot(root.position.x,root.position.z)>approachRange+camp.radius){flash("Move closer to the firepit");return;}
-    pending={pit:mode,index,phase:"approach"};
+    pending={pit:mode,index};
     release();setCandidate(null);firepit.setSelected(true);
   }
   firepit.onInteract(()=>{
@@ -140,58 +84,42 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     if(e.code==="KeyE"){e.preventDefault();begin();}
     if(/^Digit[1-4]$/.test(e.code))selectSlot(Number(e.code.slice(-1))-1);
   });
-  // Both pickup and equipped views share the same real asset and hand socket.
-  function makeHandModel(item,side,name){
-    const mesh=assets[item.kind].mesh.clone(name,null,true);
-    mesh.parent=character.sockets["hand"+side];
-    mesh.rotationQuaternion=gripRotation(B,item.kind,side);
-    setGripScale(B,mesh,item);
-    if(item.kind==="stone"&&item.color){
-      mesh.material=mesh.material.clone(name+" tint");
-      mesh.material.diffuseColor=B.Color3.FromHexString(item.color);
-      mesh.metadata={privateMaterial:mesh.material};
-    }
-    mesh.isPickable=false;mesh.setEnabled(true);
-    return mesh;
-  }
-  function disposeHand(mesh){
-    if(!mesh)return;
-    const privateMaterial=mesh.metadata?.privateMaterial;
-    mesh.dispose();privateMaterial?.dispose();
-  }
+  const makeHandModel=(item,side,name)=>createHeldModel(character,assets,item,side,name);
+  const disposeHand=disposeHeldModel;
   function clearHeld(){disposeHand(held);held=null;}
-  function clearEquipped(){firepit.setHeldStick(false);disposeHand(equipped);equipped=null;equippedSlot=-1;walk.setCarrying(false);}
-  function syncEquip(){
+  function clearEquipped(){disposeHand(equipped);equipped=null;equippedSlot=-1;walk.setCarrying(false);}
+  function syncEquip(acquired=null){
     const item=enabled&&!pending&&!toss&&equipWanted?slots[selected]:null;
-    if(item&&equippedSlot===selected&&equipped)return;
+    if(item&&equippedSlot===selected&&equipped){disposeHand(acquired);return;}
     clearEquipped();
-    if(!item)return;
-    equipped=makeHandModel(item,"R","equipped item: "+item.kind);
+    if(!item){disposeHand(acquired);return;}
+    const name="equipped item: "+item.kind;
+    equipped=acquired?attachHeldModel(character,acquired,item,"R",name):makeHandModel(item,"R",name);
     equippedSlot=selected;popTime=0;
     setGripScale(B,equipped,item,.12);
-    walk.setCarrying(item.kind);firepit.setHeldStick(item.kind==="stick");
-    const slot=buttons[selected];slot.classList.remove("equipping");
-    void slot.offsetWidth;slot.classList.add("equipping");
+    walk.setCarrying(item.kind);hotbar.pop(selected);
   }
   function cancel(message,resetRig=true){
-    clearHeld();pending=null;action=null;firepit.setSelected(false);if(resetRig)walk.reset();
-    if(message)flash(message);setCandidate(null);refresh();syncEquip();
+    const acquired=pending?.grabbed?held:null;
+    if(acquired)held=null;else clearHeld();
+    pending=null;firepit.setSelected(false);if(resetRig)walk.reset();
+    if(message)flash(message);setCandidate(null);refresh();syncEquip(acquired);
   }
   function setActive(on){
     if(enabled===on)return;
-    enabled=on;hotbar.hidden=!on;
-    if(!on){clearDrag();finishDrop();clearHeld();clearEquipped();pending=null;action=null;candidate=null;outline(null);firepit.setSelected(false);button.hidden=true;feedback.hidden=true;}
+    enabled=on;hotbar.setActive(on);
+    if(!on){finishDrop();clearHeld();clearEquipped();pending=null;candidate=null;outline(null);firepit.setSelected(false);}
     else {candidate=null;refresh();syncEquip();}
   }
   function grab(side){
     const {item,slot}=pending;
     if(slots[slot]||!viewport.takeCollectible(item))return;
     slots[slot]={kind:item.kind,color:item.color?.toHexString(),scale:[...item.scale],record:item};
-    selected=slot;equipWanted=true;pending.grabbed=true;renderSlots();
+    selected=slot;equipWanted=true;pending.grabbed=true;hotbar.render();
     held=makeHandModel(slots[slot],side,"pickup in hand");
-    flash(title(item.kind)+" collected");outline(null);
+    flash(itemTitle(item.kind)+" collected");outline(null);
   }
-  function drop(index,dx,dy,screenX,screenY,feed=false){
+  function drop(index,screenX,screenY,feed=false){
     const item=slots[index];
     if(!enabled||pending||toss||!item||item.record.active)return;
     const camp=firepit.campfire,point=feed?camp.root.position:viewport.groundAt(screenX,screenY);
@@ -211,16 +139,16 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     if(!placement){flash("Firepit full · 5/5");return;}
     let mesh;
     if(equipped&&equippedSlot===index){
-      mesh=equipped;equipped=null;equippedSlot=-1;firepit.setHeldStick(false);setGripScale(B,mesh,item);
+      mesh=equipped;equipped=null;equippedSlot=-1;setGripScale(B,mesh,item);
     }else{clearEquipped();mesh=makeHandModel(item,"R","dropping item");}
     mesh.name="dropping item: "+item.kind;
     toss={item,index,placement,mesh,style,reach,point,time:0,released:false,intoPit};
     slots[index]=null;if(selected===index)equipWanted=false;
-    renderSlots();walk.setCarrying(item.kind);setCandidate(null);
+    hotbar.render();walk.setCarrying(item.kind);setCandidate(null);
     firepit.setSelected(intoPit);
   }
   function releaseDrop(){
-    character.rig.skeleton.computeAbsoluteMatrices(true);
+    character.rig.skeleton.computeAbsoluteMatrices();
     const s=toss,world=s.mesh.computeWorldMatrix(true).clone();
     const scale=new B.Vector3(),startQ=new B.Quaternion(),start=new B.Vector3();
     world.decompose(scale,startQ,start);
@@ -236,9 +164,9 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     const s=toss;toss=null;
     // Even if the player changes view mid-toss, the world receives the same item.
     const dropped=s.intoPit?firepit.campfire.addFuel(s.placement,s.item):viewport.dropCollectible(s.item.record,s.placement);
-    if(!dropped){slots[s.index]=s.item;renderSlots();}
+    if(!dropped){slots[s.index]=s.item;hotbar.render();}
     disposeHand(s.mesh);firepit.setSelected(false);setCandidate(null);
-    if(enabled){refresh();syncEquip();flash(dropped?s.intoPit?(firepit.campfire.fuelCount===3?"Fire ready · Tap to light":`Stick added · ${firepit.campfire.fuelCount}/5`):title(s.item.kind)+" dropped":"Could not drop item");}
+    if(enabled){refresh();syncEquip();flash(dropped?s.intoPit?(firepit.campfire.fuelCount===3?"Fire ready · Tap to light":`Stick added · ${firepit.campfire.fuelCount}/5`):itemTitle(s.item.kind)+" dropped":"Could not drop item");}
   }
   function updateDrop(dt,direction){
     const s=toss;
@@ -273,10 +201,10 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     }
     walk.update(dt,B.Vector3.Zero());
     pending=null;firepit.setSelected(false);
-    if(p.pit==="feed"){drop(p.index,0,0,0,0,true);return true;}
+    if(p.pit==="feed"){drop(p.index,0,0,true);return true;}
     if(p.pit==="light"){camp.light();return true;}
     const slot=emptySlot(),item=slot>=0?camp.takeFuel():null;
-    if(item){slots[slot]=item;selected=slot;equipWanted=true;renderSlots();syncEquip();flash("Stick recovered");}
+    if(item){slots[slot]=item;selected=slot;equipWanted=true;hotbar.render();syncEquip();flash("Stick recovered");}
     return true;
   }
   function advance(dt,manual){
@@ -284,10 +212,10 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     if(!pending)return false;
     if(pending.pit)return advancePit(dt);
     const item=pending.item,d=distance(item);
-    if(!action&&manual.lengthSquared()>.01&&d>1.1){cancel(null,false);walk.update(dt,manual);return true;}
+    if(!pending.action&&manual.lengthSquared()>.01&&d>1.1){cancel(null,false);walk.update(dt,manual);return true;}
     if(!item.active&&!pending.grabbed){cancel("Item no longer available",false);return true;}
     const direction=new B.Vector3(item.x-root.position.x,0,item.z-root.position.z);
-    const delta=Math.atan2(Math.sin(Math.atan2(-direction.x,-direction.z)-root.rotation.y),Math.cos(Math.atan2(-direction.x,-direction.z)-root.rotation.y));
+    const delta=angleDelta(root.rotation.y,Math.atan2(-direction.x,-direction.z));
     // Run when there's room, ease into a reach while still stepping. Manual
     // movement always wins once the crouch begins; the hand keeps tracking.
     let move=manual,faceOnly=false;
@@ -296,13 +224,13 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
       else if(Math.abs(delta)>.95&&d>.08){move=direction.normalize().scale(.35);faceOnly=true;}
     }
     walk.update(dt,move,faceOnly);
-    if(!action&&distance(item)<.92)action=createPickupAction(character,item,grab);
-    if(action&&action.update(dt,walk))cancel(pending.grabbed?null:"Move a little closer",false);
+    if(!pending.action&&distance(item)<.92)pending.action=createPickupAction(character,item,grab);
+    if(pending.action&&pending.action.update(dt,walk))cancel(pending.grabbed?null:"Move a little closer",false);
     return true;
   }
   function update(dt){
     if(!enabled)return;
-    if(feedbackTime>0){feedbackTime-=dt;if(feedbackTime<=0)feedback.hidden=true;}
+    hotbar.update(dt);
     if(equipped&&popTime<.22){
       popTime=Math.min(.22,popTime+dt);
       const t=popTime/.22,q=t-1;
@@ -312,6 +240,6 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     }
     if(!pending&&!toss){check+=dt;if(check>=.10){check=0;refresh();}}
   }
-  renderSlots();
-  return {setActive,advance,update,cancel:(resetRig=true)=>{clearDrag();finishDrop();if(pending)cancel(null,resetRig);},interruptApproach:()=>{if(pending&&!action&&(pending.pit||distance(pending.item)>.92))cancel(null,false);},busy:()=>!!pending||!!toss};
+  hotbar.render();
+  return {setActive,advance,update,cancel:(resetRig=true)=>{hotbar.clearDrag();finishDrop();if(pending)cancel(null,resetRig);},interruptApproach:()=>{if(pending&&!pending.action&&(pending.pit||distance(pending.item)>.92))cancel(null,false);},busy};
 }

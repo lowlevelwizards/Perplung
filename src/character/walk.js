@@ -1,13 +1,10 @@
+import { clamp, lerp, smooth, angleDelta } from "../math.js";
 import { joints } from "./rig.js";
 import { heldPoses } from "./held.js";
 
-const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
-const smooth=t=>t*t*(3-2*t);
-const lerp=(a,b,t)=>a+(b-a)*t;
 // A conservative smooth minimum avoids an abrupt kink at maximum leg reach.
 const softMin=(a,b,k=.012)=>Math.min(a,b)-Math.max(0,k-Math.abs(a-b))**2/(4*k);
 const cubic=(t,a,b)=>t*t*(3-2*t)+t*(1-t)**2*a-t*t*(1-t)*b;
-const angleDelta=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
 const other=side=>side==="L"?"R":"L";
 export const walkDefaults={speed:1.15,stride:.30,height:.07};
 

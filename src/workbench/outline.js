@@ -35,8 +35,12 @@ export function createOutlines(scene){
     mesh.alwaysSelectAsActiveMesh=true;
     mesh.metadata={amber:false};let flag=-1;
     return {
-      show(matrix,ready=false){mesh.metadata.amber=ready;mesh.material=ready?amber:white;if(flag!==matrix.updateFlag){flag=matrix.updateFlag;mesh.freezeWorldMatrix(matrix);}mesh.setEnabled(true);},
-      hide(){mesh.setEnabled(false);}
+      show(matrix,ready=false){
+        if(mesh.metadata.amber!==ready){mesh.metadata.amber=ready;mesh.material=ready?amber:white;}
+        if(flag!==matrix.updateFlag){flag=matrix.updateFlag;mesh.freezeWorldMatrix(matrix);}
+        if(!mesh.isEnabled())mesh.setEnabled(true);
+      },
+      hide(){if(mesh.isEnabled())mesh.setEnabled(false);}
     };
   }
   return {proxy};

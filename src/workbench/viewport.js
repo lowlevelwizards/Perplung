@@ -87,10 +87,19 @@ export function createViewport(canvas) {
     if(ok)for(const handler of tapHandlers)if(handler(e.clientX,e.clientY))break;
   }
   for(const name of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(name,endTap);
-  function project(point){
-    const w=engine.getRenderWidth(),h=engine.getRenderHeight(),r=canvas.getBoundingClientRect();
-    const p=BABYLON.Vector3.Project(point,BABYLON.Matrix.Identity(),camera.getViewMatrix().multiply(camera.getProjectionMatrix()),camera.viewport.toGlobal(w,h));
-    return {x:r.left+p.x/w*r.width,y:r.top+p.y/h*r.height,z:p.z};
+  // A camera/viewport snapshot is shared by every point in the same query.
+  const identity=BABYLON.Matrix.Identity();
+  let projectionData=null,revision=0;
+  function projection(rect=canvas.getBoundingClientRect()){
+    const w=engine.getRenderWidth(),h=engine.getRenderHeight(),view=camera.getViewMatrix(),proj=camera.getProjectionMatrix();
+    const key=[view.updateFlag,proj.updateFlag,w,h,rect.left,rect.top,rect.width,rect.height];
+    if(projectionData&&key.every((v,i)=>v===projectionData.key[i]))return projectionData;
+    const transform=view.multiply(proj),area=camera.viewport.toGlobal(w,h);
+    projectionData={key,revision:++revision,project(point){
+      const p=BABYLON.Vector3.Project(point,identity,transform,area);
+      return {x:rect.left+p.x/w*rect.width,y:rect.top+p.y/h*rect.height,z:p.z};
+    }};
+    return projectionData;
   }
   function groundAt(x,y){
     const r=canvas.getBoundingClientRect();
@@ -107,6 +116,7 @@ export function createViewport(canvas) {
     const exact=pick?.hit?pick.pickedMesh.metadata.collectibleAt(pick.thinInstanceIndex):null;
     if(exact?.active)return exact;
     let best=15,found=null;
+    const {project}=projection(r);
     for(const item of collectibles){
       if(!item.active)continue;
       const p=project(new BABYLON.Vector3(item.x,item.y,item.z));
@@ -176,7 +186,7 @@ export function createViewport(canvas) {
     if (active) camera.beta = Math.min(camera.beta, camera.upperBetaLimit);
   }
   setEnvironment(false, "#AAED71", "#7FD4E9");
-  return { engine, scene, camera, project,groundAt,outlines,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,
+  return { engine, scene, camera, projection,groundAt,outlines,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,
     getCollectibles:()=>collectibles,
     takeCollectible:item=>{if(!item.take())return false;shadow?.hideContact(item.contact);return true;},
     dropCollectible:(item,placement)=>{if(!item.restore(placement,ground.isEnabled()))return false;shadow?.moveContact(item.contact,placement.contact);return true;},

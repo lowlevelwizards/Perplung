@@ -1,5 +1,4 @@
-const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
-const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
+import { clamp, smooth } from "../math.js";
 
 // Layer a quick reach over the motor's current frame, keeping its foot
 // contacts. The target is resampled as the character approaches or walks on.
@@ -8,7 +7,7 @@ export function createPickupAction(character,item,onGrab,forcedSide=null){
   const targetWorld=new V(item.x,item.y,item.z);
   const localTarget=()=>V.TransformCoordinates(targetWorld,root.computeWorldMatrix(true).clone().invert());
   const initial=localTarget(),side=forcedSide||(initial.x>.055?"L":"R");
-  const names=["shoulder","elbow","wrist"].map(n=>n+side);
+
   let elapsed=0,recovery=0,grabbed=false,finished=false;
   const reachTime=.18,recoverTime=.23;
   function apply(weight,target,walk){
@@ -24,11 +23,10 @@ export function createPickupAction(character,item,onGrab,forcedSide=null){
       const start=bones[name].getRotation(B.Space.LOCAL).clone();
       bones[name].setRotation(V.Lerp(start,new V(amount*bend,turn*yaw,0),weight),B.Space.LOCAL);
     }
-    const starts=names.map(n=>bones[n].getRotationQuaternion(B.Space.LOCAL).clone()),startWrist=ik.position("wrist"+side);
-    const shoulder=ik.position(names[0]);
+    const startWrist=ik.position("wrist"+side);
+    const shoulder=ik.position("shoulder"+side);
     const wristTarget=target.add(shoulder.subtract(target).normalize().scale(.060));
-    ik.solve("hand"+side,V.Lerp(startWrist,wristTarget,weight));
-    names.forEach((n,i)=>bones[n].setRotationQuaternion(B.Quaternion.Slerp(starts[i],bones[n].getRotationQuaternion(B.Space.LOCAL),weight),B.Space.LOCAL));
+    ik.blendHand(side,V.Lerp(startWrist,wristTarget,weight),weight);
     return V.Distance(ik.position("hand"+side),target);
   }
   function update(dt,walk){

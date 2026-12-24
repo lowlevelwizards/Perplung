@@ -1,19 +1,22 @@
 // One screen-space hit target for tapping the pit and dragging fuel into it.
 export function bindFirepit(viewport,campfire,character){
-  const B=BABYLON,{project}=viewport;
+  const B=BABYLON;
   const label=document.getElementById("firepit-status");
-  let outdoors=false,study=false,hover=false,lastText="",onInteract=null,heldStick=false,emptyHand=true,selected=false,shown=false;
+  let outdoors=false,study=false,hover=false,lastText="",onInteract=null,handSource=()=>null,selected=false,shown=false;
   const outlines=campfire.outlineParts.map(mesh=>({mesh,proxy:viewport.outlines.proxy(mesh,"firepit outline")}));
+  let lastBounds=null,lastProjection=-1,lastRoot=null;
   function bounds(){
-    const root=campfire.root.position,c=project(new B.Vector3(root.x,root.y+.12,root.z));
-    if(c.z<0||c.z>1)return null;
-    const points=[];
+    const root=campfire.root.position,{project,revision}=viewport.projection();
+    if(lastProjection===revision&&lastRoot?.equals(root))return lastBounds;
+    lastProjection=revision;lastRoot=root.clone();
+    const c=project(new B.Vector3(root.x,root.y+.12,root.z));
+    if(c.z<0||c.z>1)return lastBounds=null;
+    let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
     for(let i=0;i<8;i++){
-      const a=i*Math.PI/4;
-      points.push(project(new B.Vector3(root.x+Math.cos(a)*campfire.radius,root.y+.12,root.z+Math.sin(a)*campfire.radius)));
+      const a=i*Math.PI/4,p=project(new B.Vector3(root.x+Math.cos(a)*campfire.radius,root.y+.12,root.z+Math.sin(a)*campfire.radius));
+      left=Math.min(left,p.x);right=Math.max(right,p.x);top=Math.min(top,p.y);bottom=Math.max(bottom,p.y);
     }
-    return {left:Math.min(...points.map(p=>p.x))-10,right:Math.max(...points.map(p=>p.x))+10,
-      top:Math.min(...points.map(p=>p.y))-15,bottom:Math.max(...points.map(p=>p.y))+10,c};
+    return lastBounds={left:left-10,right:right+10,top:top-15,bottom:bottom+10,c};
   }
   function near(){return study||outdoors&&Math.hypot(character.root.position.x,character.root.position.z)<=2.15;}
   function hit(x,y){
@@ -28,19 +31,23 @@ export function bindFirepit(viewport,campfire,character){
     campfire.light();return true;
   });
   function update(){
+    const hand=handSource(),heldStick=hand==="stick",emptyHand=!hand;
     const n=campfire.fuelCount,ready=!campfire.lit&&n>=3&&!heldStick&&!hover;
     const visible=(outdoors||study)&&(near()||selected||hover)&&(!campfire.lit||hover||heldStick);
     if(visible){
       for(const {mesh,proxy} of outlines)if(mesh.isEnabled())proxy.show(mesh.computeWorldMatrix(),ready);else proxy.hide();
       shown=true;
     }else if(shown){for(const {proxy} of outlines)proxy.hide();shown=false;}
-    if(!visible){label.hidden=true;return;}
+    if(!visible){if(!label.hidden)label.hidden=true;return;}
     const r=bounds();if(!r){label.hidden=true;return;}
     const text=hover?(n>=5?"Firepit full":"Release to add stick"):
       heldStick?(n>=5?"Firepit full":`${n}/5 · Tap to add`):campfire.lit?`${n}/5 sticks`:n>=3?`${n}/5 · Tap to light`:n>0&&emptyHand?`${n}/3 · Tap to take stick`:`${n}/3 sticks`;
     if(lastText!==text){lastText=text;label.textContent=text;}
-    label.style.left=r.c.x+"px";label.style.top=(r.top-6)+"px";
-    label.hidden=false;label.classList.toggle("targeted",hover);
+    const left=r.c.x+"px",top=(r.top-6)+"px";
+    if(label.style.left!==left)label.style.left=left;
+    if(label.style.top!==top)label.style.top=top;
+    if(label.hidden)label.hidden=false;
+    if(label.classList.contains("targeted")!==hover)label.classList.toggle("targeted",hover);
   }
-  return {campfire,hit,near,setActive,update,onInteract:fn=>{onInteract=fn;},setHeldStick:on=>{heldStick=on;},setEmptyHand:on=>{emptyHand=on;},setSelected:on=>{selected=on;},setHover:on=>{hover=!!on;}};
+  return {campfire,hit,near,setActive,update,onInteract:fn=>{onInteract=fn;},setHandSource:fn=>{handSource=fn;},setSelected:on=>{selected=on;},setHover:on=>{hover=!!on;}};
 }

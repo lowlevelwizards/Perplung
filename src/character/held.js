@@ -27,3 +27,27 @@ export function setGripScale(B,mesh,item,factor=1){
   const m=new B.Matrix();mesh.rotationQuaternion.toRotationMatrix(m);
   mesh.position.copyFrom(B.Vector3.TransformNormal(new B.Vector3(-grip[0]*s[0],-grip[1]*s[1],-grip[2]*s[2]),m));
 }
+
+export function attachHeldModel(character,mesh,item,side,name){
+  const B=BABYLON;
+  mesh.name=name;mesh.parent=character.sockets["hand"+side];
+  mesh.rotationQuaternion=gripRotation(B,item.kind,side);
+  setGripScale(B,mesh,item);
+  return mesh;
+}
+export function createHeldModel(character,assets,item,side,name){
+  const B=BABYLON,mesh=assets[item.kind].mesh.clone(name,null,true);
+  attachHeldModel(character,mesh,item,side,name);
+  if(item.kind==="stone"&&item.color){
+    mesh.material=mesh.material.clone(name+" tint");
+    mesh.material.diffuseColor=B.Color3.FromHexString(item.color);
+    mesh.metadata={privateMaterial:mesh.material};
+  }
+  mesh.isPickable=false;mesh.setEnabled(true);
+  return mesh;
+}
+export function disposeHeldModel(mesh){
+  if(!mesh)return;
+  const privateMaterial=mesh.metadata?.privateMaterial;
+  mesh.dispose();privateMaterial?.dispose();
+}

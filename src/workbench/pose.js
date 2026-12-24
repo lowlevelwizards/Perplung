@@ -34,7 +34,7 @@ export function bindPoseWorkbench(viewport, character) {
   }
   function refreshOverlay(){
     if(!shown){skeletonLines?.setEnabled(false);targetLines?.setEnabled(false);return;}
-    rig.skeleton.computeAbsoluteMatrices(true);
+    rig.skeleton.computeAbsoluteMatrices();
     if(skeletonOn){
       const lines=[],colors=[];
       for(const [name,[parent]] of Object.entries(joints)){
@@ -70,6 +70,7 @@ export function bindPoseWorkbench(viewport, character) {
     }
   }
   function resetPose(){
+    if(pose.value==="walk")return; // Locomotion owns its own reset.
     character.setPose(pose.value==="bind"?"bind":"relaxed");
     angles={L:{...rig.jointDefaults},R:{...rig.jointDefaults}};
     targets={};offsets={};
@@ -83,7 +84,7 @@ export function bindPoseWorkbench(viewport, character) {
   function selectPose(){
     jointControls.hidden=pose.value!=="joints";
     ikControls.hidden=pose.value!=="ik";
-    resetPose();
+    if(pose.value==="walk")refreshOverlay();else resetPose();
     engine.resize();
   }
   pose.addEventListener("change",selectPose);

@@ -12,21 +12,26 @@ export function createHeat(scene, fireParticles, water) {
   steam.addColorGradient(1, fireColor("#DDE8EA", 0));
 
   // A small reusable pool: a rising bubble becomes a surface ripple.
-  const firstBubble = BABYLON.MeshBuilder.CreateSphere("water bubble 0", {diameter: 1, segments: 6}, scene);
-  const firstRipple = BABYLON.MeshBuilder.CreateTorus("water ripple 0", {diameter: 1, thickness: 0.045, tessellation: 16}, scene);
-  const bubblePool = Array.from({length: 12}, (_, i) => {
-    // Share geometry; each pair retains independent transforms and opacity.
-    const bubble = i === 0 ? firstBubble : firstBubble.clone("water bubble " + i, null, true);
-    const ripple = i === 0 ? firstRipple : firstRipple.clone("water ripple " + i, null, true);
-    const mat = new BABYLON.StandardMaterial("bubble sheen " + i, scene);
-    mat.disableLighting = true;
-    mat.emissiveColor = BABYLON.Color3.FromHexString("#C7E0E4");
-    mat.alpha = 0.35;
-    bubble.material = ripple.material = mat;
-    bubble.setEnabled(false);
-    ripple.setEnabled(false);
-    return {bubble, ripple, mat, age: 2, x: 0, z: 0, size: 0.05};
-  });
+  let bubblePool=[];
+  function ensureBubblePool(){
+    if(bubblePool.length)return;
+    const firstBubble = BABYLON.MeshBuilder.CreateSphere("water bubble 0", {diameter: 1, segments: 6}, scene);
+    const firstRipple = BABYLON.MeshBuilder.CreateTorus("water ripple 0", {diameter: 1, thickness: 0.045, tessellation: 16}, scene);
+    bubblePool = Array.from({length: 12}, (_, i) => {
+      // Share geometry; each pair retains independent transforms and opacity.
+      const bubble = i === 0 ? firstBubble : firstBubble.clone("water bubble " + i, null, true);
+      const ripple = i === 0 ? firstRipple : firstRipple.clone("water ripple " + i, null, true);
+      const mat = new BABYLON.StandardMaterial("bubble sheen " + i, scene);
+      mat.disableLighting = true;
+      mat.emissiveColor = BABYLON.Color3.FromHexString("#C7E0E4");
+      mat.alpha = 0.35;
+      bubble.material = ripple.material = mat;
+      bubble.setEnabled(false);
+      ripple.setEnabled(false);
+      return {bubble, ripple, mat, age: 2, x: 0, z: 0, size: 0.05};
+    });
+
+  }
   function update({ dt, target: heatTarget, visible }) {
     heat += (heatTarget - heat) * (1 - Math.exp(-dt * 3));
     const active = visible && heat > 0.03;
@@ -60,6 +65,7 @@ export function createHeat(scene, fireParticles, water) {
       bubbleClock += dt * rate;
       if (bubbleClock >= 1) {
         bubbleClock -= 1;
+        ensureBubblePool();
         const b = bubblePool.find(b => b.age >= 1);
         if (b) {
           const angle = Math.random() * Math.PI * 2;

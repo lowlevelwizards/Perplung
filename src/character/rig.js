@@ -74,7 +74,7 @@ export function createCharacterRig(scene) {
     rotate("hip",angles.hip,0,0);
     rotate("knee",-angles.knee,0,0);
     rotate("ankle",angles.ankle,0,0);
-    skeleton.computeAbsoluteMatrices(true);
+    skeleton.computeAbsoluteMatrices();
   }
   const rig={ skeleton, bones, createSockets, setPose, jointDefaults, setJointAngles };
   rig.ik=createLimbIK(rig,joints);
