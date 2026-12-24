@@ -1,8 +1,9 @@
 import { createWalkController, walkDefaults } from "../character/walk.js";
+import { bindPickups } from "./pickups.js";
 
 // Touch/keyboard only describe a camera-relative desired direction.
 // The locomotion controller alone owns step placement and the character root.
-export function bindMovement(viewport,character,poseWorkbench){
+export function bindMovement(viewport,character,poseWorkbench,assets){
   const B=BABYLON,{camera}=viewport,walk=createWalkController(character);
   const byId=id=>document.getElementById(id);
   const stick=byId("move-stick"),knob=byId("move-knob"),panel=byId("walk-controls"),preview=byId("walk-preview");
@@ -22,8 +23,9 @@ export function bindMovement(viewport,character,poseWorkbench){
     setStick((e.clientX-r.left-r.width/2)/34,(e.clientY-r.top-r.height/2)/34);
   }
   function release(){pointer=null;setStick(0,0);keys.clear();shift=false;}
+  const pickups=bindPickups(viewport,character,walk,release,assets);
   stick.addEventListener("pointerdown",e=>{
-    if(pointer!==null||!active||!outdoors) return;
+    if(pointer!==null||!active||!outdoors||pickups.busy()) return;
     e.preventDefault();pointer=e.pointerId;stick.setPointerCapture(pointer);readPointer(e);
   });
   stick.addEventListener("pointermove",e=>{if(e.pointerId===pointer)readPointer(e);});
@@ -49,14 +51,15 @@ export function bindMovement(viewport,character,poseWorkbench){
   preview.addEventListener("click",()=>setPreview(!previewing));
   function setActive(enabled,external,reset=false){
     if(active!==enabled||outdoors!==external||reset){
-      release();setPreview(false);
+      pickups.cancel(false);release();setPreview(false);
       if(enabled)walk.reset();
     }
     active=enabled;outdoors=external;
+    pickups.setActive(active&&outdoors);
     stick.hidden=!(active&&outdoors);panel.hidden=!active;preview.hidden=outdoors;byId("preview-pace-control").hidden=outdoors;
   }
   function reset(){
-    release();setPreview(false);if(active)walk.reset();
+    pickups.cancel(false);release();setPreview(false);if(active)walk.reset();
   }
   function update(dt){
     if(!active)return;
@@ -76,7 +79,7 @@ export function bindMovement(viewport,character,poseWorkbench){
       direction=new B.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)).scale(Number(previewPace.value));
     }
     const beforeX=character.root.position.x,beforeZ=character.root.position.z;
-    if(walk.update(dt,direction)){
+    if(pickups.busy()?pickups.advance(dt):walk.update(dt,direction)){
       const dx=character.root.position.x-beforeX,dz=character.root.position.z-beforeZ;
       if(dx||dz){
         camera.target.x+=dx;camera.target.z+=dz;
@@ -84,7 +87,8 @@ export function bindMovement(viewport,character,poseWorkbench){
       }
       poseWorkbench.updateWalkOverlay();
     }
-    const gait=walk.paceName();if(gait!==lastPace){lastPace=gait;paceLabel.textContent=gait;}
+    pickups.update(dt);
+    const gait=pickups.busy()?"Picking up":walk.paceName();if(gait!==lastPace){lastPace=gait;paceLabel.textContent=gait;}
   }
   return {setActive,update,reset};
 }

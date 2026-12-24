@@ -19,6 +19,7 @@
       "./src/character/rig.js",
       "./src/character/ik.js",
       "./src/character/walk.js",
+      "./src/character/pickup.js",
       "./src/character/limbs.js",
       "./src/character/model.js",
       "./src/effects/fire.js",
@@ -38,6 +39,7 @@
       "./src/workbench/controls.js",
       "./src/workbench/pose.js",
       "./src/workbench/movement.js",
+      "./src/workbench/pickups.js",
       "./src/workbench/viewport.js",
     ]) {
       const url = new URL(path, document.baseURI);
@@ -64,6 +66,14 @@
     <div id="move-stick" role="group" aria-label="Movement thumbstick" hidden>
       <span id="move-knob"></span>
     </div>
+    <div id="hotbar" role="group" aria-label="Item hotbar" hidden>
+      <button type="button" aria-label="Slot 1: Empty" aria-pressed="false"><span class="slot-number">1</span><span class="slot-icon"></span></button>
+      <button type="button" aria-label="Slot 2: Empty" aria-pressed="false"><span class="slot-number">2</span><span class="slot-icon"></span></button>
+      <button type="button" aria-label="Slot 3: Empty" aria-pressed="false"><span class="slot-number">3</span><span class="slot-icon"></span></button>
+      <button type="button" aria-label="Slot 4: Empty" aria-pressed="false"><span class="slot-number">4</span><span class="slot-icon"></span></button>
+    </div>
+    <button type="button" id="pickup-button" hidden>Pick up</button>
+    <div role="status" id="pickup-feedback" hidden></div>
   </div>
   <button type="button" id="controls-toggle" class="controls-handle" aria-controls="model-controls" aria-expanded="false" aria-label="Show controls">
     <span>Controls</span><span class="controls-chevron" aria-hidden="true"></span>

@@ -19,6 +19,14 @@ export function createContactShadows(scene, surfaceY, contacts, sharedMaterial =
   const data = new BABYLON.VertexData();
   Object.assign(data, {positions, normals, uvs, indices, colors});
   data.applyToMesh(mesh);
+  if(!sharedMaterial)mesh.setVerticesData(BABYLON.VertexBuffer.ColorKind,colors,true);
+  // Remove one collected object's contact without rebuilding the shared batch.
+  mesh.hideContact=contact=>{
+    const i=contacts.indexOf(contact);
+    if(i<0)return;
+    for(let v=0;v<4;v++)colors[(i*4+v)*4+3]=0;
+    mesh.updateVerticesData(BABYLON.VertexBuffer.ColorKind,colors);
+  };
   mesh.hasVertexAlpha = true;
   mesh.isPickable = false;
   mesh.alphaIndex = 1;

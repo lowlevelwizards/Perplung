@@ -97,10 +97,10 @@ export function createViewport(canvas) {
   dirt.transparencyMode=BABYLON.Material.MATERIAL_ALPHABLEND;
   clearing.material=dirt;
   clearing.alphaIndex=0;
-  let shadow, referenceShadow, scatter = [];
+  let shadow, referenceShadow, scatter = [],collectibles=[];
   function buildOutdoorDetails(assets, propContacts, referenceFootprint) {
     const outdoor = createOutdoorScatter(scene, assets, ground.position.y, clearingSize / 2, contacts, clearingLift);
-    scatter = outdoor.meshes;
+    scatter = outdoor.meshes;collectibles=outdoor.collectibles;
     // One shadow receiver above both ground layers; no dirt overlay can cover the shadows.
     shadow = createContactShadows(scene, ground.position.y + clearingLift, [...contacts, ...propContacts, ...outdoor.contacts]);
     if (referenceFootprint) {
@@ -118,7 +118,7 @@ export function createViewport(canvas) {
     grassPatches.setEnabled(active);
     shadow?.setEnabled(active);
     if (!active) referenceShadow?.setEnabled(false);
-    for (const mesh of scatter) mesh.setEnabled(active);
+    for (const mesh of scatter) mesh.setEnabled(active&&mesh.thinInstanceCount>0);
     setLighting(active, characterStudy);
     grass.diffuseColor = terrainTint(groundColor, "#AAED71");
     grassPatches.material.diffuseColor = tuftColor.multiply(grass.diffuseColor);
@@ -129,6 +129,8 @@ export function createViewport(canvas) {
   }
   setEnvironment(false, "#AAED71", "#7FD4E9");
   return { engine, scene, camera, setEnvironment, buildOutdoorDetails, referenceSpot,
+    getCollectibles:()=>collectibles,
+    takeCollectible:item=>{if(!item.take())return false;shadow?.hideContact(item.contact);return true;},
     setReferenceVisible: visible => referenceShadow?.setEnabled(visible),
     moveReferenceShadow: point => {
       if(referenceShadow){

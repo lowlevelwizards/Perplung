@@ -97,8 +97,9 @@ export function createWalkController(character) {
     resetVisual();rig.setPose("relaxed");
   }
   function configure(values){settings={...settings,...values};}
-  function begin(direction,strength){
-    const stopping=strength===0,first=!walking,start=horizontal(root.position);
+  function begin(direction,strength,faceOnly=false){
+    const targetYaw=strength===0?yaw:Math.atan2(-direction.x,-direction.z);
+    const stopping=strength===0||(faceOnly&&Math.abs(angleDelta(yaw,targetYaw))<.075),first=!walking,start=horizontal(root.position);
     if(stopping&&!walking)return;
     const desired=stopping?yaw:Math.atan2(-direction.x,-direction.z),change=angleDelta(yaw,desired);
     // Carry momentum through a real braking step when running or reversing.
@@ -115,7 +116,7 @@ export function createWalkController(character) {
       const limit=braking?Math.PI/6:Math.PI/4;
       yawEnd=yaw+clamp(change,-limit,limit);
       // At speed, brake into a turn; sharp changes still use real steps.
-      turnOnly=Math.abs(change)>Math.PI/4;
+      turnOnly=faceOnly||Math.abs(change)>Math.PI/4;
       const turnScale=clamp(1-Math.abs(change)*1.4,0,1);
       flight*=turnScale;
       energy*=turnOnly?.45:1;
@@ -253,13 +254,13 @@ export function createWalkController(character) {
     smoothRotation("chest",new V(.012*breath*fade,glance*.18,0),dt,.14,1);
     smoothRotation("head",new V(.008*breath*fade,glance,-.016*sway*fade),dt,.14,1);
   }
-  function update(dt,direction){
+  function update(dt,direction,faceOnly=false){
     const strength=clamp(Math.hypot(direction.x,direction.z),0,1);
     pace=lerp(pace,strength,1-Math.exp(-dt/.16));
     const lookYaw=strength>.06?Math.atan2(-direction.x,-direction.z):null;
     let changed=false,remaining=dt;
     while(remaining>1e-7){
-      if(!step)begin(direction,strength>.06?Math.max(.06,pace,!walking?Math.min(strength,.44):0):0);
+      if(!step)begin(direction,strength>.06?Math.max(.06,pace,!walking?Math.min(strength,.44):0):0,faceOnly);
       if(!step){idle(remaining);changed=true;break;}
       const advance=Math.min(remaining,Math.max(0,step.duration-step.elapsed));
       step.elapsed+=advance;remaining-=advance;

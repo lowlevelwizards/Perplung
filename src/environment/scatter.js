@@ -52,7 +52,7 @@ export function createOutdoorScatter(scene, assets, groundY, clearingRadius, gra
   const occupied = grassContacts.map(([x,z,rx,rz]) => [x,z,Math.max(rx,rz) * 0.7]);
   occupied.push([0,0,1.55]); // Keep the firepit itself free.
   const anchor = createAnchorSampler(random, occupied);
-  const contacts = [];
+  const contacts = [],collectibles=[];
   const placements = Object.fromEntries(Object.keys(profiles).map(kind => [kind, []]));
   const minerals = Object.values(stonePalette).map(hex => BABYLON.Color3.FromHexString(hex));
   const mineral = () => minerals[Math.floor(random() * minerals.length)];
@@ -122,6 +122,7 @@ export function createOutdoorScatter(scene, assets, groundY, clearingRadius, gra
     const items = placements[kind], profile = profiles[kind];
     if (!items.length) { mesh.dispose(); return null; }
     const matrices = new Float32Array(items.length*16);
+    const records=[];let activeCount=items.length;
     const colors = profile.colors ? new Float32Array(items.length*4) : null;
     const vertices = mesh.getVerticesData(BABYLON.VertexBuffer.PositionKind);
     items.forEach((item,i) => {
@@ -147,17 +148,40 @@ export function createOutdoorScatter(scene, assets, groundY, clearingRadius, gra
       // Soft projected footprint, slightly away from the existing sun, using the same shadow batch.
       const [rx,rz,strength] = profile.shadow;
       const offset = height * (1-item.burial) * 0.16;
-      contacts.push([item.x-offset,item.z-offset,scale.x*rx,scale.z*rz,strength,item.rotation[1]]);
+      const contact=[item.x-offset,item.z-offset,scale.x*rx,scale.z*rz,strength,item.rotation[1]];
+      contacts.push(contact);
+      if(kind!=="pebble"){
+        const surface=groundY+(insideDirt?clearingLift:0);
+        const record={id:kind+"-"+i,kind,index:i,x:item.x,z:item.z,
+          y:surface+height*(1-item.burial)*.76,surface,scale:item.scale,
+          color:item.color,active:true,contact};
+        records.push(record);collectibles.push(record);
+      }
     });
-    mesh.thinInstanceSetBuffer("matrix",matrices,16,true);
-    if (colors) mesh.thinInstanceSetBuffer("color",colors,4,true);
+    mesh.thinInstanceSetBuffer("matrix",matrices,16,kind==="pebble");
+    if (colors) mesh.thinInstanceSetBuffer("color",colors,4,kind==="pebble");
+    for(const record of records)record.take=()=>{
+      if(!record.active)return false;
+      const i=record.index,last=--activeCount;
+      if(i!==last){
+        mesh.thinInstanceSetMatrixAt(i,BABYLON.Matrix.FromArray(matrices,last*16),false);
+        if(colors)mesh.thinInstanceSetAttributeAt("color",i,Array.from(colors.subarray(last*4,last*4+4)),false);
+        records[i]=records[last];records[i].index=i;
+      }
+      records.pop();record.active=false;
+      mesh.thinInstanceCount=activeCount;
+      mesh.thinInstanceBufferUpdated("matrix");
+      if(colors)mesh.thinInstanceBufferUpdated("color");
+      if(activeCount===0)mesh.setEnabled(false);
+      return true;
+    };
     mesh.isPickable=false;
     mesh.freezeWorldMatrix();
     return mesh;
   }
   const stones=clone(assets.stone,"scattered stones");
   stones.material=mineralMaterial;
-  return {contacts, meshes:[
+  return {contacts,collectibles, meshes:[
     batch(createPebble(scene,mineralMaterial), "pebble"),
     batch(clone(assets.stick,"scattered sticks"), "stick"),
     batch(stones, "stone"),

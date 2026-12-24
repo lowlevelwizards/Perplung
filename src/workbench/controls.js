@@ -15,7 +15,7 @@ export function bindControls(viewport, models) {
     engine.resize();
   });
   const poseWorkbench = bindPoseWorkbench(viewport,character);
-  const movement=bindMovement(viewport,character,poseWorkbench);
+  const movement=bindMovement(viewport,character,poseWorkbench,{stick,stone,mushroom});
   const pose=document.getElementById("character-pose");
   document.getElementById("pose-reset").addEventListener("click",()=>movement.reset());
   const outfitToggle = document.getElementById("character-outfit");
