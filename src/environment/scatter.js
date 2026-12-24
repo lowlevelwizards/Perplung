@@ -57,11 +57,11 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt){
     const surface=surfaceAt(item.x,item.z).y;
     matrix.setTranslationFromFloats(item.x,surface-minY-.002-height*item.burial,item.z);
     const [rx,rz,strength]=profile.shadow,offset=height*(1-item.burial)*.16;
-    return {matrix:matrix.clone(),x:item.x,z:item.z,y:surface+height*(1-item.burial)*.76,surface,
+    return {matrix:matrix.clone(),x:item.x,z:item.z,y:surface+height*(1-item.burial)*.76,surface,burial:item.burial,
       contact:[item.x-offset,item.z-offset,scale.x*rx,scale.z*rz,strength,item.rotation[1]]};
   }
-  function batch(mesh, kind) {
-    const items = placements[kind], profile = profiles[kind], collectible=profile.collectible!==false;
+  function batch(mesh, kind, itemIndices=null) {
+    const items = itemIndices?itemIndices.map(i=>placements[kind][i]):placements[kind], profile = profiles[kind], collectible=profile.collectible!==false;
     if (!items.length) { mesh.dispose(); return null; }
     const matrices = new Float32Array(items.length*16);
     const records=[];let activeCount=items.length;
@@ -75,8 +75,8 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt){
       if(colors)colors.set(item.color?[item.color.r,item.color.g,item.color.b,1]:[1,1,1,1],i*4);
       contacts.push(placement.contact);
       if(collectible){
-        const record={id:kind+"-"+i,kind,index:i,x:placement.x,z:placement.z,y:placement.y,surface:placement.surface,
-          scale:item.scale,color:item.color,rotation:item.rotation,active:true,contact:placement.contact,matrix:placement.matrix};
+        const record={id:kind+"-"+(itemIndices?.[i]??i),kind,index:i,x:placement.x,z:placement.z,y:placement.y,surface:placement.surface,
+          scale:item.scale,color:item.color,rotation:item.rotation,lean:item.lean,burial:placement.burial,active:true,contact:placement.contact,matrix:placement.matrix};
         records.push(record);collectibles.push(record);
       }
     });
@@ -97,8 +97,8 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt){
         return true;
       };
       // The same instance record is restored at its new location, never duplicated.
-      record.prepareDrop=(x,z,yaw)=>buildPlacement({x,z,scale:record.scale,
-        rotation:[record.rotation[0],yaw,record.rotation[2]],burial:0.025},vertices,profile);
+      record.prepareDrop=(x,z,yaw,burial=.025)=>buildPlacement({x,z,scale:record.scale,
+        rotation:[record.rotation[0],yaw,record.rotation[2]],lean:record.lean,burial},vertices,profile);
       record.restore=(placement,visible)=>{
         if(record.active||activeCount>=items.length)return false;
         const i=activeCount++;
@@ -108,7 +108,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt){
         mesh.thinInstanceBufferUpdated("matrix");if(colors)mesh.thinInstanceBufferUpdated("color");
         mesh.thinInstanceRefreshBoundingInfo();
         records.push(record);record.index=i;record.active=true;
-        Object.assign(record,{x:placement.x,z:placement.z,y:placement.y,surface:placement.surface,matrix:placement.matrix});
+        Object.assign(record,{x:placement.x,z:placement.z,y:placement.y,surface:placement.surface,burial:placement.burial,matrix:placement.matrix});
         mesh.setEnabled(visible);return true;
       };
     }
@@ -125,7 +125,10 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt){
     batch(clone(assets.stick,"scattered sticks"), "stick"),
     batch(stones, "stone"),
     createBoulderBatch(scene,placements.boulder,(item,vertices)=>buildPlacement(item,vertices,profiles.boulder),contacts,mossTufts),
-    batch(clone(assets.mushroom,"scattered mushrooms"), "mushroom"),
+    ...assets.mushroom.variants.map((variant,index)=>{
+      const itemIndices=placements.mushroom.flatMap((_,i)=>assets.mushroom.profileIndex("mushroom-"+i)===index?[i]:[]);
+      return batch(clone(variant,"scattered mushrooms "+index),"mushroom",itemIndices);
+    }),
     batch(clone(assets.pot,"scattered pot"), "pot")
   ].filter(Boolean)};
 }

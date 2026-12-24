@@ -14,9 +14,9 @@ try{
  const target=Object.entries(first.items).filter(([id,item])=>item.kind==="stick").sort((a,b)=>Math.hypot(a[1].x-u.x,a[1].z-u.z)-Math.hypot(b[1].x-u.x,b[1].z-u.z))[0][1];
  console.log('target',target.id,target.x,target.z);
  assert.equal((await a.command({type:'pickup',id:target.id})).ok,false);
- const go=async client=>{
+ const go=async (client,item=target)=>{
    for(let i=0;i<210;i++){
-    const p=client.state().players.get(client.id),dx=target.x-p.x,dz=target.z-p.z,d=Math.hypot(dx,dz);
+    const p=client.state().players.get(client.id),dx=item.x-p.x,dz=item.z-p.z,d=Math.hypot(dx,dz);
     if(d<.58){client.input({x:0,z:0});return;}
     const speed=d>1.4?1:.35;client.input({x:dx/d*speed,z:dz/d*speed});await sleep(70);
    }
@@ -38,10 +38,19 @@ try{
  c=await connectRoom('http://127.0.0.1:25678',{roomId:a.room.roomId});const late=await c.checkpoint();
  assert.equal(late.items[target.id].location.playerId,winner.id);
  assert.equal(late.items[target.id].location.type,'inventory');
+ const at=recovered.state().players.get(recovered.id);
+ const second=Object.values(first.items).filter(i=>i.kind==="stick"&&i.id!==target.id).sort((a,b)=>Math.hypot(a.x-at.x,a.z-at.z)-Math.hypot(b.x-at.x,b.z-at.z))[0];
+ await go(recovered,second);
+ assert((await recovered.command({type:"pickup",id:second.id})).ok);
  const p=recovered.state().players.get(recovered.id);
- const dropped=await recovered.command({type:'drop',id:target.id,slot:0,point:{x:p.x+.24,z:p.z}});assert(dropped.ok);
+ const dropped=await recovered.command({type:'drop',id:target.id,slot:0,all:true,point:{x:p.x+.24,z:p.z}});assert(dropped.ok);assert.equal(dropped.transfer.ids.length,2);
+ await sleep(100);
+ const announced=JSON.parse(loser.state().players.get(recovered.id).transferPlan);
+ assert.equal(announced.ids.length,2);
  await sleep(900);
  assert.equal(loser.state().items.get(target.id).location,'ground');
+ assert.equal(loser.state().items.get(second.id).location,'ground');
+ assert.equal(loser.state().items.get(second.id).containerId,loser.state().items.get(target.id).containerId);
  console.log('late join and authoritative drop both observed');
  await recovered.leave();await sleep(150);
  console.log('room smoke passed');

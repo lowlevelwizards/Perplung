@@ -1,4 +1,5 @@
 import { clamp } from "../math.js";
+import { createHeldModel, disposeHeldModel } from "./held.js";
 // The same authored flight, tumble and short-path rotation for all clients.
 export function poseTransferFlight(s,time){
   const B=BABYLON;
@@ -23,4 +24,33 @@ export function captureTransferFlight(mesh,placement){
   const endQ=new B.Quaternion(),end=new B.Vector3(),endScale=new B.Vector3();
   placement.matrix.decompose(endScale,endQ,end);
   return {released:true,start,startQ,startScale,end,endQ,endScale};
+}
+
+// Shared local/remote bunch presentation. The accepted transfer owns the
+// landing plan; every original model flies once, with one authored arm pose.
+export function groundTransferPlacement(item,transfer){
+  const p=transfer.landings?.find(l=>l.id===item.id);
+  return p?item.record.prepareDrop(p.x,p.z,p.yaw,p.burial):item.record?.prepareDrop(transfer.point.x,transfer.point.z,transfer.yaw);
+}
+export function createTransferExtras(character,assets,transfer,itemView){
+  if(transfer.pitId)return [];
+  return (transfer.ids??[]).slice(1).flatMap((id,i)=>{
+    const item=itemView(id);if(!item?.record)return [];
+    const placement=groundTransferPlacement(item,transfer);
+    const mesh=createHeldModel(character,assets,item,"R","bunch transfer:"+id);
+    mesh.position.x+=(i%2?-.055:.055)*(1+Math.floor(i/2));mesh.position.y+=(i+1)*.035;
+    return [{item,mesh,placement,transfer,style:transfer.style,reach:transfer.reach,released:false}];
+  });
+}
+export function releaseTransferGroup(s){
+  Object.assign(s,captureTransferFlight(s.mesh,s.placement));
+  for(const extra of s.extras??[])Object.assign(extra,captureTransferFlight(extra.mesh,extra.placement));
+}
+export function poseTransferGroup(s,time){
+  for(const extra of s.extras??[])poseTransferFlight(extra,time);
+  return poseTransferFlight(s,time);
+}
+export function disposeTransferGroup(s){
+  disposeHeldModel(s.mesh);
+  for(const extra of s.extras??[])disposeHeldModel(extra.mesh);
 }

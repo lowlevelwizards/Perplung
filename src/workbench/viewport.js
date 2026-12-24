@@ -204,9 +204,9 @@ export function createViewport(canvas,layout=generateLayout()) {
       const onGround=state.location.type==="ground",changedCook=!!record.cooked!==!!state.cooked;
       record.cooked=!!state.cooked;
       if(record.active&&!onGround){hideCollectible(record);continue;}
-      if(onGround&&(changedCook||!record.active||record.x!==state.x||record.z!==state.z||record.rotation[1]!==state.rotation[1])){
+      if(onGround&&(changedCook||!record.active||record.x!==state.x||record.z!==state.z||record.rotation[1]!==state.rotation[1]||record.burial!==state.burial)){
         if(record.active)hideCollectible(record);
-        showCollectible(record,record.prepareDrop(state.x,state.z,state.rotation[1]));
+        showCollectible(record,record.prepareDrop(state.x,state.z,state.rotation[1],state.burial));
         record.rotation=[...state.rotation];
       }
     }

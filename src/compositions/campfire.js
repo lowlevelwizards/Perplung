@@ -163,7 +163,7 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
       const record=resolveItem(r.id);if(!record)continue;
       let view=roastViews.get(r.id);
       if(!view){
-        const mesh=mushroom.mesh.clone("roasting mushroom "+r.id,null,true);mesh.isPickable=false;
+        const mesh=mushroom.meshFor(r.id).clone("roasting mushroom "+r.id,null,true);mesh.isPickable=false;
         mesh.material=mushroom.material.clone("roast tint "+r.id);
         const from=foodPlacement(record,"roast",r.slot).matrix.getTranslation();
         const end=record.prepareDrop(r.x,r.z,record.rotation[1]).matrix.getTranslation();

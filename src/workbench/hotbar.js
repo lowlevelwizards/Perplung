@@ -5,7 +5,7 @@ const icons={
   mushroom:'<svg viewBox="0 0 40 40"><path d="M17 19h7l3 14-7 3-7-3z" fill="#EBD8BE"/><path d="M5 19C5 4 35 3 35 19l-5 5H10z" fill="#D98B7D"/><path d="M9 16c2-6 9-8 14-7" fill="none" stroke="#ECA59A" stroke-width="3" stroke-linecap="round"/></svg>'
 };
 export const itemTitle=(kind,cooked=false)=>cooked?"Cooked mushroom":kind[0].toUpperCase()+kind.slice(1);
-const itemIcon=item=>item.cooked?icons.mushroom.replace("#D98B7D","#B67548").replace("#ECA59A","#E9A76B").replace("#EBD8BE","#DBBA88"):icons[item.kind];
+const itemIcon=item=>item.cooked?icons.mushroom.replace("#D98B7D","#B67548").replace("#ECA59A","#E9A76B").replace("#EBD8BE","#DBBA88"):item.kind==="mushroom"?icons.mushroom.replace("#D98B7D",item.color||"#D98B7D"):icons[item.kind];
 // DOM and gestures only. The controller owns the inventory and all world actions.
 export function bindHotbar({state,onSelect,onDrop,onHover,onPickup,onEat}){
   const bar=document.getElementById("hotbar"),button=document.getElementById("pickup-button"),feedback=document.getElementById("pickup-feedback"),ghost=document.getElementById("drop-ghost");
@@ -13,46 +13,54 @@ export function bindHotbar({state,onSelect,onDrop,onHover,onPickup,onEat}){
   let currentCandidate=null,candidateOptions={},drag=null,suppressClick=false,suppressTimer=null,feedbackTime=0;
   const displayed=Array(buttons.length).fill(undefined);
   function render(){
-    const {slots,selected,equipWanted}=state();
+    const {slots,counts,selected,equipWanted}=state();
     buttons.forEach((slot,i)=>{
       const item=slots[i],equipped=i===selected&&equipWanted&&!!item;
       if(i===4)slot.hidden=!item;
       slot.setAttribute("aria-pressed",String(i===selected));
-      slot.setAttribute("aria-label",`${i===4?"Hands":"Slot "+(i+1)}: ${item?itemTitle(item.kind,item.cooked):"Empty"}${equipped?", equipped":""}`);
+      slot.setAttribute("aria-label",`${i===4?"Hands":"Slot "+(i+1)}: ${item?itemTitle(item.kind,item.cooked):"Empty"}${counts[i]>1?", "+counts[i]+" items":""}${equipped?", equipped":""}`);
+      const count=counts[i]??0;
+      slot.dataset.count=count;
+      const pips=slot.querySelector(".stack-pips");
+      if(pips){for(let j=0;j<4;j++)pips.children[j].classList.toggle("filled",j<count);pips.hidden=count<2;}
       if(displayed[i]!==item){displayed[i]=item;iconsBySlot[i].innerHTML=item?itemIcon(item):"";iconsBySlot[i].style.color=item?.color||"#99948b";}
       slot.classList.toggle("occupied",!!item);slot.classList.toggle("equipped",equipped);
     });
     updateButton();
   }
   function clearDrag(){
-    if(drag){clearTimeout(drag.timer);buttons[drag.index].classList.remove("dragging");drag=null;}
+    if(drag){clearTimeout(drag.timer);buttons[drag.index].classList.remove("dragging","bunch-ready");drag=null;}
     ghost.hidden=true;onHover(null);
   }
   function startDrag(e,i){
-    const {enabled,busy,slots}=state();
+    const {enabled,busy,slots,counts}=state();
     if(!enabled||busy||!slots[i]||drag)return;
-    drag={index:i,pointer:e.pointerId,x:e.clientX,y:e.clientY,started:performance.now(),held:false,item:slots[i]};
+    drag={index:i,pointer:e.pointerId,x:e.clientX,y:e.clientY,started:performance.now(),held:false,moving:false,all:false,count:counts[i],item:slots[i]};
     buttons[i].setPointerCapture(e.pointerId);
-    drag.timer=setTimeout(()=>{if(!drag)return;drag.held=true;buttons[i].classList.add("dragging");},220);
+    drag.timer=setTimeout(()=>{if(!drag||drag.moving)return;drag.held=true;buttons[i].classList.add("bunch-ready");},340);
   }
   function moveDrag(e){
     if(!drag||drag.pointer!==e.pointerId)return;
-    if(drag.held&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>12){
+    if(!drag.moving&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>12){
+      drag.moving=true;drag.all=drag.held&&drag.count>1;clearTimeout(drag.timer);
+      buttons[drag.index].classList.add("dragging");
+    }
+    if(drag.moving){
       const item=drag.item;
-      if(ghost.hidden){ghost.innerHTML=itemIcon(item);ghost.style.color=item.color||"#99948b";ghost.hidden=false;}
+      if(ghost.hidden){ghost.innerHTML=itemIcon(item)+(drag.all?'<span class="ghost-bunch">'+Array.from({length:drag.count},()=>'<i></i>').join("")+'</span>':"");ghost.style.color=item.color||"#99948b";ghost.hidden=false;}
       ghost.style.left=e.clientX+"px";ghost.style.top=e.clientY+"px";
-      onHover(item,e.clientX,e.clientY);
+      onHover(item,e.clientX,e.clientY,drag.all);
     }
   }
   function endDrag(e,canceled=false){
     if(!drag||drag.pointer!==e.pointerId)return;
     const d=drag,r=bar.getBoundingClientRect(),dx=e.clientX-d.x,dy=e.clientY-d.y;
     const outside=e.clientX<r.left-8||e.clientX>r.right+8||e.clientY<r.top-8||e.clientY>r.bottom+8;
-    const held=d.held||performance.now()-d.started>=220;
+    const moving=d.moving||Math.hypot(dx,dy)>28,all=d.moving?d.all:d.held&&d.count>1;
     clearDrag();
-    if(held||canceled){
+    if(moving||d.held||canceled){
       suppressClick=true;clearTimeout(suppressTimer);suppressTimer=setTimeout(()=>{suppressClick=false;},400);
-      if(!canceled&&outside&&Math.hypot(dx,dy)>28)onDrop(d.index,e.clientX,e.clientY);
+      if(!canceled&&outside&&Math.hypot(dx,dy)>28)onDrop(d.index,e.clientX,e.clientY,all);
     }
   }
   buttons.forEach((slot,i)=>{
@@ -67,7 +75,12 @@ export function bindHotbar({state,onSelect,onDrop,onHover,onPickup,onEat}){
     const {enabled,busy}=state(),item=currentCandidate,{full,toss}=candidateOptions;
     const eat=edible();
     button.hidden=!enabled||!item&&!eat;button.disabled=!!busy||!!full&&!eat;
-    button.textContent=eat?"Eat mushroom":toss?"Dropping…":busy?"Picking up…":full?"Hotbar full":item?`Pick up ${itemTitle(item.kind,item.cooked).toLowerCase()}`:"Pick up";
+    const label=eat?"Eat mushroom":toss?"Dropping…":busy?"Picking up…":full?"Hotbar full":item?`Pick up ${itemTitle(item.kind,item.cooked).toLowerCase()}`:"Pick up";
+    button.setAttribute("aria-label",label);
+    const visual=eat?'<svg viewBox="0 0 40 40"><path d="M10 8v12m5-12v12m5-12v12m-5 0v14M28 8c-5 5-5 13 0 15v11" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" fill="none"/></svg>':item?itemIcon(item)+'<span class="pickup-plus" aria-hidden="true">+</span>':"";
+    if(button.dataset.visual!==visual){button.dataset.visual=visual;button.innerHTML=visual;}
+    button.classList.toggle("eat-action",!!eat);
+    button.style.color=!eat&&item?.kind==="stone"?item.color||"#99948b":"#fff";
   }
   button.addEventListener("click",()=>edible()?onEat():onPickup());
   return {

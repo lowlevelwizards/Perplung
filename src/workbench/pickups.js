@@ -1,6 +1,7 @@
-import { poseTransferFlight, captureTransferFlight } from "../character/transfer-view.js";
+import { groundTransferPlacement, createTransferExtras, releaseTransferGroup, poseTransferGroup, disposeTransferGroup } from "../character/transfer-view.js";
 import { createEatingPresenter } from "../character/eating.js";
 import { consuming } from "../game/actions.js";
+import { slotItems, pocketSlot, pileTarget } from "../game/items.js";
 import { angleDelta } from "../math.js";
 import { bindHotbar, itemTitle } from "./hotbar.js";
 import { createThrowAction } from "../character/throw.js";
@@ -8,7 +9,8 @@ import { createPickupAction } from "../character/pickup.js";
 import { attachHeldModel, createHeldModel, disposeHeldModel, posePotCarry, setGripScale } from "../character/held.js";
 
 export function bindPickups(viewport,character,walk,release,assets,firepit,surfaceEffects,client,foodEffects){
-  const B=BABYLON,root=character.root,slots=Array(5).fill(null);
+  const B=BABYLON,root=character.root,slots=Array(5).fill(null),counts=Array(5).fill(0);
+  let inventoryRevision=-1;
   let queuedSelect=null,potLift=null,waiting=false;
   let selected=0,enabled=false,candidate=null,pending=null,held=null,check=0;
   let equipWanted=false,equipped=null,equippedSlot=-1,equippedItemId=null,popTime=0,toss=null;
@@ -18,7 +20,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(!views.has(id)){
       const record=viewport.getRecord(id),item=client.world().items[id];
       if(!record||!item)return null;
-      views.set(id,{id,kind:item.kind,color:item.color,scale:item.scale,cooked:!!item.cooked,record});
+      views.set(id,{id,kind:item.kind,color:item.kind==="mushroom"?assets.mushroom.colorFor(id):item.color,scale:item.scale,cooked:!!item.cooked,record});
     }
     const view=views.get(id);view.cooked=!!client.world().items[id].cooked;return view;
   }
@@ -26,6 +28,10 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     const p=client.player();let changed=selected!==p.selected||equipWanted!==p.equipped;
     selected=p.selected;equipWanted=p.equipped;
     for(let i=0;i<5;i++){const item=itemView(p.slots[i]);if(slots[i]!==item){changed=true;slots[i]=item;}}
+    if(inventoryRevision!==client.world().itemRevision){
+      inventoryRevision=client.world().itemRevision;
+      for(let i=0;i<5;i++){const count=slotItems(client.world(),p,i).length;if(counts[i]!==count){changed=true;counts[i]=count;}}
+    }
     return changed;
   }
   function command(cmd,done){
@@ -42,23 +48,25 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   }
   syncInventory();
   const outlines=Object.fromEntries(Object.entries(assets).map(([kind,asset])=>[kind,viewport.outlines.proxy(asset.mesh,"selected "+kind)]));
+  const mushroomOutlines=assets.mushroom.variants.map((v,i)=>i===0?outlines.mushroom:viewport.outlines.proxy(v.mesh,"selected mushroom "+i));
+  const outlineFor=item=>item.kind==="mushroom"?mushroomOutlines[assets.mushroom.profileIndex(item.id)]:outlines[item.kind];
   let outlined=null;
   function outline(item){
     if(outlined===item)return;
-    if(outlined)outlines[outlined.kind].hide();
+    if(outlined)outlineFor(outlined).hide();
     outlined=item;
-    if(item)outlines[item.kind].show(item.matrix);
+    if(item)outlineFor(item).show(item.matrix);
   }
   const eating=createEatingPresenter(character,assets,itemView,foodEffects);
   const isEating=()=>consuming(client.player().foodAction,client.world().tick);
   let wasEating=false;
   const busy=()=>waiting||!!pending||!!toss||!!client.player().transfer||isEating();
   const hotbar=bindHotbar({
-    state:()=>({slots,selected,equipWanted,enabled,busy:busy()}),
-    onSelect:selectSlot,onDrop:drop,onPickup:()=>begin(),onEat:()=>{
+    state:()=>({slots,counts,selected,equipWanted,enabled,busy:busy()}),
+    onSelect:selectSlot,onDrop:(i,x,y,all)=>drop(i,x,y,false,all),onPickup:()=>begin(),onEat:()=>{
       if(!busy()&&equipWanted&&slots[selected]?.cooked)command({type:"eatMushroom",id:slots[selected].id},r=>{if(r.ok){syncEquip();flash("A warm roasted mushroom!");}else flash(r.reason);});
     },
-    onHover:(item,x,y)=>firepit.setHover(["stick","pot","mushroom"].includes(item?.kind)&&!item?.cooked&&firepit.hit(x,y)?item.kind:null)
+    onHover:previewDrop
   });
   firepit.setHandSource(()=>{if(isEating())return "eating";const item=equipped?slots[equippedSlot]:held?slots[selected]:null;return item?.cooked?"cooked mushroom":item?.kind??null;});
   function selectSlot(i){
@@ -67,12 +75,27 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(i===4)return;
     command({type:"select",slot:i},r=>{if(r.ok)syncEquip();else flash(r.reason);});
   }
-  function emptySlot(){return selected<4&&slots[selected]===null?selected:slots.slice(0,4).indexOf(null);}
+  function emptySlot(item){return pocketSlot(client.world(),client.player(),client.world().items[item?.id]??item);}
+  let landingMarker=null;
+  function previewDrop(item,x,y,all=false){
+    const pit=!!item&&["stick","pot","mushroom"].includes(item.kind)&&!item.cooked&&firepit.hit(x,y);
+    firepit.setHover(pit?item.kind:null);
+    const target=item&&!pit?viewport.groundAt(x,y):null;
+    const valid=target&&Math.hypot(target.x-root.position.x,target.z-root.position.z)<=4.5&&Math.hypot(target.x,target.z)>firepit.campfire.radius+.10;
+    if(!valid){landingMarker?.setEnabled(false);return;}
+    if(!landingMarker){
+      landingMarker=B.MeshBuilder.CreateTorus("projected drop circle",{diameter:.43,thickness:.014,tessellation:32},viewport.scene);
+      const material=new B.StandardMaterial("drop circle white",viewport.scene);material.emissiveColor=B.Color3.White();material.disableLighting=true;landingMarker.material=material;landingMarker.isPickable=false;
+    }
+    const p=pileTarget(client.world(),client.world().items[item.id],target).point;
+    landingMarker.position.set(p.x,viewport.surfaceAt(p.x,p.z).y+.025,p.z);
+    landingMarker.scaling.setAll(all?1.45:1);landingMarker.setEnabled(true);
+  }
   function distance(item){return Math.hypot(item.x-root.position.x,item.z-root.position.z);}
   const flash=hotbar.flash;
   function setCandidate(item){
     candidate=item;outline(item&&item.active&&enabled?item:null);
-    hotbar.candidate(item,{enabled,busy:busy(),toss:!!toss,full:item?.kind!=="pot"&&emptySlot()<0});
+    hotbar.candidate(item?itemView(item.id):null,{enabled,busy:busy(),toss:!!toss,full:item?.kind!=="pot"&&emptySlot(item)<0});
   }
   function refresh(){
     let nearest=null,best=range;
@@ -88,7 +111,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(!item){refresh();item=candidate;}
     if(!item?.active)return;
     if(slots[4]){flash("Set the pot down first");return;}
-    const slot=item.kind==="pot"?4:emptySlot();
+    const slot=item.kind==="pot"?4:emptySlot(item);
     if(slot<0){flash("Hotbar full");return;}
     const d=distance(item);
     if(d>approachRange){flash("Move closer");return;}
@@ -111,7 +134,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
       if(!camp.potItem&&!camp.lit){flash("Light the fire first");return;}
       if(!camp.potItem&&camp.roastCount>=3){flash("Wait for the mushrooms to finish");return;}
     }
-    if(mode==="take"&&emptySlot()<0){flash("Hotbar full");return;}
+    if(mode==="take"&&emptySlot(client.world().items[client.world().campfire.fuel.at(-1)?.id])<0){flash("Hotbar full");return;}
     if(Math.hypot(root.position.x,root.position.z)>approachRange+camp.radius){flash("Move closer to the firepit");return;}
     pending={pit:mode,index};
     release();setCandidate(null);firepit.setSelected(true);
@@ -144,7 +167,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   function clearHeld(){disposeHand(held);held=null;}
   function clearEquipped(){disposeHand(equipped);equipped=null;equippedSlot=-1;equippedItemId=null;walk.setCarrying(false);}
   function syncEquip(acquired=null){
-    const item=enabled&&!pending&&!toss&&equipWanted?slots[selected]:null;
+    const item=enabled&&!pending&&!toss&&!isEating()&&equipWanted?slots[selected]:null;
     if(item&&equippedSlot===selected&&equipped&&equippedItemId===item.id){disposeHand(acquired);return;}
     clearEquipped();
     if(!item){disposeHand(acquired);return;}
@@ -207,7 +230,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     }
     startDrop(4,point,false);
   }
-  function drop(index,screenX,screenY,feed=false){
+  function drop(index,screenX,screenY,feed=false,all=false){
     const item=slots[index];
     if(!enabled||busy()||!item||item.record.active)return;
     if(slots[4]&&index!==4){flash("Set the pot down first");return;}
@@ -218,22 +241,23 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     const reach=Math.hypot(point.x-root.position.x,point.z-root.position.z);
     if(!intoPit&&reach>4.5){flash("Too far away");return;}
     if(!intoPit&&item.kind==="pot"&&reach>.60){pending={potDrop:true,point,index};release();setCandidate(null);return;}
-    startDrop(index,point,intoPit);
+    startDrop(index,point,intoPit,all);
   }
-  function startDrop(index,point,intoPit){
+  function startDrop(index,point,intoPit,all=false){
     const item=slots[index],camp=firepit.campfire;
     if(!item)return;
-    command({type:"drop",id:item.id,slot:index,point:{x:point.x,z:point.z},pitId:intoPit?camp.id:null,nextSlot:queuedSelect},result=>{
+    command({type:"drop",id:item.id,slot:index,point:{x:point.x,z:point.z},pitId:intoPit?camp.id:null,nextSlot:queuedSelect,all:!intoPit&&all},result=>{
     if(!result.ok){flash(result.reason);queuedSelect=null;return;}
     if(!client.player().transfer){clearEquipped();syncEquip();return;}
     const transfer=result.transfer,{style,reach,yaw}=transfer,pot=item.kind==="pot";
-    const placement=intoPit?camp.nextDrop(item,transfer):item.record.prepareDrop(point.x,point.z,yaw);
+    const placement=intoPit?camp.nextDrop(item,transfer):groundTransferPlacement(item,transfer);
+    point=new B.Vector3(transfer.point.x,0,transfer.point.z);
     if(!placement){flash("Waiting for placement");return;}
     let mesh;
     if(equipped&&equippedSlot===index){mesh=equipped;equipped=null;equippedSlot=-1;equippedItemId=null;setGripScale(B,mesh,item);}
     else{clearEquipped();mesh=makeHandModel(item,"R","dropping item");}
     mesh.name="dropping item: "+item.kind;
-    toss={item,index,placement,mesh,style,reach,point,time:0,released:false,intoPit,pot,transfer};
+    toss={item,index,placement,mesh,extras:createTransferExtras(character,assets,transfer,itemView),style,reach,point,time:0,released:false,intoPit,pot,transfer};
     if(pot){potLift=null;queuedSelect=null;}
     hotbar.render();walk.setCarrying(item.kind);setCandidate(null);firepit.setSelected(intoPit);
     });
@@ -241,7 +265,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   function releaseDrop(){
     const s=toss;if(s.pot){posePotCarry(character,s.mesh,walk);if(s.intoPit)s.placement=firepit.campfire.nextPot(s.transfer.yaw)||s.placement;}
     character.rig.skeleton.computeAbsoluteMatrices();
-    Object.assign(s,captureTransferFlight(s.mesh,s.placement));
+    releaseTransferGroup(s);
     walk.setCarrying(false);
   }
   function finishDrop(){
@@ -253,7 +277,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     const done=loc.type!=="transfer",dropped=done&&loc.type!=="inventory";
     syncInventory();viewport.syncWorld(client.world());firepit.campfire.syncState();
     if(dropped&&s.pot&&!s.intoPit&&enabled)surfaceEffects?.potImpact(s.placement.x,s.placement.z);
-    disposeHand(s.mesh);firepit.setSelected(false);setCandidate(null);hotbar.render();
+    disposeTransferGroup(s);firepit.setSelected(false);setCandidate(null);hotbar.render();
     if(enabled){
       refresh();syncEquip();
       if(done){
@@ -280,7 +304,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     }
     if(!s.released){if(s.pot)posePotCarry(character,s.mesh,walk);return true;}
     s.time+=dt;
-    const t=poseTransferFlight(s,s.time);
+    const t=poseTransferGroup(s,s.time);
     if(t>=1&&s.motionDone&&!client.player().transfer)finishDrop();
     return true;
   }
@@ -391,10 +415,10 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
       setGripScale(B,equipped,slots[equippedSlot],scale);
     }
     const active=isEating();
-    if(active!==wasEating){wasEating=active;hotbar.render();}
+    if(active!==wasEating){wasEating=active;hotbar.render();if(!active&&!pending&&!toss)syncEquip();}
     eating.update(client.player().foodAction,client.world().tick,dt,enabled);
     if(!pending&&!toss){check+=dt;if(check>=.10){check=0;refresh();}}
   }
   hotbar.render();
-  return {setActive,advance,update,beforePose:eating.restore,cancel:(resetRig=true)=>{hotbar.clearDrag();finishDrop();if(pending)cancel(null,resetRig);},interruptApproach:()=>{if(pending&&!pending.action&&(pending.pit||pending.potDrop||distance(pending.item)>.92))cancel(null,false);},busy:()=>!!pending||!!toss};
+  return {setActive,advance,update,beforePose:eating.restore,cancel:(resetRig=true)=>{hotbar.clearDrag();landingMarker?.setEnabled(false);finishDrop();if(pending)cancel(null,resetRig);},interruptApproach:()=>{if(pending&&!pending.action&&(pending.pit||pending.potDrop||distance(pending.item)>.92))cancel(null,false);},busy:()=>!!pending||!!toss};
 }

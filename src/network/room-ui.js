@@ -36,7 +36,7 @@ export function createRoomUI(){
   code.value=params.get("room")||"";
   let current=null,key=null,connecting=false;
   function showMessage(text){feedback.textContent=text;feedback.hidden=!text;}
-  function setStatus(text){status.textContent=text;button.textContent=text==="Connected"?"Online":text==="Offline"?"Multiplayer":text;button.dataset.status=text;}
+  function setStatus(text){status.textContent=text;button.textContent=text==="Connected"?"Online":text==="Offline"?"Multiplayer":text;button.dataset.status=text;button.setAttribute("aria-label",text==="Offline"?"Multiplayer":text);}
   function navigate(creating){
     try{
       const endpoint=endpointOf(server.value),roomId=code.value.trim();

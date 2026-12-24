@@ -18,6 +18,7 @@
       "./src/compositions/campfire.js",
       "./src/game/campfire-state.js",
       "./src/game/actions.js",
+      "./src/game/items.js",
       "./src/game/local-client.js",
       "./src/network/room-ui.js",
       "./src/network/remote-players.js",
@@ -109,15 +110,15 @@
       <span id="move-knob"></span>
     </div>
     <div id="hotbar" role="group" aria-label="Item hotbar" hidden>
-      <button type="button" aria-label="Slot 1: Empty" aria-pressed="false"><span class="slot-icon"></span></button>
-      <button type="button" aria-label="Slot 2: Empty" aria-pressed="false"><span class="slot-icon"></span></button>
-      <button type="button" aria-label="Slot 3: Empty" aria-pressed="false"><span class="slot-icon"></span></button>
-      <button type="button" aria-label="Slot 4: Empty" aria-pressed="false"><span class="slot-icon"></span></button>
-      <button type="button" id="carry-slot" aria-label="Two-hand item" aria-pressed="false" hidden><span class="slot-number">Hands</span><span class="slot-icon"></span></button>
+      <button type="button" aria-label="Slot 1: Empty" aria-pressed="false"><span class="slot-icon"></span><span class="stack-pips" aria-hidden="true" hidden><i></i><i></i><i></i><i></i></span></button>
+      <button type="button" aria-label="Slot 2: Empty" aria-pressed="false"><span class="slot-icon"></span><span class="stack-pips" aria-hidden="true" hidden><i></i><i></i><i></i><i></i></span></button>
+      <button type="button" aria-label="Slot 3: Empty" aria-pressed="false"><span class="slot-icon"></span><span class="stack-pips" aria-hidden="true" hidden><i></i><i></i><i></i><i></i></span></button>
+      <button type="button" aria-label="Slot 4: Empty" aria-pressed="false"><span class="slot-icon"></span><span class="stack-pips" aria-hidden="true" hidden><i></i><i></i><i></i><i></i></span></button>
+      <button type="button" id="carry-slot" aria-label="Two-hand item" aria-pressed="false" hidden><span class="slot-icon"></span><span class="stack-pips" aria-hidden="true" hidden><i></i><i></i><i></i><i></i></span></button>
     </div>
     <div id="firepit-status" aria-hidden="true" hidden></div>
     <div id="drop-ghost" aria-hidden="true" hidden></div>
-    <button type="button" id="pickup-button" hidden>Pick up</button>
+    <button type="button" id="pickup-button" aria-label="Pick up" hidden></button>
     <div role="status" id="pickup-feedback" hidden></div>
   </div>
   <button type="button" id="controls-toggle" class="controls-handle" aria-controls="model-controls" aria-expanded="false" aria-label="Show controls">

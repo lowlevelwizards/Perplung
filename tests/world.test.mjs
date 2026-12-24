@@ -102,3 +102,46 @@ test("soup reserves the third ingredient, protects the pot, and yields exactly f
   assert(!cmd(w,a,{type:"serveSoup",pitId:firepitId}).ok);assert.equal(w.campfire.servings,0);
   assert(cmd(w,a,{type:"takePot",pitId:firepitId}).ok);
 });
+
+test("four matching items stack; one or all can be tossed and a pile is recovered without duplication",async()=>{
+  const {slotItems,pileMembers}=await import("../src/game/items.js");
+  const {w,a,b,s}=fixture(),sticks=Object.values(w.items).filter(i=>i.kind==="stick").slice(0,5);
+  for(const i of sticks)assert(take(w,a,i).ok);
+  assert.equal(slotItems(w,a,0).length,4);assert.equal(slotItems(w,a,1).length,1);
+  put(a,2.5,2.5);const point={x:2.9,z:2.5};
+  const single=cmd(w,a,{type:"drop",slot:0,id:a.slots[0],point});
+  assert(single.ok);assert.equal(single.transfer.ids.length,1);assert.equal(slotItems(w,a,0).length,3);
+  ticks(s,90);
+  const bunch=cmd(w,a,{type:"drop",slot:0,id:a.slots[0],point,all:true});
+  assert(bunch.ok);assert.equal(bunch.transfer.ids.length,3);assert.equal(a.slots[0],null);
+  ticks(s,90);
+  const ground=sticks.slice(0,4),group=ground[0].location.containerId;
+  assert(group?.startsWith("pile:"));assert(ground.every(i=>i.location.type==="ground"&&i.location.containerId===group));
+  assert.equal(pileMembers(w,ground[0]).length,4);
+  assert.equal(new Set(ground.map(i=>i.x+","+i.z)).size,4);
+  put(b,ground[0].x,ground[0].z);put(a,ground[0].x,ground[0].z);
+  const recovered=cmd(w,b,{type:"pickup",id:ground[0].id});
+  assert(recovered.ok);assert.equal(recovered.ids.length,4);
+  assert(!cmd(w,a,{type:"pickup",id:ground[1].id}).ok);
+  assert.equal(slotItems(w,b,0).length,4);assert.equal(slotItems(w,a,1).length,1);
+  assert.deepEqual(restoreWorld(snapshot(w)),snapshot(w));
+  retirePlayer(w,b.id);assert(ground.every(i=>i.location.type==="ground"));
+});
+
+test("cooked and raw mushrooms stay separate; feeding a stack reserves only one item",async()=>{
+  const {slotItems}=await import("../src/game/items.js");
+  const {w,a,s}=fixture(),food=Object.values(w.items).filter(i=>i.kind==="mushroom");
+  food[1].cooked=true;assert(take(w,a,food[0]).ok);assert(take(w,a,food[1]).ok);
+  assert.equal(slotItems(w,a,0).length,1);assert.equal(slotItems(w,a,1).length,1);
+  food[2].cooked=true;assert(take(w,a,food[2]).ok);
+  assert.equal(slotItems(w,a,1).length,2);
+  assert(cmd(w,a,{type:"eatMushroom",id:a.slots[1]}).ok);
+  assert.equal(slotItems(w,a,1).length,1);assert(a.equipped);ticks(s,consumeTicks+1);
+  const sticks=Object.values(w.items).filter(i=>i.kind==="stick").slice(0,3);
+  for(const i of sticks)assert(take(w,a,i).ok);
+  put(a,1,0,Math.PI/2);const slot=a.selected;
+  assert.equal(slotItems(w,a,slot).length,3);
+  const result=cmd(w,a,{type:"drop",id:a.slots[slot],slot,pitId:firepitId,all:true});
+  assert(result.ok);assert.equal(result.transfer.ids.length,1);ticks(s,90);
+  assert.equal(slotItems(w,a,slot).length,2);assert.equal(w.campfire.fuel.length,1);
+});

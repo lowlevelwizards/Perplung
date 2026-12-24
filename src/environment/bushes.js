@@ -45,14 +45,14 @@ export function createBushPatches(scene,groundY,contacts,bushes){
     const {x,z,width,depth,height,layers,color,yaw}=bush;
     for(let layer=0;layer<layers;layer++){
       const t=layer/(layers-1);
-      // A broad low skirt, full middle, and a small crown. Slight tilted,
+      // A tucked low skirt, bulbous middle, and broad rounded crown. Slight tilted,
       // independently rotated tiers overlap rather than reading as flat discs.
-      const envelope=[.88,1,.96,.88,.67];
+      const envelope=[.66,.96,1.13,1.10,.96];
       const k=t*4,i=Math.min(3,Math.floor(k));
       const scale=envelope[i]+(envelope[i+1]-envelope[i])*(k-i);
       const a=yaw+layer*1.27+(random()-.5)*.60,c=Math.cos(a),s=Math.sin(a);
       const cx=x+(random()-.5)*width*.14,cz=z+(random()-.5)*depth*.14;
-      const rise=groundY+height*(.18+t*.77);
+      const rise=groundY+height*(.18+t*.72);
       const tiltX=(random()-.5)*height*.10,tiltZ=(random()-.5)*height*.10;
       const rx=width*scale*.5,rz=depth*scale*.5;
       const shade=.81+.21*t;
@@ -63,7 +63,7 @@ export function createBushPatches(scene,groundY,contacts,bushes){
       for(let row=0;row<=segments;row++)for(let col=0;col<=segments;col++){
         const u=col/segments,v=row/segments,dx=(u*2-1)*rx,dz=(v*2-1)*rz;
         const edge=Math.min(1,Math.hypot(u*2-1,v*2-1));
-        const droop=height*(layer===0?.35:.62)*edge**2.2;
+        const droop=height*(layer===0?.36:.35+.15*t)*edge**(2.2+1.65*t);
         positions.push(cx+dx*c+dz*s,rise-droop+(u*2-1)*tiltX+(v*2-1)*tiltZ,cz-dx*s+dz*c);
         normals.push(0,1,0);uvs.push(u,v);
         colors.push(color[0]*shade,color[1]*(shade+.04),color[2]*(shade+.09),1);
