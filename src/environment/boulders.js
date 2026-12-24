@@ -60,27 +60,60 @@ function surfaceMarks(seed,top){
   };
 }
 
-// Shared foliage colors, with moss drawn as overlapping rounded patches.
-// The side sampler extends the same cap pattern over the shoulder, rather
-// than using a separate noisy edge or stretching the crown down the rock.
-const mossColors=foliagePalette.slice(0,3).map(rgb);
-function mossPattern(seed){
-  const random=randomStream(seed+87),blobs=[];
-  for(let i=0;i<7;i++){
-    const angle=(i+random()*.65)*Math.PI*2/7;
-    const distance=.10+random()*.37;
-    blobs.push({x:.5+Math.cos(angle)*distance,y:.5+Math.sin(angle)*distance,
-      r:.13+random()*.13,color:mossColors[Math.floor(random()*mossColors.length)]});
+// Broad, low-contrast mineral patches underneath the graphic marks.
+// Ellipses overlap into irregular stains; no small noisy texels.
+function mineralPatches(seed){
+  const random=randomStream(seed+161),patches=[];
+  // The same projected field crosses both the cap and shoulder UV islands.
+  // This avoids a visibly different painted polygon on the top of each rock.
+  for(let i=0;i<23;i++){
+    const a=i*2.4+random()*.7,d=Math.sqrt(random())*1.30;
+    patches.push({x:.5+Math.cos(a)*d,y:.5+Math.sin(a)*d,
+      rx:.19+random()*.29,ry:.20+random()*.32,shade:(i%2?1:-1)*(.04+random()*.028)});
   }
-  return (u,v,top)=>{
-    if(!top){
-      const angle=u*Math.PI*2,rad=.49+(1-v)*.85;
-      u=.5+Math.cos(angle)*rad;v=.5+Math.sin(angle)*rad;
+  return (u,v)=>{
+    let shade=0;
+    for(const p of patches){
+      const x=(u-p.x)/p.rx,y=(v-p.y)/p.ry,d=x*x+y*y;
+      if(d<1)shade+=p.shade*Math.min(1,(1-d)*2.4);
     }
-    for(let i=blobs.length-1;i>=0;i--){
-      const b=blobs[i];
-      if((u-b.x)**2+(v-b.y)**2<b.r*b.r)return b.color;
+    return Math.max(.93,Math.min(1.07,1+shade));
+  };
+}
+
+// Moss grows from a few asymmetric centers. Each cushion has scalloped
+// edges, small colonies nearby, and restrained inner patches of foliage color.
+const mossColors=foliagePalette.slice(0,3).map(rgb);
+const mossAccents=[0,2].map(i=>mossColors[1].map((c,j)=>mix(c,mossColors[i][j],.65)));
+function mossPattern(seed){
+  const random=randomStream(seed+87),blobs=[],accents=[];
+  const phase=random()*Math.PI*2;
+  for(let i=0;i<3;i++){
+    const a=phase+i*2.4+random()*.5,d=[.22,.29,.44][i];
+    const x=.5+Math.cos(a)*d,y=.5+Math.sin(a)*d,r=[.215,.165,.105][i]*(.86+random()*.25);
+    const add=(list,x,y,r,color)=>list.push({x,y,r2:r*r,color});
+    // One base color unites overlapping lobes, instead of looking like
+    // separate giant green polka dots. Smaller spots break up the perimeter.
+    add(blobs,x,y,r,mossColors[1]);
+    for(let j=0;j<7;j++){
+      const t=a+j*Math.PI*2/7+(random()-.5)*1.1;
+      const l=r*(.65+random()*.46);
+      add(blobs,x+Math.cos(t)*l,y+Math.sin(t)*l,r*(.22+random()*.30),mossColors[1]);
+      if(j%2===0){
+        const off=r*(1.34+random()*.42);
+        add(blobs,x+Math.cos(t)*off,y+Math.sin(t)*off,.018+random()*.032,mossColors[j%4===0?0:1]);
+      }
     }
+    // Interior moss variation is smaller and calmer than the overall shape.
+    for(let j=0;j<3;j++){
+      const t=a+j*2.15+random()*.8,d2=r*(.45+random()*.35);
+      add(accents,x+Math.cos(t)*d2,y+Math.sin(t)*d2,r*(.18+random()*.20),mossAccents[j%2]);
+    }
+  }
+  const hit=(b,u,v)=>(u-b.x)**2+(v-b.y)**2<b.r2;
+  return (u,v)=>{
+    for(let i=accents.length-1;i>=0;i--)if(hit(accents[i],u,v))return accents[i].color;
+    for(let i=blobs.length-1;i>=0;i--)if(hit(blobs[i],u,v))return blobs[i].color;
     return null;
   };
 }
@@ -88,18 +121,21 @@ function mineralAtlas(scene){
   const data=new Uint8Array(atlasW*atlasH*4);
   for(let index=0;index<minerals.length*4;index++){
     const mineral=rgb(minerals[Math.floor(index/4)]),bands=!!(index&1),moss=!!(index&2),seed=Math.floor(index/4)*31+15;
-    const mossAt=moss?mossPattern(seed):null;
+    const mossAt=moss?mossPattern(seed):null,patchAt=mineralPatches(seed);
     const fill=(rect,top)=>{
-      const markAt=surfaceMarks(seed+(top?24:0),top);
+      const surfaceSeed=seed+(top?24:0);
+      const markAt=surfaceMarks(surfaceSeed,top);
       // Pad the UV islands so texture filtering does not bleed between tiles.
       for(let y=-3;y<rect.h+3;y++)for(let x=-3;x<rect.w+3;x++){
         const u=clamp(x/(rect.w-1)),v=clamp(y/(rect.h-1));
-        let shade=markAt(u,v);
+        const angle=u*Math.PI*2,rad=.49+(1-v)*.85;
+        const px=top?u:.5+Math.cos(angle)*rad,py=top?v:.5+Math.sin(angle)*rad;
+        let shade=markAt(u,v)*patchAt(px,py);
         if(bands&&!top){
-          const h=v+.026*Math.sin(u*Math.PI*2+seed);
-          if(Math.abs(h-.44)<.055)shade=.77;
+          const h=v+.024*Math.sin(angle+seed)+.009*Math.sin(2*angle+seed);
+          if(Math.abs(h-.25)<.017||Math.abs(h-.44)<.022||Math.abs(h-.56)<.012||Math.abs(h-.79)<.014)shade=.84;
         }
-        const green=mossAt?.(u,v,top);
+        const green=(top||v>.47)?mossAt?.(px,py):null;
         const p=(((Math.floor(index/columns)*tileH+rect.y+y)*atlasW)+(index%columns)*tileW+rect.x+x)*4;
         for(let c=0;c<3;c++)data[p+c]=green?green[c]:Math.round(Math.min(255,mineral[c]*shade));
         data[p+3]=255;
