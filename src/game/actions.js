@@ -1,5 +1,7 @@
 // Timing and reachable distances are shared between authority and authored
 // action poses. Poses may decorate these intervals, never extend authority.
+// Hold chooses a different interaction; it never changes authoritative reach.
+export const holdGestureMs=340,throwReach=4.5,pitReach=1.35;
 export const reachSeconds=.18,recoverSeconds=.23,pickupContactSeconds=.14,pickupReach=.72;
 export const throwTiming={
   underhand:{duration:.38,release:.12},

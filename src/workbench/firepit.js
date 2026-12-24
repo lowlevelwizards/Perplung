@@ -1,7 +1,6 @@
 // One screen-space hit target for tapping the pit and dragging fuel into it.
 export function bindFirepit(viewport,campfire,character){
   const B=BABYLON;
-  const label=document.getElementById("firepit-status");label.hidden=true;
   let outdoors=false,study=false,hover=false,onInteract=null,actionSource=()=>null,selected=false,shown=false;
   const outlines=campfire.outlineParts.map(mesh=>({mesh,proxy:viewport.outlines.proxy(mesh,"firepit outline")}));
   let lastBounds=null,lastProjection=-1,lastRoot=null;
@@ -29,7 +28,7 @@ export function bindFirepit(viewport,campfire,character){
     if(!outdoors&&!study)return false;
     const r=bounds();return !!r&&x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom||potHit(x,y);
   }
-  function setActive(reference,camp){outdoors=reference;study=camp;if(!near()){label.hidden=true;hover=false;}}
+  function setActive(reference,camp){outdoors=reference;study=camp;if(!near())hover=false;}
   viewport.onTap((x,y)=>{
     if(!hit(x,y))return false;
     if(!study)return !!onInteract?.(x,y);

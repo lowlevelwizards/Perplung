@@ -1,9 +1,11 @@
+import { holdGestureMs } from "../game/actions.js";
 import { generateLayout, groundY, clearingSize, clearingLift, clearingCoverage, surfaceAt, spawn } from "../game/layout.js";
 import { createOutlines } from "./outline.js";
 import { createGrassPatches, createGrassGroundTexture } from "../environment/grass.js";
 import { createBushPatches } from "../environment/bushes.js";
 import { createContactShadows } from "../environment/contact-shadows.js";
 import { createOutdoorScatter } from "../environment/scatter.js";
+import { createItemSettling } from "../environment/settle.js";
 
 export function createViewport(canvas,layout=generateLayout()) {
   const engine = new BABYLON.Engine(canvas, true);
@@ -85,7 +87,7 @@ export function createViewport(canvas,layout=generateLayout()) {
   function endTap(e){
     contactsDown.delete(e.pointerId);
     const ok=e.type==="pointerup"&&tap?.id===e.pointerId&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<=9;
-    const held=ok&&performance.now()-tap.started>=340;
+    const held=ok&&performance.now()-tap.started>=holdGestureMs;
     tap=null;
     if(ok)for(const handler of tapHandlers)if(handler(e.clientX,e.clientY,held))break;
   }
@@ -160,10 +162,10 @@ export function createViewport(canvas,layout=generateLayout()) {
   dirt.transparencyMode=BABYLON.Material.MATERIAL_ALPHABLEND;
   clearing.material=dirt;
   clearing.alphaIndex=0;
-  let shadow, referenceShadow, scatter = [],collectibles=[],records=new Map(),lastItemRevision=-1;
+  let shadow, referenceShadow, scatter = [],collectibles=[],records=new Map(),lastItemRevision=-1,flushScatter=()=>{};
   function buildOutdoorDetails(assets, propContacts, referenceFootprint) {
     const outdoor = createOutdoorScatter(scene, assets, layout.placements, surfaceAt);
-    scatter = outdoor.meshes;collectibles=outdoor.collectibles;
+    scatter = outdoor.meshes;collectibles=outdoor.collectibles;flushScatter=outdoor.flushUpdates;
     grassPatches = createGrassPatches(scene,ground.position.y,contacts,{...layout.grass,tufts:[...layout.grass.tufts,...outdoor.mossTufts]});
     tuftColor=grassPatches.material.diffuseColor.clone();
     grassPatches.setEnabled(ground.isEnabled());
@@ -195,41 +197,14 @@ export function createViewport(canvas,layout=generateLayout()) {
     camera.upperBetaLimit = active ? Math.PI / 2 - 0.025 : null;
     if (active) camera.beta = Math.min(camera.beta, camera.upperBetaLimit);
   }
-  const settling=new Map(),B=BABYLON;
-  function hideCollectible(item){settling.delete(item.id);if(!item.take())return false;shadow?.hideContact(item.contact);return true;}
-  function showCollectible(item,placement){if(!item.restore(placement,ground.isEnabled()))return false;shadow?.moveContact(item.contact,placement.contact);return true;}
-  function beginSettle(record,from){
-    const start=new B.Vector3(),end=new B.Vector3(),s0=new B.Vector3(),s1=new B.Vector3(),q0=new B.Quaternion(),q1=new B.Quaternion();
-    from.decompose(s0,q0,start);record.matrix.decompose(s1,q1,end);
-    settling.set(record.id,{record,start,end,s0,s1,q0,q1,time:0,
-      duration:.49+Math.min(.13,B.Vector3.Distance(start,end)*.21),
-      position:new B.Vector3(),scale:new B.Vector3(),rotation:new B.Quaternion(),wiggle:new B.Quaternion(),turned:new B.Quaternion(),matrix:new B.Matrix()});
+  const settling=createItemSettling(scene,()=>flushScatter());
+  function hideCollectible(item){settling.stop(item.id);if(!item.take())return false;shadow?.hideContact(item.contact);return true;}
+  function showCollectible(item,placement,changedCook){
+    settling.stop(item.id);
+    const placed=item.active?item.relocate(placement,changedCook):item.restore(placement,ground.isEnabled());
+    if(placed)shadow?.moveContact(item.contact,placement.contact);
+    return placed;
   }
-  // A short presentation-only impulse. Existing thin instances share their
-  // original batches; no rigid bodies, clones, or idle animation scans.
-  scene.onBeforeRenderObservable.add(()=>{
-    if(!settling.size)return;
-    const dt=Math.min(.06,engine.getDeltaTime()/1000),dirty=new Set();
-    for(const [id,s] of settling){
-      const r=s.record;
-      if(!r.active){settling.delete(id);continue;}
-      s.time+=dt;const t=Math.min(1,s.time/s.duration),ease=t*t*(3-2*t);
-      if(t>=1){const mesh=r.present(r.matrix,false);if(mesh)dirty.add(mesh);settling.delete(id);continue;}
-      B.Vector3.LerpToRef(s.start,s.end,ease,s.position);
-      B.Vector3.LerpToRef(s.s0,s.s1,ease,s.scale);
-      const first=Math.sin(Math.PI*Math.min(1,t/.77)),bounce=t>.77?Math.sin(Math.PI*(t-.77)/.23):0;
-      s.position.y+=first*first*(r.kind==="stick"?.077:.105)+bounce*bounce*.022;
-      const pop=1+.065*first*(1-t);
-      s.scale.scaleInPlace(pop);
-      B.Quaternion.SlerpToRef(s.q0,s.q1,ease,s.rotation);
-      const wobble=Math.sin(t*Math.PI*5)*(1-t)*(1-t);
-      B.Quaternion.RotationYawPitchRollToRef(wobble*.21,wobble*.08,-wobble*.10,s.wiggle);
-      s.rotation.multiplyToRef(s.wiggle,s.turned);
-      B.Matrix.ComposeToRef(s.scale,s.turned,s.position,s.matrix);
-      const mesh=r.present(s.matrix);if(mesh)dirty.add(mesh);
-    }
-    for(const mesh of dirty)mesh.thinInstanceBufferUpdated("matrix");
-  });
   function syncWorld(world){
     if(lastItemRevision===world.itemRevision)return;
     const initial=lastItemRevision<0;lastItemRevision=world.itemRevision;
@@ -254,13 +229,13 @@ export function createViewport(canvas,layout=generateLayout()) {
       let from=null;
       if(animate)from=record.active?(record.displayMatrix??record.matrix).clone():l?record.prepareDrop(l.x,l.z,l.yaw,l.burial).matrix:null;
       if(changed){
-        if(record.active)hideCollectible(record);
-        showCollectible(record,record.prepareDrop(state.x,state.z,state.rotation[1],state.burial));
+        showCollectible(record,record.prepareDrop(state.x,state.z,state.rotation[1],state.burial),changedCook);
         record.rotation=[...state.rotation];
       }
-      if(animate&&record.active)beginSettle(record,from??record.matrix);
+      if(animate&&record.active)settling.start(record,from??record.matrix);
       record.pendingLanding=null;
     }
+    flushScatter();shadow?.flushContacts();
   }
   setEnvironment(false, "#AAED71", "#7FD4E9");
   return { engine, scene, camera, projection,surfaceAt,groundAt,outlines,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,

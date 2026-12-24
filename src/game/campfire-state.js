@@ -27,8 +27,9 @@ export function addFuel(state,id){
   if(typeof id!=="string"||state.fuel.length>=5||state.fuel.some(f=>f.id===id))return false;
   state.fuel.push({id,remaining:1,exposure:0});return true;
 }
+export const canTakeFuel=state=>!state.lit&&state.fuel.length>0&&state.fuel.length<3;
 export function takeFuel(state){
-  if(state.lit||!state.fuel.length||state.fuel.length>=3)return null;
+  if(!canTakeFuel(state))return null;
   return state.fuel.pop().id;
 }
 export function placePot(state,id,yaw){
@@ -38,8 +39,9 @@ export function placePot(state,id,yaw){
 export function takePot(state){
   const id=state.potId;state.potId=null;return id;
 }
+export const canLight=state=>!state.lit&&state.fuel.length>=3;
 export function light(state){
-  if(state.lit||state.fuel.length<3)return false;
+  if(!canLight(state))return false;
   state.lit=true;state.ember=0;return true;
 }
 export function toggle(state){
@@ -66,7 +68,9 @@ export const strength=state=>Math.min(1.4,Math.pow(state.fuel.reduce((n,f)=>n+f.
 export const recipe={mushrooms:3,servings:4,roastTicks:180,popTicks:32,stirTicks:54,maxRoasts:3};
 export function foodContents(state){return state.ingredients>0||state.servings>0||state.stirUntil>0;}
 export function addMushroom(state){if(!state.potId||state.servings||state.stirUntil||state.ingredients>=recipe.mushrooms)return false;state.ingredients++;return true;}
-export function beginStir(state,tick){if(!state.potId||!state.lit||state.ingredients!==recipe.mushrooms||state.stirUntil||state.servings)return false;state.stirUntil=tick+recipe.stirTicks;return true;}
+export const canStir=state=>!!state.potId&&state.lit&&state.ingredients===recipe.mushrooms&&!state.stirUntil&&!state.servings;
+export const canTakePot=(state,pending=[])=>!!state.potId&&!foodContents(state)&&!pending.some(t=>t.destination==="soup");
+export function beginStir(state,tick){if(!canStir(state))return false;state.stirUntil=tick+recipe.stirTicks;return true;}
 export function serve(state){if(!state.servings)return false;state.servings--;return true;}
 export function beginRoast(state,id,tick){
   if(state.potId||state.roasts.length>=recipe.maxRoasts)return null;
@@ -87,4 +91,23 @@ export function advanceCooking(state,tick){
   }
   if(landed.length)state.roasts=state.roasts.filter(r=>!landed.includes(r));
   return landed;
+}
+
+// The same rules choose the tap/hover action. Presentation supplies whether
+// the player has pocket capacity and whether the pot itself was targeted.
+const dropModes={fuel:"feed",pot:"placePot",roast:"food",soup:"food"};
+export function interactionFor(camp,item,pending,canStoreFuel,potTarget=false){
+  if(item){
+    const a=dropAvailability(camp,item,pending);
+    return a.ok?{mode:dropModes[a.destination],ready:false}:null;
+  }
+  const takePot=canTakePot(camp,pending);
+  if(camp.potId){
+    if(camp.servings)return {mode:"serveSoup",ready:true};
+    if(canStir(camp))return {mode:"stirSoup",ready:true};
+    if(takePot&&potTarget)return {mode:"takePot",ready:false};
+  }
+  if(canLight(camp))return {mode:"light",ready:true};
+  if(canTakeFuel(camp)&&canStoreFuel)return {mode:"take",ready:false};
+  return takePot?{mode:"takePot",ready:false}:null;
 }

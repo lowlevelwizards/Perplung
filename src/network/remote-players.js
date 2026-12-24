@@ -1,10 +1,9 @@
 import { createEatingPresenter } from "../character/eating.js";
 import { createCharacter } from "../character/model.js";
 import { createWalkController } from "../character/walk.js";
-import { createHeldModel, disposeHeldModel, posePotCarry } from "../character/held.js";
+import { itemViewLookup, createHeldModel, disposeHeldModel, posePotCarry } from "../character/held.js";
 import { createPickupAction } from "../character/pickup.js";
-import { createThrowAction } from "../character/throw.js";
-import { groundTransferPlacement, createTransferExtras, releaseTransferGroup, poseTransferGroup, disposeTransferGroup } from "../character/transfer-view.js";
+import { createTransferView, createTransferAction, releaseTransferGroup, poseTransferGroup, disposeTransferGroup } from "../character/transfer-view.js";
 import { clamp } from "../math.js";
 import { consuming } from "../game/actions.js";
 import { tickRate } from "../game/world.js";
@@ -41,17 +40,13 @@ export function motionTrack(){
   };
 }
 export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffects,foodEffects){
-  const B=BABYLON,actors=new Map(),{scene}=viewport;
+  const actors=new Map(),{scene}=viewport,itemView=itemViewLookup(client.world,viewport.getRecord,assets);
   function make(id){
     const character=createCharacter(scene);character.root.name="remote-player:"+id;
     character.root.position.y=viewport.referenceSpot.y;
     const walk=createWalkController(character),shadow=viewport.createPlayerShadow();
     const actor={id,character,walk,shadow,eating:createEatingPresenter(character,assets,itemView,foodEffects),track:motionTrack(),held:null,heldId:null,transfer:null,plan:null,slots:[],pickup:null};
     return actor;
-  }
-  function itemView(id){
-    const item=client.world().items[id];
-    return item?{id,kind:item.kind,scale:item.scale,color:item.color,cooked:!!item.cooked,record:viewport.getRecord(id)}:null;
   }
   function clearHeld(a){disposeHeldModel(a.held);a.held=null;a.heldId=null;a.pickup=null;}
   function clearTransfer(a){if(a.transfer){disposeTransferGroup(a.transfer);a.transfer=null;}}
@@ -92,31 +87,28 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
   }
   function beginTransfer(a,t){
     const item=itemView(t.id);if(!item)return null;
-    const point=new B.Vector3(t.point.x,0,t.point.z);
-    const placement=t.pitId?campfire.nextDrop(item,t):groundTransferPlacement(item,t);
-    if(!placement)return null;
-    let mesh=a.heldId===t.id?a.held:null;
-    if(mesh){a.held=null;a.heldId=null;a.pickup=null;}
-    else {clearHeld(a);mesh=createHeldModel(a.character,assets,item,"R","remote-transfer:"+t.id);}
-    mesh.name="remote-transfer:"+item.id;
-    const s={item,mesh,placement,extras:createTransferExtras(a.character,assets,t,itemView),transfer:t,style:t.style,reach:t.reach,point,released:false};
+    const s=createTransferView(a.character,assets,item,t,campfire,itemView,()=>{
+      let mesh=a.heldId===t.id?a.held:null;
+      if(mesh){a.held=null;a.heldId=null;a.pickup=null;}
+      else {clearHeld(a);mesh=createHeldModel(a.character,assets,item,"R","remote-transfer:"+t.id);}
+      mesh.name="remote-transfer:"+item.id;return mesh;
+    });
+    if(!s)return null;
     a.transfer=s;
-    const release=()=>{if(!s.released)releaseTransferGroup(s);};
-    s.release=release;
-    const end=placement.matrix.getTranslation();
-    s.action=t.style==="place"?createPickupAction(a.character,{kind:item.kind,x:point.x,y:end.y+.04,z:point.z},release,"R"):createThrowAction(a.character,t.style,release,point);
+    s.release=()=>{if(!s.released)releaseTransferGroup(s,a.character,campfire);};
+    s.action=createTransferAction(a.character,s,s.release);
     return s;
   }
   function update(dt,now,visible){
     for(const [id,a] of actors){
       const p=client.world().players[id],frame=a.track.sample(now);if(!p||!frame)continue;
       a.character.root.setEnabled(visible);a.shadow.setEnabled(visible);
-      if(!visible){a.eating.clear();continue;}
+      if(!visible){a.eating.clear();clearTransfer(a);continue;}
       const transfer=p.transfer,heldId=p.equipped&&!consuming(p.foodAction,frame.tick)?p.slots[p.selected]:null;
       if(!transfer||a.transfer?.item.id!==transfer.id)clearTransfer(a);
       if(transfer&&!a.transfer)beginTransfer(a,transfer);
       if(!transfer)setHeld(a,heldId,a.initialized&&heldId&&!a.slots.includes(heldId));
-      a.slots=[...p.slots];a.initialized=true;
+      if(!a.initialized||p.slots.some((id,i)=>id!==a.slots[i]))a.slots=[...p.slots];a.initialized=true;
       const s=a.transfer;
       a.walk.setCarrying(s&&!s.released?s.item.kind:a.held?itemView(a.heldId)?.kind:null);
       if(a.plan!==frame.plan&&a.plan?.step){

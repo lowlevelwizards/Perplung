@@ -1,3 +1,4 @@
+import { holdGestureMs } from "../game/actions.js";
 const icons={
   pot:'<svg viewBox="0 0 40 40"><path d="M7 15Q1 7 12 12M33 15Q39 7 28 12" stroke="#B1B2B5" stroke-width="3.5" fill="none"/><path d="M8 12h24l2 10-4 9H10L6 22z" fill="#71767C"/><ellipse cx="20" cy="12" rx="13" ry="5" fill="#45494D" stroke="#A4A7AA" stroke-width="2.5"/><path d="M11 26l3 3h12" stroke="#909399" stroke-width="2" fill="none"/></svg>',
   stick:'<svg viewBox="0 0 40 40"><path d="M9 33 30 9M17 24 10 13M25 15 34 17" fill="none" stroke="#C17B4A" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="M11 30 28 11" stroke="#E8B17D" stroke-width="2.6" stroke-linecap="round"/></svg>',
@@ -35,9 +36,9 @@ export function bindHotbar({state,onSelect,onDrop,onHover,onPickup,onEat}){
   function startDrag(e,i){
     const {enabled,busy,slots,counts}=state();
     if(!enabled||busy||!slots[i]||drag)return;
-    drag={index:i,pointer:e.pointerId,x:e.clientX,y:e.clientY,started:performance.now(),held:false,moving:false,all:false,count:counts[i],item:slots[i]};
+    drag={index:i,pointer:e.pointerId,x:e.clientX,y:e.clientY,held:false,moving:false,all:false,count:counts[i],item:slots[i]};
     buttons[i].setPointerCapture(e.pointerId);
-    drag.timer=setTimeout(()=>{if(!drag||drag.moving)return;drag.held=true;buttons[i].classList.add("bunch-ready");},340);
+    drag.timer=setTimeout(()=>{if(!drag||drag.moving)return;drag.held=true;buttons[i].classList.add("bunch-ready");},holdGestureMs);
   }
   function moveDrag(e){
     if(!drag||drag.pointer!==e.pointerId)return;
@@ -86,7 +87,7 @@ export function bindHotbar({state,onSelect,onDrop,onHover,onPickup,onEat}){
   button.addEventListener("pointerdown",()=>{pickupPress=performance.now();});
   button.addEventListener("pointercancel",()=>{pickupPress=null;});
   button.addEventListener("click",()=>{
-    const all=pickupPress!==null&&performance.now()-pickupPress>=340;pickupPress=null;
+    const all=pickupPress!==null&&performance.now()-pickupPress>=holdGestureMs;pickupPress=null;
     if(edible())onEat();else onPickup(all);
   });
   return {

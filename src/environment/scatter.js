@@ -37,7 +37,22 @@ function clone(asset, name) {
 // All natural rigid props share one placement, grounding, shadow and instance-buffer path.
 // Authoring a new family only requires its mesh and placement parameters.
 export function createOutdoorScatter(scene,assets,placements,surfaceAt){
-  const contacts=[],collectibles=[],mossTufts=[];
+  const contacts=[],collectibles=[],mossTufts=[],dirty=new Map();
+  // All instance edits in one world sync or presentation frame share a
+  // single upload per changed buffer. Bounds need rebuilding only on relocation.
+  function mark(mesh,color=false,bounds=false){
+    const flags=dirty.get(mesh);
+    if(flags){flags.color||=color;flags.bounds||=bounds;}
+    else dirty.set(mesh,{color,bounds});
+  }
+  function flushUpdates(){
+    for(const [mesh,flags] of dirty){
+      mesh.thinInstanceBufferUpdated("matrix");
+      if(flags.color)mesh.thinInstanceBufferUpdated("color");
+      if(flags.bounds&&mesh.thinInstanceCount)mesh.thinInstanceRefreshBoundingInfo();
+    }
+    dirty.clear();
+  }
   const dust=BABYLON.Color3.FromHexString("#E6CCA5");
   const mineralMaterial = new BABYLON.StandardMaterial("scattered minerals", scene);
   mineralMaterial.diffuseColor = BABYLON.Color3.White();
@@ -89,10 +104,9 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt){
         if(i!==last){
           mesh.thinInstanceSetMatrixAt(i,BABYLON.Matrix.FromArray(matrices,last*16),false);
           if(colors)mesh.thinInstanceSetAttributeAt("color",i,Array.from(colors.subarray(last*4,last*4+4)),false);
-          records[i]=records[last];records[i].index=i;
+          records[i]=records[last];records[i].index=i;mark(mesh,!!colors);
         }
         records.pop();record.active=false;record.displayMatrix=null;mesh.thinInstanceCount=activeCount;
-        mesh.thinInstanceBufferUpdated("matrix");if(colors)mesh.thinInstanceBufferUpdated("color");
         if(activeCount===0)mesh.setEnabled(false);
         return true;
       };
@@ -101,22 +115,27 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt){
       record.present=(matrix,settling=true)=>{
         if(!record.active)return null;
         mesh.thinInstanceSetMatrixAt(record.index,matrix,false);
-        record.displayMatrix=settling?matrix:null;return mesh;
+        record.displayMatrix=settling?matrix:null;mark(mesh);return true;
       };
       // The same instance record is restored at its new location, never duplicated.
       record.prepareDrop=(x,z,yaw,burial=.025)=>buildPlacement({x,z,scale:record.scale,
         rotation:[record.rotation[0],yaw,record.rotation[2]],lean:record.lean,burial},vertices,profile);
+      function writePlacement(placement,updateColor){
+        const i=record.index;
+        mesh.thinInstanceSetMatrixAt(i,placement.matrix,false);
+        if(colors&&updateColor)mesh.thinInstanceSetAttributeAt("color",i,kind==="mushroom"?[...(record.cooked?cookedMushroomTint:[1,1,1]),1]:[record.color.r,record.color.g,record.color.b,1],false);
+        Object.assign(record,{x:placement.x,z:placement.z,y:placement.y,surface:placement.surface,burial:placement.burial,matrix:placement.matrix,displayMatrix:null});
+        mark(mesh,!!colors&&updateColor,true);
+      }
       record.restore=(placement,visible)=>{
         if(record.active||activeCount>=items.length)return false;
-        const i=activeCount++;
-        mesh.thinInstanceCount=activeCount;
-        mesh.thinInstanceSetMatrixAt(i,placement.matrix,false);
-        if(colors)mesh.thinInstanceSetAttributeAt("color",i,kind==="mushroom"?[...(record.cooked?cookedMushroomTint:[1,1,1]),1]:[record.color.r,record.color.g,record.color.b,1],false);
-        mesh.thinInstanceBufferUpdated("matrix");if(colors)mesh.thinInstanceBufferUpdated("color");
-        mesh.thinInstanceRefreshBoundingInfo();
-        records.push(record);record.index=i;record.active=true;record.displayMatrix=null;
-        Object.assign(record,{x:placement.x,z:placement.z,y:placement.y,surface:placement.surface,burial:placement.burial,matrix:placement.matrix});
+        record.index=activeCount++;mesh.thinInstanceCount=activeCount;
+        records.push(record);record.active=true;writePlacement(placement,true);
         mesh.setEnabled(visible);return true;
+      };
+      record.relocate=(placement,updateColor=false)=>{
+        if(!record.active)return false;
+        writePlacement(placement,updateColor);return true;
       };
     }
     mesh.isPickable=collectible;
@@ -127,7 +146,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt){
   const stones=clone(assets.stone,"scattered stones");
   stones.material=setGloss(mineralMaterial.clone("scattered stone finish"));
 
-  return {contacts,collectibles,mossTufts, meshes:[
+  return {contacts,collectibles,mossTufts,flushUpdates,meshes:[
     batch(createPebble(scene,mineralMaterial), "pebble"),
     batch(clone(assets.stick,"scattered sticks"), "stick"),
     batch(stones, "stone"),

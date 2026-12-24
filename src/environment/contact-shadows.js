@@ -23,15 +23,22 @@ export function createContactShadows(scene, surfaceY, contacts, sharedMaterial =
     mesh.setVerticesData(BABYLON.VertexBuffer.ColorKind,colors,true);
     mesh.setVerticesData(BABYLON.VertexBuffer.PositionKind,positions,true);
   }
+  const contactIndices=new Map(contacts.map((contact,i)=>[contact,i]));
+  let colorDirty=false,positionDirty=false;
+  mesh.flushContacts=()=>{
+    if(positionDirty)mesh.updateVerticesData(BABYLON.VertexBuffer.PositionKind,positions,true);
+    if(colorDirty)mesh.updateVerticesData(BABYLON.VertexBuffer.ColorKind,colors);
+    colorDirty=positionDirty=false;
+  };
   // Remove one collected object's contact without rebuilding the shared batch.
   mesh.hideContact=contact=>{
-    const i=contacts.indexOf(contact);
-    if(i<0)return;
+    const i=contactIndices.get(contact);
+    if(i===undefined)return;
     for(let v=0;v<4;v++)colors[(i*4+v)*4+3]=0;
-    mesh.updateVerticesData(BABYLON.VertexBuffer.ColorKind,colors);
+    colorDirty=true;
   };
   mesh.moveContact=(contact,next)=>{
-    const i=contacts.indexOf(contact);if(i<0)return;
+    const i=contactIndices.get(contact);if(i===undefined)return;
     const [x,z,rx,rz,strength,yaw=0]=next;
     const cosine=Math.cos(yaw),sine=Math.sin(yaw);
     [[0,0],[0,1],[1,1],[1,0]].forEach(([u,v],j)=>{
@@ -41,8 +48,7 @@ export function createContactShadows(scene, surfaceY, contacts, sharedMaterial =
       colors[k*4+3]=strength;
     });
     contact.splice(0,contact.length,...next);
-    mesh.updateVerticesData(BABYLON.VertexBuffer.PositionKind,positions,true);
-    mesh.updateVerticesData(BABYLON.VertexBuffer.ColorKind,colors);
+    colorDirty=positionDirty=true;
   };
   mesh.hasVertexAlpha = true;
   mesh.isPickable = false;

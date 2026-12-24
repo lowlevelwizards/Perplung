@@ -4,18 +4,34 @@ export const stackLimit=4;
 export const sameItem=(a,b)=>!!a&&!!b&&a.kind===b.kind&&!!a.cooked===!!b.cooked;
 const ground=i=>i?.location.type==="ground";
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
-export function slotItems(state,player,slot){
-  const head=state.items[player.slots[slot]];
-  if(!head)return [];
-  if(slot===4)return [head];
-  return [head,...Object.values(state.items).filter(i=>i.id!==head.id&&i.location.type==="inventory"&&i.location.playerId===player.id&&i.location.slot===slot)];
-}
-export function pocketSlot(state,player,item){
-  const order=[player.selected,...[0,1,2,3].filter(i=>i!==player.selected)].filter(i=>i<4);
-  for(const s of order){
-    if(sameItem(state.items[player.slots[s]],item)&&slotItems(state,player,s).length<stackLimit)return s;
+// A derived snapshot, not a second inventory authority. Scan once per
+// transaction/revision and keep the representative first in each pocket.
+export function inventorySlots(state,player){
+  const slots=player.slots.map(id=>state.items[id]?[state.items[id]]:[]);
+  for(const item of Object.values(state.items)){
+    const l=item.location;
+    if(l.type==="inventory"&&l.playerId===player.id&&Number.isInteger(l.slot)&&l.slot>=0&&l.slot<4&&item.id!==player.slots[l.slot])slots[l.slot].push(item);
   }
-  return order.find(s=>!player.slots[s])??-1;
+  return slots;
+}
+export const slotItems=(state,player,slot)=>inventorySlots(state,player)[slot];
+function availablePocket(slots,selected,item){
+  const order=[selected,...[0,1,2,3].filter(i=>i!==selected)].filter(i=>i<4);
+  for(const s of order)if(sameItem(slots[s][0],item)&&slots[s].length<stackLimit)return s;
+  return order.find(s=>!slots[s].length)??-1;
+}
+export function pocketSlot(state,player,item,slots=inventorySlots(state,player)){
+  return availablePocket(slots,player.selected,item);
+}
+export function planPickup(state,player,members){
+  const slots=inventorySlots(state,player),assignments=[];
+  let selected=player.selected;
+  for(const item of members){
+    const slot=item.kind==="pot"?4:availablePocket(slots,selected,item);
+    if(slot<0)break;
+    slots[slot].push(item);assignments.push({item,slot});selected=slot;
+  }
+  return assignments;
 }
 export function pileMembers(state,item){
   if(!ground(item))return [];
@@ -37,8 +53,8 @@ export function pileTarget(state,item,point){
 }
 // One deterministic bunch placement used by the preview and the authority.
 // No serializing a separate pile object, no lost item IDs, no physics loop.
-export function planGroundDrop(state,ids,requested,yaw){
-  const item=state.items[ids[0]],{point,existing}=pileTarget(state,item,requested);
+export function planGroundDrop(state,ids,requested,yaw,target=pileTarget(state,state.items[ids[0]],requested)){
+  const item=state.items[ids[0]],{point,existing}=target;
   const grouped=item.kind!=="pot"&&(ids.length>1||existing.length>0);
   const pileId=grouped?(existing[0]?.location.containerId??"pile:"+(existing[0]?.id??ids[0])+":"+state.tick):null;
   // Repack existing members as well as incoming ones. Keep the center

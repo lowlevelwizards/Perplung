@@ -1,6 +1,22 @@
 import { cookedMushroomTint } from "../game/catalog.js";
 import { stickSize } from "../objects/stick.js";
 
+// Stable presentation records shared by local and remote actors. Item
+// identity and cooking status still come exclusively from the world.
+export function itemViewLookup(world,recordFor,assets){
+  const views=new Map();
+  return id=>{
+    if(!id)return null;
+    const item=world().items[id];if(!item)return null;
+    let view=views.get(id);
+    if(!view){
+      const record=recordFor(id);if(!record)return null;
+      view={id,kind:item.kind,color:item.kind==="mushroom"?assets.mushroom.colorFor(id):item.color,scale:item.scale,record,cooked:false};
+      views.set(id,view);
+    }
+    view.cooked=!!item.cooked;return view;
+  };
+}
 // Authored resting hand poses and actual mesh-local grip points. Each grip
 // moves with the same character socket; no separate item animation rig.
 export const heldPoses={
