@@ -151,7 +151,7 @@ export function generateBushes(clearingRadius,placements,seed=0){
     [x,z,kind==="pot"?.62:kind==="stick"?scale[0]*.60:Math.max(scale[0],scale[2])*.55]));
   const anchor=createAnchorSampler(random,occupied), bushes=[];
   for(let i=0;i<23;i++){
-    const size=.68+random()*.50, depth=size*(.78+random()*.28);
+    const size=(.68+random()*.50)*1.4, depth=size*(.78+random()*.28);
     const spot=anchor(clearingRadius+.24+size*.5,i<10?6.5:11.8,size*.62);
     if(!spot)continue;
     const [x,z]=spot;
