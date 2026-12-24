@@ -1,3 +1,4 @@
+import { setGloss } from "../materials.js";
 import { characterHeight, headDepthScale, createCharacterRig, joints } from "./rig.js";
 
 import { createLimbProfiles } from "./limbs.js";
@@ -100,6 +101,7 @@ export function createCharacter(scene) {
   matte.specularColor=B.Color3.Black();
   // Keep the mannequin readable in the neutral studio.
   matte.emissiveColor=new B.Color3(.055,.048,.044);
+  const satin=setGloss(matte.clone("skin and leather satin"));
   const body=loftBuilder(scene,rig,root);
   const ring=(x,y,z,rx,rz,w,c=skin)=>[[x,y,z],rx,rz,w,c];
   // Broad stout torso, slim neck and continuous two-bone limbs.
@@ -122,7 +124,7 @@ export function createCharacter(scene) {
     body.arm(colored(limb.arm,skin),limb.sign);
     body.vertical(colored(limb.leg,skin),10,.88);
   }
-  const skinMesh=body.mesh("character body",matte);
+  const skinMesh=body.mesh("character body",satin);
   // The head is a single low-resolution rounded-square surface (not a detailed face mesh).
   const head=loftBuilder(scene,rig,root);
   const headRing=(x,y,z,rx,rz)=>ring(x,y,z,rx,rz*headDepthScale,one("head"));
@@ -138,7 +140,7 @@ export function createCharacter(scene) {
     headRing(0,characterHeight,0,.018,.018)
   ],20,.77);
   head.ear(1);head.ear(-1);
-  const headMesh=head.mesh("character head",matte);
+  const headMesh=head.mesh("character head",satin);
   const top=loftBuilder(scene,rig,root);
   top.vertical([
     ring(0,.393,0,.306,.205,one("pelvis"),tunic),
@@ -170,9 +172,9 @@ export function createCharacter(scene) {
   }
   const garments={
     torso: top.mesh("character tunic",matte),
-    waist: waist.mesh("character belt",matte),
+    waist: waist.mesh("character belt",satin),
     legs: bottom.mesh("character trousers",matte),
-    feet: shoes.mesh("character boots",matte)
+    feet: shoes.mesh("character boots",satin)
   };
   const outfit=Object.values(garments);
   const sockets=rig.createSockets(skinMesh);

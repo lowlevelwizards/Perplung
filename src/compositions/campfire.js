@@ -37,8 +37,8 @@ export function createCampfire(scene, stick, stone, material, pot) {
     // Seat the lowest real vertex, not the rotated bounding-box corner.
     const matrix = part.computeWorldMatrix(true);
     const positions = part.getVerticesData(BABYLON.VertexBuffer.PositionKind);
-    const [minY] = transformedYRange(positions, matrix, vertex);
-    part.position.y += (campfire.position.y - 0.010*scale - minY)/scale;
+    const [minY,maxY] = transformedYRange(positions, matrix, vertex);
+    part.position.y += (campfire.position.y - .20*(maxY-minY) - minY)/scale;
     const [sx,,sz] = stoneScale;
     groundContacts.push([x*scale,z*scale,(0.50*sx+0.09)*scale,(0.40*sz+0.09)*scale,0.31,rotation[1]]);
   });

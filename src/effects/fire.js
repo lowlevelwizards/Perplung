@@ -9,11 +9,11 @@ export function createFire(scene, composition, { circle, fireParticles }) {
   const covered = { flameRate: 19, smokeRate: 5, sparkRate: 4, lightColor: "#FF862F", lightHeight: 0.23,
     intensity: 2.4, glowHeight: 0.18, glowAlpha: 0.07 };
   let profile = open;
-  const flame = particles("flame circles", 96, 0.36, 0.17, open.flameRate, [0.55, 0.90],
+  const flame = particles("flame circles", 96, 0.44, 0.17, open.flameRate, [0.55, 0.90],
     [[-0.12, 0.75, -0.12], [0.12, 1.04, 0.12]]);
-  flame.addSizeGradient(0, 0.38*scale, 0.52*scale);
-  flame.addSizeGradient(0.55, 0.21*scale, 0.32*scale);
-  flame.addSizeGradient(1, 0.06*scale, 0.10*scale);
+  flame.addSizeGradient(0, 0.38, 0.52);
+  flame.addSizeGradient(0.55, 0.21, 0.32);
+  flame.addSizeGradient(1, 0.06, 0.10);
   flame.addColorGradient(0, fireColor("#FFF2A3", 0.95), fireColor("#FFD46A", 0.92));
   flame.addColorGradient(0.5, fireColor("#FFAB39", 0.92), fireColor("#FF8427", 0.85));
   flame.addColorGradient(0.85, fireColor("#F66B26", 0.5));
@@ -21,9 +21,9 @@ export function createFire(scene, composition, { circle, fireParticles }) {
 
   const smoke = particles("drifting smoke circles", 32, 0.88, 0.10, open.smokeRate, [1.5, 2.4],
     [[0.12, 0.43, -0.12], [0.31, 0.68, 0.12]]);
-  smoke.addSizeGradient(0, 0.15*scale, 0.26*scale);
-  smoke.addSizeGradient(0.48, 0.26*scale, 0.43*scale);
-  smoke.addSizeGradient(1, 0.42*scale, 0.61*scale);
+  smoke.addSizeGradient(0, 0.15, 0.26);
+  smoke.addSizeGradient(0.48, 0.26, 0.43);
+  smoke.addSizeGradient(1, 0.42, 0.61);
   smoke.addColorGradient(0, fireColor("#494440", 0));
   smoke.addColorGradient(0.18, fireColor("#494440", 0.48), fireColor("#77706A", 0.34));
   smoke.addColorGradient(0.6, fireColor("#928B83", 0.26), fireColor("#595651", 0.32));
@@ -31,17 +31,21 @@ export function createFire(scene, composition, { circle, fireParticles }) {
 
   const sparks = particles("rising ember sparks", 24, 0.43, 0.14, open.sparkRate, [1.0, 1.8],
     [[-0.21, 0.95, -0.19], [0.25, 1.4, 0.19]]);
-  sparks.addSizeGradient(0, 0.032*scale, 0.065*scale);
-  sparks.addSizeGradient(1, 0.012*scale, 0.026*scale);
+  sparks.addSizeGradient(0, 0.032, 0.065);
+  sparks.addSizeGradient(1, 0.012, 0.026);
   sparks.addColorGradient(0, fireColor("#FFD16D", 1), fireColor("#FF9B39", 1));
   sparks.addColorGradient(0.55, fireColor("#FF7B25", 0.85));
   sparks.addColorGradient(1, fireColor("#E95A21", 0));
   const fireSystems = [flame, smoke, sparks];
+  // Draw after the blended ground, retaining the opaque scene depth.
+  for(const system of fireSystems)system.renderingGroupId=1;
+  scene.setRenderingAutoClearDepthStencil(1,false);
   const glow = BABYLON.MeshBuilder.CreatePlane("base glow", { size: 0.92 }, scene);
   glow.parent = campfire;
   glow.position.y = open.glowHeight;
   glow.billboardMode = BABYLON.Mesh.BILLBOARDMODE_ALL;
   glow.isPickable = false;
+  glow.renderingGroupId=1;
   const glowMaterial = new BABYLON.StandardMaterial("base glow", scene);
   glowMaterial.disableLighting = true;
   glowMaterial.diffuseColor = BABYLON.Color3.Black();

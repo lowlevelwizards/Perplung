@@ -5,6 +5,7 @@ import { createOutdoorScatter } from "../environment/scatter.js";
 export function createViewport(canvas) {
   const engine = new BABYLON.Engine(canvas, true);
   const scene = new BABYLON.Scene(engine);
+  scene.skipPointerMovePicking=true; // Only explicit taps need collectible picking.
   scene.clearColor = new BABYLON.Color4(0.2, 0.2, 0.2, 1);
 
   const camera = new BABYLON.ArcRotateCamera(
@@ -67,6 +68,42 @@ export function createViewport(canvas) {
   grass.diffuseTexture = tile;
   ground.material = grass;
   const contacts = [];
+  const tapHandlers=[];
+  const contactsDown=new Set();
+  let tap=null;
+  canvas.addEventListener("pointerdown",e=>{
+    contactsDown.add(e.pointerId);
+    tap=contactsDown.size===1&&e.button===0?{id:e.pointerId,x:e.clientX,y:e.clientY}:null;
+  });
+  canvas.addEventListener("pointermove",e=>{
+    if(tap?.id===e.pointerId&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>9)tap=null;
+  });
+  function endTap(e){
+    contactsDown.delete(e.pointerId);
+    const ok=e.type==="pointerup"&&tap?.id===e.pointerId&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<=9;
+    tap=null;
+    if(ok)for(const handler of tapHandlers)if(handler(e.clientX,e.clientY))break;
+  }
+  for(const name of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(name,endTap);
+  function project(point){
+    const w=engine.getRenderWidth(),h=engine.getRenderHeight(),r=canvas.getBoundingClientRect();
+    const p=BABYLON.Vector3.Project(point,BABYLON.Matrix.Identity(),camera.getViewMatrix().multiply(camera.getProjectionMatrix()),camera.viewport.toGlobal(w,h));
+    return {x:r.left+p.x/w*r.width,y:r.top+p.y/h*r.height,z:p.z};
+  }
+  function pickCollectible(x,y){
+    const r=canvas.getBoundingClientRect();
+    const pick=scene.pick(x-r.left,y-r.top,m=>!!m.metadata?.collectibleAt&&m.isEnabled());
+    const exact=pick?.hit?pick.pickedMesh.metadata.collectibleAt(pick.thinInstanceIndex):null;
+    if(exact?.active)return exact;
+    let best=15,found=null;
+    for(const item of collectibles){
+      if(!item.active)continue;
+      const p=project(new BABYLON.Vector3(item.x,item.y,item.z));
+      const d=Math.hypot(x-p.x,y-p.y);
+      if(p.z>=0&&p.z<=1&&d<best){best=d;found=item;}
+    }
+    return found;
+  }
   const clearingSize = 4.4 * Math.sqrt(3); // Triple the area, not the texture pixel size.
   const grassPatches = createGrassPatches(scene, ground.position.y, contacts, clearingSize / 2 + 0.2);
   const tuftColor = grassPatches.material.diffuseColor.clone();
@@ -128,7 +165,7 @@ export function createViewport(canvas) {
     if (active) camera.beta = Math.min(camera.beta, camera.upperBetaLimit);
   }
   setEnvironment(false, "#AAED71", "#7FD4E9");
-  return { engine, scene, camera, setEnvironment, buildOutdoorDetails, referenceSpot,
+  return { engine, scene, camera, project,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,
     getCollectibles:()=>collectibles,
     takeCollectible:item=>{if(!item.take())return false;shadow?.hideContact(item.contact);return true;},
     dropCollectible:(item,placement)=>{if(!item.restore(placement,ground.isEnabled()))return false;shadow?.moveContact(item.contact,placement.contact);return true;},

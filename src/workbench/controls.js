@@ -1,3 +1,4 @@
+import { setGloss } from "../materials.js";
 import { characterHeight } from "../character/rig.js";
 import { bindPoseWorkbench } from "./pose.js";
 import { bindMovement } from "./movement.js";
@@ -35,8 +36,7 @@ export function bindControls(viewport, models) {
 
   function applyFinish(target, value) {
     const gloss = Number(value) / 100;
-    target.specularColor = new BABYLON.Color3(gloss, gloss, gloss);
-    target.specularPower = 8 + gloss * 88;
+    setGloss(target,gloss);
     finish.setAttribute("aria-valuetext", gloss === 0 ? "Matte" : gloss === 1 ? "Glossy" : value + "% gloss");
   }
   const waterControl = document.getElementById("water-control");
@@ -135,7 +135,7 @@ export function bindControls(viewport, models) {
   dirtColor.addEventListener("input", () => updateEnvironment());
   const woodPalette = document.getElementById("wood-palette");
   const finishControl = document.getElementById("material-finish");
-  const finishValues = { stick: "0", mushroom: "0", pot: "0" };
+  const finishValues = { stick: "15", mushroom: "15", pot: "15" };
   function applySelectedFinish() {
     const finishKey = model.value === "campfire" ? "stick" : model.value;
     const selectedMaterial = finishKey === "stick" ? stick.material :

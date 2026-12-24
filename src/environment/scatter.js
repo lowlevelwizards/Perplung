@@ -1,3 +1,4 @@
+import { setGloss } from "../materials.js";
 import { randomStream, createAnchorSampler } from "./generation.js";
 import { transformedYRange } from "../geometry.js";
 import { stickSize } from "../objects/stick.js";
@@ -185,12 +186,13 @@ export function createOutdoorScatter(scene, assets, groundY, clearingRadius, gra
         mesh.setEnabled(visible);return true;
       };
     }
-    mesh.isPickable=false;
+    mesh.isPickable=kind!=="pebble";
+    if(mesh.isPickable){mesh.thinInstanceEnablePicking=true;mesh.metadata={collectibleAt:i=>records[i]};}
     mesh.freezeWorldMatrix();
     return mesh;
   }
   const stones=clone(assets.stone,"scattered stones");
-  stones.material=mineralMaterial;
+  stones.material=setGloss(mineralMaterial.clone("scattered stone finish"));
   return {contacts,collectibles, meshes:[
     batch(createPebble(scene,mineralMaterial), "pebble"),
     batch(clone(assets.stick,"scattered sticks"), "stick"),

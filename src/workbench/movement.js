@@ -25,7 +25,8 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit){
   function release(){pointer=null;setStick(0,0);keys.clear();shift=false;}
   const pickups=bindPickups(viewport,character,walk,release,assets,firepit);
   stick.addEventListener("pointerdown",e=>{
-    if(pointer!==null||!active||!outdoors||pickups.busy()) return;
+    if(pointer!==null||!active||!outdoors)return;
+    pickups.interruptApproach();if(pickups.busy())return;
     e.preventDefault();pointer=e.pointerId;stick.setPointerCapture(pointer);readPointer(e);
   });
   stick.addEventListener("pointermove",e=>{if(e.pointerId===pointer)readPointer(e);});
@@ -35,7 +36,7 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit){
   window.addEventListener("keydown",e=>{
     shift=e.shiftKey;
     if(!active||!outdoors||!mapping[e.code]||["INPUT","SELECT","BUTTON"].includes(e.target.tagName))return;
-    e.preventDefault();keys.add(e.code);
+    e.preventDefault();pickups.interruptApproach();keys.add(e.code);
   });
   window.addEventListener("keyup",e=>{keys.delete(e.code);shift=e.shiftKey;});
   window.addEventListener("blur",release);

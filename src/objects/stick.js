@@ -1,7 +1,8 @@
+import { setGloss } from "../materials.js";
 import { createShadedMesh } from "../geometry.js";
 
 // All presentations share a chunky reference size; ground variation is small.
-export const stickSize={length:.53,thickness:.46,variation:.055,handScale:1.14};
+export const stickSize={length:.53,thickness:.46,variation:.055,handScale:.83};
 export function createStick(scene) {
   // Authored stick: seven irregular trunk sections and a single fork.
   const sections = [
@@ -95,6 +96,7 @@ export function createStick(scene) {
   const material = new BABYLON.StandardMaterial("wood", scene);
   material.diffuseColor = BABYLON.Color3.White();
   material.diffuseTexture = grain;
+  setGloss(material);
   stick.material = material;
 
   // Each palette pairs bark with exposed wood.

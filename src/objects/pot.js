@@ -1,3 +1,4 @@
+import { setGloss } from "../materials.js";
 import { createShadedMesh } from "../geometry.js";
 
 // Authored iron pot: continuous profile from flat base through the thick rim to the inner floor.
@@ -102,7 +103,7 @@ export function createPot(scene) {
 
   const potMaterial = new BABYLON.StandardMaterial("iron", scene);
   potMaterial.diffuseColor = BABYLON.Color3.FromHexString("#64676B");
-  potMaterial.specularColor = BABYLON.Color3.Black();
+  setGloss(potMaterial);
   pot.material = potMaterial;
 
   function createCookingVariant() {

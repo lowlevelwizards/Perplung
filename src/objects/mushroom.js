@@ -1,3 +1,4 @@
+import { setGloss } from "../materials.js";
 import { createShadedMesh } from "../geometry.js";
 
 export function createMushroom(scene) {
@@ -58,7 +59,7 @@ export function createMushroom(scene) {
 
   const mushroomMaterial = new BABYLON.StandardMaterial("mushroom", scene);
   mushroomMaterial.diffuseColor = BABYLON.Color3.White();
-  mushroomMaterial.specularColor = BABYLON.Color3.Black();
+  setGloss(mushroomMaterial);
   mushroom.material = mushroomMaterial;
   return { mesh: mushroom, material: mushroomMaterial, shade: shadeMushroom };
 }

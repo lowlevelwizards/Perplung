@@ -22,7 +22,7 @@ export function gripRotation(B,kind,side){
   return hand.conjugate().multiply(desired);
 }
 export function setGripScale(B,mesh,item,factor=1){
-  const grip=heldPoses[item.kind].grip,s=item.scale.map(n=>n*factor*(item.kind==="stick"?stickSize.handScale:1));
+  const grip=heldPoses[item.kind].grip,s=item.scale.map(n=>n*factor*(item.kind==="stick"?stickSize.handScale:item.kind==="stone"?.86:1));
   mesh.scaling.set(...s);
   const m=new B.Matrix();mesh.rotationQuaternion.toRotationMatrix(m);
   mesh.position.copyFrom(B.Vector3.TransformNormal(new B.Vector3(-grip[0]*s[0],-grip[1]*s[1],-grip[2]*s[2]),m));

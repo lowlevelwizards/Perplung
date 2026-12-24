@@ -14,7 +14,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
   let selected=0,enabled=false,candidate=null,pending=null,action=null,held=null,check=0,feedbackTime=0;
   let equipWanted=false,equipped=null,equippedSlot=-1,popTime=0,toss=null,drag=null,suppressClick=false;
   const ghost=document.getElementById("drop-ghost");
-  const range=.64;
+  const range=.64,approachRange=4.5;
   const marker=B.MeshBuilder.CreateTorus("pickup contact",{diameter:.66,thickness:.018,tessellation:28},scene);
   const material=new B.StandardMaterial("pickup contact tint",scene);material.emissiveColor=new B.Color3(.98,.91,.62);
   material.disableLighting=true;marker.material=material;marker.isPickable=false;marker.setEnabled(false);
@@ -95,16 +95,32 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     if(nearest!==candidate)setCandidate(nearest);
 
   }
-  function begin(){
+  function begin(item=null){
     if(!enabled||pending||toss)return;
-    refresh();
+    if(!item){refresh();item=candidate;}
     const slot=emptySlot();
     if(slot<0){flash("Hotbar full");return;}
-    if(!candidate||distance(candidate)>range)return;
-    pending={item:candidate,slot,phase:"stop",grabbed:false};
-    release();clearEquipped();setCandidate(candidate);
+    if(!item?.active)return;
+    const d=distance(item);
+    if(d>approachRange){flash("Move closer");return;}
+    pending={item,slot,phase:d>range?"approach":"stop",grabbed:false};
+    release();clearEquipped();setCandidate(item);
   }
-  button.addEventListener("click",begin);
+  button.addEventListener("click",()=>begin());
+  viewport.onTap((x,y)=>{
+    if(!enabled||toss||pending)return false;
+    const item=viewport.pickCollectible(x,y);
+    if(!item)return false;
+    begin(item);return true;
+  });
+  firepit.onInteract((x,y)=>{
+    if(!enabled)return false;
+    if(pending||toss)return true;
+    if(equipWanted&&slots[selected]?.kind==="stick"){
+      drop(selected,0,0,x,y,true);return true;
+    }
+    return false;
+  });
   window.addEventListener("keydown",e=>{
     if(!enabled||["INPUT","SELECT","BUTTON"].includes(e.target.tagName))return;
     if(e.code==="KeyE"){e.preventDefault();begin();}
@@ -130,7 +146,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     mesh.dispose();privateMaterial?.dispose();
   }
   function clearHeld(){disposeHand(held);held=null;}
-  function clearEquipped(){disposeHand(equipped);equipped=null;equippedSlot=-1;walk.setCarrying(false);}
+  function clearEquipped(){firepit.setHeldStick(false);disposeHand(equipped);equipped=null;equippedSlot=-1;walk.setCarrying(false);}
   function syncEquip(){
     const item=enabled&&!pending&&!toss&&equipWanted?slots[selected]:null;
     if(item&&equippedSlot===selected&&equipped)return;
@@ -139,7 +155,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     equipped=makeHandModel(item,"R","equipped item: "+item.kind);
     equippedSlot=selected;popTime=0;
     setGripScale(B,equipped,item,.12);
-    walk.setCarrying(item.kind);
+    walk.setCarrying(item.kind);firepit.setHeldStick(item.kind==="stick");
     const slot=buttons[selected];slot.classList.remove("equipping");
     void slot.offsetWidth;slot.classList.add("equipping");
   }
@@ -161,17 +177,18 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     held=makeHandModel(slots[slot],side,"pickup in hand");
     flash(title(item.kind)+" collected");marker.setEnabled(false);
   }
-  function drop(index,dx,dy,screenX,screenY){
+  function drop(index,dx,dy,screenX,screenY,feed=false){
     const item=slots[index];
     if(!enabled||pending||toss||!item||item.record.active)return;
     const camera=viewport.camera,forward=camera.target.subtract(camera.position);forward.y=0;forward.normalize();
     const right=B.Vector3.Cross(B.Axis.Y,forward);
     const direction=right.scale(dx).add(forward.scale(-dy)).normalize();
-    if(direction.lengthSquared()<.001)return;
+    if(feed)direction.set(-root.position.x,0,-root.position.z).normalize();
+    if(!feed&&direction.lengthSquared()<.001)return;
     const reach=.75+Math.min(.45,Math.hypot(dx,dy)/300);
     let x=root.position.x+direction.x*reach,z=root.position.z+direction.z*reach;
     const radius=firepit.campfire.radius+.13;
-    const targeted=firepit.hit(screenX,screenY);
+    const targeted=feed||firepit.hit(screenX,screenY);
     const intoPit=item.kind==="stick"&&(targeted||Math.hypot(x,z)<radius);
     let placement;
     if(intoPit){
@@ -185,7 +202,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     }
     let mesh;
     if(equipped&&equippedSlot===index){
-      mesh=equipped;equipped=null;equippedSlot=-1;setGripScale(B,mesh,item);
+      mesh=equipped;equipped=null;equippedSlot=-1;firepit.setHeldStick(false);setGripScale(B,mesh,item);
     }else{clearEquipped();mesh=makeHandModel(item,"R","dropping item");}
     mesh.name="dropping item: "+item.kind;
     toss={item,index,placement,mesh,time:0,released:false,intoPit};
@@ -232,9 +249,16 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
       if(action.update(dt))cancel(pending.grabbed?null:"Move a little closer");
       return true;
     }
+    if(!item.active&&!pending.grabbed){cancel("Item no longer available",false);return true;}
+    if(pending.phase==="approach"){
+      const d=distance(item);
+      if(d<=range-.06){pending.phase="stop";walk.update(dt,B.Vector3.Zero());}
+      else walk.update(dt,new B.Vector3(item.x-root.position.x,0,item.z-root.position.z).normalize().scale(.44));
+      return true;
+    }
     if(pending.phase==="stop"){
       walk.update(dt,B.Vector3.Zero());
-      if(!walk.contacts().walking)pending.phase="face";
+      if(!walk.contacts().walking)pending.phase=distance(item)>range?"approach":"face";
       return true;
     }
     if(distance(item)>range+.015||!item.active){cancel("Move closer");return true;}
@@ -261,5 +285,5 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     if(!pending&&!toss){check+=dt;if(check>=.10){check=0;refresh();}}
   }
   renderSlots();
-  return {setActive,advance,update,cancel:(resetRig=true)=>{clearDrag();finishDrop();if(pending)cancel(null,resetRig);},busy:()=>!!pending};
+  return {setActive,advance,update,cancel:(resetRig=true)=>{clearDrag();finishDrop();if(pending)cancel(null,resetRig);},interruptApproach:()=>{if(pending&&!action)cancel(null,false);},busy:()=>!!pending};
 }
