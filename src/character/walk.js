@@ -38,6 +38,24 @@ export function createWalkController(character) {
   const ankleY=joints.ankleL[1][1],hipY=joints.hipL[1][1],width=joints.hipL[1][0];
   let feet={},step=null,next="L",yaw=0,walking=false,settings={...walkDefaults};
   let pace=0,lastSpeed=0,lastFlight=0,lastEnergy=0,lastTurn=0,lastVelocity=V.Zero();
+  // Presentation follows the feet, but does not inherit their full frequency.
+  // One time-based response per upper-body bone; no competing rig or animation.
+  const visual={pelvisY:hipY,spineScale:1,headScale:1,spine:V.Zero(),chest:V.Zero(),head:V.Zero()};
+  function resetVisual(){
+    visual.pelvisY=hipY;visual.spineScale=visual.headScale=1;
+    for(const name of ["spine","chest","head"])visual[name].setAll(0);
+  }
+  const response=(dt,tau)=>1-Math.exp(-dt/tau);
+  function smoothRotation(name,target,dt,tau,fade){
+    const value=visual[name],alpha=response(dt,tau);
+    value.set(lerp(value.x,target.x,alpha),lerp(value.y,target.y,alpha),lerp(value.z,target.z,alpha));
+    bones[name].setRotation(value.scale(fade),B.Space.LOCAL);
+  }
+  function smoothVolume(name,target,dt,tau,fade){
+    const key=name+"Scale",value=visual[key]=lerp(visual[key],target,response(dt,tau));
+    const y=lerp(1,value,fade),radial=1/Math.sqrt(y);
+    bones[name].setScale(new V(radial,y,radial));
+  }
   const forward=a=>new V(-Math.sin(a),0,-Math.cos(a));
   const lateral=(a,side)=>new V(Math.cos(a)*width*(side==="L"?1:-1),0,-Math.sin(a)*width*(side==="L"?1:-1));
   const horizontal=p=>new V(p.x,0,p.z);
@@ -48,7 +66,7 @@ export function createWalkController(character) {
     pace=0;lastSpeed=0;lastFlight=0;lastEnergy=0;lastTurn=0;lastVelocity.setAll(0);
     const center=horizontal(root.position);
     for(const side of ["L","R"]) feet[side]={point:absoluteFoot(center,yaw,side),yaw,lift:0,pitch:0};
-    rig.setPose("relaxed");
+    resetVisual();rig.setPose("relaxed");
   }
   function configure(values){settings={...settings,...values};}
   function begin(direction,strength){
@@ -76,9 +94,9 @@ export function createWalkController(character) {
       // A sharp turn can leave the old support behind the new heading.
       // Shift the body over that contact instead of forcing a deep squat.
       const supportOffset=end.add(lateral(yawEnd,support)).subtract(feet[support].point);
-      const supportRange=.22+.025*flight,length=supportOffset.length();
+      const supportRange=.22+.025*flight+.055*flight*flight,length=supportOffset.length();
       if(length>supportRange)end.subtractInPlace(supportOffset.scale(1-supportRange/length));
-      goal=absoluteFoot(end,yawEnd,swing).add(forward(yawEnd).scale(turnOnly?0:Math.min(stepDistance,V.Distance(start,end))*.5));
+      goal=absoluteFoot(end,yawEnd,swing).add(forward(yawEnd).scale(turnOnly?0:Math.min(stepDistance,V.Distance(start,end))*(.5-.08*flight)));
     }
     const duration=settling?.36:turnOnly?.28:clamp(gait.stride/gait.speed,.16,.58);
     const move=end.subtract(start),distance=move.length(),average=distance/duration;
@@ -98,7 +116,7 @@ export function createWalkController(character) {
       fromFlight:lastFlight,fromEnergy:lastEnergy,gait,average,startSlope,endSlope,heading,curve,turnAngle,angularSpeed,turnStart,turnEnd,fromTurn:lastTurn};
     walking=true;
   }
-  function renderStep(t){
+  function renderStep(t,dt){
     const s=step;
     const travel=clamp(cubic(t,s.startSlope,s.endSlope),0,1);
     const center=V.Lerp(s.start,s.end,travel).addInPlace(s.curve.scale(t*(1-t)**2));
@@ -125,11 +143,15 @@ export function createWalkController(character) {
     const supportPoint=feet[s.support].point.add(forward(feet[s.support].yaw).scale(.060*toeOff*toeOff));
     const blend=s.settling?1-smooth(t):s.first?smooth(t):1;
     const phase=Math.PI*t,energy=lerp(s.fromEnergy,s.energy,smooth(t));
-    const shift=-swingSign*.027*Math.sin(phase)*blend*(1-.35*style);
-    // The old toe-off bonus switched off abruptly on the next footfall.
-    // A continuous cycle compresses on contact, then springs upward.
+    // At high cadence, smaller vertical excursions preserve the sense of
+    // travel rather than making the torso oscillate at the running foot rate.
+    const elasticity=1-.65*style;
+    const shift=-swingSign*.024*Math.sin(phase)*blend*(1-.55*style);
     const spring=Math.sin(phase)**2;
-    const pelvis=new V(shift,hipY+(-.058+(.034+.026*style)*spring)*blend,0);
+    const nominalY=hipY+(-.048-.013*style+(.030-.018*style)*spring)*blend;
+    visual.pelvisY=lerp(visual.pelvisY,nominalY,response(dt,.045));
+    const settlingFade=s.settling?1-smooth(clamp((t-.65)/.35,0,1)):1;
+    const pelvis=new V(shift,lerp(hipY,visual.pelvisY,settlingFade),0);
     const targets={};
     // Both endpoints must be reachable even with longer, faster strides.
     for(const side of ["L","R"]){
@@ -150,29 +172,25 @@ export function createWalkController(character) {
     const turnRate=lerp(s.fromTurn,s.angularSpeed*s.turnEnd,smooth(t))+
       Math.sin(phase)*s.angularSpeed*(1-s.turnEnd);
     const bank=clamp(turnRate*.027,-.095,.095)*blend;
-    const bodyRoll=.055*shift/.027+bank;
+    const bodyRoll=.045*shift/.024+bank;
     const impact=Math.cos(2*phase-.42);
-    // Volume-preserving squash/stretch affects the upper body only.
-    // Hips and leg bone lengths remain physical, so feet cannot slide.
-    const volumeScale=(bone,y)=>{
-      const radial=1/Math.sqrt(y);
-      bone.setScale(new V(radial,y,radial));
-    };
-    const squash=(.027+.016*style)*blend*energy;
-    volumeScale(bones.spine,1-squash*impact);
-    volumeScale(bones.head,1-(.018+.010*style)*blend*energy*Math.cos(2*phase-.85));
-    bones.spine.setRotation(new V((.018-.15*style)*blend,(.055+.025*style)*cycle*energy,bodyRoll),B.Space.LOCAL);
-    bones.chest.setRotation(new V((.01-.08*style)*blend+.025*Math.sin(2*phase-.42)*blend*energy,
-      (.040+.030*style)*armCycle*energy,bank*.28),B.Space.LOCAL);
-    bones.head.setRotation(new V((.06*style+.033*Math.sin(2*phase-1))*blend*energy,
-      -.045*headCycle*energy,-bodyRoll*.60+.025*headCycle*energy),B.Space.LOCAL);
+    // Tiny volume-preserving deformation follows a continuous time response.
+    // At a run, it is deliberately quieter than at a walk.
+    const squash=(.020-.011*style)*blend*energy;
+    smoothVolume("spine",1-squash*impact,dt,.075,settlingFade);
+    smoothVolume("head",1-(.014-.007*style)*blend*energy*Math.cos(2*phase-.85),dt,.115,settlingFade);
+    smoothRotation("spine",new V((.018-.15*style)*blend,.055*cycle*energy*elasticity,bodyRoll),dt,.055,settlingFade);
+    smoothRotation("chest",new V((.01-.08*style)*blend+.021*Math.sin(2*phase-.42)*blend*energy*elasticity,
+      .046*armCycle*energy*elasticity,bank*.28),dt,.075,settlingFade);
+    smoothRotation("head",new V((.06*style+.025*Math.sin(2*phase-1)*elasticity)*blend*energy,
+      -.038*headCycle*energy*elasticity,-bodyRoll*.60+.020*headCycle*energy*elasticity),dt,.11,settlingFade);
     for(const side of ["L","R"]){
       const sign=side==="L"?1:-1;
-      bones["shoulder"+side].setRotation(new V((.30+.13*style)*sign*armCycle*energy,0,
+      bones["shoulder"+side].setRotation(new V((.30+.04*style)*sign*armCycle*energy,0,
         sign*(-.98+(.07-.29*style)*blend+.025*armCycle*sign*energy)),B.Space.LOCAL);
       bones["elbow"+side].setRotation(new V(0,sign*(.12+(.12+.62*style)*energy+
         .09*handCycle*sign*energy),0),B.Space.LOCAL);
-      bones["wrist"+side].setRotation(new V(0,sign*.075*handCycle*energy,.025*cycle*energy),B.Space.LOCAL);
+      bones["wrist"+side].setRotation(new V(0,sign*.065*handCycle*energy*(1-.5*style),.02*cycle*energy),B.Space.LOCAL);
       const target=targets[side];
       ik.solve("foot"+side,target.local,target.rotation);
     }
@@ -189,7 +207,7 @@ export function createWalkController(character) {
       const advance=Math.min(remaining,Math.max(0,step.duration-step.elapsed));
       step.elapsed+=advance;remaining-=advance;
       const done=step.duration-step.elapsed<1e-7;
-      renderStep(done?1:step.elapsed/step.duration);
+      renderStep(done?1:step.elapsed/step.duration,advance);
       changed=true;
       if(!done)break;
       feet[step.swing]={point:step.goal,yaw:step.yawEnd,lift:0,pitch:0};
@@ -199,7 +217,7 @@ export function createWalkController(character) {
       lastSpeed=step.average*step.endSlope;lastVelocity=step.heading.scale(lastSpeed);
       lastTurn=step.angularSpeed*step.turnEnd;lastFlight=step.flight;lastEnergy=step.energy;
       const settled=step.settling;step=null;
-      if(settled){walking=false;pace=0;lastSpeed=0;lastFlight=0;lastEnergy=0;lastTurn=0;lastVelocity.setAll(0);rig.setPose("relaxed");}
+      if(settled){walking=false;pace=0;lastSpeed=0;lastFlight=0;lastEnergy=0;lastTurn=0;lastVelocity.setAll(0);resetVisual();rig.setPose("relaxed");}
     }
     return changed;
   }
