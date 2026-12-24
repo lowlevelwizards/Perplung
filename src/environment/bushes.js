@@ -1,0 +1,85 @@
+import { randomStream } from "./generation.js";
+
+// Broad overlapping painted leaf silhouettes, shared by every card.
+// No tiny veins or scattered sprite objects; the silhouette does the work.
+function leafTexture(scene){
+  const size=128,canvas=document.createElement("canvas");
+  canvas.width=canvas.height=size;
+  const ctx=canvas.getContext("2d"),random=randomStream(40217);
+  const colors=["#58954D","#639F51","#72AD58","#7BB45C","#538D4D"];
+  function leaf(x,y,angle,length,width,color){
+    ctx.save();ctx.translate(x,y);ctx.rotate(angle);
+    ctx.beginPath();ctx.moveTo(-length*.48,0);
+    ctx.bezierCurveTo(-length*.21,-width*.60,length*.38,-width*.56,length*.50,-width*.12);
+    ctx.quadraticCurveTo(length*.57,0,length*.50,width*.12);
+    ctx.bezierCurveTo(length*.32,width*.56,-length*.26,width*.59,-length*.48,0);
+    ctx.fillStyle=color;ctx.fill();ctx.restore();
+  }
+  // An irregular perimeter of broad leaves, with a second cluster filling the center.
+  for(let ring=0;ring<2;ring++){
+    const count=ring===0?13:9;
+    for(let i=0;i<count;i++){
+      const a=(i+.30*random())/count*Math.PI*2+(ring?.5:0);
+      const r=ring?18+random()*8:37+random()*5;
+      leaf(64+Math.cos(a)*r,64+Math.sin(a)*r,a+(random()-.5)*1.36,
+        ring?37+random()*10:38+random()*7,ring?25+random()*6:26+random()*9,
+        colors[Math.floor(random()*colors.length)]);
+    }
+  }
+  leaf(64,64,2.1,41,33,colors[2]);
+  const pixels=ctx.getImageData(0,0,size,size).data;
+  // Keep transparent RGB green so bilinear filtering cannot introduce dark edge halos.
+  for(let i=0;i<pixels.length;i+=4)if(!pixels[i+3]){
+    pixels[i]=99;pixels[i+1]=159;pixels[i+2]=81;
+  }
+  const tex=BABYLON.RawTexture.CreateRGBATexture(new Uint8Array(pixels),size,size,scene,true,false,
+    BABYLON.Texture.TRILINEAR_SAMPLINGMODE);
+  tex.hasAlpha=true;tex.wrapU=tex.wrapV=BABYLON.Texture.CLAMP_ADDRESSMODE;
+  return tex;
+}
+
+export function createBushPatches(scene,groundY,contacts,bushes){
+  const positions=[],normals=[],uvs=[],indices=[],colors=[];
+  for(const bush of bushes){
+    const random=randomStream(bush.seed);
+    const {x,z,width,depth,height,layers,color,yaw}=bush;
+    for(let layer=0;layer<layers;layer++){
+      const t=layer/(layers-1);
+      // A broad low skirt, full middle, and a small crown. Slight tilted,
+      // independently rotated tiers overlap rather than reading as flat discs.
+      const envelope=[.88,1,.96,.88,.67];
+      const k=t*4,i=Math.min(3,Math.floor(k));
+      const scale=envelope[i]+(envelope[i+1]-envelope[i])*(k-i);
+      const a=yaw+layer*1.27+(random()-.5)*.60,c=Math.cos(a),s=Math.sin(a);
+      const cx=x+(random()-.5)*width*.14,cz=z+(random()-.5)*depth*.14;
+      const rise=groundY+height*(.17+t*.78);
+      const tiltX=(random()-.5)*height*.19,tiltZ=(random()-.5)*height*.19;
+      const rx=width*scale*.5,rz=depth*scale*.5;
+      const shade=.81+.21*t;
+      const start=positions.length/3;
+      // Four quads per card, with a gently domed center and drooping leaf tips.
+      // This keeps the tiers connected in a grazing view without extra cards.
+      for(let row=0;row<3;row++)for(let col=0;col<3;col++){
+        const u=col/2,v=row/2,dx=(u*2-1)*rx,dz=(v*2-1)*rz;
+        const edge=Math.max(Math.abs(u*2-1),Math.abs(v*2-1));
+        const droop=height*(.20+.11*(1-t))*edge;
+        positions.push(cx+dx*c+dz*s,rise-droop+(u*2-1)*tiltX+(v*2-1)*tiltZ,cz-dx*s+dz*c);
+        normals.push(0,1,0);uvs.push(u,v);
+        colors.push(color[0]*shade,color[1]*(shade+.04),color[2]*(shade+.09),1);
+        if(row<2&&col<2){const n=start+row*3+col;indices.push(n,n+3,n+4,n,n+4,n+1);}
+      }
+    }
+    contacts.push([x,z,width*.56,depth*.56,.46,yaw]);
+  }
+  const mesh=new BABYLON.Mesh("layered bushes",scene),data=new BABYLON.VertexData();
+  Object.assign(data,{positions,normals,uvs,indices,colors});data.applyToMesh(mesh);
+  const material=new BABYLON.StandardMaterial("leaf cards",scene);
+  material.diffuseTexture=leafTexture(scene);
+  material.useAlphaFromDiffuseTexture=true;
+  material.transparencyMode=BABYLON.Material.MATERIAL_ALPHATEST;
+  material.alphaCutOff=.5;
+  material.specularColor=BABYLON.Color3.Black();
+  material.backFaceCulling=false;
+  mesh.material=material;mesh.isPickable=false;mesh.freezeWorldMatrix();
+  return mesh;
+}

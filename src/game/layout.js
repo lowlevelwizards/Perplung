@@ -144,9 +144,27 @@ export function generateScatter(clearingRadius,grassContacts,seed=0){
 
   return placements;
 }
+// Cosmetic, independently seeded foliage. Preserve every existing collectible placement.
+export function generateBushes(clearingRadius,placements,seed=0){
+  const random=randomStream((52741^seed)>>>0);
+  const occupied=Object.entries(placements).flatMap(([kind,rows])=>rows.map(({x,z,scale})=>
+    [x,z,kind==="pot"?.62:kind==="stick"?scale[0]*.60:Math.max(scale[0],scale[2])*.55]));
+  const anchor=createAnchorSampler(random,occupied), bushes=[];
+  for(let i=0;i<23;i++){
+    const size=.68+random()*.50, depth=size*(.78+random()*.28);
+    const spot=anchor(clearingRadius+.24+size*.5,i<10?6.5:11.8,size*.62);
+    if(!spot)continue;
+    const [x,z]=spot;
+    const hue=random()*2-1;
+    bushes.push({x,z,width:size,depth,height:size*(.46+random()*.14),yaw:random()*Math.PI*2,
+      layers:4+Math.floor(random()*2),seed:Math.floor(random()*4294967296),
+      color:[1+hue*.13, .92+random()*.11,1-hue*.13]});
+  }
+  return bushes;
+}
 export function generateLayout(seed=defaultSeed){
   const grass=generateGrass(clearingSize/2+.2,seed);
   const placements=generateScatter(clearingSize/2,grass.contacts,seed);
   const items=Object.entries(placements).filter(([kind])=>kind!=="pebble").flatMap(([kind,rows])=>rows.map((row,i)=>({...row,id:kind+"-"+i,kind})));
-  return {seed,version:layoutVersion,grass,placements,items};
+  return {seed,version:layoutVersion,grass,placements,items,bushes:generateBushes(clearingSize/2,placements,seed)};
 }

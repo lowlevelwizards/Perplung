@@ -1,6 +1,7 @@
 import { generateLayout, groundY, clearingSize, clearingLift, clearingCoverage, surfaceAt, spawn } from "../game/layout.js";
 import { createOutlines } from "./outline.js";
 import { createGrassPatches, createGrassGroundTexture } from "../environment/grass.js";
+import { createBushPatches } from "../environment/bushes.js";
 import { createContactShadows } from "../environment/contact-shadows.js";
 import { createOutdoorScatter } from "../environment/scatter.js";
 
@@ -128,6 +129,7 @@ export function createViewport(canvas,layout=generateLayout()) {
   }
   const grassPatches = createGrassPatches(scene, ground.position.y, contacts, layout.grass);
   const tuftColor = grassPatches.material.diffuseColor.clone();
+  const bushPatches=createBushPatches(scene,ground.position.y,contacts,layout.bushes);
   // One painted clearing overlay, with a soft irregular alpha boundary.
   const clearing = BABYLON.MeshBuilder.CreateGround("bare earth clearing", {width: clearingSize, height: clearingSize}, scene);
   clearing.position.y = ground.position.y + clearingLift;
@@ -171,6 +173,7 @@ export function createViewport(canvas,layout=generateLayout()) {
     dirt.diffuseColor = terrainTint(dirtColor, "#D4BA8E");
     ground.setEnabled(active);
     grassPatches.setEnabled(active);
+    bushPatches.setEnabled(active);
     shadow?.setEnabled(active);
     if (!active) referenceShadow?.setEnabled(false);
     for (const mesh of scatter) mesh.setEnabled(active&&mesh.thinInstanceCount>0);
