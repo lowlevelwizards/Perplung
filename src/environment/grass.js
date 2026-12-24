@@ -2,12 +2,14 @@ import { plantRenderer } from "./plant-render.js";
 import { randomStream } from "./generation.js";
 
 const segments=4,baseColor=[105/255,173/255,66/255];
+const contact={reach:.44,widthReach:.65,bend:.90,drop:.37,frequency:16,recovery:10};
 export function createGrassPatches(scene,groundY,contacts,grass){
   const rootY=groundY-.028;
   const positions=[],normals=[],uvs=[],indices=[],colors=[],tufts=[],plantRoot=[],plantShape=[];
   for(const t of grass.tufts){
     const {x,z,width,height,bend,lean,cell,color,surfaceColor,surfaceNormal}=t,[left,top,right,bottom]=cell;
-    const start=positions.length/3,y=t.rootY??rootY;tufts.push({...t,start,contactRadius:t.rootY==null?width*.55+.30:0});
+    const start=positions.length/3,y=t.rootY??rootY;tufts.push({...t,start,contactRadius:t.rootY==null?width*contact.widthReach+contact.reach:0,
+      contactFrequency:contact.frequency,contactRecoveryFrequency:contact.recovery});
     for (let row = 0; row <= segments; row++) {
       const t = row / segments;
       // Cool, occluded roots fade into warmer tips using the existing vertex colors.
@@ -42,8 +44,8 @@ export function createGrassPatches(scene,groundY,contacts,grass){
   // Conservative bounds cover every possible billboard angle and lean without per-frame scans.
   let extent = 0, maxHeight = 0;
   for (const t of tufts) {
-    extent = Math.max(extent, Math.abs(t.x) + t.width/2 + Math.abs(t.bend) + Math.abs(t.lean)+t.height*.65,
-      Math.abs(t.z) + t.width/2 + Math.abs(t.bend) + Math.abs(t.lean)+t.height*.65);
+    extent = Math.max(extent, Math.abs(t.x) + t.width/2 + Math.abs(t.bend) + Math.abs(t.lean)+t.height*contact.bend*1.1,
+      Math.abs(t.z) + t.width/2 + Math.abs(t.bend) + Math.abs(t.lean)+t.height*contact.bend*1.1);
     maxHeight = Math.max(maxHeight, (t.rootY??rootY)+t.height-groundY);
   }
   mesh.setBoundingInfo(new BABYLON.BoundingInfo(
@@ -74,8 +76,8 @@ export function createGrassPatches(scene,groundY,contacts,grass){
     vec3 push=plantMotionAt(plantShape.x);
     vec2 tangent=vec2(facing.y,-facing.x);
     positionUpdated.xz=plantRoot.xy+tangent*plantRoot.w+
-      (facing*plantShape.z+tangent*plantShape.w+push.xy*plantRoot.z*.61)*plantShape.y;
-    positionUpdated.y-=plantRoot.z*.25*push.z*plantShape.y;
+      (facing*plantShape.z+tangent*plantShape.w+push.xy*plantRoot.z*${contact.bend.toFixed(2)})*plantShape.y;
+    positionUpdated.y-=plantRoot.z*${contact.drop.toFixed(2)}*push.z*plantShape.y;
   `,true);
   return {mesh,react};
 }

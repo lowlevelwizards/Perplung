@@ -44,7 +44,7 @@ export function createBushPatches(scene,groundY,contacts,bushes){
   for(const bush of bushes){
     const random=randomStream(bush.seed);
     const {x,z,width,depth,height,layers,color,yaw}=bush;
-    const plant={...bush,contactRadius:Math.max(width,depth)*.58+.32,contactFrequency:17,contactDamping:.58};
+    const plant={...bush,contactRadius:Math.max(width,depth)*.61+.36,contactFrequency:17,contactDamping:.58};
     for(let layer=0;layer<layers;layer++){
       const t=layer/(layers-1);
       // A tucked low skirt, bulbous middle, and broad rounded crown. Slight tilted,
@@ -69,7 +69,7 @@ export function createBushPatches(scene,groundY,contacts,bushes){
         const y=rise-droop+(u*2-1)*tiltX+(v*2-1)*tiltZ;
         positions.push(cx+dx*c+dz*s,y,cz-dx*s+dz*c);
         const h=Math.max(0,Math.min(1,(y-groundY)/height)),bend=h*h;
-        plantShape.push(plants.length,width*.19*bend,height*.12*bend,depth*.19*bend);
+        plantShape.push(plants.length,width*.22*bend,height*.14*bend,depth*.22*bend);
         normals.push(0,1,0);uvs.push(u,v);
         colors.push(color[0]*shade,color[1]*(shade+.04),color[2]*(shade+.09),1);
         if(row<segments&&col<segments){const n=start+row*stride+col;indices.push(n,n+stride,n+stride+1,n,n+stride+1,n+1);}

@@ -41,7 +41,7 @@ export function plantContacts(plants){
     // reads as rustle rather than rigid rotation. Roots never move.
     const steps=Math.max(1,Math.ceil(dt/.016)),h=dt/steps;
     for(const p of active){
-      const oldX=p.pushX,oldZ=p.pushZ,frequency=p.contactFrequency??14,damping=p.contactDamping??.83;
+      const oldX=p.pushX,oldZ=p.pushZ,frequency=(!p.strength?p.contactRecoveryFrequency:null)??p.contactFrequency??14,damping=p.contactDamping??.83;
       for(let i=0;i<steps;i++){
         p.velocityX+=(frequency*frequency*(p.targetX-p.pushX)-2*damping*frequency*p.velocityX)*h;
         p.velocityZ+=(frequency*frequency*(p.targetZ-p.pushZ)-2*damping*frequency*p.velocityZ)*h;

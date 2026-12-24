@@ -44,3 +44,14 @@ test("nearby foliage bends away, distant foliage sleeps, and all return exactly 
   assert.equal(p.pushX,0);assert.equal(p.pushZ,0);
   assert.equal(update(1/60,[]).size,0);
 });
+
+test("a plant can recover more gently without slowing its initial contact",()=>{
+  const a={x:0,z:0,contactRadius:.8,contactFrequency:16},b={...a,contactRecoveryFrequency:10};
+  const update=plantContacts([a,b]);
+  for(let i=0;i<45;i++)update(1/60,[{x:-.20,z:0}]);
+  assert.equal(a.pushX,b.pushX);
+  for(let i=0;i<12;i++)update(1/60,[]);
+  assert(b.pushX>a.pushX+.10);
+  for(let i=0;i<180;i++)update(1/60,[]);
+  assert.equal(b.pushX,0);
+});
