@@ -1,10 +1,10 @@
-import { dropProfile, pickupReach } from "./actions.js";
+import { dropProfile, pickupReach, consuming } from "./actions.js";
 import { createMotion, advanceMotion, walkDefaults } from "./motor.js";
 import { generateLayout, layoutVersion, spawn, firepitId, firepitRadius } from "./layout.js";
 import { angleDelta } from "../math.js";
 import * as fire from "./campfire-state.js";
 
-export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=3;
+export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=4;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),origin={x:0,z:0};
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=100&&Math.abs(p.z)<=100;
@@ -22,7 +22,7 @@ export function joinPlayer(state,id){
   if(Object.hasOwn(state.players,id))return state.players[id];
   const n=Object.keys(state.players).length;
   return state.players[id]={id,motion:createMotion(spawn.x,spawn.z+n*.55,spawn.yaw),slots:Array(5).fill(null),settings:{...walkDefaults},selected:0,equipped:false,lastPocket:0,
-    transfer:null,lastSequence:0,input:{x:0,z:0,faceOnly:false,tick:state.tick},connected:true};
+    transfer:null,foodAction:null,lastSequence:0,input:{x:0,z:0,faceOnly:false,tick:state.tick},connected:true};
 }
 function receive(state,p,item,slot){
   p.slots[slot]=item.id;if(slot===4&&p.selected<4)p.lastPocket=p.selected;
@@ -95,6 +95,7 @@ export function execute(state,id,sequence,cmd){
   p.lastSequence=sequence;
   if(!cmd||typeof cmd!=="object")return reject("Invalid command");
   if(p.transfer)return reject("Item transfer in progress");
+  if(consuming(p.foodAction,state.tick))return reject("Finish eating first");
   const pos=p.motion.position;
   switch(cmd.type){
     case "select":return setSelection(p,cmd.slot);
@@ -129,12 +130,13 @@ export function execute(state,id,sequence,cmd){
       if(p.slots[4]||p.equipped)return reject("Keep your hands free");
       if(!state.campfire.potId)return reject("No pot");
       if(cmd.type==="stirSoup")return fire.beginStir(state.campfire,state.tick)?accept():reject(state.campfire.lit?"Add three mushrooms":"Light the fire first");
-      return fire.serve(state.campfire)?accept({servings:state.campfire.servings}):reject("Soup not ready");
+      if(!fire.serve(state.campfire))return reject("Soup not ready");
+      p.foodAction={kind:"soup",id:null,startTick:state.tick};return accept({servings:state.campfire.servings});
     }
     case "eatMushroom":{
       const item=state.items[p.slots[p.selected]];
       if(!p.equipped||!item||item.id!==cmd.id||item.kind!=="mushroom"||!item.cooked)return reject("Equip a cooked mushroom");
-      item.location={type:"consumed"};p.slots[p.selected]=null;p.equipped=false;state.itemRevision++;return accept();
+      item.location={type:"consumed"};p.slots[p.selected]=null;p.equipped=false;p.foodAction={kind:"mushroom",id:item.id,startTick:state.tick};state.itemRevision++;return accept();
     }
     case "light":case "toggleFire":{
       if(cmd.pitId!==firepitId)return reject("Unknown firepit");

@@ -1,11 +1,13 @@
 import { poseTransferFlight, captureTransferFlight } from "../character/transfer-view.js";
+import { createEatingPresenter } from "../character/eating.js";
+import { consuming } from "../game/actions.js";
 import { angleDelta } from "../math.js";
 import { bindHotbar, itemTitle } from "./hotbar.js";
 import { createThrowAction } from "../character/throw.js";
 import { createPickupAction } from "../character/pickup.js";
 import { attachHeldModel, createHeldModel, disposeHeldModel, posePotCarry, setGripScale } from "../character/held.js";
 
-export function bindPickups(viewport,character,walk,release,assets,firepit,surfaceEffects,client){
+export function bindPickups(viewport,character,walk,release,assets,firepit,surfaceEffects,client,foodEffects){
   const B=BABYLON,root=character.root,slots=Array(5).fill(null);
   let queuedSelect=null,potLift=null,waiting=false;
   let selected=0,enabled=false,candidate=null,pending=null,held=null,check=0;
@@ -47,7 +49,10 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     outlined=item;
     if(item)outlines[item.kind].show(item.matrix);
   }
-  const busy=()=>waiting||!!pending||!!toss||!!client.player().transfer;
+  const eating=createEatingPresenter(character,assets,itemView,foodEffects);
+  const isEating=()=>consuming(client.player().foodAction,client.world().tick);
+  let wasEating=false;
+  const busy=()=>waiting||!!pending||!!toss||!!client.player().transfer||isEating();
   const hotbar=bindHotbar({
     state:()=>({slots,selected,equipWanted,enabled,busy:busy()}),
     onSelect:selectSlot,onDrop:drop,onPickup:()=>begin(),onEat:()=>{
@@ -55,7 +60,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     },
     onHover:(item,x,y)=>firepit.setHover(["stick","pot","mushroom"].includes(item?.kind)&&!item?.cooked&&firepit.hit(x,y)?item.kind:null)
   });
-  firepit.setHandSource(()=>{const item=equipped?slots[equippedSlot]:held?slots[selected]:null;return item?.cooked?"cooked mushroom":item?.kind??null;});
+  firepit.setHandSource(()=>{if(isEating())return "eating";const item=equipped?slots[equippedSlot]:held?slots[selected]:null;return item?.cooked?"cooked mushroom":item?.kind??null;});
   function selectSlot(i){
     if(busy())return;
     if(slots[4]){queuedSelect=i===4?null:i;dropPotAtFeet();return;}
@@ -160,7 +165,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   function setActive(on){
     if(enabled===on)return;
     enabled=on;hotbar.setActive(on);
-    if(!on){potLift=null;finishDrop();clearHeld();clearEquipped();pending=null;candidate=null;outline(null);firepit.setSelected(false);}
+    if(!on){eating.clear();potLift=null;finishDrop();clearHeld();clearEquipped();pending=null;candidate=null;outline(null);firepit.setSelected(false);}
     else {syncInventory();hotbar.render();candidate=null;refresh();syncEquip();}
   }
   function beginPotLift(world){
@@ -385,6 +390,9 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
       const scale=.12+.88*(1+2.15*q*q*q+1.15*q*q);
       setGripScale(B,equipped,slots[equippedSlot],scale);
     }
+    const active=isEating();
+    if(active!==wasEating){wasEating=active;hotbar.render();}
+    eating.update(client.player().foodAction,client.world().tick,dt,enabled);
     if(!pending&&!toss){check+=dt;if(check>=.10){check=0;refresh();}}
   }
   hotbar.render();

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createWorld,createSession,joinPlayer,execute,setInput,snapshot,restoreWorld,disconnectPlayer,retirePlayer } from "../src/game/world.js";
+import { consumeTicks } from "../src/game/actions.js";
 import { createMotion } from "../src/game/motor.js";
 import { generateLayout,firepitId } from "../src/game/layout.js";
 
@@ -67,6 +68,7 @@ test("roasting returns the same mushroom, cooked after three seconds, then can b
   ticks(s,240);ticks(copy,240);assert.deepEqual(s.snapshot(),copy.snapshot());
   assert.equal(item.location.type,"ground");assert.equal(item.cooked,true);
   assert(take(w,a,item).ok);assert(cmd(w,a,{type:"eatMushroom",id:item.id}).ok);
+  assert.deepEqual(a.foodAction,{kind:"mushroom",id:item.id,startTick:w.tick});
   assert(!cmd(w,a,{type:"eatMushroom",id:item.id}).ok);assert.equal(item.location.type,"consumed");
 });
 test("soup reserves the third ingredient, protects the pot, and yields exactly four servings",()=>{
@@ -92,7 +94,11 @@ test("soup reserves the third ingredient, protects the pot, and yields exactly f
   assert(!cmd(w,a,{type:"serveSoup",pitId:firepitId}).ok);
   ticks(s,60);assert.equal(w.campfire.servings,4);assert.equal(w.campfire.ingredients,0);
   assert(cmd(w,b,{type:"select",slot:0}).ok); // deselect held mushroom
-  for(let i=0;i<4;i++)assert(cmd(w,i%2?a:b,{type:"serveSoup",pitId:firepitId}).ok);
+  for(let i=0;i<4;i++){
+    const diner=i%2?a:b;assert(cmd(w,diner,{type:"serveSoup",pitId:firepitId}).ok);
+    assert.deepEqual(diner.foodAction,{kind:"soup",id:null,startTick:w.tick});
+    assert(!cmd(w,diner,{type:"serveSoup",pitId:firepitId}).ok);ticks(s,consumeTicks);
+  }
   assert(!cmd(w,a,{type:"serveSoup",pitId:firepitId}).ok);assert.equal(w.campfire.servings,0);
   assert(cmd(w,a,{type:"takePot",pitId:firepitId}).ok);
 });

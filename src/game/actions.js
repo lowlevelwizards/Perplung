@@ -15,3 +15,7 @@ export function dropProfile(kind,position,yaw,point){
   const duration=Math.max(style==="place"?reachSeconds+recoverSeconds:throwTiming[style].duration,release+flight);
   return {style,reach,release,flight,duration,yaw:kind==="pot"?yaw:Math.atan2(dx,dz)};
 }
+
+// One brief upper-body food gesture. Inventory/servings commit at acceptance.
+export const consumeTicks=38;
+export const consuming=(action,tick)=>!!action&&tick<action.startTick+consumeTicks;

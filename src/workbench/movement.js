@@ -3,7 +3,7 @@ import { bindPickups } from "./pickups.js";
 
 // Touch/keyboard only describe a camera-relative desired direction.
 // The locomotion controller alone owns step placement and the character root.
-export function bindMovement(viewport,character,poseWorkbench,assets,firepit,surfaceEffects,client){
+export function bindMovement(viewport,character,poseWorkbench,assets,firepit,surfaceEffects,client,foodEffects){
   const B=BABYLON,{camera}=viewport,walk=createWalkController(character,(point,heading,speed)=>surfaceEffects?.footfall(point,heading,speed));
   const byId=id=>document.getElementById(id);
   const stick=byId("move-stick"),knob=byId("move-knob"),panel=byId("walk-controls"),preview=byId("walk-preview");
@@ -23,7 +23,7 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
     setStick((e.clientX-r.left-r.width/2)/34,(e.clientY-r.top-r.height/2)/34);
   }
   function release(){pointer=null;setStick(0,0);keys.clear();shift=false;client.stop();}
-  const pickups=bindPickups(viewport,character,walk,release,assets,firepit,surfaceEffects,client);
+  const pickups=bindPickups(viewport,character,walk,release,assets,firepit,surfaceEffects,client,foodEffects);
   stick.addEventListener("pointerdown",e=>{
     if(pointer!==null||!active||!outdoors)return;
     pickups.interruptApproach();
@@ -58,7 +58,7 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
     }
     active=enabled;outdoors=external;
     if(active&&outdoors){character.root.position.x=client.motion().position.x;character.root.position.z=client.motion().position.z;character.root.rotation.y=client.motion().yaw;}
-    pickups.setActive(active&&outdoors);surfaceEffects?.setActive(active&&outdoors);
+    pickups.setActive(active&&outdoors);surfaceEffects?.setActive(active&&outdoors);if(!active||!outdoors)foodEffects?.clear();
     stick.hidden=!(active&&outdoors);panel.hidden=!active||(client.online&&outdoors);preview.hidden=outdoors;byId("preview-pace-control").hidden=outdoors;
   }
   function reset(){

@@ -10,6 +10,7 @@ export function mirrorState(world,state,localId){
     let p=world.players[id];if(!p)p=world.players[id]={id,slots:Array(5).fill(null)};
     Object.assign(p,{selected:row.selected,equipped:row.equipped,connected:row.connected,lastSequence:row.sequence});
     for(let i=0;i<5;i++)p.slots[i]=row.slots[i]||null;
+    if(row.foodKind&&p.foodAction?.startTick!==row.foodTick)p.foodAction={kind:row.foodKind,id:row.foodId||null,startTick:row.foodTick};
     p.transfer=row.transferId?{id:row.transferId,style:row.transferStyle,yaw:row.transferYaw,reach:row.transferReach,flight:row.transferFlight,
       point:{x:row.transferX,z:row.transferZ},startTick:row.transferStartTick,releaseTick:row.releaseTick,finishTick:row.finishTick,pitId:row.pitId||null,destination:row.destination||null}:null;
   }

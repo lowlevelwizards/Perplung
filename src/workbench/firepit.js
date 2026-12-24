@@ -39,7 +39,7 @@ export function bindFirepit(viewport,campfire,character){
   function update(){
     const hand=hover||handSource(),heldStick=hand==="stick",heldPot=hand==="pot",emptyHand=!hand;
     const food=hand==="mushroom",n=campfire.fuelCount,ready=emptyHand&&!hover&&(!campfire.lit&&n>=3||!!campfire.servings||campfire.ingredients===3&&campfire.lit&&!campfire.stirring);
-    const visible=(outdoors||study)&&(near()||selected||hover)&&(!campfire.lit||hover||heldStick||heldPot||food||campfire.roastCount||!!campfire.potItem);
+    const visible=hand!=="eating"&&(outdoors||study)&&(near()||selected||hover)&&(!campfire.lit||hover||heldStick||heldPot||food||campfire.roastCount||!!campfire.potItem);
     if(visible){
       for(const {mesh,proxy} of outlines)if(mesh.isEnabled())proxy.show(mesh.computeWorldMatrix(),ready);else proxy.hide();
       shown=true;

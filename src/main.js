@@ -14,6 +14,7 @@ import { createCampfire } from "./compositions/campfire.js";
 import { createWater } from "./effects/water.js";
 import { createParticleFactory } from "./effects/particles.js";
 import { createFire } from "./effects/fire.js";
+import { createFoodEffects } from "./effects/food.js";
 import { createSurfaceEffects } from "./effects/surface.js";
 import { createHeat } from "./effects/heat.js";
 
@@ -43,10 +44,10 @@ try {
   const particles = createParticleFactory(scene, campfire.root.position.y);
   const fire = createFire(scene, campfire, particles);
   const heat = createHeat(scene, particles.fireParticles, water.mesh);
-  const surfaceEffects=createSurfaceEffects(scene,particles,viewport.surfaceAt);
+  const surfaceEffects=createSurfaceEffects(scene,particles,viewport.surfaceAt),foodEffects=createFoodEffects(scene,particles);
   viewport.syncWorld(client.world());
-  const remotes=online?createRemotePlayers(viewport,client,{stick,stone,mushroom,pot},campfire,surfaceEffects):null;
-  const controls = bindControls(viewport, { stick, stone, mushroom, pot, campfire, fire, water, heat, character, surfaceEffects,client });
+  const remotes=online?createRemotePlayers(viewport,client,{stick,stone,mushroom,pot},campfire,surfaceEffects,foodEffects):null;
+  const controls = bindControls(viewport, { stick, stone, mushroom, pot, campfire, fire, water, heat, character, surfaceEffects,foodEffects,client });
 
   let accumulator=0;
   engine.runRenderLoop(() => {

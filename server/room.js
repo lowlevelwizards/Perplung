@@ -8,7 +8,7 @@ const MoveInput=schema({x:t.float32(),z:t.float32(),faceOnly:t.boolean()});
 const PlayerView=schema({x:t.float32(),z:t.float32(),yaw:t.float32(),speed:t.float32(),phase:t.float32(),swing:t.string(),
   plan:t.string(),elapsed:t.float32(),idleTime:t.float32(),lookYaw:t.float32(),motorState:t.string().view(),
   selected:t.uint8(),equipped:t.boolean(),connected:t.boolean(),sequence:t.number(),slots:t.array("string"),
-  transferId:t.string(),transferYaw:t.float32(),transferReach:t.float32(),transferFlight:t.float32(),transferStartTick:t.number(),transferStyle:t.string(),transferX:t.float32(),transferZ:t.float32(),releaseTick:t.number(),finishTick:t.number(),pitId:t.string(),destination:t.string()});
+  transferId:t.string(),transferYaw:t.float32(),transferReach:t.float32(),transferFlight:t.float32(),transferStartTick:t.number(),transferStyle:t.string(),transferX:t.float32(),transferZ:t.float32(),releaseTick:t.number(),finishTick:t.number(),pitId:t.string(),destination:t.string(),foodKind:t.string(),foodId:t.string(),foodTick:t.number()});
 const ItemView=schema({kind:t.string(),location:t.string(),playerId:t.string(),containerId:t.string(),slot:t.int8(),x:t.float32(),z:t.float32(),yaw:t.float32(),burial:t.float32(),cooked:t.boolean()});
 const FuelView=schema({id:t.string(),remaining:t.float32(),exposure:t.float32()});
 const RoastView=schema({id:t.string(),slot:t.uint8(),startTick:t.number(),ejectTick:t.number(),landTick:t.number(),x:t.float32(),z:t.float32(),cooked:t.boolean()});
@@ -85,7 +85,8 @@ export class PerplungRoom extends Room {
       row.motorState=JSON.stringify(m);
       Object.assign(row,{x:m.position.x,z:m.position.z,yaw:m.yaw,speed:m.step?.average??0,phase:m.step?m.step.elapsed/m.step.duration:0,swing:m.step?.swing??"",
         selected:p.selected,equipped:p.equipped,connected:p.connected,sequence:p.lastSequence,
-        transferId:t?.id??"",transferYaw:t?.yaw??0,transferReach:t?.reach??0,transferFlight:t?.flight??0,transferStartTick:t?.startTick??0,transferStyle:t?.style??"",transferX:t?.point.x??0,transferZ:t?.point.z??0,releaseTick:t?.releaseTick??0,finishTick:t?.finishTick??0,pitId:t?.pitId??"",destination:t?.destination??""});
+        transferId:t?.id??"",transferYaw:t?.yaw??0,transferReach:t?.reach??0,transferFlight:t?.flight??0,transferStartTick:t?.startTick??0,transferStyle:t?.style??"",transferX:t?.point.x??0,transferZ:t?.point.z??0,releaseTick:t?.releaseTick??0,finishTick:t?.finishTick??0,pitId:t?.pitId??"",destination:t?.destination??"",
+        foodKind:p.foodAction?.kind??"",foodId:p.foodAction?.id??"",foodTick:p.foodAction?.startTick??0});
       for(let i=0;i<5;i++)if(row.slots[i]!== (p.slots[i]??""))row.slots[i]=p.slots[i]??"";
     }
     if(view.items.size===0||view.itemRevision!==s.itemRevision){
