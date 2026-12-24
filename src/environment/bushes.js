@@ -1,4 +1,5 @@
 import { randomStream } from "./generation.js";
+import { foliagePalette as colors } from "../game/catalog.js";
 
 // Broad overlapping painted leaf silhouettes, shared by every card.
 // No tiny veins or scattered sprite objects; the silhouette does the work.
@@ -6,7 +7,6 @@ function leafTexture(scene){
   const size=128,canvas=document.createElement("canvas");
   canvas.width=canvas.height=size;
   const ctx=canvas.getContext("2d"),random=randomStream(40217);
-  const colors=["#58954D","#639F51","#72AD58","#7BB45C","#538D4D"];
   function leaf(x,y,angle,length,width,color){
     ctx.save();ctx.translate(x,y);ctx.rotate(angle);
     ctx.beginPath();ctx.moveTo(-length*.48,0);

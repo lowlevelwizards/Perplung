@@ -1,6 +1,7 @@
 import { stoneGeometry } from "../objects/stone.js";
-import { stonePalette } from "../game/catalog.js";
+import { stonePalette, foliagePalette } from "../game/catalog.js";
 import { setGloss } from "../materials.js";
+import { randomStream } from "./generation.js";
 
 // Shape is authored through silhouettes and offset/tilted cross sections, not
 // unrestricted vertex noise. The original loose-stone loft uses this same builder.
@@ -24,74 +25,84 @@ const shapes={
 
 const clamp=n=>Math.max(0,Math.min(1,n));
 const mix=(a,b,t)=>a+(b-a)*t;
-const fract=x=>x-Math.floor(x);
-// Periodic value noise is baked once into an atlas; no shaders/noise per frame.
-function hash(x,y,seed){
-  let n=Math.imul(x+231,374761393)+Math.imul(y+317,668265263)+Math.imul(seed+19,1274126177);
-  n=Math.imul(n^(n>>>13),1274126177);
-  return ((n^(n>>>16))>>>0)/4294967296;
-}
-function noise(u,v,frequency,seed,wrap=false){
-  const x=u*frequency,y=v*frequency,xi=Math.floor(x),yi=Math.floor(y),a=fract(x),b=fract(y);
-  const f=t=>t*t*(3-2*t),h=(ix,iy)=>hash(wrap?(ix%frequency+frequency)%frequency:ix,iy,seed);
-  return mix(mix(h(xi,yi),h(xi+1,yi),f(a)),mix(h(xi,yi+1),h(xi+1,yi+1),f(a)),f(b));
-}
-const minerals=Object.values(stonePalette),atlasW=1024,atlasH=512,tile=128;
-const side={x:4,y:4,w:120,h:56},cap={x:4,y:68,w:56,h:56};
+const minerals=Object.values(stonePalette),atlasW=1024,atlasH=1024,columns=6,tileW=170,tileH=256;
+const side={x:4,y:4,w:162,h:92},cap={x:4,y:104,w:146,h:146};
 function rgb(hex){return [1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));}
 function slot(color,bands,moss){
   const mineral=Math.max(0,minerals.indexOf(color)),style=(bands?1:0)+(moss?2:0);
   return mineral*4+style;
 }
 function atlasUV(index,rect,u,v){
-  return [((index%8)*tile+rect.x+.5+u*(rect.w-1))/atlasW,
-    (Math.floor(index/8)*tile+rect.y+.5+v*(rect.h-1))/atlasH];
+  return [((index%columns)*tileW+rect.x+.5+u*(rect.w-1))/atlasW,
+    (Math.floor(index/columns)*tileH+rect.y+.5+v*(rect.h-1))/atlasH];
 }
-function speckle(u,v,seed){
-  const x=u*10,y=v*6,ix=Math.floor(x),iy=Math.floor(y),dx=fract(x)-(.25+.5*hash(ix,iy,seed+2)),dy=fract(y)-(.25+.5*hash(ix,iy,seed+7));
-  const kind=hash(ix,iy,seed+5);
-  // Small mineral spots and a few blunt diagonal scuffs; avoid gritty noise.
-  if(kind<.29&&dx*dx+dy*dy<.028)return kind<.12?-.15:.20;
-  if(kind>.83&&Math.abs(dx)<.31&&Math.abs(dy-dx*.28)<.075)return .16;
-  return 0;
+// A few intentional, graphic marks: broad round flecks and blunt scrapes.
+// Keep their size independent of texture resolution; no fine-grain noise.
+function surfaceMarks(seed,top){
+  const random=randomStream(seed),aspect=top?1:2.7,marks=[];
+  const count=top?7:14;
+  for(let i=0;i<count;i++){
+    const scrape=i>=(top?5:10),r=(top?.032:.040)+random()*.025;
+    const angle=scrape?(random()-.5)*1.4:0,c=Math.cos(angle),s=Math.sin(angle);
+    const a=(i+random()*.55)*Math.PI*2/count,d=.16+random()*.21;
+    const x=top?.5+Math.cos(a)*d:(.08+random()*.84)*aspect;
+    const y=top?.5+Math.sin(a)*d:.12+random()*.76;
+    marks.push({x,y,r,stretch:scrape?4.4:1,c,s,
+      shade:i%3===0?.86:1.17});
+  }
+  return (u,v)=>{
+    for(const m of marks){
+      const dx=u*aspect-m.x,dy=v-m.y;
+      const a=(dx*m.c+dy*m.s)/m.stretch,b=-dx*m.s+dy*m.c;
+      if(a*a+b*b<m.r*m.r*(m.stretch===1?1:.28))return m.shade;
+    }
+    return 1;
+  };
+}
+
+// Shared foliage colors, with moss drawn as overlapping rounded patches.
+// The side sampler extends the same cap pattern over the shoulder, rather
+// than using a separate noisy edge or stretching the crown down the rock.
+const mossColors=foliagePalette.slice(0,3).map(rgb);
+function mossPattern(seed){
+  const random=randomStream(seed+87),blobs=[];
+  for(let i=0;i<7;i++){
+    const angle=(i+random()*.65)*Math.PI*2/7;
+    const distance=.10+random()*.37;
+    blobs.push({x:.5+Math.cos(angle)*distance,y:.5+Math.sin(angle)*distance,
+      r:.13+random()*.13,color:mossColors[Math.floor(random()*mossColors.length)]});
+  }
+  return (u,v,top)=>{
+    if(!top){
+      const angle=u*Math.PI*2,rad=.49+(1-v)*.85;
+      u=.5+Math.cos(angle)*rad;v=.5+Math.sin(angle)*rad;
+    }
+    for(let i=blobs.length-1;i>=0;i--){
+      const b=blobs[i];
+      if((u-b.x)**2+(v-b.y)**2<b.r*b.r)return b.color;
+    }
+    return null;
+  };
 }
 function mineralAtlas(scene){
   const data=new Uint8Array(atlasW*atlasH*4);
   for(let index=0;index<minerals.length*4;index++){
     const mineral=rgb(minerals[Math.floor(index/4)]),bands=!!(index&1),moss=!!(index&2),seed=Math.floor(index/4)*31+15;
+    const mossAt=moss?mossPattern(seed):null;
     const fill=(rect,top)=>{
-      // Pad the UV islands with edge texels, including across the mip levels.
+      const markAt=surfaceMarks(seed+(top?24:0),top);
+      // Pad the UV islands so texture filtering does not bleed between tiles.
       for(let y=-3;y<rect.h+3;y++)for(let x=-3;x<rect.w+3;x++){
         const u=clamp(x/(rect.w-1)),v=clamp(y/(rect.h-1));
-        let shade=1+(noise(u,v,5,seed,!top)-.5)*.12+speckle(u,v,seed+(top?24:0));
+        let shade=markAt(u,v);
         if(bands&&!top){
-          const ripple=.04*Math.sin(u*Math.PI*2)+.025*Math.sin(u*Math.PI*6+seed);
-          const h=v+ripple,band=Math.min(Math.abs(h-.29),Math.abs(h-.63));
-          if(band<.037)shade*=.86;
-          else if(band<.062)shade*=1.11;
+          const h=v+.026*Math.sin(u*Math.PI*2+seed);
+          if(Math.abs(h-.44)<.055)shade=.77;
         }
-        let mossWeight=0;
-        if(moss){
-          const radial=Math.min(1,Math.hypot(u*2-1,v*2-1));
-          const angle=fract(Math.atan2(v*2-1,u*2-1)/(Math.PI*2)+1);
-          const along=top?angle:u;
-          const edge=.77+(noise(along,0,7,seed+87,true)-.5)*.57;
-          const height=top?1.0+(1-radial)*.1:v;
-          const freckles=noise(u,v,18,seed+91,!top);
-          // Uneven edge, little islands and bare mineral peeking through the moss.
-          const threshold=edge+(freckles-.5)*.14;
-          mossWeight=clamp((height-threshold)*22);
-          if(top&&radial<.92&&noise(u,v,7,seed+112)>.63)mossWeight*=.08;
-          if(!top&&mossWeight===0&&v>edge-.12&&freckles>.79)mossWeight=.85;
-          const green=[112,139,78],mossShade=.82+freckles*.38;
-          const p=(((Math.floor(index/8)*tile+rect.y+y)*atlasW)+(index%8)*tile+rect.x+x)*4;
-          for(let c=0;c<3;c++)data[p+c]=Math.round(Math.min(255,mix(mineral[c]*shade,green[c]*mossShade,mossWeight)));
-          data[p+3]=255;
-        }else{
-          const p=(((Math.floor(index/8)*tile+rect.y+y)*atlasW)+(index%8)*tile+rect.x+x)*4;
-          for(let c=0;c<3;c++)data[p+c]=Math.round(Math.min(255,mineral[c]*shade));
-          data[p+3]=255;
-        }
+        const green=mossAt?.(u,v,top);
+        const p=(((Math.floor(index/columns)*tileH+rect.y+y)*atlasW)+(index%columns)*tileW+rect.x+x)*4;
+        for(let c=0;c<3;c++)data[p+c]=green?green[c]:Math.round(Math.min(255,mineral[c]*shade));
+        data[p+3]=255;
       }
     };
     fill(side,false);fill(cap,true);

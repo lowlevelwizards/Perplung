@@ -10,6 +10,9 @@ export const stonePalette = {
   rose: "#AE938D"
 };
 
+// Shared foliage hues for leaf cards and moss.
+export const foliagePalette=["#58954D","#639F51","#72AD58","#7BB45C","#538D4D"];
+
 // Shared warm toasted tint for a cooked mushroom, applied to its original colors.
 export const cookedMushroomTint=[.83,.67,.48];
 
