@@ -19,9 +19,15 @@ export function bindFirepit(viewport,campfire,character){
     return lastBounds={left:left-10,right:right+10,top:top-15,bottom:bottom+10,c};
   }
   function near(){return study||outdoors&&Math.hypot(character.root.position.x,character.root.position.z)<=2.15;}
+  function potHit(x,y){
+    if(!campfire.potVisible)return false;
+    const canvas=viewport.engine.getRenderingCanvas(),rect=canvas.getBoundingClientRect();
+    const hit=viewport.scene.pick(x-rect.left,y-rect.top,m=>m===campfire.cooking.mesh||m===campfire.cooking.interior);
+    return !!hit?.hit;
+  }
   function hit(x,y){
     if(!outdoors&&!study)return false;
-    const r=bounds();return !!r&&x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;
+    const r=bounds();return !!r&&x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom||potHit(x,y);
   }
   function setActive(reference,camp){outdoors=reference;study=camp;if(!near()){label.hidden=true;hover=false;}}
   viewport.onTap((x,y)=>{
@@ -31,17 +37,18 @@ export function bindFirepit(viewport,campfire,character){
     campfire.light();return true;
   });
   function update(){
-    const hand=handSource(),heldStick=hand==="stick",emptyHand=!hand;
-    const n=campfire.fuelCount,ready=!campfire.lit&&n>=3&&!heldStick&&!hover;
-    const visible=(outdoors||study)&&(near()||selected||hover)&&(!campfire.lit||hover||heldStick);
+    const hand=handSource(),heldStick=hand==="stick",heldPot=hand==="pot",emptyHand=!hand;
+    const n=campfire.fuelCount,ready=!campfire.lit&&n>=3&&!heldStick&&!heldPot&&!hover;
+    const visible=(outdoors||study)&&(near()||selected||hover)&&(!campfire.lit||hover||heldStick||heldPot||!!campfire.potItem);
     if(visible){
       for(const {mesh,proxy} of outlines)if(mesh.isEnabled())proxy.show(mesh.computeWorldMatrix(),ready);else proxy.hide();
       shown=true;
     }else if(shown){for(const {proxy} of outlines)proxy.hide();shown=false;}
     if(!visible){if(!label.hidden)label.hidden=true;return;}
     const r=bounds();if(!r){label.hidden=true;return;}
-    const text=hover?(n>=5?"Firepit full":"Release to add stick"):
-      heldStick?(n>=5?"Firepit full":`${n}/5 · Tap to add`):campfire.lit?`${n}/5 sticks`:n>=3?`${n}/5 · Tap to light`:n>0&&emptyHand?`${n}/3 · Tap to take stick`:`${n}/3 sticks`;
+    const text=hover?(heldPot?"Release to place pot":n>=5?"Firepit full":"Release to add stick"):
+      heldPot?"Tap to place pot":
+      heldStick?(n>=5?"Firepit full":`${n}/5 · Tap to add`):campfire.lit?(campfire.potItem?`${n}/5 · Tap pot to lift`:`${n}/5 sticks`):n>=3?`${n}/5 · Tap to light`:n>0&&emptyHand?`${n}/3 · Tap to take stick`:`${n}/3 sticks`;
     if(lastText!==text){lastText=text;label.textContent=text;}
     const left=r.c.x+"px",top=(r.top-6)+"px";
     if(label.style.left!==left)label.style.left=left;
@@ -49,5 +56,5 @@ export function bindFirepit(viewport,campfire,character){
     if(label.hidden)label.hidden=false;
     if(label.classList.contains("targeted")!==hover)label.classList.toggle("targeted",hover);
   }
-  return {campfire,hit,near,setActive,update,onInteract:fn=>{onInteract=fn;},setHandSource:fn=>{handSource=fn;},setSelected:on=>{selected=on;},setHover:on=>{hover=!!on;}};
+  return {campfire,hit,potHit,near,setActive,update,onInteract:fn=>{onInteract=fn;},setHandSource:fn=>{handSource=fn;},setSelected:on=>{selected=on;},setHover:on=>{hover=!!on;}};
 }

@@ -18,7 +18,7 @@ export function bindControls(viewport, models) {
   });
   const poseWorkbench = bindPoseWorkbench(viewport,character);
   const firepit=bindFirepit(viewport,campfire,character);
-  const movement=bindMovement(viewport,character,poseWorkbench,{stick,stone,mushroom},firepit);
+  const movement=bindMovement(viewport,character,poseWorkbench,{stick,stone,mushroom,pot},firepit);
   const pose=document.getElementById("character-pose");
   document.getElementById("pose-reset").addEventListener("click",()=>movement.reset());
   const outfitToggle = document.getElementById("character-outfit");
@@ -61,12 +61,14 @@ export function bindControls(viewport, models) {
   const fireToggle = document.getElementById("fire-toggle");
   const potControl = document.getElementById("pot-control");
   const potToggle = document.getElementById("pot-toggle");
-  let potOn = false;
+  let previewPotOn=false,lastPotVisible=false;
   let waterVisible = false, waterParent = pot.mesh;
 
   let lastFireState="";
   function updateFireState(){
     fire.setFireActive(campfire.root.isEnabled()&&campfire.lit);
+    const potVisible=campfire.root.isEnabled()&&campfire.potVisible;
+    if(potVisible!==lastPotVisible){lastPotVisible=potVisible;fire.configureCookingFire(potVisible);updateCookingControls();}
     const state=campfire.lit?"on":campfire.fuelCount+"/5";
     if(state!==lastFireState){
       lastFireState=state;
@@ -77,12 +79,10 @@ export function bindControls(viewport, models) {
     firepit.update();
   }
   potToggle.addEventListener("click", () => {
-    potOn = !potOn;
-    cooking.mesh.setEnabled(potOn);
-    potToggle.textContent = potOn ? "Pot: On" : "Pot: Off";
-    potToggle.setAttribute("aria-pressed", String(potOn));
-    fire.configureCookingFire(potOn);
-    updateCookingControls();
+    previewPotOn=!previewPotOn;campfire.setStudy(true,previewPotOn);
+    potToggle.textContent=previewPotOn?"Pot: On":"Pot: Off";
+    potToggle.setAttribute("aria-pressed",String(previewPotOn));
+    updateFireState();
   });
   const shading = document.getElementById("shading");
   function applyShading() {
@@ -115,10 +115,11 @@ export function bindControls(viewport, models) {
     }
     movement.setActive(person&&pose.value==="walk",reference,resetCamera);
     campfire.root.setEnabled(camp || reference);
+    campfire.setStudy(camp,previewPotOn);
     firepit.setActive(reference,camp);
     updateFireState();
     fireControl.hidden = !(camp || reference);
-    potControl.hidden = !(camp || reference);
+    potControl.hidden = !camp;
     updateCookingControls();
     viewport.setReferenceVisible(reference);
     camera.fovMode=reference ? BABYLON.Camera.FOVMODE_HORIZONTAL_FIXED : BABYLON.Camera.FOVMODE_VERTICAL_FIXED;
@@ -147,7 +148,7 @@ export function bindControls(viewport, models) {
     if (finishKey === "pot") applyFinish(cooking.cavityMaterial, finish.value);
   }
   function updateCookingControls() {
-    waterVisible = model.value === "pot" || ((model.value === "campfire" || (model.value === "character" && environment.value === "outdoors")) && potOn);
+    waterVisible = model.value === "pot" || ((model.value === "campfire" || (model.value === "character" && environment.value === "outdoors")) && campfire.potVisible);
     waterParent = model.value === "pot" ? pot.mesh : cooking.mesh;
     waterControl.hidden = !waterVisible;
   }

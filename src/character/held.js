@@ -22,6 +22,7 @@ export function gripRotation(B,kind,side){
   return hand.conjugate().multiply(desired);
 }
 export function setGripScale(B,mesh,item,factor=1){
+  if(item.kind==="pot"){mesh.scaling.set(...item.scale.map(n=>n*factor));return;}
   const grip=heldPoses[item.kind].grip,s=item.scale.map(n=>n*factor*(item.kind==="stick"?stickSize.handScale:item.kind==="stone"?.86:1));
   mesh.scaling.set(...s);
   const m=new B.Matrix();mesh.rotationQuaternion.toRotationMatrix(m);
@@ -30,8 +31,8 @@ export function setGripScale(B,mesh,item,factor=1){
 
 export function attachHeldModel(character,mesh,item,side,name){
   const B=BABYLON;
-  mesh.name=name;mesh.parent=character.sockets["hand"+side];
-  mesh.rotationQuaternion=gripRotation(B,item.kind,side);
+  mesh.name=name;mesh.parent=item.kind==="pot"?character.root:character.sockets["hand"+side];
+  mesh.rotationQuaternion=item.kind==="pot"?B.Quaternion.Identity():gripRotation(B,item.kind,side);
   setGripScale(B,mesh,item);
   return mesh;
 }
@@ -50,4 +51,17 @@ export function disposeHeldModel(mesh){
   if(!mesh)return;
   const privateMaterial=mesh.metadata?.privateMaterial;
   mesh.dispose();privateMaterial?.dispose();
+}
+
+
+// A two-handed object has one rigid transform; both hand targets derive from
+// its actual handle contacts, not from independently animated props.
+export function posePotCarry(character,mesh){
+  const B=BABYLON,{ik}=character.rig,pelvis=ik.position("pelvis"),size=mesh.scaling.x;
+  mesh.position.set(pelvis.x*.5,Math.max(.16,.66+(pelvis.y-.45)*1.55),-.455);
+  for(const side of ["L","R"]){
+    const grip=mesh.position.add(new B.Vector3((side==="L"?1:-1)*.65*size,.10*size,0));
+    const shoulder=ik.position("shoulder"+side),wrist=grip.add(shoulder.subtract(grip).normalize().scale(.060));
+    ik.solve("hand"+side,wrist);
+  }
 }

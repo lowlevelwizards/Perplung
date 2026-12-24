@@ -6,7 +6,7 @@ export function createPickupAction(character,item,onGrab,forcedSide=null){
   const B=BABYLON,{root,rig}=character,{bones,ik}=rig,V=B.Vector3;
   const targetWorld=new V(item.x,item.y,item.z);
   const localTarget=()=>V.TransformCoordinates(targetWorld,root.computeWorldMatrix(true).clone().invert());
-  const initial=localTarget(),side=forcedSide||(initial.x>.055?"L":"R");
+  const twoHanded=item.kind==="pot",initial=localTarget(),side=forcedSide||(initial.x>.055?"L":"R");
 
   let elapsed=0,recovery=0,grabbed=false,finished=false;
   const reachTime=.18,recoverTime=.23;
@@ -23,11 +23,15 @@ export function createPickupAction(character,item,onGrab,forcedSide=null){
       const start=bones[name].getRotation(B.Space.LOCAL).clone();
       bones[name].setRotation(V.Lerp(start,new V(amount*bend,turn*yaw,0),weight),B.Space.LOCAL);
     }
-    const startWrist=ik.position("wrist"+side);
-    const shoulder=ik.position("shoulder"+side);
-    const wristTarget=target.add(shoulder.subtract(target).normalize().scale(.060));
-    ik.blendHand(side,V.Lerp(startWrist,wristTarget,weight),weight);
-    return V.Distance(ik.position("hand"+side),target);
+    let error=0;
+    for(const hand of twoHanded?["L","R"]:[side]){
+      const contact=twoHanded?target.add(new V((hand==="L"?1:-1)*.30,.015,0)):target;
+      const startWrist=ik.position("wrist"+hand),shoulder=ik.position("shoulder"+hand);
+      const wristTarget=contact.add(shoulder.subtract(contact).normalize().scale(.060));
+      ik.blendHand(hand,V.Lerp(startWrist,wristTarget,weight),weight);
+      error=Math.max(error,V.Distance(ik.position("hand"+hand),contact));
+    }
+    return error;
   }
   function update(dt,walk){
     if(finished)return true;
@@ -35,7 +39,7 @@ export function createPickupAction(character,item,onGrab,forcedSide=null){
     const target=localTarget();
     if(!grabbed){
       const weight=smooth(elapsed/reachTime),error=apply(weight,target,walk);
-      if((elapsed>=.07&&Math.hypot(target.x,target.z)<.70&&error<=.15)||(forcedSide&&elapsed>=reachTime)){
+      if((elapsed>=.07&&Math.hypot(target.x,target.z)<.70&&(error<=.15||twoHanded&&elapsed>=reachTime&&Math.hypot(target.x,target.z)<.50))||(forcedSide&&elapsed>=reachTime)){
         onGrab(side);grabbed=true;recovery=0;
       }else if(elapsed>=1.0||(elapsed>.16&&Math.hypot(target.x,target.z)>1.15)){grabbed=true;recovery=0;}
     }else{

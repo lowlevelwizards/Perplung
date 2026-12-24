@@ -1,3 +1,4 @@
+import { clamp, lerp, smooth } from "../math.js";
 import { fireColor } from "./particles.js";
 
 export function createFire(scene, composition, { circle, fireParticles }) {
@@ -29,7 +30,7 @@ export function createFire(scene, composition, { circle, fireParticles }) {
   smoke.addColorGradient(0.6, fireColor("#928B83", 0.26), fireColor("#595651", 0.32));
   smoke.addColorGradient(1, fireColor("#A49C94", 0));
 
-  const sparks = particles("rising ember sparks", 24, 0.43, 0.14, open.sparkRate, [1.0, 1.8],
+  const sparks = particles("rising ember sparks", 48, 0.43, 0.14, open.sparkRate, [1.0, 1.8],
     [[-0.21, 0.95, -0.19], [0.25, 1.4, 0.19]]);
   sparks.addSizeGradient(0, 0.032, 0.065);
   sparks.addSizeGradient(1, 0.012, 0.026);
@@ -67,7 +68,7 @@ export function createFire(scene, composition, { circle, fireParticles }) {
   glow.setEnabled(false);
   firelight.setEnabled(false);
 
-  let potOn = false, fireActive = false, fireTime = 0;
+  let potOn=false,fireActive=false,fireTime=0,burstTime=0,visualStrength=0,wasVisible=false;
   // Keep the same emitters; redirect births around the pot when present.
   const openEmission = fireSystems.map(system => ({ position: system.startPositionFunction, direction: system.startDirectionFunction }));
   const openFlameUpdate = flame.updateFunction;
@@ -75,7 +76,7 @@ export function createFire(scene, composition, { circle, fireParticles }) {
   const flamePaths = new WeakMap();
   flame.updateFunction = function(particles) {
     openFlameUpdate.call(flame, particles);
-    if (!potOn) { for (const p of particles) p.scale.set(1, 1); return; }
+    if(!potOn){for(const p of particles)p.scale.set(visualStrength,visualStrength);return;}
     for (const p of particles) {
       let path = flamePaths.get(p);
       if (!path || p.age < path.age) {
@@ -87,19 +88,23 @@ export function createFire(scene, composition, { circle, fireParticles }) {
       const outward = Math.min(1, t / 0.60);
       const rise = Math.max(0, (t - 0.50) / 0.50);
       const r = 0.10 + 0.64 * Math.sin(outward * Math.PI / 2);
-      p.position.set(Math.cos(path.angle)*r*scale,campfire.position.y+(0.24+0.12*outward+0.64*rise)*scale,Math.sin(path.angle)*r*scale);
-      p.scale.set(0.65, 0.65);
+      const base=composition.cooking.mesh.position.y-.28*composition.cooking.mesh.scaling.y;
+      p.position.set(Math.cos(path.angle)*r*scale,campfire.position.y+(0.17+base*.34+.12*outward+.64*rise)*scale,Math.sin(path.angle)*r*scale);
+      p.scale.set(.72*visualStrength,.72*visualStrength);
     }
   };
   function configureCookingFire(enabled) {
+    if(potOn===enabled)return;
     potOn = enabled;
+    if(potOn&&composition.lit)burstTime=.16;
     profile = potOn ? covered : open;
     fireSystems.forEach((system, index) => {
-      system.reset();
+      if(index===0)system.reset();
       system.startPositionFunction = potOn ? (world, result, particle, local) => {
         const angle = Math.random() * Math.PI * 2;
         const radius = (index === 0 ? 0.10 : 0.78) + Math.random() * 0.09;
-        const height=campfire.position.y+(index===0?.24:index===1?.94:.55)*scale;
+        const base=composition.cooking.mesh.position.y-.28*composition.cooking.mesh.scaling.y;
+        const height=campfire.position.y+(index===0?.24:index===1?Math.max(.75,base+.45):.38+base*.25)*scale;
         result.set(Math.cos(angle)*radius*scale,height,Math.sin(angle)*radius*scale);
       } : openEmission[index].position;
       system.startDirectionFunction = potOn ? (world, result, particle, local) => {
@@ -110,7 +115,6 @@ export function createFire(scene, composition, { circle, fireParticles }) {
       } : openEmission[index].direction;
     });
     // Keep the glow below the vessel, rather than projecting through its opening.
-    composition.setCookingWood(potOn);
     flame.minLifeTime = potOn ? 0.85 : openFlameLifetime[0];
     flame.maxLifeTime = potOn ? 1.25 : openFlameLifetime[1];
     smoke.emitRate = profile.smokeRate;
@@ -121,27 +125,64 @@ export function createFire(scene, composition, { circle, fireParticles }) {
     glow.position.y = profile.glowHeight;
     glowMaterial.alpha = profile.glowAlpha;
   }
-  function setFireActive(active) {
-    if (active === fireActive) return;
-    fireActive = active;
-    glow.setEnabled(active);
-    firelight.setEnabled(active);
-    for (const system of fireSystems) {
-      if (active) system.start();
-      else {
-        system.stop();
-        system.reset();
-      }
+  // One existing ember emitter does the impulse; no extra system.
+  const sparkDirection=()=>sparks.startDirectionFunction;
+  let normalSparkDirection=sparkDirection();
+  function installSparkBurst(){
+    normalSparkDirection=sparkDirection();
+    sparks.startDirectionFunction=(world,result,particle,local)=>{
+      if(burstTime>0){
+        const a=Math.random()*Math.PI*2,speed=.8+Math.random()*1.4;
+        result.set(Math.cos(a)*speed,.25+Math.random()*.95,Math.sin(a)*speed);
+      }else if(normalSparkDirection)normalSparkDirection(world,result,particle,local);
+      else sparks.particleEmitterType.startDirectionFunction(world,result,particle,local);
+    };
+  }
+  // configureCookingFire replaces the normal emitter function; reinstall the
+  // bounded burst wrapper only after such a transition.
+  installSparkBurst();
+  const configure=enabled=>{if(enabled===potOn)return;configureCookingFire(enabled);installSparkBurst();};
+  function setFireActive(active){
+    if(active===fireActive)return;
+    fireActive=active;
+    if(active){
+      fireTime=0;visualStrength=.15;
+      for(const system of fireSystems){system.emitRate=0;system.start();}
+    }else{
+      for(const system of fireSystems){system.emitRate=0;system.stop();}
+      burstTime=0;
     }
   }
-  function updateFire(dt) {
-    if (!fireActive) return;
-    fireTime += dt;
-    const pulse = 1 + 0.14 * Math.sin(fireTime * 9) + 0.08 * Math.sin(fireTime * 23);
-    firelight.intensity = profile.intensity * pulse;
-    glowMaterial.alpha = profile.glowAlpha * pulse;
-    glow.scaling.set(pulse, pulse, pulse);
-    flame.emitRate = profile.flameRate * pulse;
+  function updateFire(dt){
+    const visible=campfire.isEnabled(),ember=visible?composition.ember:0;
+    if(!visible){
+      if(wasVisible){for(const system of fireSystems)system.reset();wasVisible=false;}
+      if(glow.isEnabled())glow.setEnabled(false);
+      if(firelight.isEnabled())firelight.setEnabled(false);
+      return;
+    }
+    wasVisible=true;
+    const heat=fireActive?composition.strength:0;
+    const glowOn=fireActive||ember>0;
+    if(glow.isEnabled()!==glowOn)glow.setEnabled(glowOn);
+    if(firelight.isEnabled()!==glowOn)firelight.setEnabled(glowOn);
+    if(!glowOn)return;
+    fireTime+=dt;
+    const pulse=1+.14*Math.sin(fireTime*9)+.08*Math.sin(fireTime*23);
+    const ignition=fireActive?smooth(fireTime/.15)*(1+.78*Math.exp(-fireTime/.26)):0;
+    const target=fireActive?Math.max(.14,Math.sqrt(heat)*ignition):.12;
+    visualStrength=lerp(visualStrength,target,1-Math.exp(-dt*14));
+    const brightness=fireActive?heat*ignition*pulse:.28*ember*ember;
+    firelight.intensity=profile.intensity*brightness;
+    glowMaterial.alpha=fireActive?profile.glowAlpha*brightness:.15*ember*ember;
+    const size=fireActive?(.55+.45*visualStrength)*pulse:.66+.18*ember;
+    glow.scaling.setAll(size);
+    if(fireActive){
+      flame.emitRate=profile.flameRate*heat*ignition*pulse;
+      smoke.emitRate=profile.smokeRate*heat*smooth((fireTime-.28)/1.9);
+      sparks.emitRate=profile.sparkRate*heat+(burstTime>0?160:0);
+      burstTime=Math.max(0,burstTime-dt);
+    }
   }
-  return { configureCookingFire, setFireActive, update: updateFire };
+  return {configureCookingFire:configure,setFireActive,update:updateFire};
 }

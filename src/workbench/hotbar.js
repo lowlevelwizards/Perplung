@@ -1,4 +1,5 @@
 const icons={
+  pot:'<svg viewBox="0 0 40 40"><path d="M7 15Q1 7 12 12M33 15Q39 7 28 12" stroke="#B1B2B5" stroke-width="3.5" fill="none"/><path d="M8 12h24l2 10-4 9H10L6 22z" fill="#71767C"/><ellipse cx="20" cy="12" rx="13" ry="5" fill="#45494D" stroke="#A4A7AA" stroke-width="2.5"/><path d="M11 26l3 3h12" stroke="#909399" stroke-width="2" fill="none"/></svg>',
   stick:'<svg viewBox="0 0 40 40"><path d="M9 33 30 9M17 24 10 13M25 15 34 17" fill="none" stroke="#C17B4A" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="M11 30 28 11" stroke="#E8B17D" stroke-width="2.6" stroke-linecap="round"/></svg>',
   stone:'<svg viewBox="0 0 40 40"><path d="m5 26 5-14 15-5 11 11-4 13-18 4z" fill="currentColor"/><path d="m10 12 15-5 11 11-22 4z" fill="#ffffff" opacity=".24"/><path d="m5 26 9-4 18 9-18 4z" fill="#000000" opacity=".16"/></svg>',
   mushroom:'<svg viewBox="0 0 40 40"><path d="M17 19h7l3 14-7 3-7-3z" fill="#EBD8BE"/><path d="M5 19C5 4 35 3 35 19l-5 5H10z" fill="#D98B7D"/><path d="M9 16c2-6 9-8 14-7" fill="none" stroke="#ECA59A" stroke-width="3" stroke-linecap="round"/></svg>'
@@ -14,8 +15,9 @@ export function bindHotbar({state,onSelect,onDrop,onHover,onPickup}){
     const {slots,selected,equipWanted}=state();
     buttons.forEach((slot,i)=>{
       const item=slots[i],equipped=i===selected&&equipWanted&&!!item;
+      if(i===4)slot.hidden=!item;
       slot.setAttribute("aria-pressed",String(i===selected));
-      slot.setAttribute("aria-label",`Slot ${i+1}: ${item?itemTitle(item.kind):"Empty"}${equipped?", equipped":""}`);
+      slot.setAttribute("aria-label",`${i===4?"Hands":"Slot "+(i+1)}: ${item?itemTitle(item.kind):"Empty"}${equipped?", equipped":""}`);
       if(displayed[i]!==item){displayed[i]=item;iconsBySlot[i].innerHTML=item?icons[item.kind]:"";iconsBySlot[i].style.color=item?.color||"#99948b";}
       slot.classList.toggle("occupied",!!item);slot.classList.toggle("equipped",equipped);
     });

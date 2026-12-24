@@ -1,3 +1,4 @@
+import { potSize } from "../objects/pot.js";
 import { setGloss } from "../materials.js";
 import { randomStream, createAnchorSampler } from "./generation.js";
 import { transformedYRange } from "../geometry.js";
@@ -11,7 +12,8 @@ const profiles = {
   pebble:   { count: 18, inside: 7, zone: [1.75,0.65,0.15,11.5], bury: [0,0],       shadow: [0.80,0.85,0.25], colors: true },
   stick:    { count: 17, inside: 3, zone: looseZone, bury: [0.12,0.28], shadow: [1.02,0.58,0.34] },
   stone:    { count: 17, inside: 3, zone: looseZone, bury: [0.23,0.43], shadow: [0.86,0.80,0.37], colors: true },
-  mushroom: { count: 13, bury: [0.05,0.15], shadow: [0.86,0.83,0.33] }
+  mushroom: { count: 13, bury: [0.05,0.15], shadow: [0.86,0.83,0.33] },
+  pot: {count:1,bury:[0,0],shadow:[.80,.65,.36]}
 };
 
 function createPebble(scene, material) {
@@ -115,6 +117,9 @@ export function createOutdoorScatter(scene, assets, groundY, clearingRadius, gra
     }
   }
 
+  const potSpot=[[-2.25,2.75],[-.2,2.15],[.6,2.2]].find(([x,z])=>occupied.every(([px,pz,r])=>(x-px)**2+(z-pz)**2>(r+.62)**2))||anchor(1.8,clearingRadius-.5,.62)||[-2.4,.6];
+  place("pot",...potSpot,[potSize,potSize,potSize],[0,0,0]);
+
   const mineralMaterial = new BABYLON.StandardMaterial("scattered minerals", scene);
   mineralMaterial.diffuseColor = BABYLON.Color3.White();
   mineralMaterial.specularColor = BABYLON.Color3.Black();
@@ -197,6 +202,7 @@ export function createOutdoorScatter(scene, assets, groundY, clearingRadius, gra
     batch(createPebble(scene,mineralMaterial), "pebble"),
     batch(clone(assets.stick,"scattered sticks"), "stick"),
     batch(stones, "stone"),
-    batch(clone(assets.mushroom,"scattered mushrooms"), "mushroom")
+    batch(clone(assets.mushroom,"scattered mushrooms"), "mushroom"),
+    batch(clone(assets.pot,"scattered pot"), "pot")
   ].filter(Boolean)};
 }

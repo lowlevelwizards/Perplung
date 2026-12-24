@@ -29,7 +29,7 @@ try {
   const pot = createPot(scene);
   const character = createCharacter(scene);
   const campfire = createCampfire(scene, stick.mesh, stone, stick.material, pot);
-  viewport.buildOutdoorDetails({stick, stone, mushroom}, campfire.groundContacts, [.44,.32,.34]);
+  viewport.buildOutdoorDetails({stick, stone, mushroom, pot}, campfire.groundContacts, [.44,.32,.34]);
   const water = createWater(scene);
   const particles = createParticleFactory(scene, campfire.root.position.y);
   const fire = createFire(scene, campfire, particles);

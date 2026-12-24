@@ -65,3 +65,7 @@ input[type="range"] { width: 100%; margin: 0; accent-color: #c5c5c5; }
 #firepit-status { position:fixed; transform:translate(-50%,-100%); background:#28362dda; color:#fff5cf; padding:5px 8px; border-radius:6px; font-size:12px; white-space:nowrap; pointer-events:none; }
 #firepit-status.targeted { background:#42572bed; border:1px solid #f8df84; color:#fff; }
 #firepit-status[hidden] {display:none;}
+
+#carry-slot[hidden]{display:none;}
+#carry-slot{margin-left:5px;border-style:double!important;}
+#carry-slot .slot-number{font-size:9px;}

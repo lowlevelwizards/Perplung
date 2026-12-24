@@ -262,9 +262,9 @@ export function createWalkController(character) {
     carryRest();
   }
   function update(dt,direction,faceOnly=false){
-    const strength=clamp(Math.hypot(direction.x,direction.z),0,1);
-    carry=lerp(carry,carrying?1:0,response(dt,.10));
-    if(carrying)for(const key of ["pitch","shoulder","elbow","wrist"])carryPose[key]=lerp(carryPose[key],heldPoses[carrying][key],response(dt,.10));
+    const strength=clamp(Math.hypot(direction.x,direction.z),0,carrying==="pot"?.36:1);
+    carry=lerp(carry,heldPoses[carrying]?1:0,response(dt,.10));
+    if(heldPoses[carrying])for(const key of ["pitch","shoulder","elbow","wrist"])carryPose[key]=lerp(carryPose[key],heldPoses[carrying][key],response(dt,.10));
     pace=lerp(pace,strength,1-Math.exp(-dt/.16));
     const lookYaw=strength>.06?Math.atan2(-direction.x,-direction.z):null;
     let changed=false,remaining=dt;
@@ -294,5 +294,5 @@ export function createWalkController(character) {
   function contacts(){return {feet,step,walking,resolvedFeet};}
   function paceName(){return step?((step.settling||step.braking)?"Stopping":step.turnOnly?"Turning":step.gait.name):walking?gaitAt(pace,settings).name:"Idle";}
   reset();
-  return {update,reset,configure,contacts,posePelvis,paceName,setCarrying:kind=>{carrying=heldPoses[kind]?kind:null;}};
+  return {update,reset,configure,contacts,posePelvis,paceName,setCarrying:kind=>{carrying=heldPoses[kind]||kind==="pot"?kind:null;}};
 }
