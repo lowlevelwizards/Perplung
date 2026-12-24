@@ -5,16 +5,16 @@ const smooth=t=>t*t*(3-2*t);
 const lerp=(a,b,t)=>a+(b-a)*t;
 const angleDelta=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
 const other=side=>side==="L"?"R":"L";
-export const walkDefaults={speed:.62,stride:.21,height:.07};
+export const walkDefaults={speed:1.15,stride:.30,height:.07};
 
 // One continuous gait curve, not four separate animation systems.
 // Each row is input, speed, step length, clearance, flight, arm energy.
 const gaitCurve=[
-  [.06,.12,.08,.025,0,.50],
-  [.20,.28,.13,.040,0,.70],
-  [.44,.62,.21,.070,0,1],
-  [.73,.96,.27,.095,.48,1.12],
-  [1,1.36,.32,.125,1,1.22]
+  [.06,.23,.10,.025,0,.50],
+  [.20,.55,.18,.040,0,.70],
+  [.44,1.15,.30,.070,0,1],
+  [.73,1.90,.40,.105,.54,1.12],
+  [1,2.60,.46,.145,1,1.22]
 ];
 export function gaitAt(input,settings=walkDefaults){
   const strength=clamp(input,.06,1);
@@ -22,8 +22,8 @@ export function gaitAt(input,settings=walkDefaults){
   const a=gaitCurve[i-1],b=gaitCurve[i],t=(strength-a[0])/(b[0]-a[0]);
   const [,speed,stride,height,flight,energy]=a.map((n,k)=>lerp(n,b[k],t));
   return {speed:speed*settings.speed/walkDefaults.speed,
-    stride:Math.min(.34,stride*settings.stride/walkDefaults.stride),
-    height:Math.min(.15,height*settings.height/walkDefaults.height),flight,energy,
+    stride:Math.min(.48,stride*settings.stride/walkDefaults.stride),
+    height:Math.min(.16,height*settings.height/walkDefaults.height),flight,energy,
     name:strength<.32?"Relaxed walk":strength<.60?"Steady walk":strength<.86?"Jog":"Run"};
 }
 
@@ -66,8 +66,8 @@ export function createWalkController(character) {
       const turnScale=clamp(1-Math.abs(change)*1.4,0,1);
       flight*=turnScale;
       energy*=turnOnly?.45:1;
-      const braking=turnOnly&&lastSpeed>.8;
-      stepDistance=turnOnly?(braking?.065:0):gait.stride*(first?.5:1)*(1-Math.abs(change)*.45);
+      const braking=turnOnly&&lastSpeed>1.65;
+      stepDistance=turnOnly?(braking?.10:0):gait.stride*(first?.5:1)*(1-Math.abs(change)*.45);
       const heading=braking?yaw:yawEnd;
       end=start.add(forward(heading).scale(stepDistance));
       // A sharp turn can leave the old support behind the new heading.
@@ -77,7 +77,7 @@ export function createWalkController(character) {
       if(length>supportRange)end.subtractInPlace(supportOffset.scale(1-supportRange/length));
       goal=absoluteFoot(end,yawEnd,swing).add(forward(yawEnd).scale(turnOnly?0:Math.min(stepDistance,V.Distance(start,end))*.5));
     }
-    const duration=settling?.36:turnOnly?.28:clamp(gait.stride/gait.speed,.20,.58);
+    const duration=settling?.36:turnOnly?.28:clamp(gait.stride/gait.speed,.16,.58);
     const distance=V.Distance(start,end),average=distance/duration;
     // A bounded cubic changes speed between consecutive planted steps without
     // easing to a stop on every footfall.
@@ -105,9 +105,9 @@ export function createWalkController(character) {
     const lift=s.fromLift*(1-swingBlend)+(s.settling?settings.height*.55:s.gait.height)*arc;
     const pitch=s.fromPitch*(1-swingBlend)+.20*Math.sin(Math.PI*2*swingT)*Math.sin(Math.PI*swingT);
     const swingYaw=s.fromYaw+angleDelta(s.fromYaw,s.yawEnd)*swingBlend;
-    const toeOff=smooth(clamp((t-(1-(.14+.14*flight)))/(.14+.14*flight),0,1))*flight;
-    const supportLift=.045*toeOff,supportPitch=-.17*toeOff;
-    const supportPoint=feet[s.support].point.add(forward(feet[s.support].yaw).scale(.018*toeOff));
+    const toeOff=smooth(clamp((t-(1-(.14+.20*flight)))/(.14+.20*flight),0,1))*flight;
+    const supportLift=.050*toeOff,supportPitch=-.17*toeOff;
+    const supportPoint=feet[s.support].point.add(forward(feet[s.support].yaw).scale(.060*toeOff*toeOff));
     const blend=s.settling?1-smooth(t):s.first?smooth(t):1;
     const shift=(s.support==="L"?1:-1)*.018*Math.sin(Math.PI*t)*blend*(1-.35*style);
     const pelvis=new V(shift,hipY+(-.047+(.011+.012*style)*Math.sin(Math.PI*t)**2+.022*toeOff)*blend,0);
@@ -141,21 +141,25 @@ export function createWalkController(character) {
   function update(dt,direction){
     const strength=clamp(Math.hypot(direction.x,direction.z),0,1);
     pace=lerp(pace,strength,1-Math.exp(-dt/.16));
-    if(!step)begin(direction,strength>.06?Math.max(.06,pace,!walking?Math.min(strength,.44):0):0);
-    if(!step)return false;
-    step.elapsed+=dt;
-    const t=clamp(step.elapsed/step.duration,0,1);
-    renderStep(t);
-    if(t===1){
+    let changed=false,remaining=dt;
+    while(remaining>1e-7){
+      if(!step)begin(direction,strength>.06?Math.max(.06,pace,!walking?Math.min(strength,.44):0):0);
+      if(!step)break;
+      const advance=Math.min(remaining,Math.max(0,step.duration-step.elapsed));
+      step.elapsed+=advance;remaining-=advance;
+      const done=step.duration-step.elapsed<1e-7;
+      renderStep(done?1:step.elapsed/step.duration);
+      changed=true;
+      if(!done)break;
       feet[step.swing]={point:step.goal,yaw:step.yawEnd,lift:0,pitch:0};
       const old=feet[step.support];
       feet[step.support]={point:step.supportPoint,yaw:old.yaw,lift:step.supportLift,pitch:step.supportPitch};
       next=other(step.swing);
       lastSpeed=step.average*step.endSlope;lastFlight=step.flight;lastEnergy=step.energy;
-      const done=step.settling;step=null;
-      if(done){walking=false;pace=0;lastSpeed=0;lastFlight=0;lastEnergy=0;rig.setPose("relaxed");}
+      const settled=step.settling;step=null;
+      if(settled){walking=false;pace=0;lastSpeed=0;lastFlight=0;lastEnergy=0;rig.setPose("relaxed");}
     }
-    return true;
+    return changed;
   }
   function contacts(){return {feet,step,walking};}
   function paceName(){return step?(step.settling?"Stopping":step.turnOnly?"Turning":step.gait.name):walking?gaitAt(pace,settings).name:"Idle";}
