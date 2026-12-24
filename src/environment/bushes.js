@@ -1,4 +1,4 @@
-import { plantContacts } from "./plant-contact.js";
+import { plantRenderer } from "./plant-render.js";
 import { randomStream } from "./generation.js";
 import { foliagePalette as colors } from "../game/catalog.js";
 
@@ -40,11 +40,11 @@ function leafTexture(scene){
 }
 
 export function createBushPatches(scene,groundY,contacts,bushes){
-  const positions=[],normals=[],uvs=[],indices=[],colors=[],plants=[];
+  const positions=[],normals=[],uvs=[],indices=[],colors=[],plants=[],plantShape=[];
   for(const bush of bushes){
     const random=randomStream(bush.seed);
     const {x,z,width,depth,height,layers,color,yaw}=bush;
-    const plant={...bush,start:positions.length,contactRadius:Math.max(width,depth)*.58+.32,contactFrequency:17,contactDamping:.58};
+    const plant={...bush,contactRadius:Math.max(width,depth)*.58+.32,contactFrequency:17,contactDamping:.58};
     for(let layer=0;layer<layers;layer++){
       const t=layer/(layers-1);
       // A tucked low skirt, bulbous middle, and broad rounded crown. Slight tilted,
@@ -66,13 +66,16 @@ export function createBushPatches(scene,groundY,contacts,bushes){
         const u=col/segments,v=row/segments,dx=(u*2-1)*rx,dz=(v*2-1)*rz;
         const edge=Math.min(1,Math.hypot(u*2-1,v*2-1));
         const droop=height*(layer===0?.36:.35+.15*t)*edge**(2.2+1.65*t);
-        positions.push(cx+dx*c+dz*s,rise-droop+(u*2-1)*tiltX+(v*2-1)*tiltZ,cz-dx*s+dz*c);
+        const y=rise-droop+(u*2-1)*tiltX+(v*2-1)*tiltZ;
+        positions.push(cx+dx*c+dz*s,y,cz-dx*s+dz*c);
+        const h=Math.max(0,Math.min(1,(y-groundY)/height)),bend=h*h;
+        plantShape.push(plants.length,width*.19*bend,height*.12*bend,depth*.19*bend);
         normals.push(0,1,0);uvs.push(u,v);
         colors.push(color[0]*shade,color[1]*(shade+.04),color[2]*(shade+.09),1);
         if(row<segments&&col<segments){const n=start+row*stride+col;indices.push(n,n+stride,n+stride+1,n,n+stride+1,n+1);}
       }
     }
-    plant.end=positions.length;plants.push(plant);
+    plants.push(plant);
     contacts.push([x,z,width*.56,depth*.56,.53,yaw]);
   }
   const mesh=new BABYLON.Mesh("layered bushes",scene),data=new BABYLON.VertexData();
@@ -85,23 +88,12 @@ export function createBushPatches(scene,groundY,contacts,bushes){
   material.specularColor=BABYLON.Color3.Black();
   material.backFaceCulling=false;
   mesh.material=material;mesh.isPickable=false;mesh.freezeWorldMatrix();
-  const rest=new Float32Array(positions),vertices=rest.slice(),update=plantContacts(plants);
-  mesh.setVerticesData(BABYLON.VertexBuffer.PositionKind,vertices,true);
   // Expand fixed bounds once for the largest permitted bend.
   const bounds=mesh.getBoundingInfo().boundingBox,padding=new BABYLON.Vector3(.50,.08,.50);
   mesh.setBoundingInfo(new BABYLON.BoundingInfo(bounds.minimum.subtract(padding),bounds.maximum.add(padding)));
-  function react(dt,actors){
-    const changed=update(dt,actors);if(!changed.size)return;
-    for(const p of changed){
-      const power=Math.min(1,Math.hypot(p.pushX,p.pushZ));
-      for(let i=p.start;i<p.end;i+=3){
-        const h=Math.max(0,Math.min(1,(rest[i+1]-groundY)/p.height)),bend=h*h;
-        vertices[i]=rest[i]+p.pushX*p.width*.19*bend;
-        vertices[i+1]=rest[i+1]-power*p.height*.12*bend;
-        vertices[i+2]=rest[i+2]+p.pushZ*p.depth*.19*bend;
-      }
-    }
-    mesh.updateVerticesData(BABYLON.VertexBuffer.PositionKind,vertices,false);
-  }
+  const react=plantRenderer(mesh,material,plants,{plantShape},`
+    vec3 push=plantMotionAt(plantShape.x);
+    positionUpdated+=vec3(push.x*plantShape.y,-push.z*plantShape.z,push.y*plantShape.w);
+  `);
   return {mesh,react};
 }

@@ -35,6 +35,11 @@ test("nearby foliage bends away, distant foliage sleeps, and all return exactly 
   const p={x:0,z:0,contactRadius:1},far={x:5,z:5,contactRadius:1},update=plantContacts([p,far]);
   for(let i=0;i<60;i++)update(1/60,[{x:-.2,z:0}]);
   assert(p.pushX>.7);assert.equal(far.pushX,0);
+  for(let i=0;i<180;i++)update(1/60,[{x:-.2,z:0}]);
+  assert.equal(update(1/60,[{x:-.2,z:0}]).size,0,"settled contact sleeps in place");
+  assert(p.pushX>.7);
+  for(let i=0;i<30;i++)update(1/60,[{x:.2,z:0}]);
+  assert(p.pushX<-.7,"movement wakes a previously settled plant");
   for(let i=0;i<180;i++)update(1/60,[]);
   assert.equal(p.pushX,0);assert.equal(p.pushZ,0);
   assert.equal(update(1/60,[]).size,0);

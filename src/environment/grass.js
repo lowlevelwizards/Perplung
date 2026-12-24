@@ -1,10 +1,10 @@
-import { plantContacts } from "./plant-contact.js";
+import { plantRenderer } from "./plant-render.js";
 import { randomStream } from "./generation.js";
 
 const segments=4,baseColor=[105/255,173/255,66/255];
 export function createGrassPatches(scene,groundY,contacts,grass){
   const rootY=groundY-.028;
-  const positions=[],normals=[],uvs=[],indices=[],colors=[],tufts=[];
+  const positions=[],normals=[],uvs=[],indices=[],colors=[],tufts=[],plantRoot=[],plantShape=[];
   for(const t of grass.tufts){
     const {x,z,width,height,bend,lean,cell,color,surfaceColor,surfaceNormal}=t,[left,top,right,bottom]=cell;
     const start=positions.length/3,y=t.rootY??rootY;tufts.push({...t,start,contactRadius:t.rootY==null?width*.55+.30:0});
@@ -18,6 +18,8 @@ export function createGrassPatches(scene,groundY,contacts,grass){
       // Shared vertices between the four strips: only the positions rotate with the camera.
       for (let side = 0; side < 2; side++) {
         positions.push(x + (side - 0.5) * width, y + height * t, z);
+        plantRoot.push(x,z,height,(side-.5)*width);
+        plantShape.push(tufts.length-1,t*t,bend,lean);
         normals.push(...(surfaceNormal??[0,1,0]));
         uvs.push((side ? right : left) / 512, 1 - (bottom + (top - bottom) * t) / 512);
         colors.push(red, green, blue, 1);
@@ -31,11 +33,9 @@ export function createGrassPatches(scene,groundY,contacts,grass){
   contacts.push(...grass.contacts);
 
   const mesh = new BABYLON.Mesh("grass patches", scene);
-  const vertices = new Float32Array(positions);
   const data = new BABYLON.VertexData();
-  Object.assign(data, {positions: vertices, normals, uvs, indices, colors});
+  Object.assign(data, {positions, normals, uvs, indices, colors});
   data.applyToMesh(mesh);
-  mesh.setVerticesData(BABYLON.VertexBuffer.PositionKind, vertices, true);
   mesh.isPickable = false;
   mesh.freezeWorldMatrix();
 
@@ -49,32 +49,6 @@ export function createGrassPatches(scene,groundY,contacts,grass){
   mesh.setBoundingInfo(new BABYLON.BoundingInfo(
     new BABYLON.Vector3(-extent, rootY, -extent),
     new BABYLON.Vector3(extent, groundY + maxHeight, extent)));
-
-  let lastX = Infinity, lastZ = Infinity;
-  const contactsUpdate=plantContacts(tufts),changed=new Set();
-  function writeTuft(t,cx,cz){
-    const dx=cx-t.x,dz=cz-t.z,length=Math.hypot(dx,dz);
-    const fx=length>.0001?dx/length:0,fz=length>.0001?dz/length:1;
-    const px=t.pushX??0,pz=t.pushZ??0,amount=Math.min(1,Math.hypot(px,pz));
-    for(let row=0;row<=segments;row++){
-      const h=row/segments,curve=h*h;
-      const x=t.x+(fx*t.bend+fz*t.lean+px*t.height*.61)*curve;
-      const z=t.z+(fz*t.bend-fx*t.lean+pz*t.height*.61)*curve;
-      const i=(t.start+row*2)*3,y=(t.rootY??rootY)+t.height*(h-.25*amount*curve);
-      vertices[i]=x-fz*t.width/2;vertices[i+1]=y;vertices[i+2]=z+fx*t.width/2;
-      vertices[i+3]=x+fz*t.width/2;vertices[i+4]=y;vertices[i+5]=z-fx*t.width/2;
-    }
-  }
-  const observer=scene.onBeforeCameraRenderObservable.add(camera=>{
-    if(!mesh.isEnabled())return;
-    const {x:cx,z:cz}=camera.globalPosition,moved=cx!==lastX||cz!==lastZ;
-    if(!moved&&!changed.size)return;
-    lastX=cx;lastZ=cz;
-    for(const t of moved?tufts:changed)writeTuft(t,cx,cz);
-    changed.clear();mesh.updateVerticesData(BABYLON.VertexBuffer.PositionKind,vertices,false);
-  });
-  mesh.onDisposeObservable.add(()=>scene.onBeforeCameraRenderObservable.remove(observer));
-  function react(dt,actors){for(const t of contactsUpdate(dt,actors))changed.add(t);}
 
   const url = new URL("../../assets/textures/grass-tufts.png", import.meta.url);
   const fresh = new URL(import.meta.url).searchParams.get("_fresh");
@@ -93,6 +67,16 @@ export function createGrassPatches(scene,groundY,contacts,grass){
   material.transparencyMode = BABYLON.Material.MATERIAL_ALPHATEST;
   material.alphaCutOff = 0.5;
   mesh.material = material;
+  const react=plantRenderer(mesh,material,tufts,{plantRoot,plantShape},`
+    vec2 delta=plantEye-plantRoot.xy;
+    float distanceToEye=length(delta);
+    vec2 facing=distanceToEye>.0001?delta/distanceToEye:vec2(0.0,1.0);
+    vec3 push=plantMotionAt(plantShape.x);
+    vec2 tangent=vec2(facing.y,-facing.x);
+    positionUpdated.xz=plantRoot.xy+tangent*plantRoot.w+
+      (facing*plantShape.z+tangent*plantShape.w+push.xy*plantRoot.z*.61)*plantShape.y;
+    positionUpdated.y-=plantRoot.z*.25*push.z*plantShape.y;
+  `,true);
   return {mesh,react};
 }
 
