@@ -150,7 +150,7 @@ export function createOutdoorScatter(scene, assets, groundY, clearingRadius, gra
       contacts.push(placement.contact);
       if(kind!=="pebble"){
         const record={id:kind+"-"+i,kind,index:i,x:placement.x,z:placement.z,y:placement.y,surface:placement.surface,
-          scale:item.scale,color:item.color,rotation:item.rotation,active:true,contact:placement.contact};
+          scale:item.scale,color:item.color,rotation:item.rotation,active:true,contact:placement.contact,matrix:placement.matrix};
         records.push(record);collectibles.push(record);
       }
     });
@@ -182,7 +182,7 @@ export function createOutdoorScatter(scene, assets, groundY, clearingRadius, gra
         mesh.thinInstanceBufferUpdated("matrix");if(colors)mesh.thinInstanceBufferUpdated("color");
         mesh.thinInstanceRefreshBoundingInfo();
         records.push(record);record.index=i;record.active=true;
-        Object.assign(record,{x:placement.x,z:placement.z,y:placement.y,surface:placement.surface});
+        Object.assign(record,{x:placement.x,z:placement.z,y:placement.y,surface:placement.surface,matrix:placement.matrix});
         mesh.setEnabled(visible);return true;
       };
     }

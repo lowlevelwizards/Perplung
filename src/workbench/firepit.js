@@ -2,7 +2,8 @@
 export function bindFirepit(viewport,campfire,character){
   const B=BABYLON,{project}=viewport;
   const label=document.getElementById("firepit-status");
-  let outdoors=false,study=false,hover=false,lastText="",onInteract=null,heldStick=false;
+  let outdoors=false,study=false,hover=false,lastText="",onInteract=null,heldStick=false,emptyHand=true,selected=false,shown=false;
+  const outlines=campfire.outlineParts.map(mesh=>({mesh,proxy:viewport.outlines.proxy(mesh,"firepit outline")}));
   function bounds(){
     const root=campfire.root.position,c=project(new B.Vector3(root.x,root.y+.12,root.z));
     if(c.z<0||c.z>1)return null;
@@ -22,20 +23,24 @@ export function bindFirepit(viewport,campfire,character){
   function setActive(reference,camp){outdoors=reference;study=camp;if(!near()){label.hidden=true;hover=false;}}
   viewport.onTap((x,y)=>{
     if(!hit(x,y))return false;
-    if(!near())return false;
     if(!study&&onInteract?.(x,y))return true;
+    if(!near())return false;
     campfire.light();return true;
   });
   function update(){
-    const visible=near()&&(!campfire.lit||hover||heldStick);
+    const n=campfire.fuelCount,ready=!campfire.lit&&n>=3&&!heldStick&&!hover;
+    const visible=(outdoors||study)&&(near()||selected||hover)&&(!campfire.lit||hover||heldStick);
+    if(visible){
+      for(const {mesh,proxy} of outlines)if(mesh.isEnabled())proxy.show(mesh.computeWorldMatrix(),ready);else proxy.hide();
+      shown=true;
+    }else if(shown){for(const {proxy} of outlines)proxy.hide();shown=false;}
     if(!visible){label.hidden=true;return;}
     const r=bounds();if(!r){label.hidden=true;return;}
-    const n=campfire.fuelCount;
     const text=hover?(n>=5?"Firepit full":"Release to add stick"):
-      heldStick?(n>=5?"Firepit full":`${n}/5 · Tap to add`):campfire.lit?`${n}/5 sticks`:n>=3?`${n}/5 · Tap to light`:`${n}/3 sticks`;
+      heldStick?(n>=5?"Firepit full":`${n}/5 · Tap to add`):campfire.lit?`${n}/5 sticks`:n>=3?`${n}/5 · Tap to light`:n>0&&emptyHand?`${n}/3 · Tap to take stick`:`${n}/3 sticks`;
     if(lastText!==text){lastText=text;label.textContent=text;}
     label.style.left=r.c.x+"px";label.style.top=(r.top-6)+"px";
     label.hidden=false;label.classList.toggle("targeted",hover);
   }
-  return {campfire,hit,near,setActive,update,onInteract:fn=>{onInteract=fn;},setHeldStick:on=>{heldStick=on;},setHover:on=>{hover=!!on;}};
+  return {campfire,hit,near,setActive,update,onInteract:fn=>{onInteract=fn;},setHeldStick:on=>{heldStick=on;},setEmptyHand:on=>{emptyHand=on;},setSelected:on=>{selected=on;},setHover:on=>{hover=!!on;}};
 }

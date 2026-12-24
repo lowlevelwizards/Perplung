@@ -1,3 +1,4 @@
+import { createOutlines } from "./outline.js";
 import { createGrassPatches, createGrassGroundTexture } from "../environment/grass.js";
 import { createContactShadows } from "../environment/contact-shadows.js";
 import { createOutdoorScatter } from "../environment/scatter.js";
@@ -5,6 +6,7 @@ import { createOutdoorScatter } from "../environment/scatter.js";
 export function createViewport(canvas) {
   const engine = new BABYLON.Engine(canvas, true);
   const scene = new BABYLON.Scene(engine);
+  const outlines=createOutlines(scene);
   scene.skipPointerMovePicking=true; // Only explicit taps need collectible picking.
   scene.clearColor = new BABYLON.Color4(0.2, 0.2, 0.2, 1);
 
@@ -90,6 +92,15 @@ export function createViewport(canvas) {
     const p=BABYLON.Vector3.Project(point,BABYLON.Matrix.Identity(),camera.getViewMatrix().multiply(camera.getProjectionMatrix()),camera.viewport.toGlobal(w,h));
     return {x:r.left+p.x/w*r.width,y:r.top+p.y/h*r.height,z:p.z};
   }
+  function groundAt(x,y){
+    const r=canvas.getBoundingClientRect();
+    if(x<r.left||x>r.right||y<r.top||y>r.bottom)return null;
+    const ray=scene.createPickingRay(x-r.left,y-r.top,BABYLON.Matrix.Identity(),camera);
+    if(ray.direction.y>=-.001)return null;
+    const t=(ground.position.y-ray.origin.y)/ray.direction.y;
+    if(t<0)return null;
+    return ray.origin.add(ray.direction.scale(t));
+  }
   function pickCollectible(x,y){
     const r=canvas.getBoundingClientRect();
     const pick=scene.pick(x-r.left,y-r.top,m=>!!m.metadata?.collectibleAt&&m.isEnabled());
@@ -165,7 +176,7 @@ export function createViewport(canvas) {
     if (active) camera.beta = Math.min(camera.beta, camera.upperBetaLimit);
   }
   setEnvironment(false, "#AAED71", "#7FD4E9");
-  return { engine, scene, camera, project,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,
+  return { engine, scene, camera, project,groundAt,outlines,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,
     getCollectibles:()=>collectibles,
     takeCollectible:item=>{if(!item.take())return false;shadow?.hideContact(item.contact);return true;},
     dropCollectible:(item,placement)=>{if(!item.restore(placement,ground.isEnabled()))return false;shadow?.moveContact(item.contact,placement.contact);return true;},

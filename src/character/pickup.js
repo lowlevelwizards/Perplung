@@ -3,11 +3,11 @@ const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
 
 // One short, interruptible action owns the existing rig while locomotion rests.
-export function createPickupAction(character,item,onGrab){
+export function createPickupAction(character,item,onGrab,forcedSide=null){
   const B=BABYLON,{root,rig}=character,{bones,ik}=rig,V=B.Vector3;
   const inverse=root.computeWorldMatrix(true).clone().invert();
   const target=V.TransformCoordinates(new V(item.x,item.y,item.z),inverse);
-  const side=target.x>.035?"L":"R",names=["shoulder","elbow","wrist"].map(n=>n+side);
+  const side=forcedSide||(target.x>.035?"L":"R"),names=["shoulder","elbow","wrist"].map(n=>n+side);
   const starts=Object.fromEntries(names.map(n=>[n,bones[n].getRotationQuaternion(B.Space.LOCAL).clone()]));
   const startWrist=ik.position("wrist"+side);
   const startPelvis=ik.position("pelvis");

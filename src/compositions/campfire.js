@@ -30,7 +30,7 @@ export function createCampfire(scene, stick, stone, material, pot) {
   ];
   const groundContacts = [[0, 0, 1.4*scale, 1.4*scale, 0.28]];
   const vertex = new BABYLON.Vector3();
-  ringStones.forEach(([x, z, rotation, stoneScale, color], i) => {
+  const ring=ringStones.map(([x, z, rotation, stoneScale, color], i) => {
     const part = placeCampfirePart(stone.mesh, "ring stone " + i,
       [x, 0, z], rotation, stoneScale);
     part.material = stone.materialFor(color);
@@ -41,6 +41,7 @@ export function createCampfire(scene, stick, stone, material, pot) {
     part.position.y += (campfire.position.y - .20*(maxY-minY) - minY)/scale;
     const [sx,,sz] = stoneScale;
     groundContacts.push([x*scale,z*scale,(0.50*sx+0.09)*scale,(0.40*sz+0.09)*scale,0.31,rotation[1]]);
+    return part;
   });
 
   // A squat irregular mound reuses the stone silhouette, but not its material.
@@ -64,18 +65,26 @@ export function createCampfire(scene, stick, stone, material, pot) {
     const part=placeCampfirePart(stick,"firewood "+i,pos,rot,canonical);
     part.setEnabled(false);return part;
   });
-  const animation=Array(5).fill(null);
+  const animation=Array(5).fill(null),fuel=[];
   let fuelCount=0,lit=false;
   function nextFuel(){
     if(fuelCount>=5)return null;
     return {index:fuelCount,matrix:firewood[fuelCount].computeWorldMatrix(true).clone()};
   }
-  function addFuel(reservation){
+  function addFuel(reservation,item){
     if(!reservation||reservation.index!==fuelCount||fuelCount>=5)return false;
     firewood[fuelCount].setEnabled(true);animation[fuelCount]={age:0,celebrate:false};
-    fuelCount++;
+    fuel.push(item);fuelCount++;
     if(fuelCount===3)for(let i=0;i<3;i++)animation[i]={age:-i*.045,celebrate:true};
     return true;
+  }
+  function takeFuel(){
+    if(lit||fuelCount===0||fuelCount>=3)return null;
+    const item=fuel.pop();
+    if(!item)return null;
+    const i=--fuelCount,part=firewood[i],[pos,rot]=stack[i];
+    animation[i]=null;part.setEnabled(false);part.position.set(...pos);part.rotation.set(...rot);part.scaling.set(...canonical);
+    return item;
   }
   function update(dt){
     for(let i=0;i<fuelCount;i++){
@@ -105,5 +114,5 @@ export function createCampfire(scene, stick, stone, material, pot) {
   function setCookingWood(potOn) {
     firewood.forEach(part => { part.material = potOn ? cookingWoodMaterial : material; });
   }
-  return {root:campfire,scale,radius:1.15*scale,cooking,groundContacts,setCookingWood,nextFuel,addFuel,update,light,toggle,get fuelCount(){return fuelCount;},get lit(){return lit;}};
+  return {root:campfire,outlineParts:[...ring,ash,...firewood],scale,radius:1.15*scale,cooking,groundContacts,setCookingWood,nextFuel,addFuel,takeFuel,update,light,toggle,get fuelCount(){return fuelCount;},get lit(){return lit;}};
 }
