@@ -114,16 +114,23 @@ export function createViewport(canvas,layout=generateLayout()) {
   }
   function pickCollectible(x,y){
     const r=canvas.getBoundingClientRect();
-    const pick=scene.pick(x-r.left,y-r.top,m=>!!m.metadata?.collectibleAt&&m.isEnabled());
+    const occluder=m=>!!m.metadata?.rockOccluder&&m.isEnabled();
+    const pick=scene.pick(x-r.left,y-r.top,m=>m.isEnabled()&&(!!m.metadata?.collectibleAt||occluder(m)));
+    if(pick?.hit&&occluder(pick.pickedMesh))return null;
     const exact=pick?.hit?pick.pickedMesh.metadata.collectibleAt(pick.thinInstanceIndex):null;
     if(exact?.active)return exact;
     let best=15,found=null;
     const {project}=projection(r);
     for(const item of collectibles){
       if(!item.active)continue;
-      const p=project(new BABYLON.Vector3(item.x,item.y,item.z));
+      const center=new BABYLON.Vector3(item.x,item.y,item.z),p=project(center);
       const d=Math.hypot(x-p.x,y-p.y);
-      if(p.z>=0&&p.z<=1&&d<best){best=d;found=item;}
+      if(p.z>=0&&p.z<=1&&d<best){
+        // Forgiving tap radius must not select through an opaque rock.
+        const dir=center.subtract(camera.globalPosition),distance=dir.length();
+        const blocked=scene.pickWithRay(new BABYLON.Ray(camera.globalPosition,dir.normalize(),Math.max(0,distance-.025)),occluder);
+        if(!blocked?.hit){best=d;found=item;}
+      }
     }
     return found;
   }
@@ -176,7 +183,7 @@ export function createViewport(canvas,layout=generateLayout()) {
     bushPatches.setEnabled(active);
     shadow?.setEnabled(active);
     if (!active) referenceShadow?.setEnabled(false);
-    for (const mesh of scatter) mesh.setEnabled(active&&mesh.thinInstanceCount>0);
+    for (const mesh of scatter) mesh.setEnabled(active&&(mesh.metadata?.staticEnvironment||mesh.thinInstanceCount>0));
     setLighting(active, characterStudy);
     grass.diffuseColor = terrainTint(groundColor, "#AAED71");
     grassPatches.material.diffuseColor = tuftColor.multiply(grass.diffuseColor);

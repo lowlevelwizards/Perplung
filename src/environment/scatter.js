@@ -2,6 +2,7 @@ import { setGloss } from "../materials.js";
 import { cookedMushroomTint } from "../game/catalog.js";
 import { profiles } from "../game/layout.js";
 import { transformedYRange } from "../geometry.js";
+import { createBoulderBatch } from "./boulders.js";
 
 function createPebble(scene, material) {
   const positions = [], indices = [];
@@ -43,6 +44,22 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt){
   mineralMaterial.specularColor = BABYLON.Color3.Black();
   const scale = new BABYLON.Vector3(), position = new BABYLON.Vector3(), vertex = new BABYLON.Vector3();
   const quaternion = new BABYLON.Quaternion(), matrix = new BABYLON.Matrix();
+  function buildPlacement(item,vertices,profile){
+    scale.set(...item.scale);
+    BABYLON.Quaternion.RotationYawPitchRollToRef(item.rotation[1],item.rotation[0],item.rotation[2],quaternion);
+    position.set(item.x,0,item.z);
+    BABYLON.Matrix.ComposeToRef(scale,quaternion,position,matrix);
+    if(item.lean){
+      const m=matrix.m;
+      for(let axis=0;axis<3;axis++)m[4+axis]+=item.lean[0]*m[axis]+item.lean[1]*m[8+axis];
+    }
+    const [minY,maxY]=transformedYRange(vertices,matrix,vertex),height=maxY-minY;
+    const surface=surfaceAt(item.x,item.z).y;
+    matrix.setTranslationFromFloats(item.x,surface-minY-.002-height*item.burial,item.z);
+    const [rx,rz,strength]=profile.shadow,offset=height*(1-item.burial)*.16;
+    return {matrix:matrix.clone(),x:item.x,z:item.z,y:surface+height*(1-item.burial)*.76,surface,
+      contact:[item.x-offset,item.z-offset,scale.x*rx,scale.z*rz,strength,item.rotation[1]]};
+  }
   function batch(mesh, kind) {
     const items = placements[kind], profile = profiles[kind], collectible=profile.collectible!==false;
     if (!items.length) { mesh.dispose(); return null; }
@@ -50,26 +67,10 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt){
     const records=[];let activeCount=items.length;
     const colors = profile.colors||kind==="mushroom" ? new Float32Array(items.length*4) : null;
     const vertices = mesh.getVerticesData(BABYLON.VertexBuffer.PositionKind);
-    function buildPlacement(item){
-      scale.set(...item.scale);
-      BABYLON.Quaternion.RotationYawPitchRollToRef(item.rotation[1],item.rotation[0],item.rotation[2],quaternion);
-      position.set(item.x,0,item.z);
-      BABYLON.Matrix.ComposeToRef(scale,quaternion,position,matrix);
-      if(item.lean){
-        const m=matrix.m;
-        for(let axis=0;axis<3;axis++)m[4+axis]+=item.lean[0]*m[axis]+item.lean[1]*m[8+axis];
-      }
-      const [minY,maxY]=transformedYRange(vertices,matrix,vertex),height=maxY-minY;
-      const surface=surfaceAt(item.x,item.z).y;
-      matrix.setTranslationFromFloats(item.x,surface-minY-.002-height*item.burial,item.z);
-      const [rx,rz,strength]=profile.shadow,offset=height*(1-item.burial)*.16;
-      return {matrix:matrix.clone(),x:item.x,z:item.z,y:surface+height*(1-item.burial)*.76,surface,
-        contact:[item.x-offset,item.z-offset,scale.x*rx,scale.z*rz,strength,item.rotation[1]]};
-    }
     items.forEach((data,i)=>{
       const base=data.color?BABYLON.Color3.FromHexString(data.color):null;
       const item={...data,color:kind==="pebble"?BABYLON.Color3.Lerp(base,dust,.65):base};
-      const placement=buildPlacement(item);
+      const placement=buildPlacement(item,vertices,profile);
       placement.matrix.copyToArray(matrices,i*16);
       if(colors)colors.set(item.color?[item.color.r,item.color.g,item.color.b,1]:[1,1,1,1],i*4);
       contacts.push(placement.contact);
@@ -97,7 +98,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt){
       };
       // The same instance record is restored at its new location, never duplicated.
       record.prepareDrop=(x,z,yaw)=>buildPlacement({x,z,scale:record.scale,
-        rotation:[record.rotation[0],yaw,record.rotation[2]],burial:0.025});
+        rotation:[record.rotation[0],yaw,record.rotation[2]],burial:0.025},vertices,profile);
       record.restore=(placement,visible)=>{
         if(record.active||activeCount>=items.length)return false;
         const i=activeCount++;
@@ -118,13 +119,12 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt){
   }
   const stones=clone(assets.stone,"scattered stones");
   stones.material=setGloss(mineralMaterial.clone("scattered stone finish"));
-  const boulders=clone(assets.stone,"scattered boulders");
-  boulders.material=stones.material;
+
   return {contacts,collectibles, meshes:[
     batch(createPebble(scene,mineralMaterial), "pebble"),
     batch(clone(assets.stick,"scattered sticks"), "stick"),
     batch(stones, "stone"),
-    batch(boulders, "boulder"),
+    createBoulderBatch(scene,placements.boulder,(item,vertices)=>buildPlacement(item,vertices,profiles.boulder),contacts),
     batch(clone(assets.mushroom,"scattered mushrooms"), "mushroom"),
     batch(clone(assets.pot,"scattered pot"), "pot")
   ].filter(Boolean)};

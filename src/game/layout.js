@@ -1,5 +1,5 @@
 import { randomStream, sampleAnnulus, createAnchorSampler } from "../environment/generation.js";
-import { stickSize, potSize, stonePalette } from "./catalog.js";
+import { stickSize, potSize, stonePalette, rockShapes } from "./catalog.js";
 
 export const layoutVersion=1,defaultSeed=0,groundY=-.225,clearingLift=.007,clearingSize=4.4*Math.sqrt(3);
 export const spawn={x:-1.55,z:-.2,yaw:0};
@@ -175,6 +175,7 @@ export function generateBoulders(clearingRadius,placements,bushes,seed=0){
   occupied.push(...bushes.map(b=>[b.x,b.z,Math.max(b.width,b.depth)*.52]));
   const anchor=createAnchorSampler(random,occupied),rocks=[];
   const minerals=Object.values(stonePalette),profile=profiles.boulder;
+  const appearance=randomStream((94303^seed)>>>0);
   for(let i=0;i<profile.count;i++){
     const large=i<5,size=large?range(1.65,2.65):range(.75,1.40);
     const width=size*range(.83,1.14),depth=size*range(.76,1.22);
@@ -184,7 +185,9 @@ export function generateBoulders(clearingRadius,placements,bushes,seed=0){
     const [x,z]=spot;
     rocks.push({x,z,scale:[width,size*range(.70,1.75),depth],
       rotation:[range(-.24,.24),range(0,Math.PI*2),range(-.24,.24)],
-      color:minerals[Math.floor(random()*minerals.length)],burial:range(...profile.bury),lean:null});
+      color:minerals[Math.floor(random()*minerals.length)],burial:range(...profile.bury),lean:null,
+      shape:rockShapes[(i+seed%rockShapes.length)%rockShapes.length],
+      bands:appearance()<.40,moss:appearance()<.43});
   }
   return rocks;
 }
