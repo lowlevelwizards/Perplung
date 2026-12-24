@@ -84,9 +84,10 @@ function mineralPatches(seed){
 
 // Paint a coherent living carpet. Each cushion is one scalloped silhouette
 // with nested pigment levels; light always sits inside and uphill of shadow.
-const mossColors=["#447F61","#68A34F","#8CC554","#BDDF69"].map(rgb);
+const mossColors=["#61965D","#79B053","#95C560","#B8D975"].map(rgb);
 function mossPattern(seed){
   const random=randomStream(seed+87),clumps=[],phase=random()*Math.PI*2;
+  const ambientAt=mineralPatches(seed+193),sample=[0,0,0];
   function cushion(a,d,r,stretch=1){
     const x=.5+Math.cos(a)*d,y=.5+Math.sin(a)*d,c=Math.cos(a),s=Math.sin(a);
     const lobes=[],tips=[];
@@ -100,9 +101,10 @@ function mossPattern(seed){
       lobe(x+Math.cos(t)*off,y+Math.sin(t)*off,size*(.9+random()*.25),size,t);
     }
     // A few small sunlit flecks, only inside the warm crown.
-    for(let j=0;j<5;j++){
-      const t=a+j*2.4+random()*.8,off=r*(.12+random()*.55),rr=r*(.065+random()*.075);
-      tips.push({x:x+Math.cos(t)*off,y:y+Math.sin(t)*off,r2:rr*rr});
+    for(let j=0;j<7;j++){
+      const t=a+j*2.4+random()*.8,off=r*(.12+random()*.55),rr=r*(.055+random()*.060);
+      const angle=a+.7+(random()-.5)*1.3;
+      tips.push({x:x+Math.cos(t)*off,y:y+Math.sin(t)*off,rx:rr*1.48,ry:rr*.62,c:Math.cos(angle),s:Math.sin(angle)});
     }
     clumps.push({x,y,r,c,s,lobes,tips});
   }
@@ -114,7 +116,7 @@ function mossPattern(seed){
   cushion(phase+1.50,.31,.20);
   cushion(phase+3.75,.26,.225);
   cushion(phase-.22,.12,.27);
-  return (u,v)=>{
+  return (u,v,includeFlecks=true)=>{
     for(let i=clumps.length-1;i>=0;i--){
       const q=clumps[i];let depth=-1;
       for(const b of q.lobes){
@@ -123,12 +125,20 @@ function mossPattern(seed){
       }
       if(depth<=0)continue;
       const uphill=-((u-q.x)*q.c+(v-q.y)*q.s);
-      const edge=Math.max(.009,Math.min(.035,Math.min(.027,q.r*.17)-.085*uphill));
-      const core=Math.min(.059,q.r*.32);
-      if(depth<edge)return mossColors[0];
-      if(depth+.28*uphill<core)return mossColors[1];
-      if(q.tips.some(t=>(u-t.x)**2+(v-t.y)**2<t.r2))return mossColors[3];
-      return mossColors[2];
+      // Light belongs to the uphill side of the cushion, not a dark
+      // perimeter stroke. Broad local variation makes each layer less flat.
+      const lit=clamp(.51+.54*clamp(depth/(q.r*.37))+.47*uphill/q.r);
+      const level=lit<.46?0:lit<.75?1:2;
+      const lower=level===0?0:level-1;
+      const blend=level===0?1:clamp((lit-(level===1?.46:.75))/.085);
+      const fleck=includeFlecks&&level===2&&q.tips.some(t=>{
+        const dx=u-t.x,dy=v-t.y,x=(dx*t.c+dy*t.s)/t.rx,y=(-dx*t.s+dy*t.c)/t.ry;
+        return x*x+y*y<1;
+      });
+      const ambient=ambientAt(u,v)-1;
+      const tint=[1+ambient*1.5,1+ambient*.9,1-ambient*.35];
+      for(let c=0;c<3;c++)sample[c]=Math.round(Math.min(255,(fleck?mossColors[3][c]:mix(mossColors[lower][c],mossColors[level][c],blend))*tint[c]));
+      return sample;
     }
     return null;
   };
@@ -186,26 +196,39 @@ function mineralAtlas(scene){
 
 // The grass renderer already has a batched tuft atlas. Use exact cap
 // triangle contacts so the tiny foliage never floats above the stone.
-function plantMossTufts(rock,geo,world,mossAt,tufts){
+function plantMossTufts(rock,geo,world,normals,placement,visibleHeight,mossAt,tufts){
   const {sides,rings}=geo,top=(rings.length-1)*sides;
   const random=randomStream((Math.floor(rock.x*14731)^Math.floor(rock.z*9371))>>>0);
   const count=Math.max(rock.scale[0],rock.scale[2])>1.5?2:1,used=[];
   for(let attempt=0;attempt<18&&used.length<count;attempt++){
     const j=1+Math.floor(random()*(sides-2)),a=.20+random()*.50,b=(1-a)*(.20+random()*.60);
     const weights=[a,b,1-a-b],corners=[0,j,j+1];
-    let x=0,y=0,z=0,u=.5,v=.5;
+    let x=0,y=0,z=0,u=.5,v=.5,nx=0,ny=0,nz=0;
     for(let k=0;k<3;k++){
       const n=corners[k],p=(top+n)*3,w=weights[k],angle=n/sides*Math.PI*2;
       x+=world[p]*w;y+=world[p+1]*w;z+=world[p+2]*w;
+      nx+=normals[p]*w;ny+=normals[p+1]*w;nz+=normals[p+2]*w;
       u+=.49*Math.cos(angle)*w;v+=.49*Math.sin(angle)*w;
     }
-    const pigment=mossAt(u,v);
-    if(!pigment||pigment===mossColors[0]||used.some(p=>Math.hypot(p.x-x,p.z-z)<.28))continue;
+    const paint=mossAt(u,v,false);
+    if(!paint||paint[1]<155||used.some(p=>Math.hypot(p.x-x,p.z-z)<.28))continue;
+    const pigment=paint.slice();
+    // A shoot should grow out of the cushion itself, not an isolated
+    // lime dash or at an abrupt border of two differently colored patches.
+    const offsets=[[0,0],[.025,0],[-.025,0],[0,.025],[0,-.025]];
+    if(offsets.some(([du,dv])=>{
+      const c=mossAt(u+du,v+dv);
+      return !c||c.some((value,i)=>Math.abs(value-pigment[i])>16);
+    }))continue;
     const height=.12+random()*.10,cell=cells[Math.floor(random()*cells.length)];
-    tufts.push({x,z,rootY:y-.024,height,width:height*(cell[2]-cell[0])/(cell[3]-cell[1]),bend:.015,lean:(random()-.5)*.04,cell,color:[1.08,.99,.86,1]});
+    const tint=rockTint(clamp((y-placement.surface)/visibleHeight));
+    const surfaceColor=pigment.map((c,i)=>c*tint[i]/255),length=Math.hypot(nx,ny,nz)||1;
+    tufts.push({x,z,rootY:y-.024,height,width:height*(cell[2]-cell[0])/(cell[3]-cell[1]),bend:.015,lean:(random()-.5)*.04,cell,surfaceColor,surfaceNormal:[nx/length,ny/length,nz/length]});
     used.push({x,z});
   }
 }
+
+const rockTint=h=>[mix(.68,1.11,h),mix(.74,1.045,h),mix(.90,.93,h)];
 
 export function createBoulderBatch(scene,rocks,place,contacts,tufts){
   if(!rocks.length)return null;
@@ -224,14 +247,14 @@ export function createBoulderBatch(scene,rocks,place,contacts,tufts){
     for(let i=1;i<world.length;i+=3)topY=Math.max(topY,world[i]);
     const visibleHeight=Math.max(.01,topY-placement.surface),index=slot(rock.color,rock.bands,rock.moss);
     const sideCount=(rings.length-1)*sides*6,topStart=(rings.length-1)*sides;
-    if(rock.moss)plantMossTufts(rock,geo,world,mossPatterns[Math.floor(index/4)],tufts);
+    if(rock.moss)plantMossTufts(rock,geo,world,smooth,placement,visibleHeight,mossPatterns[Math.floor(index/4)],tufts);
     // Expand only at UV seams. At this tiny scale a static merged batch is
     // cheaper and simpler than five geometry batches x every surface treatment.
     for(let k=0;k<geo.indices.length;k++){
       const j=geo.indices[k],p=j*3,ring=Math.floor(j/sides),sector=j%sides;
       positions.push(world[p],world[p+1],world[p+2]);normals.push(smooth[p],smooth[p+1],smooth[p+2]);
       const h=clamp((world[p+1]-placement.surface)/visibleHeight);
-      colors.push(mix(.68,1.11,h),mix(.74,1.045,h),mix(.90,.93,h),1);
+      colors.push(...rockTint(h),1);
       if(k<sideCount){
         const seam=Math.floor(k/6)%sides===sides-1&&sector===0;
         const v=clamp((rings[ring][0]-rings[0][0])/(rings.at(-1)[0]-rings[0][0]));

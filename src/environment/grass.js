@@ -1,23 +1,23 @@
 import { randomStream } from "./generation.js";
 
-const segments=4;
+const segments=4,baseColor=[105/255,173/255,66/255];
 export function createGrassPatches(scene,groundY,contacts,grass){
   const rootY=groundY-.028;
   const positions=[],normals=[],uvs=[],indices=[],colors=[],tufts=[];
   for(const t of grass.tufts){
-    const {x,z,width,height,bend,lean,cell,color}=t,[left,top,right,bottom]=cell;
+    const {x,z,width,height,bend,lean,cell,color,surfaceColor,surfaceNormal}=t,[left,top,right,bottom]=cell;
     const start=positions.length/3,y=t.rootY??rootY;tufts.push({...t,start});
     for (let row = 0; row <= segments; row++) {
       const t = row / segments;
       // Cool, occluded roots fade into warmer tips using the existing vertex colors.
       const light = t*t*(3-2*t);
-      const red = color[0] * (0.62 + light * 0.44);
-      const green = color[1] * (0.74 + light * 0.30);
-      const blue = color[2] * (0.91 + light * 0.03);
+      const [red,green,blue]=surfaceColor
+        ? surfaceColor.map((c,i)=>c/baseColor[i])
+        : [color[0]*(.62+light*.44),color[1]*(.74+light*.30),color[2]*(.91+light*.03)];
       // Shared vertices between the four strips: only the positions rotate with the camera.
       for (let side = 0; side < 2; side++) {
         positions.push(x + (side - 0.5) * width, y + height * t, z);
-        normals.push(0, 1, 0);
+        normals.push(...(surfaceNormal??[0,1,0]));
         uvs.push((side ? right : left) / 512, 1 - (bottom + (top - bottom) * t) / 512);
         colors.push(red, green, blue, 1);
       }
@@ -85,7 +85,7 @@ export function createGrassPatches(scene,groundY,contacts,grass){
   // The atlas supplies only coverage; its transparent RGB must not tint the edges.
   material.opacityTexture = atlas;
   material.opacityTexture.getAlphaFromRGB = false;
-  material.diffuseColor = BABYLON.Color3.FromHexString("#69AD42");
+  material.diffuseColor = new BABYLON.Color3(...baseColor);
   material.specularColor = BABYLON.Color3.Black();
   material.backFaceCulling = false;
   material.transparencyMode = BABYLON.Material.MATERIAL_ALPHATEST;
