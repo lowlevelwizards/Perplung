@@ -1,5 +1,5 @@
 import { stoneGeometry } from "../objects/stone.js";
-import { stonePalette, foliagePalette } from "../game/catalog.js";
+import { stonePalette } from "../game/catalog.js";
 import { setGloss } from "../materials.js";
 import { randomStream } from "./generation.js";
 
@@ -81,33 +81,46 @@ function mineralPatches(seed){
   };
 }
 
-// Moss grows from a few asymmetric centers. Each cushion has scalloped
-// edges, small colonies nearby, and restrained inner patches of foliage color.
-const mossColors=foliagePalette.slice(0,3).map(rgb);
-const mossAccents=[0,2].map(i=>mossColors[1].map((c,j)=>mix(c,mossColors[i][j],.65)));
+// Moss grows into lush joined cushions, with fresh lime tips and a
+// scattering of young colonies around the softer teal-green edges.
+const mossColors=["#419E76","#55BB7C","#82CE72","#A6DB57","#BCE56A"].map(rgb);
 function mossPattern(seed){
   const random=randomStream(seed+87),blobs=[],accents=[];
   const phase=random()*Math.PI*2;
+  const add=(list,x,y,r,color)=>list.push({x,y,r2:r*r,color});
   for(let i=0;i<3;i++){
-    const a=phase+i*2.4+random()*.5,d=[.22,.29,.44][i];
-    const x=.5+Math.cos(a)*d,y=.5+Math.sin(a)*d,r=[.215,.165,.105][i]*(.86+random()*.25);
-    const add=(list,x,y,r,color)=>list.push({x,y,r2:r*r,color});
-    // One base color unites overlapping lobes, instead of looking like
-    // separate giant green polka dots. Smaller spots break up the perimeter.
+    const a=phase+i*2.4+random()*.5,d=[.19,.28,.39][i];
+    const x=.5+Math.cos(a)*d,y=.5+Math.sin(a)*d,r=[.31,.25,.18][i]*(.92+random()*.20);
     add(blobs,x,y,r,mossColors[1]);
-    for(let j=0;j<7;j++){
-      const t=a+j*Math.PI*2/7+(random()-.5)*1.1;
-      const l=r*(.65+random()*.46);
-      add(blobs,x+Math.cos(t)*l,y+Math.sin(t)*l,r*(.22+random()*.30),mossColors[1]);
-      if(j%2===0){
-        const off=r*(1.34+random()*.42);
-        add(blobs,x+Math.cos(t)*off,y+Math.sin(t)*off,.018+random()*.032,mossColors[j%4===0?0:1]);
+    for(let j=0;j<9;j++){
+      const t=a+j*Math.PI*2/9+(random()-.5)*.9;
+      const l=r*(.67+random()*.38);
+      add(blobs,x+Math.cos(t)*l,y+Math.sin(t)*l,r*(.20+random()*.29),mossColors[1]);
+      // A varied fringe of little spots and two-lobed satellites.
+      if(j%3!==1){
+        const off=r*(1.27+random()*.43),sx=x+Math.cos(t)*off,sy=y+Math.sin(t)*off;
+        const sr=.015+random()*.038;
+        add(blobs,sx,sy,sr,mossColors[j%4===0?2:0]);
+        if(j%2===0)add(blobs,sx-Math.sin(t)*sr*1.25,sy+Math.cos(t)*sr*1.25,sr*.60,mossColors[j%4===0?3:2]);
       }
     }
-    // Interior moss variation is smaller and calmer than the overall shape.
-    for(let j=0;j<3;j++){
-      const t=a+j*2.15+random()*.8,d2=r*(.45+random()*.35);
-      add(accents,x+Math.cos(t)*d2,y+Math.sin(t)*d2,r*(.18+random()*.20),mossAccents[j%2]);
+    // Broad spring-green lobes, then bright small lime tips. Break up
+    // the solid base without turning the surface into uniform confetti.
+    for(let j=0;j<7;j++){
+      const t=a+j*2.1+random()*.8,d2=r*(.12+random()*.65);
+      const sx=x+Math.cos(t)*d2,sy=y+Math.sin(t)*d2;
+      const rr=r*(.15+random()*.21);
+      add(accents,sx,sy,rr,mossColors[j%4===0?0:2]);
+      if(j%3!==0&&j%4!==0){
+        // Offset bright tips across the lobe edge rather than centering
+        // concentric spots inside it.
+        const tx=sx+Math.cos(t)*rr*.78,ty=sy+Math.sin(t)*rr*.78;
+        add(accents,tx,ty,rr*(.32+random()*.22),mossColors[j%4===1?4:3]);
+      }
+    }
+    for(let j=0;j<6;j++){
+      const t=a+j*2.4+random()*.55,d2=r*(.86+random()*.38);
+      add(accents,x+Math.cos(t)*d2,y+Math.sin(t)*d2,.012+random()*.020,mossColors[j%3===0?3:2]);
     }
   }
   const hit=(b,u,v)=>(u-b.x)**2+(v-b.y)**2<b.r2;
