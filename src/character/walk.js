@@ -1,5 +1,5 @@
 import { clamp, lerp, smooth, angleDelta } from "../math.js";
-import { stanceDimensions, createMotion, advanceMotion, paceName as motionPace, walkDefaults, gaitAt } from "../game/motor.js";
+import { stanceDimensions, createMotion, advanceMotion, presentMotion, paceName as motionPace, walkDefaults, gaitAt } from "../game/motor.js";
 export { walkDefaults, gaitAt };
 import { heldPoses } from "./held.js";
 
@@ -149,10 +149,16 @@ export function createWalkController(character,onFootfall=null) {
   }
   const view={step:renderStep,idle,footfall:(point,heading,speed)=>onFootfall?.(vec(point),vec(heading),speed),
     settled(){resetVisual();rig.setPose("relaxed");carryRest();}};
-  function update(dt,direction,faceOnly=false){
+  function updateCarry(dt){
     carry=lerp(carry,heldPoses[carrying]?1:0,response(dt,.10));
     if(heldPoses[carrying])for(const key of ["pitch","shoulder","elbow","wrist"])carryPose[key]=lerp(carryPose[key],heldPoses[carrying][key],response(dt,.10));
+  }
+  function update(dt,direction,faceOnly=false){
+    updateCarry(dt);
     return authority?authority.move(dt,direction,faceOnly,view):advanceMotion(motion,dt,direction,faceOnly,carrying,settings,view);
+  }
+  function present(next,dt,lookYaw){
+    motion=next;updateCarry(dt);presentMotion(motion,dt,view,lookYaw);
   }
   function posePelvis(pelvis){
     solveContacts(horizontal(root.position),pelvis,resolvedFeet,1);
@@ -161,5 +167,5 @@ export function createWalkController(character,onFootfall=null) {
   function paceName(){return motionPace(motion,authority?.settings?.()??settings);}
   function bindAuthority(next){if(authority===next)return;authority=next;reset();}
   reset();
-  return {update,reset,configure,contacts,posePelvis,paceName,bindAuthority,setCarrying:kind=>{carrying=heldPoses[kind]||kind==="pot"?kind:null;}};
+  return {update,present,reset,configure,contacts,posePelvis,paceName,bindAuthority,setCarrying:kind=>{carrying=heldPoses[kind]||kind==="pot"?kind:null;}};
 }

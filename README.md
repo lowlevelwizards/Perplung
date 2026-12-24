@@ -1,6 +1,6 @@
 # Perplung
 
-A small Babylon.js game prototype. The static GitHub Pages build runs offline; no account or server is required.
+A small Babylon.js game prototype. The static GitHub Pages build defaults to offline play; the Multiplayer button can connect to a running Colyseus server.
 
 ## Runtime
 
@@ -12,7 +12,7 @@ A small Babylon.js game prototype. The static GitHub Pages build runs offline; n
 | `src/game/actions.js`, `campfire-state.js` | Shared timings and rules. No renderer dependency. |
 | `src/game/local-client.js` | In-process transport for the current game. |
 | `src/character`, `src/environment`, `src/compositions`, `src/effects`, `src/workbench` | Babylon geometry, pose, IK, interpolated effects, camera, input and UI. |
-| `server/room.js`, `src/network/room-client.js` | Colyseus room and SDK connection/command adapter. Same simulation, no duplicate gameplay rules. |
+| `server/room.js`, `src/network/room-client.js` | Colyseus room, SDK input prediction/reconciliation and confirmed command adapter. Same simulation, no duplicate gameplay rules. Remote avatars sample shared step plans, not networked bone transforms. |
 
 Authoritative simulation runs at 60 ticks/sec; the room publishes schema changes at 20 Hz. Items have IDs and exactly one location (ground, inventory, in transfer, firepit or consumed). Player identity comes from the room, not a client-provided ID. Seeded layout and static cosmetics aren't streamed each frame. Checkpoints are plain JSON with version, tick, complete motor state and pending transfers; state patches carry compact shared changes. Player approach assistance is client input; the host validates final interaction distance, capacity, facing where required, selection, ownership and command ordering.
 
@@ -22,9 +22,16 @@ Authoritative simulation runs at 60 ticks/sec; the room publishes schema changes
 npm ci
 npm test
 npm run test:room
+npm run test:prediction
 npm run server
 ```
 
-The server defaults to loopback on port 2567. Set HOST/PORT explicitly for a deployment. The transport smoke test connects multiple SDK clients, races a pickup, reconnects with inventory intact, late-joins and observes a subsequent drop.
+The server serves the complete game and WebSocket room on port 2567. Open http://localhost:2567, tap Multiplayer, then Create room. Copy the invite link to another browser. Offline still works without a server.
 
-**Current boundary:** the live browser uses the local authority adapter. The Colyseus room and SDK are operational in development, but browser online-mode UI, remote avatar presentation, latency prediction/reconciliation, deployed HTTPS/WSS server, accounts and durable saves are not shipped. Connect the browser adapter and prove a two-phone session before adding more multiplayer features. Keep those steps isolated; don't duplicate or rewrite the simulation to connect it.
+**Two phones on the same Wi-Fi:** run `HOST=0.0.0.0 npm run server` on the computer hosting the game (PowerShell: `$env:HOST="0.0.0.0"; npm run server`). Open the printed LAN play URL on the first phone, create a room, then share its invite link with the second. Allow the server through the local firewall if prompted; no router port forwarding is needed.
+
+**Internet play:** deploy the included Dockerfile to a WebSocket-capable Node/container host with HTTPS/WSS. Set `PORT` as the host requires and `HOST=0.0.0.0`. Use that HTTPS address in Multiplayer on GitHub Pages, or use the server's own hosted game URL. GitHub Pages alone cannot run Colyseus. The repository does not provision or charge for hosting.
+
+Input prediction uses Colyseus's ordered input handle and SimReconciler with the actual shared motor. A private authoritative motor checkpoint is paired with processed input acknowledgements; replay is simulation-only. Remote step plans are buffered by six ticks and sampled with the same planted-contact presenter. Item transfers and hotbars change only after server confirmation; late join receives the current room state, and a 20-second reconnect window preserves inventory and identity. A permanent room exit releases carried items.
+
+The development room and prediction smoke tests verify contested pickup, late join, reconnect, and convergence under simulated 120 ms RTT. Online rooms are invite-code prototypes, not persistent accounts or saved worlds.

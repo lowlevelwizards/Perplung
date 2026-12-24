@@ -1,37 +1,43 @@
 import { Room } from "@colyseus/core";
-import { schema, t } from "@colyseus/schema";
+import { schema, t, StateView } from "@colyseus/schema";
 import { createSession, createWorld, tickSeconds, protocolVersion, disconnectPlayer, retirePlayer } from "../src/game/world.js";
 
 // Colyseus is only the transport/synchronization adapter. Stable IDs and
 // the underlying plain world remain authoritative; no second rule system.
+const MoveInput=schema({x:t.float32(),z:t.float32(),faceOnly:t.boolean()});
 const PlayerView=schema({x:t.float32(),z:t.float32(),yaw:t.float32(),speed:t.float32(),phase:t.float32(),swing:t.string(),
+  plan:t.string(),elapsed:t.float32(),idleTime:t.float32(),lookYaw:t.float32(),motorState:t.string().view(),
   selected:t.uint8(),equipped:t.boolean(),connected:t.boolean(),sequence:t.number(),slots:t.array("string"),
-  transferId:t.string(),transferStyle:t.string(),transferX:t.float32(),transferZ:t.float32(),releaseTick:t.number(),finishTick:t.number(),pitId:t.string()});
+  transferId:t.string(),transferYaw:t.float32(),transferReach:t.float32(),transferFlight:t.float32(),transferStartTick:t.number(),transferStyle:t.string(),transferX:t.float32(),transferZ:t.float32(),releaseTick:t.number(),finishTick:t.number(),pitId:t.string()});
 const ItemView=schema({kind:t.string(),location:t.string(),playerId:t.string(),containerId:t.string(),slot:t.int8(),x:t.float32(),z:t.float32(),yaw:t.float32(),burial:t.float32()});
 const FuelView=schema({id:t.string(),remaining:t.float32(),exposure:t.float32()});
 const RoomView=schema({version:t.uint8(),layoutVersion:t.uint8(),seed:t.uint32(),tick:t.number(),itemRevision:t.number(),
   players:t.map(PlayerView),items:t.map(ItemView),fuel:t.array(FuelView),campfireId:t.string(),lit:t.boolean(),ember:t.float32(),potId:t.string(),potYaw:t.float32()});
 export class PerplungRoom extends Room {
   maxClients=8;
-  onCreate(options){
+  async onCreate(options){
     const seed=Number.isInteger(options?.seed)?options.seed>>>0:0;
-    this.sim=createSession(createWorld(seed));this.state=new RoomView();
+    this.sim=createSession(createWorld(seed));this.state=new RoomView();this.plans=new Map();
     this.project();
+    if(options?.inviteOnly)await this.setPrivate(true);
     this.setPatchRate(50); // 20 state patches/s; the simulation runs at 60 Hz.
-    let accumulator=0;
-    this.setSimulationInterval(delta=>{
-      accumulator+=Math.max(0,delta)/1000;
-      let n=0;
-      while(accumulator+1e-8>=tickSeconds&&n++<8){
-        this.sim.tick();accumulator-=tickSeconds;
+    // SDK-owned fixed clock, ordered input buffer and processed-input acks.
+    this.inputs=this.defineInput(MoveInput,{bufferMaxSize:32});
+    this.setFixedTimestep(()=>{
+      for(const p of Object.values(this.sim.state.players)){
+        if(!p.connected)continue;
+        const input=this.inputs.get(p.id)?.next();
+        if(input)this.sim.input(p.id,input);
       }
-      if(n>0)this.project();
-    },1000/60);
-    this.onMessage("input",(client,message)=>this.sim.input(client.sessionId,message));
+      this.sim.tick();
+      // Keep the checkpoint on the exact processed-input acknowledgement.
+      // Colyseus only transmits changes at the 20 Hz patch cadence.
+      this.project();
+    },Math.round(1/tickSeconds));
     this.onMessage("command",(client,message)=>{
       const sequence=message?.sequence;
       const result=this.sim.command(client.sessionId,sequence,message?.command);
-      this.project();return result;
+      this.project();return {...result,sequence,tick:this.sim.state.tick};
     });
     this.onMessage("snapshot",client=>{
       // Use the full checkpoint for initial sync or explicit recovery; routine
@@ -45,6 +51,7 @@ export class PerplungRoom extends Room {
   onJoin(client,options){
     if(options?.version!==protocolVersion)throw Error("Incompatible protocol");
     this.sim.join(client.sessionId);this.project();
+    client.view=new StateView();client.view.add(this.state.players.get(client.sessionId));
   }
   async onDrop(client){
     disconnectPlayer(this.sim.state,client.sessionId);this.project();
@@ -53,6 +60,7 @@ export class PerplungRoom extends Room {
   }
   onReconnect(client){
     const p=this.sim.state.players[client.sessionId];if(p)p.connected=true;
+    if(this.state.players.get(client.sessionId)){client.view=new StateView();client.view.add(this.state.players.get(client.sessionId));}
     this.project();
   }
   onLeave(client){
@@ -61,13 +69,22 @@ export class PerplungRoom extends Room {
   project(){
     const s=this.sim.state,view=this.state;
     view.version=s.version;view.layoutVersion=s.layoutVersion;view.seed=s.seed;view.tick=s.tick;
-    for(const id of Array.from(view.players.keys()))if(!Object.hasOwn(s.players,id))view.players.delete(id);
+    for(const id of Array.from(view.players.keys()))if(!Object.hasOwn(s.players,id)){view.players.delete(id);this.plans.delete(id);}
     for(const p of Object.values(s.players)){
       let row=view.players.get(p.id);if(!row){row=new PlayerView();row.slots.push("","","","","");view.players.set(p.id,row);}
       const m=p.motion,t=p.transfer;
+      // Public plans change only at step boundaries; phase is a compact sample.
+      // The owning client alone receives the exact motor checkpoint for rollback.
+      const last=this.plans.get(p.id);
+      if(!last||last.step!==m.step||last.position!==m.position&&m.step===null){
+        row.plan=JSON.stringify(m);this.plans.set(p.id,{step:m.step,position:m.position});
+      }
+      row.elapsed=m.step?.elapsed??0;row.idleTime=m.idleTime;
+      row.lookYaw=Math.hypot(p.input.x,p.input.z)>.06?Math.atan2(-p.input.x,-p.input.z):m.yaw;
+      row.motorState=JSON.stringify(m);
       Object.assign(row,{x:m.position.x,z:m.position.z,yaw:m.yaw,speed:m.step?.average??0,phase:m.step?m.step.elapsed/m.step.duration:0,swing:m.step?.swing??"",
         selected:p.selected,equipped:p.equipped,connected:p.connected,sequence:p.lastSequence,
-        transferId:t?.id??"",transferStyle:t?.style??"",transferX:t?.point.x??0,transferZ:t?.point.z??0,releaseTick:t?.releaseTick??0,finishTick:t?.finishTick??0,pitId:t?.pitId??""});
+        transferId:t?.id??"",transferYaw:t?.yaw??0,transferReach:t?.reach??0,transferFlight:t?.flight??0,transferStartTick:t?.startTick??0,transferStyle:t?.style??"",transferX:t?.point.x??0,transferZ:t?.point.z??0,releaseTick:t?.releaseTick??0,finishTick:t?.finishTick??0,pitId:t?.pitId??""});
       for(let i=0;i<5;i++)if(row.slots[i]!== (p.slots[i]??""))row.slots[i]=p.slots[i]??"";
     }
     if(view.items.size===0||view.itemRevision!==s.itemRevision){

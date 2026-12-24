@@ -201,6 +201,10 @@ export function createViewport(canvas,layout=generateLayout()) {
   setEnvironment(false, "#AAED71", "#7FD4E9");
   return { engine, scene, camera, projection,surfaceAt,groundAt,outlines,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,
     getCollectibles:()=>collectibles,getRecord:id=>records.get(id),syncWorld,
+    createPlayerShadow(){
+      const mesh=createContactShadows(scene,ground.position.y+clearingLift,[[0,0,.44,.32,.34]],shadow.material);
+      mesh.unfreezeWorldMatrix();mesh.name="remote character shadow";return mesh;
+    },
     setReferenceVisible: visible => referenceShadow?.setEnabled(visible),
     moveReferenceShadow: point => {
       if(referenceShadow){

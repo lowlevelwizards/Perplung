@@ -1,3 +1,5 @@
+import { createRoomUI } from "./network/room-ui.js";
+import { createRemotePlayers } from "./network/remote-players.js";
 import { createSession, createWorld, tickSeconds } from "./game/world.js";
 import { createLocalClient } from "./game/local-client.js";
 import { generateLayout } from "./game/layout.js";
@@ -25,7 +27,9 @@ for(const type of ["gesturestart","gesturechange","gestureend"])
   document.addEventListener(type,event=>{if(!editable(event.target))event.preventDefault();},{passive:false});
 
 try {
-  const layout=generateLayout(),session=createSession(createWorld(layout.seed,layout)),client=createLocalClient(session);
+  const roomUI=createRoomUI(),online=await roomUI.connect();
+  const layout=generateLayout(online?.world().seed??0);
+  const client=online??createLocalClient(createSession(createWorld(layout.seed,layout)));
   const viewport = createViewport(canvas,layout);
   const { engine, scene } = viewport;
   const stick = createStick(scene);
@@ -40,19 +44,25 @@ try {
   const fire = createFire(scene, campfire, particles);
   const heat = createHeat(scene, particles.fireParticles, water.mesh);
   const surfaceEffects=createSurfaceEffects(scene,particles,viewport.surfaceAt);
+  viewport.syncWorld(client.world());
+  const remotes=online?createRemotePlayers(viewport,client,{stick,stone,mushroom,pot},campfire,surfaceEffects):null;
   const controls = bindControls(viewport, { stick, stone, mushroom, pot, campfire, fire, water, heat, character, surfaceEffects,client });
 
   let accumulator=0;
   engine.runRenderLoop(() => {
     const dt = Math.min(engine.getDeltaTime() / 1000, 0.05);
+    const now=performance.now();
     accumulator=Math.min(.05,accumulator+dt);
-    while(accumulator+1e-8>=tickSeconds){
+    let steps=online?online.frame(now):Math.floor((accumulator+1e-8)/tickSeconds);
+    while(steps-->0){
       controls.updateMovement(tickSeconds);
       client.tick();
       viewport.syncWorld(client.world());
       campfire.update(tickSeconds);
-      accumulator-=tickSeconds;
+      if(!online)accumulator-=tickSeconds;
     }
+    controls.presentMovement();
+    remotes?.update(dt,now,controls.gameVisible());roomUI.update(remotes?.count()??0);
     controls.updateFireState();
     fire.update(dt);
     controls.updateWater(dt);

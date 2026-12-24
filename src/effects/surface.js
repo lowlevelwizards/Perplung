@@ -41,7 +41,26 @@ export function createSurfaceEffects(scene,{fireParticles},surfaceAt){
       system.addColorGradient(.68,fireColor("#82B843",.88));system.addColorGradient(1,fireColor("#7FAF40",0));
       system.gravity.set(0,-2.2,0);
     }
-    return {system,started:false};
+    // Multiple players can plant their feet during one render. Each particle
+    // consumes the queued contact that produced it, not the last emitter position.
+    const queue=[];let current=null;
+    const random=(min,max)=>min+Math.random()*(max-min);
+    system.startPositionFunction=(_world,result)=>{
+      current=queue[0];if(!current){result.setAll(0);return;}
+      const q=current;
+      if(q.heavy){const angle=random(0,Math.PI*2),r=random(.32,.46);result.set(q.x+Math.cos(angle)*r,q.y,q.z+Math.sin(angle)*r);}
+      else result.set(q.x+random(-.055,.055),q.y+random(0,.015),q.z+random(-.055,.055));
+      if(--q.remaining===0)queue.shift();
+    };
+    system.startDirectionFunction=(_world,result,particle)=>{
+      const q=current;if(!q){result.setAll(0);return;}
+      if(q.heavy){const x=particle.position.x-q.x,z=particle.position.z-q.z,length=Math.hypot(x,z)||1,speed=random(.22,.52);
+        result.set(x/length*speed,random(.14,.46),z/length*speed);}
+      else{const side=dirt?.24:.29;result.set(q.bx+random(-side,side),dirt?random(.17,.43):random(.50,.96),q.bz+random(-side,side));}
+    };
+    // Drop excess cosmetics at capacity rather than emitting them late.
+    scene.onAfterRenderObservable.add(()=>{if(system.manualEmitCount<=0){queue.length=0;current=null;}});
+    return {system,started:false,queue};
   }
   function burst(point,heading,count,heavy=false){
     if(!active)return;
@@ -49,27 +68,16 @@ export function createSurfaceEffects(scene,{fireParticles},surfaceAt){
     if(heavy&&kind!=="dirt")return;
     let emitter=kind==="dirt"?dust:grass;
     if(!emitter){emitter=make(kind);if(kind==="dirt")dust=emitter;else grass=emitter;}
-    const s=emitter.system,dirt=kind==="dirt",spread=heavy?.19:.055,side=heavy?.40:dirt?.24:.29;
-    s.emitter.set(point.x,surface.y+.035,point.z);
-    s.minEmitBox.set(-spread,0,-spread);s.maxEmitBox.set(spread,.015,spread);
-    const bx=heading?-heading.x*(dirt?.25:.56):0,bz=heading?-heading.z*(dirt?.25:.56):0;
-    s.direction1.set(bx-side,dirt?.17:.50,bz-side);s.direction2.set(bx+side,dirt?.43:.96,bz+side);
-    // Heavy impacts vent around the vessel footprint, not up through its cavity.
-    s.startPositionFunction=heavy?(world,result)=>{
-      const angle=Math.random()*Math.PI*2,r=.32+Math.random()*.14;
-      result.set(s.emitter.x+Math.cos(angle)*r,s.emitter.y,s.emitter.z+Math.sin(angle)*r);
-    }:null;
-    s.startDirectionFunction=heavy?(world,result,particle)=>{
-      const x=particle.position.x-s.emitter.x,z=particle.position.z-s.emitter.z,length=Math.hypot(x,z)||1,speed=.22+Math.random()*.30;
-      result.set(x/length*speed,.14+Math.random()*.32,z/length*speed);
-    }:null;
+    const s=emitter.system,dirt=kind==="dirt";
+    count=Math.min(count,s.getCapacity()-Math.max(0,s.manualEmitCount));if(count<=0)return;
+    emitter.queue.push({x:point.x,y:surface.y+.035,z:point.z,heavy,remaining:count,bx:heading?-heading.x*(dirt?.25:.56):0,bz:heading?-heading.z*(dirt?.25:.56):0});
     if(!emitter.started){s.start();emitter.started=true;}
     s.manualEmitCount=Math.max(0,s.manualEmitCount)+count;
   }
   return {
     setActive(on){
       if(active===on)return;active=on;
-      if(!on)for(const e of [dust,grass])if(e){e.system.stop();e.system.reset();e.system.manualEmitCount=0;e.started=false;}
+      if(!on)for(const e of [dust,grass])if(e){e.system.stop();e.system.reset();e.system.manualEmitCount=0;e.queue.length=0;e.started=false;}
     },
     footfall(point,heading,speed){
       if(!active)return;

@@ -59,7 +59,7 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
     active=enabled;outdoors=external;
     if(active&&outdoors){character.root.position.x=client.motion().position.x;character.root.position.z=client.motion().position.z;character.root.rotation.y=client.motion().yaw;}
     pickups.setActive(active&&outdoors);surfaceEffects?.setActive(active&&outdoors);
-    stick.hidden=!(active&&outdoors);panel.hidden=!active;preview.hidden=outdoors;byId("preview-pace-control").hidden=outdoors;
+    stick.hidden=!(active&&outdoors);panel.hidden=!active||(client.online&&outdoors);preview.hidden=outdoors;byId("preview-pace-control").hidden=outdoors;
   }
   function reset(){
     pickups.cancel(false);release();setPreview(false);if(active)walk.reset();
@@ -94,5 +94,12 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
     pickups.update(dt);
     const gait=pickups.busy()?"Picking up":walk.paceName();if(gait!==lastPace){lastPace=gait;paceLabel.textContent=gait;}
   }
-  return {setActive,update,reset};
+  function present(){
+    if(!active||!outdoors||!client.presentation)return;
+    const pose=client.presentation();if(!pose)return;
+    const r=character.root,dx=pose.x-r.position.x,dz=pose.z-r.position.z;
+    r.position.x=pose.x;r.position.z=pose.z;r.rotation.y=pose.yaw;
+    if(dx||dz){camera.target.x+=dx;camera.target.z+=dz;viewport.moveReferenceShadow(r.position);}
+  }
+  return {setActive,update,reset,present};
 }

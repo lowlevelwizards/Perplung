@@ -129,3 +129,15 @@ export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settin
 export function paceName(m,settings=walkDefaults){
   const s=m.step;return s?(s.settling||s.braking?"Stopping":s.turnOnly?"Turning":s.gait.name):m.walking?gaitAt(m.pace,settings).name:"Idle";
 }
+
+// Presentation samples an authoritative plan at a fractional elapsed time.
+// It cannot change the room or a predicted state.
+export function presentMotion(motion,dt,view,lookYaw=null,settings=walkDefaults){
+  if(!motion.step){
+    const fade=smooth(clamp(motion.idleTime/.8,0,1));
+    motion.idleShift=.017*Math.sin(motion.idleTime*2*Math.PI/5.8)*fade;
+    view.idle(dt,motion);return;
+  }
+  const t=clamp(motion.step.elapsed/motion.step.duration,0,1);
+  view.step(t,dt,lookYaw,motion,sample(motion,t,settings));
+}

@@ -1,0 +1,94 @@
+import { advancePlayerMotion, movementMode, restoreWorld } from "../game/world.js";
+import { walkDefaults } from "../game/motor.js";
+
+// Decode schema patches into the same plain view-model as offline play. Item
+// locations and inventory are CONFIRMED only; movement alone is predicted.
+export function mirrorState(world,state,localId){
+  if(state.tick<world.tick)return;
+  world.tick=state.tick;
+  for(const [id,row] of state.players){
+    let p=world.players[id];if(!p)p=world.players[id]={id,slots:Array(5).fill(null)};
+    Object.assign(p,{selected:row.selected,equipped:row.equipped,connected:row.connected,lastSequence:row.sequence});
+    for(let i=0;i<5;i++)p.slots[i]=row.slots[i]||null;
+    p.transfer=row.transferId?{id:row.transferId,style:row.transferStyle,yaw:row.transferYaw,reach:row.transferReach,flight:row.transferFlight,
+      point:{x:row.transferX,z:row.transferZ},startTick:row.transferStartTick,releaseTick:row.releaseTick,finishTick:row.finishTick,pitId:row.pitId||null}:null;
+  }
+  for(const id of Object.keys(world.players))if(id!==localId&&!state.players.has(id))delete world.players[id];
+  if(world.itemRevision!==state.itemRevision){
+    for(const [id,row] of state.items){
+      const item=world.items[id];if(!item)continue;
+      const loc={type:row.location};
+      if(row.playerId)loc.playerId=row.playerId;
+      if(row.containerId)loc.containerId=row.containerId;
+      if(row.slot>=0)loc.slot=row.slot;
+      // Preserve original seeded double-precision placements when float32
+      // replication only introduces a rounding difference.
+      for(const key of ["x","z","burial"])if(Math.abs(item[key]-row[key])>1e-5)item[key]=row[key];
+      if(Math.abs(item.rotation[1]-row.yaw)>1e-5)item.rotation[1]=row.yaw;
+      item.location=loc;
+    }
+    world.itemRevision=state.itemRevision;
+  }
+  const camp=world.campfire;
+  Object.assign(camp,{lit:state.lit,ember:state.ember,potId:state.potId||null,potYaw:state.potYaw});
+  camp.fuel.length=state.fuel.length;
+  for(let i=0;i<state.fuel.length;i++)camp.fuel[i]={id:state.fuel[i].id,remaining:state.fuel[i].remaining,exposure:state.fuel[i].exposure};
+}
+export async function createOnlineClient(connection,Predict,onStatus=()=>{}){
+  const {room,id,inputHandle}=connection,world=restoreWorld(await connection.checkpoint()),player=world.players[id];
+  let connected=true,sent=false,liveView=null,lastMoving=false;
+  const predictor=Predict.get(room,{mode:"lerp",delay:100});
+  const reconcile=predictor.sim({
+    input:inputHandle,world:{motion:player.motion},
+    adopt(w){
+      const checkpoint=room.state.players.get(id)?.motorState;
+      if(checkpoint)Object.assign(w.motion,JSON.parse(checkpoint));
+    },
+    step(ctx,w,input){
+      const mode=ctx.memo(()=>movementMode(world,player,world.tick+Math.max(0,inputHandle.sentCount-inputHandle.lastProcessed)));
+      advancePlayerMotion(w.motion,ctx.dt,input,mode,walkDefaults,ctx.isReplay?null:liveView);
+    },
+    pose:w=>({x:w.motion.position.x,z:w.motion.position.z,yaw:w.motion.yaw}),
+    smoothMs:90,snap:1.2
+  });
+  function update(state){mirrorState(world,state,id);}
+  room.onStateChange(update);
+  room.onDrop(()=>{connected=false;onStatus("Reconnecting…");});
+  room.onReconnect(()=>{connected=true;onStatus("Connected");});
+  room.onLeave(()=>{connected=false;onStatus("Disconnected");});
+  async function command(cmd){
+    if(!connected)return {ok:false,reason:"Reconnecting…"};
+    try{
+      const result=await connection.command(cmd);
+      // The request reply and schema patch may arrive separately. Only then
+      // may the hotbar and item visuals materialize the committed transaction.
+      if(room.state.players.get(id)?.sequence<result.sequence||room.state.tick<result.tick){
+        await new Promise((resolve,reject)=>{
+          const finish=()=>{clearTimeout(timer);room.onStateChange.remove(check);resolve();};
+          const check=state=>{if(state.players.get(id)?.sequence>=result.sequence&&state.tick>=result.tick)finish();};
+          const timer=setTimeout(()=>{room.onStateChange.remove(check);reject(Error("Waiting for room state"));},3000);
+          room.onStateChange(check);check(room.state);
+        });
+      }
+      update(room.state);return result;
+    }catch(error){
+      // Never replay an uncertain item transaction. Later schema sync shows the real result.
+      return {ok:false,reason:connected?"Waiting for room state":"Reconnecting…"};
+    }
+  }
+  return {
+    online:true,id,room,player:()=>player,world:()=>world,motion:()=>player.motion,settings:()=>walkDefaults,command,
+    connected:()=>connected,confirmedPose:()=>{const row=room.state.players.get(id);return row?{x:row.x,z:row.z,yaw:row.yaw}:null;},
+    frame:now=>Math.min(3,predictor.tick(now)),
+    move(dt,direction,faceOnly,view){
+      if(!connected||sent)return false;
+      liveView=view;sent=true;lastMoving=Math.hypot(direction.x,direction.z)>.001;
+      try{return !!connection.input({x:direction.x,z:direction.z,faceOnly});}
+      finally{liveView=null;}
+    },
+    stop(){if(connected&&lastMoving){lastMoving=false;connection.input({x:0,z:0,faceOnly:false});}},
+    tick(){if(connected&&!sent){lastMoving=false;connection.input({x:0,z:0,faceOnly:false});}sent=false;},
+    presentation:()=>reconcile.pose(),
+    leave:()=>connection.leave()
+  };
+}

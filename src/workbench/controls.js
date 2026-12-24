@@ -196,5 +196,5 @@ export function bindControls(viewport, models) {
     }
     heat.update({ dt, target: heatTarget, visible });
   }
-  return { updateWater, updateHeat, updateMovement:movement.update, updateFireState };
+  return { updateWater, updateHeat, updateMovement:movement.update,presentMovement:movement.present, updateFireState,gameVisible:()=>model.value==="character"&&environment.value==="outdoors" };
 }

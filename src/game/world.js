@@ -4,7 +4,7 @@ import { generateLayout, layoutVersion, spawn, firepitId, firepitRadius } from "
 import { angleDelta } from "../math.js";
 import * as fire from "./campfire-state.js";
 
-export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=1;
+export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=2;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),origin={x:0,z:0};
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=100&&Math.abs(p.z)<=100;
@@ -127,14 +127,19 @@ export function disconnectPlayer(state,id){
   const p=Object.hasOwn(state.players,id)?state.players[id]:null;if(!p)return;
   p.connected=false;p.input={x:0,z:0,faceOnly:false,tick:state.tick};
 }
+export function movementMode(state,p,tick=state.tick){
+  const kind=p.slots[4]?"pot":p.transfer&&tick<p.transfer.releaseTick?state.items[p.transfer.id].kind:null;
+  return {kind,locked:!!p.transfer?.pitId&&kind==="pot"};
+}
+export function advancePlayerMotion(motion,dt,input,mode,settings=walkDefaults,view=null){
+  const changed=advanceMotion(motion,dt,mode.locked?{x:0,z:0}:input,mode.locked?false:input.faceOnly,mode.kind,settings,view);
+  const {x,z}=motion.position;
+  if(Math.abs(x)>99||Math.abs(z)>99)Object.assign(motion,createMotion(Math.max(-99,Math.min(99,x)),Math.max(-99,Math.min(99,z)),motion.yaw));
+  return changed;
+}
 export function movePlayer(state,p,view=null){
   const input=p.connected&&state.tick-p.input.tick<=ticks(.30)?p.input:{x:0,z:0,faceOnly:false};
-  const kind=p.slots[4]?"pot":p.transfer&&state.tick<p.transfer.releaseTick?state.items[p.transfer.id].kind:null;
-  const locked=p.transfer?.pitId&&kind==="pot";
-  const changed=advanceMotion(p.motion,tickSeconds,locked?{x:0,z:0}:input,locked?false:input.faceOnly,kind,p.settings??walkDefaults,view);
-  const {x,z}=p.motion.position;
-  if(Math.abs(x)>99||Math.abs(z)>99)Object.assign(p.motion,createMotion(Math.max(-99,Math.min(99,x)),Math.max(-99,Math.min(99,z)),p.motion.yaw));
-  return changed;
+  return advancePlayerMotion(p.motion,tickSeconds,input,movementMode(state,p),p.settings??walkDefaults,view);
 }
 export function advanceWorld(state){
   state.tick++;
