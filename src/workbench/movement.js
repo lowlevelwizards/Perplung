@@ -77,9 +77,11 @@ export function bindMovement(viewport,character,poseWorkbench){
     }
     const beforeX=character.root.position.x,beforeZ=character.root.position.z;
     if(walk.update(dt,direction)){
-      camera.target.x+=character.root.position.x-beforeX;
-      camera.target.z+=character.root.position.z-beforeZ;
-      viewport.moveReferenceShadow(character.root.position);
+      const dx=character.root.position.x-beforeX,dz=character.root.position.z-beforeZ;
+      if(dx||dz){
+        camera.target.x+=dx;camera.target.z+=dz;
+        viewport.moveReferenceShadow(character.root.position);
+      }
       poseWorkbench.updateWalkOverlay();
     }
     const gait=walk.paceName();if(gait!==lastPace){lastPace=gait;paceLabel.textContent=gait;}
