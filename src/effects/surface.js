@@ -6,9 +6,12 @@ export function createSurfaceEffects(scene,{fireParticles},surfaceAt){
   const B=BABYLON;
   let active=false,dust=null,grass=null;
   function bladeTexture(){
-    const w=12,h=24,pixels=new Uint8Array(w*h*4);
+    const w=16,h=28,pixels=new Uint8Array(w*h*4);
     for(let y=0;y<h;y++){
-      const t=y/(h-1),center=3.4+t*t*3.2,half=.45+2.8*(1-t);
+      const t=(y+.5)/h,center=5.0+t*t*4.0;
+      // A broad, curved blade with a rounded shoulder and blunt tip.
+      const round=Math.sqrt(Math.max(0,1-Math.pow((t-.5)/.5,6)));
+      const half=(3.8-1.3*t)*round;
       for(let x=0;x<w;x++){
         const alpha=Math.max(0,Math.min(1,half-Math.abs(x+.5-center)+.45));
         pixels.set([255,255,255,Math.round(alpha*255)],(y*w+x)*4);
@@ -25,14 +28,15 @@ export function createSurfaceEffects(scene,{fireParticles},surfaceAt){
     system.renderingGroupId=1;
     if(dirt){
       system.addSizeGradient(0,.065,.12);system.addSizeGradient(.45,.14,.23);system.addSizeGradient(1,.20,.29);
-      system.addColorGradient(0,fireColor("#D5AC79",.76),fireColor("#E9C192",.70));
-      system.addColorGradient(.45,fireColor("#D9B084",.46));system.addColorGradient(1,fireColor("#E5C39C",0));
+      system.addColorGradient(0,fireColor("#EBBF88",.76),fireColor("#F7D9AB",.70));
+      system.addColorGradient(.45,fireColor("#EFC99A",.46));system.addColorGradient(1,fireColor("#F4D6AD",0));
       system.gravity.set(0,-.20,0);
     }else{
       system.particleTexture=bladeTexture();
-      system.minScaleX=.30;system.maxScaleX=.55;system.minScaleY=.85;system.maxScaleY=1.15;
-      system.minAngularSpeed=-3;system.maxAngularSpeed=3;
-      system.addSizeGradient(0,.11,.18);system.addSizeGradient(1,.07,.13);
+      system.minScaleX=.57;system.maxScaleX=.81;system.minScaleY=1.05;system.maxScaleY=1.30;
+      system.minInitialRotation=-.85;system.maxInitialRotation=.85;
+      system.minAngularSpeed=-1.6;system.maxAngularSpeed=1.6;
+      system.addSizeGradient(0,.16,.24);system.addSizeGradient(1,.12,.19);
       system.addColorGradient(0,fireColor("#6EAC37",.98),fireColor("#94CA4C",.94));
       system.addColorGradient(.68,fireColor("#82B843",.88));system.addColorGradient(1,fireColor("#7FAF40",0));
       system.gravity.set(0,-2.2,0);
@@ -48,8 +52,8 @@ export function createSurfaceEffects(scene,{fireParticles},surfaceAt){
     const s=emitter.system,dirt=kind==="dirt",spread=heavy?.19:.055,side=heavy?.40:dirt?.24:.29;
     s.emitter.set(point.x,surface.y+.035,point.z);
     s.minEmitBox.set(-spread,0,-spread);s.maxEmitBox.set(spread,.015,spread);
-    const bx=heading?-heading.x*(dirt?.25:.37):0,bz=heading?-heading.z*(dirt?.25:.37):0;
-    s.direction1.set(bx-side,dirt?.17:.42,bz-side);s.direction2.set(bx+side,dirt?.43:.80,bz+side);
+    const bx=heading?-heading.x*(dirt?.25:.56):0,bz=heading?-heading.z*(dirt?.25:.56):0;
+    s.direction1.set(bx-side,dirt?.17:.50,bz-side);s.direction2.set(bx+side,dirt?.43:.96,bz+side);
     // Heavy impacts vent around the vessel footprint, not up through its cavity.
     s.startPositionFunction=heavy?(world,result)=>{
       const angle=Math.random()*Math.PI*2,r=.32+Math.random()*.14;

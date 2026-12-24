@@ -1,0 +1,37 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import * as fire from "../src/game/campfire-state.js";
+
+test("fuel and pot operations preserve identity and reject conflicting transfers",()=>{
+  const state=fire.createCampfireState();
+  assert.equal(fire.light(state),false);
+  assert(fire.addFuel(state,"stick-0"));
+  assert.equal(fire.addFuel(state,"stick-0"),false);
+  assert.equal(fire.takeFuel(state),"stick-0");
+  for(let i=0;i<5;i++)assert(fire.addFuel(state,"stick-"+i));
+  assert.equal(fire.addFuel(state,"stick-5"),false);
+  assert(fire.placePot(state,"pot-0",1.2));
+  assert.equal(fire.placePot(state,"pot-1",2),false);
+  assert.equal(fire.takePot(state),"pot-0");
+  assert.equal(fire.takePot(state),null);
+  assert(fire.light(state));
+  assert.equal(fire.takeFuel(state),null);
+});
+
+test("serialized state advances identically through all fuel and embers",()=>{
+  const state=fire.createCampfireState();
+  for(let i=0;i<3;i++)assert(fire.addFuel(state,"stick-"+i));
+  assert(fire.placePot(state,"pot-0",1.2));
+  assert(fire.light(state));
+  const replica=JSON.parse(JSON.stringify(state)),consumed=[];
+  for(let i=0;i<82*60;i++){
+    const id=fire.advance(state,1/60);
+    assert.equal(id,fire.advance(replica,1/60));
+    if(id!==null)consumed.push(id);
+  }
+  assert.deepEqual(consumed,["stick-0","stick-1","stick-2"]);
+  assert.deepEqual(state,replica);
+  assert.equal(state.lit,false);
+  assert.equal(state.ember,0);
+  assert.equal(state.potId,"pot-0");
+});
