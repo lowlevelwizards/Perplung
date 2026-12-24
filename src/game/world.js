@@ -3,9 +3,9 @@ import { createMotion, advanceMotion, walkDefaults } from "./motor.js";
 import { generateLayout, layoutVersion, spawn, firepitId, firepitRadius } from "./layout.js";
 import { angleDelta } from "../math.js";
 import * as fire from "./campfire-state.js";
-import { stackLimit, slotItems, pocketSlot, pileMembers, pileTarget, planGroundDrop, commitGroundDrop } from "./items.js";
+import { slotItems, pocketSlot, pileMembers, pileTarget, planGroundDrop, commitGroundDrop } from "./items.js";
 
-export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=5;
+export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=6;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),origin={x:0,z:0};
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=100&&Math.abs(p.z)<=100;
@@ -51,25 +51,19 @@ function beginDrop(state,p,cmd){
     if(!["stick","pot","mushroom"].includes(item.kind))return reject("Not for the firepit");
     if(profile.reach>1.35)return reject("Move closer to the firepit");
     if(pot&&profile.reach>.08&&Math.abs(angleDelta(p.motion.yaw,Math.atan2(pos.x,pos.z)))>.30)return reject("Face the firepit");
-    const pending=Object.values(state.players).map(other=>other.transfer).filter(t=>t?.pitId===firepitId);
-    const camp=state.campfire,count=kind=>pending.filter(t=>t.destination===kind).length;
-    destination=pot?"pot":item.kind==="stick"?"fuel":camp.potId?"soup":"roast";
-    if(pot&&(camp.potId||count("pot")))return reject("Firepit already has a pot");
-    if(pot&&(camp.roasts.length||count("roast")))return reject("Wait for the mushrooms to finish");
-    if(destination==="fuel"&&camp.fuel.length+count("fuel")>=5)return reject("Firepit full · 5/5");
-    if(item.kind==="mushroom"){
-      if(item.cooked)return reject("Already cooked");
-      if(destination==="roast"){
-        if(!camp.lit)return reject("Light the fire first");
-        if(count("pot"))return reject("Wait for the pot");
-        if(camp.roasts.length+count("roast")>=fire.recipe.maxRoasts)return reject("Firepit busy");
-      }else if(camp.servings||camp.stirUntil||camp.ingredients+count("soup")>=fire.recipe.mushrooms)return reject("Soup pot full");
-    }
+    const availability=fire.dropAvailability(state.campfire,item,fire.pendingDrops(state));
+    if(!availability.ok)return reject(availability.reason);
+    destination=availability.destination;
   }else{
     if(distance(pos,requested)>(pot?.70:4.5)||profile.reach>(pot?.70:4.5))return reject("Too far away");
     if(distance(point,origin)<firepitRadius+.10)return reject("Choose clear ground");
   }
-  const transfer={id:item.id,ids,landings:plan?.landings??[],requested:{x:requested.x,z:requested.z},slot:cmd.slot,pitId:pit?firepitId:null,destination,point:{x:point.x,z:point.z},...profile,startTick:state.tick,
+  // Incoming props land near the requested point, then join the final
+  // compact layout with a visual-only magnetic hop.
+  const landings=plan?plan.landings.filter(l=>ids.includes(l.id)).map(l=>plan.pileId?{
+    ...l,x:l.x+(requested.x-point.x)*.65,z:l.z+(requested.z-point.z)*.65
+  }:l):[];
+  const transfer={id:item.id,ids,landings,requested:{x:requested.x,z:requested.z},slot:cmd.slot,pitId:pit?firepitId:null,destination,point:{x:point.x,z:point.z},...profile,startTick:state.tick,
     releaseTick:state.tick+ticks(profile.release),finishTick:state.tick+ticks(profile.duration)+1};
   p.transfer=transfer;p.slots[cmd.slot]=members.find(i=>!ids.includes(i.id))?.id??null;
   if(p.selected===cmd.slot)p.equipped=!!p.slots[cmd.slot];
@@ -106,13 +100,15 @@ export function execute(state,id,sequence,cmd){
       if(!ground(item))return reject("Item no longer available");
       if(p.slots[4])return reject("Set the pot down first");
       if(distance(pos,item)>pickupReach)return reject("Move a little closer");
-      const slot=item.kind==="pot"?4:pocketSlot(state,p,item);
-      if(slot<0)return reject("Hotbar full");
-      // Picking up a physical pile fills the current stack, not the whole hotbar.
-      const count=slot===4?1:stackLimit-slotItems(state,p,slot).length;
-      const picked=pileMembers(state,item).filter(i=>distance(pos,i)<=pickupReach+.18).slice(0,count);
-      for(const member of picked)receive(state,p,member,slot);
-      return accept({id:item.id,slot,ids:picked.map(i=>i.id)});
+      const members=cmd.all===true?pileMembers(state,item):[item],picked=[];
+      let slot=-1;
+      for(const member of members){
+        const target=member.kind==="pot"?4:pocketSlot(state,p,member);
+        if(target<0)break;
+        receive(state,p,member,target);slot=target;picked.push(member.id);
+      }
+      if(!picked.length)return reject("Hotbar full");
+      return accept({id:item.id,slot,ids:picked});
     }
     case "drop":return beginDrop(state,p,cmd);
     case "takeFuel":{

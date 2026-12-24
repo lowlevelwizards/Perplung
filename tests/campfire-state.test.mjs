@@ -35,3 +35,17 @@ test("serialized state advances identically through all fuel and embers",()=>{
   assert.equal(state.ember,0);
   assert.equal(state.potId,"pot-0");
 });
+
+test("firepit hints share the actual drop availability rules",()=>{
+  const state=fire.createCampfireState(),raw={kind:"mushroom"},stick={kind:"stick"},pot={kind:"pot"};
+  assert(!fire.dropAvailability(state,raw).ok);
+  assert(!fire.dropAvailability(state,{kind:"stone"}).ok);
+  assert(fire.dropAvailability(state,stick).ok);
+  for(let i=0;i<3;i++)fire.addFuel(state,"s"+i);
+  assert(fire.light(state));assert(fire.dropAvailability(state,raw).ok);
+  assert(!fire.dropAvailability(state,{...raw,cooked:true}).ok);
+  assert(!fire.dropAvailability(state,stick,[{destination:"fuel"},{destination:"fuel"}]).ok);
+  fire.placePot(state,"pot",0);assert(!fire.dropAvailability(state,pot).ok);
+  assert.equal(fire.dropAvailability(state,raw).destination,"soup");
+  state.ingredients=2;assert(!fire.dropAvailability(state,raw,[{destination:"soup"}]).ok);
+});

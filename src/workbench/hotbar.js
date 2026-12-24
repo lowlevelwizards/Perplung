@@ -82,7 +82,13 @@ export function bindHotbar({state,onSelect,onDrop,onHover,onPickup,onEat}){
     button.classList.toggle("eat-action",!!eat);
     button.style.color=!eat&&item?.kind==="stone"?item.color||"#99948b":"#fff";
   }
-  button.addEventListener("click",()=>edible()?onEat():onPickup());
+  let pickupPress=null;
+  button.addEventListener("pointerdown",()=>{pickupPress=performance.now();});
+  button.addEventListener("pointercancel",()=>{pickupPress=null;});
+  button.addEventListener("click",()=>{
+    const all=pickupPress!==null&&performance.now()-pickupPress>=340;pickupPress=null;
+    if(edible())onEat();else onPickup(all);
+  });
   return {
     render,clearDrag,
     setActive(on){bar.hidden=!on;if(!on){clearDrag();button.hidden=true;feedback.hidden=true;}},

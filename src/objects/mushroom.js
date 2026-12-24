@@ -6,8 +6,8 @@ import { createShadedMesh } from "../geometry.js";
 const capProfiles = [
   { height: 1.05, color: "#D98B7D" },
   { height: .82, color: "#E29A72" },
-  { height: 1.24, color: "#C87F91" },
-  { height: .98, color: "#BA849D" }
+  { height: 1.24, color: "#CF8490" },
+  { height: .98, color: "#C58B96" }
 ];
 const profileIndex = id => {
   const n=Number(String(id??"").split("-").at(-1));

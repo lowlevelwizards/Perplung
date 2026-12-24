@@ -77,7 +77,7 @@ export function createViewport(canvas,layout=generateLayout()) {
   let tap=null;
   canvas.addEventListener("pointerdown",e=>{
     contactsDown.add(e.pointerId);
-    tap=contactsDown.size===1&&e.button===0?{id:e.pointerId,x:e.clientX,y:e.clientY}:null;
+    tap=contactsDown.size===1&&e.button===0?{id:e.pointerId,x:e.clientX,y:e.clientY,started:performance.now()}:null;
   });
   canvas.addEventListener("pointermove",e=>{
     if(tap?.id===e.pointerId&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>9)tap=null;
@@ -85,8 +85,9 @@ export function createViewport(canvas,layout=generateLayout()) {
   function endTap(e){
     contactsDown.delete(e.pointerId);
     const ok=e.type==="pointerup"&&tap?.id===e.pointerId&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<=9;
+    const held=ok&&performance.now()-tap.started>=340;
     tap=null;
-    if(ok)for(const handler of tapHandlers)if(handler(e.clientX,e.clientY))break;
+    if(ok)for(const handler of tapHandlers)if(handler(e.clientX,e.clientY,held))break;
   }
   for(const name of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(name,endTap);
   // A camera/viewport snapshot is shared by every point in the same query.
@@ -194,21 +195,71 @@ export function createViewport(canvas,layout=generateLayout()) {
     camera.upperBetaLimit = active ? Math.PI / 2 - 0.025 : null;
     if (active) camera.beta = Math.min(camera.beta, camera.upperBetaLimit);
   }
-  function hideCollectible(item){if(!item.take())return false;shadow?.hideContact(item.contact);return true;}
+  const settling=new Map(),B=BABYLON;
+  function hideCollectible(item){settling.delete(item.id);if(!item.take())return false;shadow?.hideContact(item.contact);return true;}
   function showCollectible(item,placement){if(!item.restore(placement,ground.isEnabled()))return false;shadow?.moveContact(item.contact,placement.contact);return true;}
+  function beginSettle(record,from){
+    const start=new B.Vector3(),end=new B.Vector3(),s0=new B.Vector3(),s1=new B.Vector3(),q0=new B.Quaternion(),q1=new B.Quaternion();
+    from.decompose(s0,q0,start);record.matrix.decompose(s1,q1,end);
+    settling.set(record.id,{record,start,end,s0,s1,q0,q1,time:0,
+      duration:.49+Math.min(.13,B.Vector3.Distance(start,end)*.21),
+      position:new B.Vector3(),scale:new B.Vector3(),rotation:new B.Quaternion(),wiggle:new B.Quaternion(),turned:new B.Quaternion(),matrix:new B.Matrix()});
+  }
+  // A short presentation-only impulse. Existing thin instances share their
+  // original batches; no rigid bodies, clones, or idle animation scans.
+  scene.onBeforeRenderObservable.add(()=>{
+    if(!settling.size)return;
+    const dt=Math.min(.06,engine.getDeltaTime()/1000),dirty=new Set();
+    for(const [id,s] of settling){
+      const r=s.record;
+      if(!r.active){settling.delete(id);continue;}
+      s.time+=dt;const t=Math.min(1,s.time/s.duration),ease=t*t*(3-2*t);
+      if(t>=1){const mesh=r.present(r.matrix,false);if(mesh)dirty.add(mesh);settling.delete(id);continue;}
+      B.Vector3.LerpToRef(s.start,s.end,ease,s.position);
+      B.Vector3.LerpToRef(s.s0,s.s1,ease,s.scale);
+      const first=Math.sin(Math.PI*Math.min(1,t/.77)),bounce=t>.77?Math.sin(Math.PI*(t-.77)/.23):0;
+      s.position.y+=first*first*(r.kind==="stick"?.077:.105)+bounce*bounce*.022;
+      const pop=1+.065*first*(1-t);
+      s.scale.scaleInPlace(pop);
+      B.Quaternion.SlerpToRef(s.q0,s.q1,ease,s.rotation);
+      const wobble=Math.sin(t*Math.PI*5)*(1-t)*(1-t);
+      B.Quaternion.RotationYawPitchRollToRef(wobble*.21,wobble*.08,-wobble*.10,s.wiggle);
+      s.rotation.multiplyToRef(s.wiggle,s.turned);
+      B.Matrix.ComposeToRef(s.scale,s.turned,s.position,s.matrix);
+      const mesh=r.present(s.matrix);if(mesh)dirty.add(mesh);
+    }
+    for(const mesh of dirty)mesh.thinInstanceBufferUpdated("matrix");
+  });
   function syncWorld(world){
     if(lastItemRevision===world.itemRevision)return;
-    lastItemRevision=world.itemRevision;
+    const initial=lastItemRevision<0;lastItemRevision=world.itemRevision;
+    // Keep the pre-confirmed endpoint for incoming props. A late-joining
+    // client starts at the already-confirmed pile, not the old world scatter.
+    for(const p of Object.values(world.players))for(const l of p.transfer?.landings??[]){
+      const r=records.get(l.id);if(r)r.pendingLanding=l;
+    }
+    const joining=new Set();
+    if(!initial)for(const state of Object.values(world.items)){
+      const r=records.get(state.id),pile=state.location.type==="ground"?state.location.containerId:null;
+      if(r&&pile?.startsWith("pile:")&&(!r.active||r.pileId!==pile))joining.add(pile);
+    }
     for(const state of Object.values(world.items)){
       const record=records.get(state.id);if(!record)continue;
       const onGround=state.location.type==="ground",changedCook=!!record.cooked!==!!state.cooked;
-      record.cooked=!!state.cooked;
-      if(record.active&&!onGround){hideCollectible(record);continue;}
-      if(onGround&&(changedCook||!record.active||record.x!==state.x||record.z!==state.z||record.rotation[1]!==state.rotation[1]||record.burial!==state.burial)){
+      const pile=onGround?state.location.containerId??null:null,animate=onGround&&joining.has(pile);
+      const l=record.pendingLanding;
+      record.cooked=!!state.cooked;record.pileId=pile;
+      if(!onGround){if(record.active)hideCollectible(record);if(state.location.type!=="transfer")record.pendingLanding=null;continue;}
+      const changed=changedCook||!record.active||record.x!==state.x||record.z!==state.z||record.rotation[1]!==state.rotation[1]||record.burial!==state.burial;
+      let from=null;
+      if(animate)from=record.active?(record.displayMatrix??record.matrix).clone():l?record.prepareDrop(l.x,l.z,l.yaw,l.burial).matrix:null;
+      if(changed){
         if(record.active)hideCollectible(record);
         showCollectible(record,record.prepareDrop(state.x,state.z,state.rotation[1],state.burial));
         record.rotation=[...state.rotation];
       }
+      if(animate&&record.active)beginSettle(record,from??record.matrix);
+      record.pendingLanding=null;
     }
   }
   setEnvironment(false, "#AAED71", "#7FD4E9");

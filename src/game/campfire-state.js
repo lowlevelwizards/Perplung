@@ -1,5 +1,25 @@
 // Serializable campfire rules: no scene, meshes, UI, or wall-clock dependence.
 // Local play calls these directly; a future host can execute the same rules.
+// Shared availability for both authoritative reservations and visual prompts.
+// Position/facing checks belong to the command owner, not the hint.
+export function dropAvailability(camp,item,pending=[]){
+  const deny=reason=>({ok:false,reason}),count=kind=>pending.filter(t=>t.destination===kind).length;
+  if(!item||!["stick","pot","mushroom"].includes(item.kind))return deny("Not for the firepit");
+  if(item.kind==="pot"){
+    if(camp.potId||count("pot"))return deny("Firepit already has a pot");
+    if(camp.roasts.length||count("roast"))return deny("Wait for the mushrooms to finish");
+    return {ok:true,destination:"pot"};
+  }
+  if(item.kind==="stick")return camp.fuel.length+count("fuel")<5?{ok:true,destination:"fuel"}:deny("Firepit full");
+  if(item.cooked)return deny("Already cooked");
+  if(camp.potId){
+    return !camp.servings&&!camp.stirUntil&&camp.ingredients+count("soup")<recipe.mushrooms?{ok:true,destination:"soup"}:deny("Soup pot full");
+  }
+  if(!camp.lit)return deny("Light the fire first");
+  if(count("pot"))return deny("Wait for the pot");
+  return camp.roasts.length+count("roast")<recipe.maxRoasts?{ok:true,destination:"roast"}:deny("Firepit busy");
+}
+export const pendingDrops=world=>Object.values(world.players).map(p=>p.transfer).filter(t=>t?.pitId===world.campfire.id);
 export function createCampfireState(){
   return {fuel:[],lit:false,ember:0,potId:null,potYaw:0,ingredients:0,servings:0,stirUntil:0,roasts:[]};
 }

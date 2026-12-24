@@ -41,18 +41,25 @@ export function planGroundDrop(state,ids,requested,yaw){
   const item=state.items[ids[0]],{point,existing}=pileTarget(state,item,requested);
   const grouped=item.kind!=="pot"&&(ids.length>1||existing.length>0);
   const pileId=grouped?(existing[0]?.location.containerId??"pile:"+(existing[0]?.id??ids[0])+":"+state.tick):null;
-  const landings=ids.map((id,i)=>{
-    const n=existing.length+i,a=yaw+n*2.39996323;
-    const radius=grouped&&n>0?(item.kind==="stick"?.08:.12)+.038*(n%5):0;
-    const lift=grouped?Math.min(1.0,Math.floor(n/5)*.36+(n%3)*.09):0;
-    return {id,x:point.x+Math.cos(a)*radius,z:point.z+Math.sin(a)*radius,yaw:grouped?a:yaw,burial:.025-lift};
+  // Repack existing members as well as incoming ones. Keep the center
+  // fixed and the sticks' long axes aligned to the existing bundle.
+  const members=[...existing.map(i=>i.id),...ids],axis=item.kind==="stick"?(existing[0]?.rotation[1]??yaw):yaw;
+  const offsets=members.map((id,n)=>{
+    if(!grouped)return {id,dx:0,dz:0,yaw,burial:.025};
+    if(item.kind==="stick"){
+      const layer=Math.floor(n/4),within=n%4,rowCount=Math.min(4,members.length-layer*4);
+      const side=(within-(rowCount-1)*.5)*.074,long=Math.sin(n*2.399963)*.045;
+      return {id,dx:Math.cos(axis)*long+Math.sin(axis)*side,dz:-Math.sin(axis)*long+Math.cos(axis)*side,
+        yaw:axis+Math.sin(n*2.4)*.12,burial:.025-Math.min(1.45,layer*.62+(n%2)*.09)};
+    }
+    const a=yaw+n*2.39996323,r=n===0?0:.095+.067*Math.sqrt(n);
+    return {id,dx:Math.cos(a)*r,dz:Math.sin(a)*r,yaw:a,burial:.025-Math.min(.95,Math.floor(n/6)*.28+(n%3)*.075)};
   });
+  const cx=offsets.reduce((s,i)=>s+i.dx,0)/offsets.length,cz=offsets.reduce((s,i)=>s+i.dz,0)/offsets.length;
+  const landings=offsets.map(({id,dx,dz,yaw,burial})=>({id,x:point.x+dx-cx,z:point.z+dz-cz,yaw,burial}));
   return {point,existing:existing.map(i=>i.id),pileId,landings};
 }
 export function commitGroundDrop(state,plan){
-  if(plan.pileId)for(const id of plan.existing){
-    const item=state.items[id];if(ground(item))item.location={type:"ground",containerId:plan.pileId};
-  }
   for(const l of plan.landings){
     const item=state.items[l.id];Object.assign(item,{x:l.x,z:l.z,rotation:[item.rotation[0],l.yaw,item.rotation[2]],burial:l.burial,location:plan.pileId?{type:"ground",containerId:plan.pileId}:{type:"ground"}});
   }

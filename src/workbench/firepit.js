@@ -2,7 +2,7 @@
 export function bindFirepit(viewport,campfire,character){
   const B=BABYLON;
   const label=document.getElementById("firepit-status");label.hidden=true;
-  let outdoors=false,study=false,hover=false,onInteract=null,handSource=()=>null,selected=false,shown=false;
+  let outdoors=false,study=false,hover=false,onInteract=null,actionSource=()=>null,selected=false,shown=false;
   const outlines=campfire.outlineParts.map(mesh=>({mesh,proxy:viewport.outlines.proxy(mesh,"firepit outline")}));
   let lastBounds=null,lastProjection=-1,lastRoot=null;
   function bounds(){
@@ -37,14 +37,14 @@ export function bindFirepit(viewport,campfire,character){
     campfire.lightPreview();return true;
   });
   function update(){
-    const hand=hover||handSource(),heldStick=hand==="stick",heldPot=hand==="pot",emptyHand=!hand;
-    const food=hand==="mushroom",n=campfire.fuelCount,ready=emptyHand&&!hover&&(!campfire.lit&&n>=3||!!campfire.servings||campfire.ingredients===3&&campfire.lit&&!campfire.stirring);
-    const visible=hand!=="eating"&&(outdoors||study)&&(near()||selected||hover)&&(!campfire.lit||hover||heldStick||heldPot||food||campfire.roastCount||!!campfire.potItem);
+    const inRange=(outdoors||study)&&(near()||selected||hover);
+    const action=inRange?(study?{ready:false}:actionSource(hover)):null;
+    const visible=!!action,ready=!!action?.ready;
     if(visible){
       for(const {mesh,proxy} of outlines)if(mesh.isEnabled())proxy.show(mesh.computeWorldMatrix(),ready);else proxy.hide();
       shown=true;
     }else if(shown){for(const {proxy} of outlines)proxy.hide();shown=false;}
 
   }
-  return {campfire,hit,potHit,near,setActive,update,onInteract:fn=>{onInteract=fn;},setHandSource:fn=>{handSource=fn;},setSelected:on=>{selected=on;},setHover:kind=>{hover=kind||false;}};
+  return {campfire,hit,potHit,near,setActive,update,onInteract:fn=>{onInteract=fn;},setActionSource:fn=>{actionSource=fn;},setSelected:on=>{selected=on;},setHover:item=>{hover=item||false;}};
 }

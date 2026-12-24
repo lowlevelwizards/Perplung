@@ -91,10 +91,17 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt){
           if(colors)mesh.thinInstanceSetAttributeAt("color",i,Array.from(colors.subarray(last*4,last*4+4)),false);
           records[i]=records[last];records[i].index=i;
         }
-        records.pop();record.active=false;mesh.thinInstanceCount=activeCount;
+        records.pop();record.active=false;record.displayMatrix=null;mesh.thinInstanceCount=activeCount;
         mesh.thinInstanceBufferUpdated("matrix");if(colors)mesh.thinInstanceBufferUpdated("color");
         if(activeCount===0)mesh.setEnabled(false);
         return true;
+      };
+      // Presentation can move the existing instance for a short settle, while
+      // the authoritative record retains its final pickable ground position.
+      record.present=(matrix,settling=true)=>{
+        if(!record.active)return null;
+        mesh.thinInstanceSetMatrixAt(record.index,matrix,false);
+        record.displayMatrix=settling?matrix:null;return mesh;
       };
       // The same instance record is restored at its new location, never duplicated.
       record.prepareDrop=(x,z,yaw,burial=.025)=>buildPlacement({x,z,scale:record.scale,
@@ -107,7 +114,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt){
         if(colors)mesh.thinInstanceSetAttributeAt("color",i,kind==="mushroom"?[...(record.cooked?cookedMushroomTint:[1,1,1]),1]:[record.color.r,record.color.g,record.color.b,1],false);
         mesh.thinInstanceBufferUpdated("matrix");if(colors)mesh.thinInstanceBufferUpdated("color");
         mesh.thinInstanceRefreshBoundingInfo();
-        records.push(record);record.index=i;record.active=true;
+        records.push(record);record.index=i;record.active=true;record.displayMatrix=null;
         Object.assign(record,{x:placement.x,z:placement.z,y:placement.y,surface:placement.surface,burial:placement.burial,matrix:placement.matrix});
         mesh.setEnabled(visible);return true;
       };

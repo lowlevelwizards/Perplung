@@ -119,9 +119,12 @@ test("four matching items stack; one or all can be tossed and a pile is recovere
   assert(group?.startsWith("pile:"));assert(ground.every(i=>i.location.type==="ground"&&i.location.containerId===group));
   assert.equal(pileMembers(w,ground[0]).length,4);
   assert.equal(new Set(ground.map(i=>i.x+","+i.z)).size,4);
+  assert(ground.every(i=>Math.abs(i.rotation[1]-ground[0].rotation[1])<.26));
   put(b,ground[0].x,ground[0].z);put(a,ground[0].x,ground[0].z);
-  const recovered=cmd(w,b,{type:"pickup",id:ground[0].id});
-  assert(recovered.ok);assert.equal(recovered.ids.length,4);
+  const first=cmd(w,b,{type:"pickup",id:ground[0].id});
+  assert(first.ok);assert.equal(first.ids.length,1);assert.equal(slotItems(w,b,0).length,1);
+  const recovered=cmd(w,b,{type:"pickup",id:ground[1].id,all:true});
+  assert(recovered.ok);assert.equal(recovered.ids.length,3);
   assert(!cmd(w,a,{type:"pickup",id:ground[1].id}).ok);
   assert.equal(slotItems(w,b,0).length,4);assert.equal(slotItems(w,a,1).length,1);
   assert.deepEqual(restoreWorld(snapshot(w)),snapshot(w));
@@ -144,4 +147,30 @@ test("cooked and raw mushrooms stay separate; feeding a stack reserves only one 
   const result=cmd(w,a,{type:"drop",id:a.slots[slot],slot,pitId:firepitId,all:true});
   assert(result.ok);assert.equal(result.transfer.ids.length,1);ticks(s,90);
   assert.equal(slotItems(w,a,slot).length,2);assert.equal(w.campfire.fuel.length,1);
+});
+
+test("holding a pile collects into all available slots, without overfilling or losing remainder",async()=>{
+  const {slotItems,pileMembers}=await import("../src/game/items.js");
+  const {w,a,b,s}=fixture(),sticks=Object.values(w.items).filter(i=>i.kind==="stick").slice(0,8);
+  for(const item of sticks)assert(take(w,a,item).ok);
+  put(a,2.5,2.5);const point={x:3,z:2.5};
+  for(let slot=0;slot<2;slot++){
+    assert(cmd(w,a,{type:"drop",id:a.slots[slot],slot,all:true,point}).ok);ticks(s,80);
+  }
+  assert.equal(pileMembers(w,sticks[0]).length,8);
+  put(b,sticks[0].x,sticks[0].z);
+  const all=cmd(w,b,{type:"pickup",id:sticks[0].id,all:true});
+  assert.equal(all.ids.length,8);assert.equal(slotItems(w,b,0).length,4);assert.equal(slotItems(w,b,1).length,4);
+  put(b,2.5,2.5);
+  for(let slot=0;slot<2;slot++){
+    assert(cmd(w,b,{type:"drop",id:b.slots[slot],slot,all:true,point}).ok);ticks(s,80);
+  }
+  const stones=Object.values(w.items).filter(i=>i.kind==="stone").slice(0,12);
+  for(const item of stones)assert(take(w,a,item).ok);
+  const extra=Object.values(w.items).filter(i=>i.kind==="stick"&&!sticks.includes(i)).slice(0,3);
+  for(const i of extra)assert(take(w,a,i).ok);
+  put(a,sticks[0].x,sticks[0].z);
+  const partial=cmd(w,a,{type:"pickup",id:sticks[0].id,all:true});
+  assert(partial.ok);assert.equal(partial.ids.length,1);assert.equal(sticks.filter(i=>i.location.type==="ground").length,7);
+  assert.equal(slotItems(w,a,3).length,4);
 });
