@@ -26,7 +26,7 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit){
   const pickups=bindPickups(viewport,character,walk,release,assets,firepit);
   stick.addEventListener("pointerdown",e=>{
     if(pointer!==null||!active||!outdoors)return;
-    pickups.interruptApproach();if(pickups.busy())return;
+    pickups.interruptApproach();
     e.preventDefault();pointer=e.pointerId;stick.setPointerCapture(pointer);readPointer(e);
   });
   stick.addEventListener("pointermove",e=>{if(e.pointerId===pointer)readPointer(e);});
@@ -80,7 +80,7 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit){
       direction=new B.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)).scale(Number(previewPace.value));
     }
     const beforeX=character.root.position.x,beforeZ=character.root.position.z;
-    if(pickups.busy()?pickups.advance(dt):walk.update(dt,direction)){
+    if(pickups.busy()?pickups.advance(dt,direction):walk.update(dt,direction)){
       const dx=character.root.position.x-beforeX,dz=character.root.position.z-beforeZ;
       if(dx||dz){
         camera.target.x+=dx;camera.target.z+=dz;

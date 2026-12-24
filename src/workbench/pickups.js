@@ -108,8 +108,8 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     if(!item?.active)return;
     const d=distance(item);
     if(d>approachRange){flash("Move closer");return;}
-    pending={item,slot,phase:d>range?"approach":"stop",grabbed:false};
-    release();clearEquipped();setCandidate(item);
+    pending={item,slot,grabbed:false};
+    clearEquipped();setCandidate(item);
   }
   button.addEventListener("click",()=>begin());
   viewport.onTap((x,y)=>{
@@ -214,12 +214,13 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
       mesh=equipped;equipped=null;equippedSlot=-1;firepit.setHeldStick(false);setGripScale(B,mesh,item);
     }else{clearEquipped();mesh=makeHandModel(item,"R","dropping item");}
     mesh.name="dropping item: "+item.kind;
-    toss={item,index,placement,mesh,style,reach,point,phase:"stop",time:0,released:false,intoPit};
+    toss={item,index,placement,mesh,style,reach,point,time:0,released:false,intoPit};
     slots[index]=null;if(selected===index)equipWanted=false;
-    renderSlots();walk.setCarrying(item.kind);release();setCandidate(null);
+    renderSlots();walk.setCarrying(item.kind);setCandidate(null);
     firepit.setSelected(intoPit);
   }
   function releaseDrop(){
+    character.rig.skeleton.computeAbsoluteMatrices(true);
     const s=toss,world=s.mesh.computeWorldMatrix(true).clone();
     const scale=new B.Vector3(),startQ=new B.Quaternion(),start=new B.Vector3();
     world.decompose(scale,startQ,start);
@@ -239,24 +240,18 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     disposeHand(s.mesh);firepit.setSelected(false);setCandidate(null);
     if(enabled){refresh();syncEquip();flash(dropped?s.intoPit?(firepit.campfire.fuelCount===3?"Fire ready · Tap to light":`Stick added · ${firepit.campfire.fuelCount}/5`):title(s.item.kind)+" dropped":"Could not drop item");}
   }
-  function updateDrop(dt){
+  function updateDrop(dt,direction){
     const s=toss;
-    if(s.phase==="stop"){
-      walk.update(dt,B.Vector3.Zero());if(!walk.contacts().walking)s.phase="face";return true;
-    }
-    if(s.phase==="face"){
-      const direction=s.point.subtract(root.position);direction.y=0;
-      const delta=Math.atan2(Math.sin(Math.atan2(-direction.x,-direction.z)-root.rotation.y),Math.cos(Math.atan2(-direction.x,-direction.z)-root.rotation.y));
-      if(s.style!=="behind"&&direction.length()>.08&&(Math.abs(delta)>.12||walk.contacts().walking)){
-        walk.update(dt,direction.normalize().scale(.22),true);return true;
-      }
-      // The same crouch/reach action handles gentle placement, with its grip reversed.
+    walk.update(dt,direction);
+    if(!s.motion){
       const end=s.placement.matrix.getTranslation();
       s.motion=s.style==="place"?createPickupAction(character,{x:s.point.x,y:end.y+.04,z:s.point.z},releaseDrop,"R"):
-        createThrowAction(character,s.style,releaseDrop);
-      s.phase="motion";
+        createThrowAction(character,s.style,releaseDrop,s.point);
     }
-    if(!s.motionDone){s.motionDone=s.motion.update(dt);if(s.motionDone&&!s.released)releaseDrop();}
+    if(!s.motionDone){
+      s.motionDone=s.motion.update(dt,walk);
+      if(s.motionDone&&!s.released)releaseDrop();
+    }
     if(!s.released)return true;
     s.time+=dt;
     const duration=s.style==="place"?.18:Math.min(.95,.28+s.reach*.16);
@@ -267,21 +262,16 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     s.mesh.scaling.copyFrom(B.Vector3.Lerp(s.startScale,s.endScale,t));
     const tumble=B.Quaternion.RotationAxis(B.Axis.Z,2*Math.PI*t*(s.style==="place"?0:1));
     s.mesh.rotationQuaternion=B.Quaternion.Slerp(s.startQ,s.endQ,t).multiply(tumble);
-    if(t>=1&&s.motionDone){walk.reset();finishDrop();}
+    if(t>=1&&s.motionDone)finishDrop();
     return true;
   }
   function advancePit(dt){
     const p=pending,camp=firepit.campfire,d=Math.hypot(root.position.x,root.position.z);
     const direction=new B.Vector3(-root.position.x,0,-root.position.z);
-    if(p.phase==="approach"){
-      if(d>1.18){walk.update(dt,direction.normalize().scale(.44));return true;}
-      p.phase="stop";
+    if(d>1.25){
+      walk.update(dt,direction.normalize().scale(d>2.2?1:d>1.65?.58:.25));return true;
     }
     walk.update(dt,B.Vector3.Zero());
-    if(walk.contacts().walking)return true;
-    if(d>1.35){p.phase="approach";return true;}
-    const delta=Math.atan2(Math.sin(Math.atan2(-direction.x,-direction.z)-root.rotation.y),Math.cos(Math.atan2(-direction.x,-direction.z)-root.rotation.y));
-    if(d>.08&&Math.abs(delta)>.12){walk.update(dt,direction.normalize().scale(.22),true);return true;}
     pending=null;firepit.setSelected(false);
     if(p.pit==="feed"){drop(p.index,0,0,0,0,true);return true;}
     if(p.pit==="light"){camp.light();return true;}
@@ -289,35 +279,25 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     if(item){slots[slot]=item;selected=slot;equipWanted=true;renderSlots();syncEquip();flash("Stick recovered");}
     return true;
   }
-  function advance(dt){
-    if(toss)return updateDrop(dt);
+  function advance(dt,manual){
+    if(toss)return updateDrop(dt,manual);
     if(!pending)return false;
     if(pending.pit)return advancePit(dt);
-    const item=pending.item;
-    if(action){
-      if(action.update(dt))cancel(pending.grabbed?null:"Move a little closer");
-      return true;
-    }
+    const item=pending.item,d=distance(item);
+    if(!action&&manual.lengthSquared()>.01&&d>1.1){cancel(null,false);walk.update(dt,manual);return true;}
     if(!item.active&&!pending.grabbed){cancel("Item no longer available",false);return true;}
-    if(pending.phase==="approach"){
-      const d=distance(item);
-      if(d<=range-.06){pending.phase="stop";walk.update(dt,B.Vector3.Zero());}
-      else walk.update(dt,new B.Vector3(item.x-root.position.x,0,item.z-root.position.z).normalize().scale(.44));
-      return true;
-    }
-    if(pending.phase==="stop"){
-      walk.update(dt,B.Vector3.Zero());
-      if(!walk.contacts().walking)pending.phase=distance(item)>range?"approach":"face";
-      return true;
-    }
-    if(distance(item)>range+.015||!item.active){cancel("Move closer");return true;}
     const direction=new B.Vector3(item.x-root.position.x,0,item.z-root.position.z);
     const delta=Math.atan2(Math.sin(Math.atan2(-direction.x,-direction.z)-root.rotation.y),Math.cos(Math.atan2(-direction.x,-direction.z)-root.rotation.y));
-    if(direction.length()>.045&&(Math.abs(delta)>.085||walk.contacts().walking)){
-      walk.update(dt,direction.normalize().scale(.22),true);
-      return true;
+    // Run when there's room, ease into a reach while still stepping. Manual
+    // movement always wins once the crouch begins; the hand keeps tracking.
+    let move=manual,faceOnly=false;
+    if(manual.lengthSquared()<.01&&!pending.grabbed){
+      if(d>.34)move=direction.normalize().scale(d>1.9?1:d>1.25?.73:d>.85?.44:.20);
+      else if(Math.abs(delta)>.95&&d>.08){move=direction.normalize().scale(.35);faceOnly=true;}
     }
-    action=createPickupAction(character,item,grab);
+    walk.update(dt,move,faceOnly);
+    if(!action&&distance(item)<.92)action=createPickupAction(character,item,grab);
+    if(action&&action.update(dt,walk))cancel(pending.grabbed?null:"Move a little closer",false);
     return true;
   }
   function update(dt){
@@ -333,5 +313,5 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     if(!pending&&!toss){check+=dt;if(check>=.10){check=0;refresh();}}
   }
   renderSlots();
-  return {setActive,advance,update,cancel:(resetRig=true)=>{clearDrag();finishDrop();if(pending)cancel(null,resetRig);},interruptApproach:()=>{if(pending&&!action)cancel(null,false);},busy:()=>!!pending||!!toss};
+  return {setActive,advance,update,cancel:(resetRig=true)=>{clearDrag();finishDrop();if(pending)cancel(null,resetRig);},interruptApproach:()=>{if(pending&&!action&&(pending.pit||distance(pending.item)>.92))cancel(null,false);},busy:()=>!!pending||!!toss};
 }

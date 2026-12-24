@@ -291,8 +291,11 @@ export function createWalkController(character) {
     }
     return changed;
   }
+  function posePelvis(pelvis){
+    solveContacts(horizontal(root.position),pelvis,resolvedFeet,1);
+  }
   function contacts(){return {feet,step,walking,resolvedFeet};}
   function paceName(){return step?((step.settling||step.braking)?"Stopping":step.turnOnly?"Turning":step.gait.name):walking?gaitAt(pace,settings).name:"Idle";}
   reset();
-  return {update,reset,configure,contacts,paceName,setCarrying:kind=>{carrying=heldPoses[kind]?kind:null;}};
+  return {update,reset,configure,contacts,posePelvis,paceName,setCarrying:kind=>{carrying=heldPoses[kind]?kind:null;}};
 }
