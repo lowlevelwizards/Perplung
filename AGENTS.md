@@ -18,11 +18,11 @@ Each addition must justify its existence by making something more itself.
 
 ## Runtime ownership
 
-- The shared game motor owns root movement, facing and foot contacts. The walk presenter and reach/throw actions layer poses on its rig; they do not own gameplay position.
+- The shared game motor owns root movement, facing, foot contacts and solid-obstacle resolution using cached authored geometry. The walk presenter and reach/throw actions layer poses on its rig; they do not own gameplay position.
 - The rig and shared IK solver own bone transformations. Garments and held objects use their actual bones/sockets.
 - The shared world owns inventory, transfer timing and validation; item locations are authoritative and pocket membership is derived once per transaction or revision. Local and remote actors use the same held-item and transfer presenters. The hotbar reads confirmed state.
 - The shared layout owns deterministic generation; scatter owns instance buffers and flushes dirty batches once per sync or animation frame. Campfire state owns availability, fuel and ignition; its composition owns visuals. Surface pigments are reusable pure samplers. Transfers retain the same item identity.
-- Viewport owns camera, projection, picking and environment visibility. Effects own only their visual state.
+- Viewport owns camera, projection, picking and environment visibility. Effects own only their visual state; grass and bush contact reactions use nearby rendered actor positions and never change gameplay state.
 - Keep static props batched, allocate optional effects on first use, and cache unchanged work. Measure before replacing working systems; don't trade away visual or interaction quality to claim a speedup.
 
 ## Multiplayer direction

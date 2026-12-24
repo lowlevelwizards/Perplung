@@ -1,3 +1,4 @@
+import { nearRock, resolveMove } from "./collision.js";
 import { clamp, lerp, smooth, angleDelta } from "../math.js";
 
 // Planar motion, the same planted contacts and step planner on host and client.
@@ -37,7 +38,7 @@ export function createMotion(x=0,z=0,yaw=0){
   for(const side of ["L","R"])feet[side]={point:absoluteFoot(position,yaw,side),yaw,lift:0,pitch:0,heel:0,grounded:true};
   return {position,yaw,feet,step:null,next:"L",walking:false,pace:0,lastSpeed:0,lastFlight:0,lastEnergy:0,lastTurn:0,lastVelocity:v(),idleTime:0,idleShift:0};
 }
-function begin(m,direction,strength,faceOnly,settings){
+function begin(m,direction,strength,faceOnly,settings,obstacles){
   const {yaw,feet,lastSpeed,lastVelocity,lastTurn,lastFlight,lastEnergy,idleShift}=m;
   const targetYaw=strength===0?yaw:Math.atan2(-direction.x,-direction.z);
   const stopping=strength===0||(faceOnly&&Math.abs(angleDelta(yaw,targetYaw))<.075),first=!m.walking,start={...m.position};
@@ -60,11 +61,26 @@ function begin(m,direction,strength,faceOnly,settings){
     if(n>supportRange)end=sub(end,scale(supportOffset,1-supportRange/n));
     goal=add(absoluteFoot(end,yawEnd,swing),scale(forward(yawEnd),braking?.045:turnOnly?0:Math.min(stepDistance,distance(start,end))*(.5-.08*flight)));
   }
+  if(obstacles?.length){
+    const requested=end;
+    end=resolveMove(obstacles,start,end);
+    if(end!==requested){
+      if(!settling&&!braking&&!turnOnly&&distance(start,end)<.008){
+        if(Math.abs(angleDelta(yaw,yawEnd))>.075){turnOnly=true;flight=0;energy=.22;}
+        else{begin(m,direction,0,false,settings,obstacles);return;}
+      }
+      // Feet retain their planted contact; only the new swing goal is adjusted.
+      goal=add(goal,sub(end,requested));
+    }
+    goal=resolveMove(obstacles,end,goal,.075,false);
+  }
   const duration=settling?(faceOnly?.20:.28):braking?clamp(2*distance(start,end)/lastSpeed,.18,.30):turnOnly?.19:clamp(gait.stride/gait.speed,.16,.58);
   const move=sub(end,start),dist=length(move),average=dist/duration,heading=dist>1e-6?scale(move,1/dist):v();
   const along=dot(lastVelocity,heading);
   let curve=dist>1e-6?scale(sub(lastVelocity,scale(heading,along)),duration):v();
   const curveLength=length(curve);if(curveLength>.09)curve=scale(curve,.09/curveLength);
+  // A curving stride may bow into a rock even if its endpoints clear.
+  if(obstacles?.length&&curveLength>1e-6&&nearRock(obstacles,start,end))curve=v();
   const startSlope=average>1e-6?clamp(along/average,0,2):0,endSlope=settling||braking?0:1;
   const turnAngle=angleDelta(yaw,yawEnd),angularSpeed=turnAngle/duration;
   const turnStart=Math.abs(angularSpeed)>1e-5?clamp(lastTurn/angularSpeed,0,1.7):0;
@@ -95,13 +111,13 @@ function sample(m,t,settings){
   Object.assign(s,{supportPoint,supportLift,supportPitch,swingPoint,swingLift:lift});
   return {[s.swing]:{point:swingPoint,lift,pitch,yaw:swingYaw,grounded:swingT===1},[s.support]:{point:supportPoint,lift:supportLift,pitch:supportPitch,yaw:foot.yaw,grounded:release<1e-5}};
 }
-export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settings=walkDefaults,view=null){
+export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settings=walkDefaults,view=null,obstacles=null){
   const strength=clamp(Math.hypot(direction.x,direction.z),0,carrying==="pot"?.48:1);
   m.pace=lerp(m.pace,strength,1-Math.exp(-dt/.16));
   const lookYaw=strength>.06?Math.atan2(-direction.x,-direction.z):null;
   let remaining=dt,changed=false;
   while(remaining>1e-7){
-    if(!m.step)begin(m,direction,strength>.06?Math.max(.06,m.pace,!m.walking?Math.min(strength,.44):0):0,faceOnly,settings);
+    if(!m.step)begin(m,direction,strength>.06?Math.max(.06,m.pace,!m.walking?Math.min(strength,.44):0):0,faceOnly,settings,obstacles);
     const s=m.step;
     if(!s){
       m.idleTime+=remaining;const fade=smooth(clamp(m.idleTime/.8,0,1));

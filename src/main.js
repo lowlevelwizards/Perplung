@@ -49,7 +49,7 @@ try {
   const remotes=online?createRemotePlayers(viewport,client,{stick,stone,mushroom,pot},campfire,surfaceEffects,foodEffects):null;
   const controls = bindControls(viewport, { stick, stone, mushroom, pot, campfire, fire, water, heat, character, surfaceEffects,foodEffects,client });
 
-  let accumulator=0;
+  let accumulator=0;const vegetationActors=[];
   engine.runRenderLoop(() => {
     const dt = Math.min(engine.getDeltaTime() / 1000, 0.05);
     const now=performance.now();
@@ -64,6 +64,9 @@ try {
     }
     controls.presentMovement();
     remotes?.update(dt,now,controls.gameVisible());roomUI.update(remotes?.count()??0);
+    vegetationActors.length=0;
+    if(controls.gameVisible()){vegetationActors.push(character.root.position);remotes?.appendPositions(vegetationActors);}
+    viewport.reactVegetation(dt,vegetationActors);
     controls.updateFireState();
     fire.update(dt);
     controls.updateWater(dt);

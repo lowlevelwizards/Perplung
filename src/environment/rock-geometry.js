@@ -1,0 +1,43 @@
+const stoneOutline = [
+    [-0.46, -0.06], [-0.32, -0.29], [0.07, -0.34],
+    [0.40, -0.18], [0.44, 0.10], [0.15, 0.31], [-0.29, 0.25]
+  ];
+const stoneRings = [
+    [-0.23, 0.73, -0.015, 0.015],
+    [-0.025, 1, 0, 0],
+    [0.23, 0.68, 0.055, -0.035]
+  ];
+
+// One loft for loose stones and authored, differently shaped boulder families.
+export function stoneGeometry(outline=stoneOutline,rings=stoneRings){
+  const positions=rings.flatMap(([y,scale,dx,dz,tx=0,tz=0])=>
+    outline.flatMap(([x,z])=>[x*scale+dx,y+x*tx+z*tz,z*scale+dz]));
+  const indices=[],sides=outline.length;
+  for(let ring=0;ring<rings.length-1;ring++)for(let j=0;j<sides;j++){
+    const a=ring*sides+j,b=ring*sides+(j+1)%sides,c=b+sides,d=a+sides;
+    indices.push(a,b,c,a,c,d);
+  }
+  const top=(rings.length-1)*sides;
+  for(let j=1;j<sides-1;j++)indices.push(0,j+1,j,top,top+j,top+j+1);
+  return {positions,indices,sides,rings};
+}
+
+// Shape is authored through silhouettes and offset/tilted cross sections, not
+// unrestricted vertex noise. The original loose-stone loft uses this same builder.
+export const rockGeometry={
+  round: stoneGeometry(
+    [[-.46,-.10],[-.29,-.35],[.04,-.43],[.36,-.29],[.48,.04],[.28,.35],[-.04,.42],[-.37,.27]],
+    [[-.25,.59,0,0],[-.12,.98,-.015,.01],[.11,.96,.02,0],[.25,.52,.035,-.025]]),
+  slab: stoneGeometry(
+    [[-.49,-.23],[-.23,-.35],[.26,-.32],[.49,-.10],[.40,.25],[-.02,.32],[-.43,.22]],
+    [[-.085,.86,0,0],[-.045,1,0,0],[.014,.97,-.006,.006],[.085,.85,.025,-.018,.025,-.018]]),
+  upright: stoneGeometry(
+    [[-.34,-.20],[-.08,-.32],[.28,-.25],[.39,.03],[.14,.31],[-.28,.26]],
+    [[-.32,.76,0,0],[-.14,1,-.04,.01],[.18,.84,.035,.02],[.32,.47,.065,-.05,.07,.02]]),
+  fractured: stoneGeometry(
+    [[-.48,-.12],[-.21,-.39],[.28,-.27],[.49,.02],[.13,.36],[-.40,.25]],
+    [[-.22,.84,0,0],[-.065,1,0,0],[.025,.94,-.025,.018,.15,-.04],[.23,.69,-.07,.035,.20,-.13]]),
+  irregular: stoneGeometry(
+    [[-.47,-.05],[-.34,-.32],[.12,-.39],[.30,-.22],[.49,.07],[.30,.26],[-.15,.37],[-.42,.24]],
+    [[-.23,.74,-.025,.018],[-.09,1,0,0],[.10,.85,-.07,.04,.10,.04],[.23,.50,-.10,.04,-.07,.05]])
+};

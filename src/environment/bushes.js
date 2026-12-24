@@ -1,3 +1,4 @@
+import { plantContacts } from "./plant-contact.js";
 import { randomStream } from "./generation.js";
 import { foliagePalette as colors } from "../game/catalog.js";
 
@@ -39,10 +40,11 @@ function leafTexture(scene){
 }
 
 export function createBushPatches(scene,groundY,contacts,bushes){
-  const positions=[],normals=[],uvs=[],indices=[],colors=[];
+  const positions=[],normals=[],uvs=[],indices=[],colors=[],plants=[];
   for(const bush of bushes){
     const random=randomStream(bush.seed);
     const {x,z,width,depth,height,layers,color,yaw}=bush;
+    const plant={...bush,start:positions.length,contactRadius:Math.max(width,depth)*.58+.32,contactFrequency:17,contactDamping:.58};
     for(let layer=0;layer<layers;layer++){
       const t=layer/(layers-1);
       // A tucked low skirt, bulbous middle, and broad rounded crown. Slight tilted,
@@ -70,6 +72,7 @@ export function createBushPatches(scene,groundY,contacts,bushes){
         if(row<segments&&col<segments){const n=start+row*stride+col;indices.push(n,n+stride,n+stride+1,n,n+stride+1,n+1);}
       }
     }
+    plant.end=positions.length;plants.push(plant);
     contacts.push([x,z,width*.56,depth*.56,.53,yaw]);
   }
   const mesh=new BABYLON.Mesh("layered bushes",scene),data=new BABYLON.VertexData();
@@ -82,5 +85,23 @@ export function createBushPatches(scene,groundY,contacts,bushes){
   material.specularColor=BABYLON.Color3.Black();
   material.backFaceCulling=false;
   mesh.material=material;mesh.isPickable=false;mesh.freezeWorldMatrix();
-  return mesh;
+  const rest=new Float32Array(positions),vertices=rest.slice(),update=plantContacts(plants);
+  mesh.setVerticesData(BABYLON.VertexBuffer.PositionKind,vertices,true);
+  // Expand fixed bounds once for the largest permitted bend.
+  const bounds=mesh.getBoundingInfo().boundingBox,padding=new BABYLON.Vector3(.50,.08,.50);
+  mesh.setBoundingInfo(new BABYLON.BoundingInfo(bounds.minimum.subtract(padding),bounds.maximum.add(padding)));
+  function react(dt,actors){
+    const changed=update(dt,actors);if(!changed.size)return;
+    for(const p of changed){
+      const power=Math.min(1,Math.hypot(p.pushX,p.pushZ));
+      for(let i=p.start;i<p.end;i+=3){
+        const h=Math.max(0,Math.min(1,(rest[i+1]-groundY)/p.height)),bend=h*h;
+        vertices[i]=rest[i]+p.pushX*p.width*.19*bend;
+        vertices[i+1]=rest[i+1]-power*p.height*.12*bend;
+        vertices[i+2]=rest[i+2]+p.pushZ*p.depth*.19*bend;
+      }
+    }
+    mesh.updateVerticesData(BABYLON.VertexBuffer.PositionKind,vertices,false);
+  }
+  return {mesh,react};
 }

@@ -354,6 +354,18 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   function advance(dt,manual){
     if(toss)return updateDrop(dt,manual);
     if(!pending)return false;
+    // A direct tap approach may now meet a solid obstacle. Don't walk in
+    // place forever: cancel only if it remains outside interaction reach
+    // and makes no meaningful progress for a full settling/turn interval.
+    if(!pending.action&&!pending.requesting&&manual.lengthSquared()<.01){
+      const target=pending.pit?{x:0,z:0}:pending.potDrop?pending.point:pending.item;
+      const remaining=target?Math.hypot(target.x-root.position.x,target.z-root.position.z):0;
+      const reach=pending.pit?1.4:pending.potDrop?.60:.92;
+      if(remaining>reach){
+        if(pending.bestDistance==null||remaining<pending.bestDistance-.08){pending.bestDistance=remaining;pending.stalled=0;}
+        else if((pending.stalled=(pending.stalled??0)+dt)>2){cancel(null,false);walk.update(dt,B.Vector3.Zero());return true;}
+      }
+    }
     if(pending.pit)return advancePit(dt);
     if(pending.potDrop){const p=pending,dir=p.point.subtract(root.position);dir.y=0;if(dir.length()>.52){walk.update(dt,dir.normalize().scale(.35));return true;}pending=null;startDrop(p.index,p.point,false);return true;}
     const item=pending.item,d=distance(item);

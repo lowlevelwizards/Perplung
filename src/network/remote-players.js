@@ -128,5 +128,5 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
       a.shadow.position.x=a.character.root.position.x;a.shadow.position.z=a.character.root.position.z;
     }
   }
-  return {update,count:()=>actors.size};
+  return {update,count:()=>actors.size,appendPositions(out){for(const a of actors.values())if(a.character.root.isEnabled())out.push(a.character.root.position);}};
 }

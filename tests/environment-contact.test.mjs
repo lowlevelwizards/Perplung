@@ -1,0 +1,41 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { generateLayout } from "../src/game/layout.js";
+import { bodyRadius, rockColliders, resolveMove } from "../src/game/collision.js";
+import { createMotion, advanceMotion } from "../src/game/motor.js";
+import { plantContacts } from "../src/environment/plant-contact.js";
+
+const penetration=(point,collider)=>Math.min(...collider.edges.map(e=>e.offset+bodyRadius-point.x*e.nx-point.z*e.nz));
+test("running toward every authored rock silhouette remains outside its solid envelope",()=>{
+  let cases=0;
+  for(let seed=0;seed<3;seed++){
+    const rocks=generateLayout(seed).placements.boulder,colliders=rockColliders(rocks);
+    for(const rock of rocks)for(let k=0;k<8;k++){
+      const a=k*Math.PI/4,dx=Math.cos(a),dz=Math.sin(a);
+      const m=createMotion(rock.x+dx*2.2,rock.z+dz*2.2,Math.atan2(dx,dz));
+      if(colliders.some(c=>penetration(m.position,c)>0))continue;
+      for(let i=0;i<140;i++){
+        advanceMotion(m,1/60,{x:-dx,z:-dz},false,null,undefined,null,colliders);
+        assert(colliders.every(c=>penetration(m.position,c)<.003));
+      }
+      cases++;
+    }
+  }
+  assert(cases>200);
+});
+test("swept obstacle contact permits tangential slide and unobstructed escape",()=>{
+  const c=rockColliders([{x:0,z:0,shape:"slab",scale:[2,2,2],rotation:[0,0,0]}]);
+  const start={x:-2,z:0},target={x:0,z:.4};
+  const stop=resolveMove(c,start,target);
+  assert(stop.x<-.8&&stop.z>.1);
+  assert(penetration(stop,c[0])<.003);
+  const escape={x:-3,z:0};assert.equal(resolveMove(c,stop,escape),escape);
+});
+test("nearby foliage bends away, distant foliage sleeps, and all return exactly to rest",()=>{
+  const p={x:0,z:0,contactRadius:1},far={x:5,z:5,contactRadius:1},update=plantContacts([p,far]);
+  for(let i=0;i<60;i++)update(1/60,[{x:-.2,z:0}]);
+  assert(p.pushX>.7);assert.equal(far.pushX,0);
+  for(let i=0;i<180;i++)update(1/60,[]);
+  assert.equal(p.pushX,0);assert.equal(p.pushZ,0);
+  assert.equal(update(1/60,[]).size,0);
+});

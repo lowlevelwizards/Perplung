@@ -137,8 +137,8 @@ export function createViewport(canvas,layout=generateLayout()) {
     }
     return found;
   }
-  let grassPatches,tuftColor;
-  const bushPatches=createBushPatches(scene,ground.position.y,contacts,layout.bushes);
+  let grassPatches,grassReaction,tuftColor;
+  const bushes=createBushPatches(scene,ground.position.y,contacts,layout.bushes),bushPatches=bushes.mesh;
   // One painted clearing overlay, with a soft irregular alpha boundary.
   const clearing = BABYLON.MeshBuilder.CreateGround("bare earth clearing", {width: clearingSize, height: clearingSize}, scene);
   clearing.position.y = ground.position.y + clearingLift;
@@ -166,7 +166,8 @@ export function createViewport(canvas,layout=generateLayout()) {
   function buildOutdoorDetails(assets, propContacts, referenceFootprint) {
     const outdoor = createOutdoorScatter(scene, assets, layout.placements, surfaceAt);
     scatter = outdoor.meshes;collectibles=outdoor.collectibles;flushScatter=outdoor.flushUpdates;
-    grassPatches = createGrassPatches(scene,ground.position.y,contacts,{...layout.grass,tufts:[...layout.grass.tufts,...outdoor.mossTufts]});
+    const grass=createGrassPatches(scene,ground.position.y,contacts,{...layout.grass,tufts:[...layout.grass.tufts,...outdoor.mossTufts]});
+    grassPatches=grass.mesh;grassReaction=grass.react;
     tuftColor=grassPatches.material.diffuseColor.clone();
     grassPatches.setEnabled(ground.isEnabled());
     records=new Map(collectibles.map(record=>[record.id,record]));lastItemRevision=-1;
@@ -240,6 +241,7 @@ export function createViewport(canvas,layout=generateLayout()) {
   setEnvironment(false, "#AAED71", "#7FD4E9");
   return { engine, scene, camera, projection,surfaceAt,groundAt,outlines,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,
     getCollectibles:()=>collectibles,getRecord:id=>records.get(id),syncWorld,
+    reactVegetation(dt,actors){if(ground.isEnabled()){grassReaction?.(dt,actors);bushes.react(dt,actors);}},
     createPlayerShadow(){
       const mesh=createContactShadows(scene,ground.position.y+clearingLift,[[0,0,.44,.32,.34]],shadow.material);
       mesh.unfreezeWorldMatrix();mesh.name="remote character shadow";return mesh;

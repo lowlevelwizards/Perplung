@@ -1,4 +1,4 @@
-import { stoneGeometry } from "../objects/stone.js";
+import { rockGeometry } from "./rock-geometry.js";
 import { stonePalette } from "../game/catalog.js";
 import { setGloss } from "../materials.js";
 import { randomStream } from "./generation.js";
@@ -6,25 +6,6 @@ import { mineralPatches, mossPattern, rgb } from "./surface-pigment.js";
 import { clamp as bound, lerp as mix } from "../math.js";
 import { cells } from "../game/layout.js";
 
-// Shape is authored through silhouettes and offset/tilted cross sections, not
-// unrestricted vertex noise. The original loose-stone loft uses this same builder.
-const shapes={
-  round: stoneGeometry(
-    [[-.46,-.10],[-.29,-.35],[.04,-.43],[.36,-.29],[.48,.04],[.28,.35],[-.04,.42],[-.37,.27]],
-    [[-.25,.59,0,0],[-.12,.98,-.015,.01],[.11,.96,.02,0],[.25,.52,.035,-.025]]),
-  slab: stoneGeometry(
-    [[-.49,-.23],[-.23,-.35],[.26,-.32],[.49,-.10],[.40,.25],[-.02,.32],[-.43,.22]],
-    [[-.085,.86,0,0],[-.045,1,0,0],[.014,.97,-.006,.006],[.085,.85,.025,-.018,.025,-.018]]),
-  upright: stoneGeometry(
-    [[-.34,-.20],[-.08,-.32],[.28,-.25],[.39,.03],[.14,.31],[-.28,.26]],
-    [[-.32,.76,0,0],[-.14,1,-.04,.01],[.18,.84,.035,.02],[.32,.47,.065,-.05,.07,.02]]),
-  fractured: stoneGeometry(
-    [[-.48,-.12],[-.21,-.39],[.28,-.27],[.49,.02],[.13,.36],[-.40,.25]],
-    [[-.22,.84,0,0],[-.065,1,0,0],[.025,.94,-.025,.018,.15,-.04],[.23,.69,-.07,.035,.20,-.13]]),
-  irregular: stoneGeometry(
-    [[-.47,-.05],[-.34,-.32],[.12,-.39],[.30,-.22],[.49,.07],[.30,.26],[-.15,.37],[-.42,.24]],
-    [[-.23,.74,-.025,.018],[-.09,1,0,0],[.10,.85,-.07,.04,.10,.04],[.23,.50,-.10,.04,-.07,.05]])
-};
 
 const clamp=n=>bound(n,0,1);
 const minerals=Object.values(stonePalette),atlasW=1024,atlasH=1024,columns=6,tileW=170,tileH=256;
@@ -160,7 +141,7 @@ export function createBoulderBatch(scene,rocks,place,contacts,tufts){
   if(!rocks.length)return null;
   const positions=[],normals=[],uvs=[],colors=[],indices=[],used=new Set(),point=new BABYLON.Vector3();
   for(const rock of rocks){
-    const geo=shapes[rock.shape]||shapes.round,{sides,rings}=geo;
+    const geo=rockGeometry[rock.shape]||rockGeometry.round,{sides,rings}=geo;
     const placement=place(rock,geo.positions);
     contacts.push(placement.contact);
     const world=[],smooth=[];

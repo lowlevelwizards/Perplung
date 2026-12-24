@@ -2,10 +2,11 @@ import { dropProfile, pickupReach, consuming, throwReach, pitReach } from "./act
 import { createMotion, advanceMotion, walkDefaults } from "./motor.js";
 import { generateLayout, layoutVersion, spawn, firepitId, firepitRadius } from "./layout.js";
 import { angleDelta } from "../math.js";
+import { rockColliders } from "./collision.js";
 import * as fire from "./campfire-state.js";
 import { inventorySlots, slotItems, pocketSlot, planPickup, pileMembers, pileTarget, planGroundDrop, commitGroundDrop } from "./items.js";
 
-export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=6;
+export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=7;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),origin={x:0,z:0};
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=100&&Math.abs(p.z)<=100;
@@ -14,8 +15,14 @@ const reject=reason=>({ok:false,reason});
 const accept=(extra={})=>({ok:true,...extra});
 const ground=item=>item?.location.type==="ground";
 const ticks=seconds=>Math.ceil(seconds*tickRate);
+const collisionCache=new WeakMap();
+function obstacles(state){
+  if(!collisionCache.has(state))collisionCache.set(state,rockColliders(generateLayout(state.seed).placements.boulder));
+  return collisionCache.get(state);
+}
 export function createWorld(seed=0,layout=generateLayout(seed)){
-  return {version:protocolVersion,layoutVersion,seed,tick:0,itemRevision:0,players:{},items:Object.fromEntries(layout.items.map(item=>[item.id,{...item,location:{type:"ground"}}])),campfire:{...fire.createCampfireState(),id:firepitId,x:0,z:0}};
+  const state={version:protocolVersion,layoutVersion,seed,tick:0,itemRevision:0,players:{},items:Object.fromEntries(layout.items.map(item=>[item.id,{...item,location:{type:"ground"}}])),campfire:{...fire.createCampfireState(),id:firepitId,x:0,z:0}};
+  collisionCache.set(state,rockColliders(layout.placements.boulder));return state;
 }
 export function joinPlayer(state,id){
   if(typeof id!=="string"||!id||id.length>128||["__proto__","constructor","prototype"].includes(id))throw Error("Invalid player identifier");
@@ -156,10 +163,10 @@ export function disconnectPlayer(state,id){
 }
 export function movementMode(state,p,tick=state.tick){
   const kind=p.slots[4]?"pot":p.transfer&&tick<p.transfer.releaseTick?state.items[p.transfer.id].kind:null;
-  return {kind,locked:!!p.transfer?.pitId&&kind==="pot"};
+  return {kind,obstacles:obstacles(state),locked:!!p.transfer?.pitId&&kind==="pot"};
 }
 export function advancePlayerMotion(motion,dt,input,mode,settings=walkDefaults,view=null){
-  const changed=advanceMotion(motion,dt,mode.locked?{x:0,z:0}:input,mode.locked?false:input.faceOnly,mode.kind,settings,view);
+  const changed=advanceMotion(motion,dt,mode.locked?{x:0,z:0}:input,mode.locked?false:input.faceOnly,mode.kind,settings,view,mode.obstacles);
   const {x,z}=motion.position;
   if(Math.abs(x)>99||Math.abs(z)>99)Object.assign(motion,createMotion(Math.max(-99,Math.min(99,x)),Math.max(-99,Math.min(99,z)),motion.yaw));
   return changed;

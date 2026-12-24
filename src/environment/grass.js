@@ -1,3 +1,4 @@
+import { plantContacts } from "./plant-contact.js";
 import { randomStream } from "./generation.js";
 
 const segments=4,baseColor=[105/255,173/255,66/255];
@@ -6,7 +7,7 @@ export function createGrassPatches(scene,groundY,contacts,grass){
   const positions=[],normals=[],uvs=[],indices=[],colors=[],tufts=[];
   for(const t of grass.tufts){
     const {x,z,width,height,bend,lean,cell,color,surfaceColor,surfaceNormal}=t,[left,top,right,bottom]=cell;
-    const start=positions.length/3,y=t.rootY??rootY;tufts.push({...t,start});
+    const start=positions.length/3,y=t.rootY??rootY;tufts.push({...t,start,contactRadius:t.rootY==null?width*.55+.30:0});
     for (let row = 0; row <= segments; row++) {
       const t = row / segments;
       // Cool, occluded roots fade into warmer tips using the existing vertex colors.
@@ -41,8 +42,8 @@ export function createGrassPatches(scene,groundY,contacts,grass){
   // Conservative bounds cover every possible billboard angle and lean without per-frame scans.
   let extent = 0, maxHeight = 0;
   for (const t of tufts) {
-    extent = Math.max(extent, Math.abs(t.x) + t.width/2 + Math.abs(t.bend) + Math.abs(t.lean),
-      Math.abs(t.z) + t.width/2 + Math.abs(t.bend) + Math.abs(t.lean));
+    extent = Math.max(extent, Math.abs(t.x) + t.width/2 + Math.abs(t.bend) + Math.abs(t.lean)+t.height*.65,
+      Math.abs(t.z) + t.width/2 + Math.abs(t.bend) + Math.abs(t.lean)+t.height*.65);
     maxHeight = Math.max(maxHeight, (t.rootY??rootY)+t.height-groundY);
   }
   mesh.setBoundingInfo(new BABYLON.BoundingInfo(
@@ -50,29 +51,30 @@ export function createGrassPatches(scene,groundY,contacts,grass){
     new BABYLON.Vector3(extent, groundY + maxHeight, extent)));
 
   let lastX = Infinity, lastZ = Infinity;
-  const observer = scene.onBeforeCameraRenderObservable.add(camera => {
-    if (!mesh.isEnabled()) return;
-    const {x: cx, z: cz} = camera.globalPosition;
-    if (cx === lastX && cz === lastZ) return;
-    lastX = cx; lastZ = cz;
-    for (const t of tufts) {
-      const dx = cx - t.x, dz = cz - t.z;
-      const length = Math.hypot(dx, dz);
-      const fx = length > 0.0001 ? dx / length : 0, fz = length > 0.0001 ? dz / length : 1;
-      for (let row = 0; row <= segments; row++) {
-        const h = row / segments, curve = h * h;
-        const x = t.x + fx * t.bend * curve + fz * t.lean * curve;
-        const z = t.z + fz * t.bend * curve - fx * t.lean * curve;
-        const i = (t.start + row * 2) * 3;
-        vertices[i] = x - fz * t.width / 2;
-        vertices[i+2] = z + fx * t.width / 2;
-        vertices[i+3] = x + fz * t.width / 2;
-        vertices[i+5] = z - fx * t.width / 2;
-      }
+  const contactsUpdate=plantContacts(tufts),changed=new Set();
+  function writeTuft(t,cx,cz){
+    const dx=cx-t.x,dz=cz-t.z,length=Math.hypot(dx,dz);
+    const fx=length>.0001?dx/length:0,fz=length>.0001?dz/length:1;
+    const px=t.pushX??0,pz=t.pushZ??0,amount=Math.min(1,Math.hypot(px,pz));
+    for(let row=0;row<=segments;row++){
+      const h=row/segments,curve=h*h;
+      const x=t.x+(fx*t.bend+fz*t.lean+px*t.height*.61)*curve;
+      const z=t.z+(fz*t.bend-fx*t.lean+pz*t.height*.61)*curve;
+      const i=(t.start+row*2)*3,y=(t.rootY??rootY)+t.height*(h-.25*amount*curve);
+      vertices[i]=x-fz*t.width/2;vertices[i+1]=y;vertices[i+2]=z+fx*t.width/2;
+      vertices[i+3]=x+fz*t.width/2;vertices[i+4]=y;vertices[i+5]=z-fx*t.width/2;
     }
-    mesh.updateVerticesData(BABYLON.VertexBuffer.PositionKind, vertices, false);
+  }
+  const observer=scene.onBeforeCameraRenderObservable.add(camera=>{
+    if(!mesh.isEnabled())return;
+    const {x:cx,z:cz}=camera.globalPosition,moved=cx!==lastX||cz!==lastZ;
+    if(!moved&&!changed.size)return;
+    lastX=cx;lastZ=cz;
+    for(const t of moved?tufts:changed)writeTuft(t,cx,cz);
+    changed.clear();mesh.updateVerticesData(BABYLON.VertexBuffer.PositionKind,vertices,false);
   });
-  mesh.onDisposeObservable.add(() => scene.onBeforeCameraRenderObservable.remove(observer));
+  mesh.onDisposeObservable.add(()=>scene.onBeforeCameraRenderObservable.remove(observer));
+  function react(dt,actors){for(const t of contactsUpdate(dt,actors))changed.add(t);}
 
   const url = new URL("../../assets/textures/grass-tufts.png", import.meta.url);
   const fresh = new URL(import.meta.url).searchParams.get("_fresh");
@@ -91,7 +93,7 @@ export function createGrassPatches(scene,groundY,contacts,grass){
   material.transparencyMode = BABYLON.Material.MATERIAL_ALPHATEST;
   material.alphaCutOff = 0.5;
   mesh.material = material;
-  return mesh;
+  return {mesh,react};
 }
 
 // Bake broad, seamless warm/cool patches over the painted tile once at load,
