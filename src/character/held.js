@@ -56,11 +56,19 @@ export function disposeHeldModel(mesh){
 
 // A two-handed object has one rigid transform; both hand targets derive from
 // its actual handle contacts, not from independently animated props.
-export function posePotCarry(character,mesh){
+export function posePotCarry(character,mesh,walk=null,lift=null){
   const B=BABYLON,{ik}=character.rig,pelvis=ik.position("pelvis"),size=mesh.scaling.x;
-  mesh.position.set(pelvis.x*.5,Math.max(.16,.66+(pelvis.y-.45)*1.55),-.455);
+  const step=walk?.contacts().step,phase=step?Math.PI*step.elapsed/step.duration:0,sign=step?.swing==="L"?1:-1;
+  const sway=step?Math.sin(phase)*sign*.020:0,fore=step?Math.sin(2*phase)*.012:0;
+  const target=new B.Vector3(pelvis.x*.5+sway,Math.max(.19,.70+(pelvis.y-.45)*1.55),-.565+fore);
+  mesh.position.copyFrom(lift?B.Vector3.Lerp(lift.position,target,lift.weight):target);
+  const q=B.Quaternion.RotationYawPitchRoll(sway*.8,fore*.7,sway*.9);
+  mesh.rotationQuaternion=lift?B.Quaternion.Slerp(lift.rotation,q,lift.weight):q;
+  const rotation=new B.Matrix();mesh.rotationQuaternion.toRotationMatrix(rotation);
   for(const side of ["L","R"]){
-    const grip=mesh.position.add(new B.Vector3((side==="L"?1:-1)*.65*size,.10*size,0));
+    // Grip the rear portion of each handle, closer to the shoulder.
+    const contact=new B.Vector3((side==="L"?1:-1)*.53*size,.105*size,.18*size);
+    const grip=mesh.position.add(B.Vector3.TransformNormal(contact,rotation));
     const shoulder=ik.position("shoulder"+side),wrist=grip.add(shoulder.subtract(grip).normalize().scale(.060));
     ik.solve("hand"+side,wrist);
   }

@@ -96,7 +96,7 @@ export function createFire(scene, composition, { circle, fireParticles }) {
   function configureCookingFire(enabled) {
     if(potOn===enabled)return;
     potOn = enabled;
-    if(potOn&&composition.lit)burstTime=.16;
+    if(potOn&&composition.lit)burstTime=.13;
     profile = potOn ? covered : open;
     fireSystems.forEach((system, index) => {
       if(index===0)system.reset();
@@ -126,16 +126,28 @@ export function createFire(scene, composition, { circle, fireParticles }) {
     glowMaterial.alpha = profile.glowAlpha;
   }
   // One existing ember emitter does the impulse; no extra system.
+  const kicked=new WeakSet(),sparkUpdate=sparks.updateFunction;
+  sparks.updateFunction=function(particles){
+    sparkUpdate.call(sparks,particles);
+    for(const p of particles)if(kicked.has(p)){
+      p.direction.y-=3.8*(sparks._scaledUpdateSpeed??sparks.updateSpeed);
+      if(p.age>.15&&p.position.y<campfire.position.y+.02)p.age=p.lifeTime;
+    }
+  };
   const sparkDirection=()=>sparks.startDirectionFunction;
   let normalSparkDirection=sparkDirection();
   function installSparkBurst(){
     normalSparkDirection=sparkDirection();
     sparks.startDirectionFunction=(world,result,particle,local)=>{
       if(burstTime>0){
-        const a=Math.random()*Math.PI*2,speed=.8+Math.random()*1.4;
-        result.set(Math.cos(a)*speed,.25+Math.random()*.95,Math.sin(a)*speed);
-      }else if(normalSparkDirection)normalSparkDirection(world,result,particle,local);
-      else sparks.particleEmitterType.startDirectionFunction(world,result,particle,local);
+        kicked.add(particle);particle.lifeTime=.38+Math.random()*.28;
+        const a=Math.random()*Math.PI*2,speed=.23+Math.random()*.43;
+        result.set(Math.cos(a)*speed,.42+Math.random()*.48,Math.sin(a)*speed);
+      }else{
+        kicked.delete(particle);
+        if(normalSparkDirection)normalSparkDirection(world,result,particle,local);
+        else sparks.particleEmitterType.startDirectionFunction(world,result,particle,local);
+      }
     };
   }
   // configureCookingFire replaces the normal emitter function; reinstall the
@@ -180,7 +192,7 @@ export function createFire(scene, composition, { circle, fireParticles }) {
     if(fireActive){
       flame.emitRate=profile.flameRate*heat*ignition*pulse;
       smoke.emitRate=profile.smokeRate*heat*smooth((fireTime-.28)/1.9);
-      sparks.emitRate=profile.sparkRate*heat+(burstTime>0?160:0);
+      sparks.emitRate=profile.sparkRate*heat+(burstTime>0?95:0);
       burstTime=Math.max(0,burstTime-dt);
     }
   }

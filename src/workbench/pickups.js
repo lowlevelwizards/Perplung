@@ -6,7 +6,7 @@ import { attachHeldModel, createHeldModel, disposeHeldModel, posePotCarry, setGr
 
 export function bindPickups(viewport,character,walk,release,assets,firepit){
   const B=BABYLON,root=character.root,slots=Array(5).fill(null);
-  let lastPocket=0,queuedSelect=null;
+  let lastPocket=0,queuedSelect=null,potLift=null;
   let selected=0,enabled=false,candidate=null,pending=null,held=null,check=0;
   let equipWanted=false,equipped=null,equippedSlot=-1,popTime=0,toss=null;
   const range=.64,approachRange=4.5;
@@ -103,20 +103,21 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     const name="equipped item: "+item.kind;
     equipped=acquired?attachHeldModel(character,acquired,item,"R",name):makeHandModel(item,"R",name);
     equippedSlot=selected;popTime=0;
-    if(item.kind==="pot"){setGripScale(B,equipped,item);posePotCarry(character,equipped);popTime=.22;}
+    if(item.kind==="pot"){setGripScale(B,equipped,item);posePotCarry(character,equipped,walk,potLift);popTime=.22;}
     else setGripScale(B,equipped,item,.12);
     walk.setCarrying(item.kind);hotbar.pop(selected);
   }
   function cancel(message,resetRig=true){
     const acquired=pending?.grabbed?held:null;
     if(acquired)held=null;else clearHeld();
+    if(!acquired)potLift=null;
     pending=null;firepit.setSelected(false);if(resetRig)walk.reset();
     if(message)flash(message);setCandidate(null);refresh();syncEquip(acquired);
   }
   function setActive(on){
     if(enabled===on)return;
     enabled=on;hotbar.setActive(on);
-    if(!on){finishDrop();clearHeld();clearEquipped();pending=null;candidate=null;outline(null);firepit.setSelected(false);}
+    if(!on){potLift=null;finishDrop();clearHeld();clearEquipped();pending=null;candidate=null;outline(null);firepit.setSelected(false);}
     else {candidate=null;refresh();syncEquip();}
   }
   function grab(side){
@@ -126,7 +127,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     if(slot===4)lastPocket=selected<4?selected:lastPocket;
     selected=slot;equipWanted=true;pending.grabbed=true;hotbar.render();
     held=makeHandModel(slots[slot],side,"pickup in hand");
-    if(item.kind==="pot"){walk.setCarrying("pot");posePotCarry(character,held);}
+    if(item.kind==="pot"){walk.setCarrying("pot");posePotCarry(character,held,walk);}
     flash(itemTitle(item.kind)+" collected");outline(null);
   }
   function dropPotAtFeet(){
@@ -170,11 +171,11 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     mesh.name="dropping item: "+item.kind;
     toss={item,index,placement,mesh,style,reach,point,time:0,released:false,intoPit,pot};
     slots[index]=null;if(selected===index)equipWanted=false;
-    if(pot){selected=queuedSelect??lastPocket;equipWanted=queuedSelect!==null&&!!slots[selected];queuedSelect=null;}
+    if(pot){potLift=null;selected=queuedSelect??lastPocket;equipWanted=queuedSelect!==null&&!!slots[selected];queuedSelect=null;}
     hotbar.render();walk.setCarrying(item.kind);setCandidate(null);firepit.setSelected(intoPit);
   }
   function releaseDrop(){
-    const s=toss;if(s.pot)posePotCarry(character,s.mesh);
+    const s=toss;if(s.pot)posePotCarry(character,s.mesh,walk);
     character.rig.skeleton.computeAbsoluteMatrices();
     const world=s.mesh.computeWorldMatrix(true).clone();
     const scale=new B.Vector3(),startQ=new B.Quaternion(),start=new B.Vector3();
@@ -207,7 +208,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
       s.motionDone=s.motion.update(dt,walk);
       if(s.motionDone&&!s.released)releaseDrop();
     }
-    if(!s.released){if(s.pot)posePotCarry(character,s.mesh);return true;}
+    if(!s.released){if(s.pot)posePotCarry(character,s.mesh,walk);return true;}
     s.time+=dt;
     const duration=s.style==="place"?.18:Math.min(.95,.28+s.reach*.16);
     const t=Math.min(1,s.time/duration);
@@ -223,16 +224,45 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     if(t>=1&&s.motionDone)finishDrop();
     return true;
   }
+  function liftPot(){
+    const camp=firepit.campfire,mesh=camp.cooking.mesh;
+    const local=mesh.computeWorldMatrix(true).multiply(root.computeWorldMatrix(true).clone().invert());
+    const rotation=new B.Quaternion(),position=new B.Vector3();
+    local.decompose(new B.Vector3(),rotation,position);
+    const item=camp.takePot();if(!item)return;
+    lastPocket=selected;slots[4]=item;selected=4;equipWanted=true;pending.grabbed=true;
+    potLift={position,rotation,age:0,weight:0};
+    held=makeHandModel(item,"R","pickup in hand");
+    walk.setCarrying("pot");posePotCarry(character,held,walk,potLift);
+    hotbar.render();flash("Pot recovered");
+  }
   function advancePit(dt){
     const p=pending,camp=firepit.campfire,d=Math.hypot(root.position.x,root.position.z);
     const direction=new B.Vector3(-root.position.x,0,-root.position.z);
+    if(p.pit==="takePot"){
+      // Approach the nearest edge, face the vessel and reach with both hands.
+      // The existing reach action hands the actual pot to the carry pose.
+      if(p.action){
+        walk.update(dt,B.Vector3.Zero());
+        if(p.action.update(dt,walk))cancel(p.grabbed?null:"Move closer to the pot",false);
+        return true;
+      }
+      if(!camp.potItem){cancel(null,false);return true;}
+      if(d>.87){walk.update(dt,direction.normalize().scale(d>2.2?1:d>1.65?.58:.23));return true;}
+      const delta=angleDelta(root.rotation.y,Math.atan2(-direction.x,-direction.z));
+      if(Math.abs(delta)>.65){walk.update(dt,direction.normalize().scale(.30),true);return true;}
+      walk.update(dt,B.Vector3.Zero());
+      const target=camp.cooking.mesh.getAbsolutePosition(),edge=direction.normalize().scale(-.40);
+      const reach={kind:"pot",x:target.x+edge.x,y:target.y+.075,z:target.z+edge.z};
+      p.action=createPickupAction(character,reach,liftPot,"R");
+      return true;
+    }
     if(d>1.25){
       walk.update(dt,direction.normalize().scale(d>2.2?1:d>1.65?.58:.25));return true;
     }
     walk.update(dt,B.Vector3.Zero());
     pending=null;firepit.setSelected(false);
     if(p.pit==="feed"||p.pit==="placePot"){drop(p.index,0,0,true);return true;}
-    if(p.pit==="takePot"){const item=camp.takePot();if(item){lastPocket=selected;slots[4]=item;selected=4;equipWanted=true;hotbar.render();syncEquip();flash("Pot recovered");}return true;}
     if(p.pit==="light"){camp.light();return true;}
     const slot=emptySlot(),item=slot>=0?camp.takeFuel():null;
     if(item){slots[slot]=item;selected=slot;equipWanted=true;hotbar.render();syncEquip();flash("Stick recovered");}
@@ -263,7 +293,11 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
   function update(dt){
     if(!enabled)return;
     hotbar.update(dt);
-    if(slots[4]){const mesh=equippedSlot===4?equipped:held;if(mesh)posePotCarry(character,mesh);}
+    if(slots[4]){
+      const mesh=equippedSlot===4?equipped:held;
+      if(potLift){potLift.age+=dt;const t=Math.min(1,potLift.age/.26);potLift.weight=t*t*(3-2*t);if(t>=1)potLift=null;}
+      if(mesh)posePotCarry(character,mesh,walk,potLift);
+    }
     if(equipped&&popTime<.22){
       popTime=Math.min(.22,popTime+dt);
       const t=popTime/.22,q=t-1;

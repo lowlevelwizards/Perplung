@@ -57,43 +57,62 @@ export function createCampfire(scene, stick, stone, material, pot) {
   // at a time, then the remaining stack settles down into the earlier slots.
   const canonical=[stickSize.length/scale,stickSize.thickness/scale,stickSize.thickness/scale];
   const stack=[
-    [[-.02,.12,-.15],[.95,.08,.025]],
-    [[.02,.23,.15],[-.88,-.10,-.035]],
-    [[-.14,.34,.015],[.80,1.48,.04]],
-    [[.14,.45,-.015],[-.66,1.64,-.035]],
-    [[0,.56,0],[.85,.74,.02]]
+    [[-.02,.075,-.15],[.95,.08,.025]],
+    [[.02,.155,.15],[-.88,-.10,-.035]],
+    [[-.14,.235,.015],[.80,1.48,.04]],
+    [[.14,.315,-.015],[-.66,1.64,-.035]],
+    [[0,.395,0],[.85,.74,.02]]
   ];
   const firewood=stack.map(([pos,rot],i)=>{
     const part=placeCampfirePart(stick,"firewood "+i,pos,rot,canonical);
     part.material=material.clone("fuel finish "+i);part.setEnabled(false);return part;
   });
-  const woodVertices=stick.getVerticesData(BABYLON.VertexBuffer.PositionKind),stackTops=[];
-  let top=.075;
-  for(const part of firewood){
-    const [,maxY]=transformedYRange(woodVertices,part.computeWorldMatrix(true),vertex);
-    top=Math.max(top,(maxY-campfire.position.y)/scale);stackTops.push(top);
-  }
+  const woodVertices=stick.getVerticesData(BABYLON.VertexBuffer.PositionKind);
+  const supportRadius=potSize*.35+.035;
   const animation=Array(5).fill(null),fuel=[];
   const burnSeconds=24,emberSeconds=9;
   let lit=false,ember=0,potItem=null,study=false,previewPot=false,potMotion=null,lastWarm=-1;
   const cooking=pot.createCookingVariant(),cookingPot=cooking.mesh;
   cookingPot.parent=campfire;cookingPot.scaling.setAll(potSize/scale);
   const potScale=potSize/scale;
-  const potTarget=()=> (fuel.length?stackTops[fuel.length-1]:.075)-potBaseY*potScale;
+  // Use only wood under the actual base, rather than the highest stray fork.
+  // A small seating tolerance avoids the appearance of hovering over the logs.
+  let support=.060,supportDirty=true;
+  function measureSupport(){
+    if(!supportDirty)return;supportDirty=false;
+    let top=campfire.position.y+.071*scale;
+    const B=BABYLON;
+    for(let i=0;i<fuel.length;i++){
+      const matrix=firewood[i].computeWorldMatrix(true);
+      for(let j=0;j<woodVertices.length;j+=3){
+        B.Vector3.TransformCoordinatesFromFloatsToRef(woodVertices[j],woodVertices[j+1],woodVertices[j+2],matrix,vertex);
+        if((vertex.x-campfire.position.x)**2+(vertex.z-campfire.position.z)**2<=supportRadius**2)top=Math.max(top,vertex.y);
+      }
+    }
+    support=Math.max(.045,(top-campfire.position.y-.025)/scale);
+  }
+  const potTarget=()=>support-potBaseY*potScale;
+  function seatPot(){
+    measureSupport();
+    // Tilting changes the lowest rim of the flat base. Keep it seated while
+    // retaining the small wobble, never an independent vertical hop.
+    const r=cookingPot.rotation,s=cookingPot.scaling;
+    const tilt=Math.hypot(r.x,r.z),baseDepth=potBaseY*s.y-.35*s.x*Math.sin(tilt);
+    cookingPot.position.y=support-baseDepth;
+  }
   cookingPot.position.y=potTarget();
   const clip=new BABYLON.Plane(0,1,0,0);
   function showPot(){return study?previewPot:!!potItem;}
   function settlePot(){
-    const target=potTarget();
-    potMotion={from:cookingPot.position.y,to:target,age:0};
+    supportDirty=true;potMotion={age:0};
   }
   function syncPot(animate=false){
     const visible=showPot();
     if(visible!==cookingPot.isEnabled(false)){
       cookingPot.setEnabled(visible);
       if(visible){
-        cookingPot.position.y=potTarget();
-        if(animate){potMotion={from:potTarget(),to:potTarget(),age:0};}
+        seatPot();
+        if(animate)potMotion={age:0};
       }else potMotion=null;
     }
     for(const part of firewood)part.material.clipPlane=visible?clip:null;
@@ -101,6 +120,7 @@ export function createCampfire(scene, stick, stone, material, pot) {
   function setStudy(on,preview){study=on;previewPot=preview;syncPot();}
   function nextPot(){
     if(potItem)return null;
+    measureSupport();
     const pos=new BABYLON.Vector3(0,potTarget(),0),matrix=BABYLON.Matrix.Compose(new BABYLON.Vector3(potScale,potScale,potScale),BABYLON.Quaternion.Identity(),pos);
     return {matrix:matrix.multiply(campfire.computeWorldMatrix(true))};
   }
@@ -117,7 +137,7 @@ export function createCampfire(scene, stick, stone, material, pot) {
   }
   function addFuel(reservation,item){
     if(!reservation||!item||fuel.length>=5)return false;
-    const i=fuel.length;resetLog(i);firewood[i].setEnabled(true);
+    const i=fuel.length;resetLog(i);firewood[i].setEnabled(true);supportDirty=true;
     fuel.push({item,remaining:1,exposure:0});animation[i]={age:0,celebrate:false};
     if(fuel.length===3&&!lit)for(let j=0;j<3;j++)animation[j]={age:-j*.045,celebrate:true};
     if(showPot())settlePot();
@@ -126,7 +146,7 @@ export function createCampfire(scene, stick, stone, material, pot) {
   function takeFuel(){
     if(lit||!fuel.length||fuel.length>=3)return null;
     const item=fuel.pop().item,i=fuel.length;
-    firewood[i].setEnabled(false);resetLog(i);
+    firewood[i].setEnabled(false);resetLog(i);supportDirty=true;
     if(showPot())settlePot();return item;
   }
   function burn(dt){
@@ -149,6 +169,7 @@ export function createCampfire(scene, stick, stone, material, pot) {
     for(let i=0;i<fuel.length;i++){
       const f=fuel[i],part=firewood[i],a=animation[i];
       if(!lit&&!a)continue;
+      supportDirty=true;
       const dark=clamp((1-f.remaining)*.88+f.exposure*.23,0,.90);
       part.material.diffuseColor.set(1-dark,1-dark,1-dark*.96);
       part.material.specularColor.set(.12*(1-dark),.12*(1-dark),.12*(1-dark));
@@ -168,13 +189,13 @@ export function createCampfire(scene, stick, stone, material, pot) {
     }
     if(potMotion){
       potMotion.age+=dt;const t=clamp(potMotion.age/.48,0,1),decay=1-t;
-      cookingPot.position.y=lerp(potMotion.from,potMotion.to,smooth(t))+.11*Math.sin(Math.PI*t)*decay;
       cookingPot.rotation.set(.09*Math.sin(5*Math.PI*t)*decay,0,.12*Math.sin(4*Math.PI*t)*decay);
       cookingPot.scaling.setAll(potScale*(1+.055*Math.sin(Math.PI*t)*decay));
-      if(t===1){cookingPot.position.y=potMotion.to;cookingPot.rotation.setAll(0);cookingPot.scaling.setAll(potScale);potMotion=null;}
+      if(t===1){cookingPot.rotation.setAll(0);cookingPot.scaling.setAll(potScale);potMotion=null;}
     }
     const warm=lit?.6:ember*ember;
     if(warm!==lastWarm){lastWarm=warm;ashMaterial.emissiveColor.set(.20*warm,.048*warm,.006*warm);}
+    if(showPot())seatPot();
     if(showPot())clip.d=-(campfire.position.y+scale*(cookingPot.position.y+potFloorY*potScale)-.015);
   }
   function light(){if(fuel.length<3||lit)return false;lit=true;ember=0;return true;}

@@ -10,7 +10,7 @@ export const innerProfile = [
   [0.27, 0.43], [0.15, 0.43], [-0.06, 0.465], [-0.20, 0.38]
 ];
 const potProfile = [...outerProfile, ...innerProfile];
-export const potSize=.54, potBaseY=outerProfile[0][0];
+export const potSize=.80, potBaseY=outerProfile[0][0];
 export const potFloorY = innerProfile[innerProfile.length - 1][0];
 export const potSides = 12;
 
