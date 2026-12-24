@@ -21,14 +21,14 @@ export function createParticleFactory(scene, originY) {
   circle.hasAlpha = true;
   circle.wrapU = circle.wrapV = BABYLON.Texture.CLAMP_ADDRESSMODE;
 
-  function fireParticles(name, capacity, height, spread, rate, lifetime, direction) {
+  function fireParticles(name, capacity, height, spread, rate, lifetime, direction, scale=1) {
     const system = new BABYLON.ParticleSystem(name, capacity, scene);
     system.particleTexture = circle;
-    system.emitter = new BABYLON.Vector3(0, originY + height, 0);
-    system.minEmitBox = new BABYLON.Vector3(-spread, -0.025, -spread);
-    system.maxEmitBox = new BABYLON.Vector3(spread, 0.025, spread);
-    system.direction1 = new BABYLON.Vector3(...direction[0]);
-    system.direction2 = new BABYLON.Vector3(...direction[1]);
+    system.emitter = new BABYLON.Vector3(0, originY + height*scale, 0);
+    system.minEmitBox = new BABYLON.Vector3(-spread*scale,-0.025*scale,-spread*scale);
+    system.maxEmitBox = new BABYLON.Vector3(spread*scale,0.025*scale,spread*scale);
+    system.direction1 = new BABYLON.Vector3(...direction[0]).scale(scale);
+    system.direction2 = new BABYLON.Vector3(...direction[1]).scale(scale);
     system.minLifeTime = lifetime[0];
     system.maxLifeTime = lifetime[1];
     system.minEmitPower = 0.85;

@@ -32,6 +32,8 @@ try {
   engine.runRenderLoop(() => {
     const dt = Math.min(engine.getDeltaTime() / 1000, 0.05);
     controls.updateMovement(dt);
+    campfire.update(dt);
+    controls.updateFireState();
     fire.update(dt);
     controls.updateWater(dt);
     controls.updateHeat(dt);

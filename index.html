@@ -41,6 +41,7 @@
       "./src/workbench/pose.js",
       "./src/workbench/movement.js",
       "./src/workbench/pickups.js",
+      "./src/workbench/firepit.js",
       "./src/workbench/viewport.js",
     ]) {
       const url = new URL(path, document.baseURI);
@@ -73,6 +74,7 @@
       <button type="button" aria-label="Slot 3: Empty" aria-pressed="false"><span class="slot-number">3</span><span class="slot-icon"></span></button>
       <button type="button" aria-label="Slot 4: Empty" aria-pressed="false"><span class="slot-number">4</span><span class="slot-icon"></span></button>
     </div>
+    <div id="firepit-status" aria-hidden="true" hidden></div>
     <div id="drop-ghost" aria-hidden="true" hidden></div>
     <button type="button" id="pickup-button" hidden>Pick up</button>
     <div role="status" id="pickup-feedback" hidden></div>
@@ -168,7 +170,7 @@
     </div>
     <div class="control" id="fire-control" hidden>
       <label for="fire-toggle">Campfire</label>
-      <button type="button" id="fire-toggle" aria-pressed="true">Fire: On</button>
+      <button type="button" id="fire-toggle" aria-pressed="false" disabled>Fire: 0/3 sticks</button>
     </div>
     <div class="control" id="pot-control" hidden>
       <label for="pot-toggle">Cooking</label>

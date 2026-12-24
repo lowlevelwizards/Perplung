@@ -1,5 +1,6 @@
 import { randomStream, createAnchorSampler } from "./generation.js";
 import { transformedYRange } from "../geometry.js";
+import { stickSize } from "../objects/stick.js";
 import { stonePalette } from "../objects/stone.js";
 
 // Per-family authored settings. Depth is a fraction of actual rotated height.
@@ -86,10 +87,10 @@ export function createOutdoorScatter(scene, assets, groundY, clearingRadius, gra
     }
   }
   for (let i = 0; i < profiles.stick.count; i++) {
-    const length = range(0.27,0.49), yaw = turn();
+    const length=range(stickSize.length-stickSize.variation,stickSize.length+stickSize.variation),yaw=turn();
     const p = groundAnchor("stick",i,length*0.9);
     if (!p) continue;
-    place("stick", ...p, [length,range(0.30,0.48),range(0.32,0.47)],
+    place("stick", ...p, [length,range(stickSize.thickness-.04,stickSize.thickness+.04),range(stickSize.thickness-.04,stickSize.thickness+.04)],
       [Math.PI/2 + range(-0.16,0.16),yaw,range(-0.05,0.05)]);
   }
   for (let i = 0; i < profiles.stone.count; i++) {

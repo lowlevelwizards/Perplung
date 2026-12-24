@@ -7,7 +7,7 @@ const icons={
   mushroom:'<svg viewBox="0 0 40 40"><path d="M17 19h7l3 14-7 3-7-3z" fill="#EBD8BE"/><path d="M5 19C5 4 35 3 35 19l-5 5H10z" fill="#D98B7D"/><path d="M9 16c2-6 9-8 14-7" fill="none" stroke="#ECA59A" stroke-width="3" stroke-linecap="round"/></svg>'
 };
 const title=kind=>kind[0].toUpperCase()+kind.slice(1);
-export function bindPickups(viewport,character,walk,release,assets){
+export function bindPickups(viewport,character,walk,release,assets,firepit){
   const B=BABYLON,{scene}=viewport,root=character.root,slots=Array(4).fill(null);
   const hotbar=document.getElementById("hotbar"),button=document.getElementById("pickup-button");
   const buttons=[...hotbar.querySelectorAll("button")],feedback=document.getElementById("pickup-feedback");
@@ -36,7 +36,7 @@ export function bindPickups(viewport,character,walk,release,assets){
   }
   function clearDrag(){
     if(drag){clearTimeout(drag.timer);buttons[drag.index].classList.remove("dragging");drag=null;}
-    ghost.hidden=true;
+    ghost.hidden=true;firepit.setHover(false);
   }
   function startDrag(e,i){
     if(!enabled||pending||toss||!slots[i]||drag)return;
@@ -53,6 +53,7 @@ export function bindPickups(viewport,character,walk,release,assets){
       const item=slots[drag.index];
       ghost.innerHTML=icons[item.kind];ghost.style.color=item.color||"#99948b";
       ghost.hidden=false;ghost.style.left=e.clientX+"px";ghost.style.top=e.clientY+"px";
+      firepit.setHover(item.kind==="stick"&&firepit.hit(e.clientX,e.clientY));
     }
   }
   function endDrag(e,canceled=false){
@@ -63,7 +64,7 @@ export function bindPickups(viewport,character,walk,release,assets){
     clearDrag();
     if(held||canceled){
       suppressClick=true;setTimeout(()=>{suppressClick=false;},400);
-      if(!canceled&&outside&&Math.hypot(dx,dy)>28)drop(current.index,dx,dy);
+      if(!canceled&&outside&&Math.hypot(dx,dy)>28)drop(current.index,dx,dy,e.clientX,e.clientY);
     }
   }
   buttons.forEach((slot,i)=>{
@@ -160,7 +161,7 @@ export function bindPickups(viewport,character,walk,release,assets){
     held=makeHandModel(slots[slot],side,"pickup in hand");
     flash(title(item.kind)+" collected");marker.setEnabled(false);
   }
-  function drop(index,dx,dy){
+  function drop(index,dx,dy,screenX,screenY){
     const item=slots[index];
     if(!enabled||pending||toss||!item||item.record.active)return;
     const camera=viewport.camera,forward=camera.target.subtract(camera.position);forward.y=0;forward.normalize();
@@ -169,15 +170,25 @@ export function bindPickups(viewport,character,walk,release,assets){
     if(direction.lengthSquared()<.001)return;
     const reach=.75+Math.min(.45,Math.hypot(dx,dy)/300);
     let x=root.position.x+direction.x*reach,z=root.position.z+direction.z*reach;
-    // Keep a drop on the ground next to the fire rather than inside the stones.
-    const d=Math.hypot(x,z);if(d<1.5){const a=d>.01?Math.atan2(z,x):Math.atan2(direction.z,direction.x);x=Math.cos(a)*1.5;z=Math.sin(a)*1.5;}
-    const placement=item.record.prepareDrop(x,z,Math.atan2(direction.x,direction.z));
+    const radius=firepit.campfire.radius+.13;
+    const targeted=firepit.hit(screenX,screenY);
+    const intoPit=item.kind==="stick"&&(targeted||Math.hypot(x,z)<radius);
+    let placement;
+    if(intoPit){
+      if(!firepit.near()){flash("Move closer to the firepit");return;}
+      placement=firepit.campfire.nextFuel();
+      if(!placement){flash("Firepit full · 5/5");return;}
+    }else{
+      const d=Math.hypot(x,z);
+      if(d<radius){const a=d>.01?Math.atan2(z,x):Math.atan2(direction.z,direction.x);x=Math.cos(a)*radius;z=Math.sin(a)*radius;}
+      placement=item.record.prepareDrop(x,z,Math.atan2(direction.x,direction.z));
+    }
     let mesh;
     if(equipped&&equippedSlot===index){
       mesh=equipped;equipped=null;equippedSlot=-1;setGripScale(B,mesh,item);
     }else{clearEquipped();mesh=makeHandModel(item,"R","dropping item");}
     mesh.name="dropping item: "+item.kind;
-    toss={item,index,placement,mesh,time:0,released:false};
+    toss={item,index,placement,mesh,time:0,released:false,intoPit};
     slots[index]=null;if(selected===index)equipWanted=false;
     renderSlots();walk.setCarrying(item.kind);walk.toss();setCandidate(candidate);
   }
@@ -186,20 +197,20 @@ export function bindPickups(viewport,character,walk,release,assets){
     const scale=new B.Vector3(),startQ=new B.Quaternion(),start=new B.Vector3();
     world.decompose(scale,startQ,start);
     s.mesh.parent=null;s.mesh.position.copyFrom(start);s.mesh.rotationQuaternion=startQ.clone();
-    s.mesh.scaling.set(...s.item.scale);
-    const endQ=new B.Quaternion(),end=new B.Vector3();
-    s.placement.matrix.decompose(scale,endQ,end);
-    Object.assign(s,{released:true,start,startQ,end,endQ});
+    const startScale=scale.clone();s.mesh.scaling.copyFrom(startScale);
+    const endQ=new B.Quaternion(),end=new B.Vector3(),endScale=new B.Vector3();
+    s.placement.matrix.decompose(endScale,endQ,end);
+    Object.assign(s,{released:true,start,startQ,startScale,end,endQ,endScale});
     walk.setCarrying(false);
   }
   function finishDrop(){
     if(!toss)return;
     const s=toss;toss=null;
     // Even if the player changes view mid-toss, the world receives the same item.
-    const dropped=viewport.dropCollectible(s.item.record,s.placement);
+    const dropped=s.intoPit?firepit.campfire.addFuel(s.placement):viewport.dropCollectible(s.item.record,s.placement);
     if(!dropped){slots[s.index]=s.item;renderSlots();}
     disposeHand(s.mesh);setCandidate(null);
-    if(enabled){refresh();syncEquip();flash(dropped?title(s.item.kind)+" dropped":"Could not drop item");}
+    if(enabled){refresh();syncEquip();flash(dropped?s.intoPit?(firepit.campfire.fuelCount===3?"Fire ready · Tap to light":`Stick added · ${firepit.campfire.fuelCount}/5`):title(s.item.kind)+" dropped":"Could not drop item");}
   }
   function updateDrop(dt){
     if(!toss)return;
@@ -209,6 +220,7 @@ export function bindPickups(viewport,character,walk,release,assets){
     const t=Math.min(1,(s.time-.12)/.48);
     s.mesh.position.copyFrom(B.Vector3.Lerp(s.start,s.end,t));
     s.mesh.position.y+=.24*4*t*(1-t);
+    s.mesh.scaling.copyFrom(B.Vector3.Lerp(s.startScale,s.endScale,t));
     const tumble=B.Quaternion.RotationAxis(B.Axis.Z,2*Math.PI*t);
     s.mesh.rotationQuaternion=B.Quaternion.Slerp(s.startQ,s.endQ,t).multiply(tumble);
     if(t>=1)finishDrop();

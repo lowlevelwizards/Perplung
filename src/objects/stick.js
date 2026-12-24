@@ -1,5 +1,7 @@
 import { createShadedMesh } from "../geometry.js";
 
+// All presentations share a chunky reference size; ground variation is small.
+export const stickSize={length:.53,thickness:.46,variation:.055,handScale:1.14};
 export function createStick(scene) {
   // Authored stick: seven irregular trunk sections and a single fork.
   const sections = [

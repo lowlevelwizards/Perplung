@@ -1,6 +1,7 @@
 import { characterHeight } from "../character/rig.js";
 import { bindPoseWorkbench } from "./pose.js";
 import { bindMovement } from "./movement.js";
+import { bindFirepit } from "./firepit.js";
 
 export function bindControls(viewport, models) {
   const { engine, camera } = viewport;
@@ -15,7 +16,8 @@ export function bindControls(viewport, models) {
     engine.resize();
   });
   const poseWorkbench = bindPoseWorkbench(viewport,character);
-  const movement=bindMovement(viewport,character,poseWorkbench,{stick,stone,mushroom});
+  const firepit=bindFirepit(viewport,campfire,character);
+  const movement=bindMovement(viewport,character,poseWorkbench,{stick,stone,mushroom},firepit);
   const pose=document.getElementById("character-pose");
   document.getElementById("pose-reset").addEventListener("click",()=>movement.reset());
   const outfitToggle = document.getElementById("character-outfit");
@@ -62,7 +64,18 @@ export function bindControls(viewport, models) {
   let potOn = false;
   let waterVisible = false, waterParent = pot.mesh;
 
-  let fireOn = true;
+  let lastFireState="";
+  function updateFireState(){
+    fire.setFireActive(campfire.root.isEnabled()&&campfire.lit);
+    const state=campfire.lit?"on":campfire.fuelCount+"/5";
+    if(state!==lastFireState){
+      lastFireState=state;
+      fireToggle.textContent=campfire.lit?"Fire: On":campfire.fuelCount>=3?"Light fire":`Fire: ${campfire.fuelCount}/3 sticks`;
+      fireToggle.disabled=campfire.fuelCount<3;
+      fireToggle.setAttribute("aria-pressed",String(campfire.lit));
+    }
+    firepit.update();
+  }
   potToggle.addEventListener("click", () => {
     potOn = !potOn;
     cooking.mesh.setEnabled(potOn);
@@ -102,7 +115,8 @@ export function bindControls(viewport, models) {
     }
     movement.setActive(person&&pose.value==="walk",reference,resetCamera);
     campfire.root.setEnabled(camp || reference);
-    fire.setFireActive((camp || reference) && fireOn);
+    firepit.setActive(reference,camp);
+    updateFireState();
     fireControl.hidden = !(camp || reference);
     potControl.hidden = !(camp || reference);
     updateCookingControls();
@@ -110,7 +124,7 @@ export function bindControls(viewport, models) {
     camera.fovMode=reference ? BABYLON.Camera.FOVMODE_HORIZONTAL_FIXED : BABYLON.Camera.FOVMODE_VERTICAL_FIXED;
     if(person && resetCamera) {
       camera.radius=reference ? 4.0 : 3.2;
-      camera.target.set(reference ? character.root.position.x+.25 : 0,reference ? .55 : 0,reference ? character.root.position.z : 0);
+      camera.target.set(reference ? character.root.position.x+.50 : 0,reference ? .55 : 0,reference ? character.root.position.z : 0);
     } else if(!person && resetCamera) camera.target.setAll(0);
     engine.resize();
   }
@@ -160,12 +174,7 @@ export function bindControls(viewport, models) {
     camera.radius = showCampfire ? 5.4 : showStick ? 5 : showPot ? 4.1 : 3.2;
     updateEnvironment(true);
   }
-  fireToggle.addEventListener("click", () => {
-    fireOn = !fireOn;
-    fireToggle.textContent = fireOn ? "Fire: On" : "Fire: Off";
-    fireToggle.setAttribute("aria-pressed", String(fireOn));
-    fire.setFireActive((model.value === "campfire" || (model.value === "character" && environment.value === "outdoors")) && fireOn);
-  });
+  fireToggle.addEventListener("click",()=>{campfire.toggle();updateFireState();});
   finish.addEventListener("input", applySelectedFinish);
   model.addEventListener("change", selectModel);
   selectModel();
@@ -185,5 +194,5 @@ export function bindControls(viewport, models) {
     }
     heat.update({ dt, target: heatTarget, visible });
   }
-  return { updateWater, updateHeat, updateMovement:movement.update };
+  return { updateWater, updateHeat, updateMovement:movement.update, updateFireState };
 }

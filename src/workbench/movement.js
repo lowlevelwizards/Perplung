@@ -3,7 +3,7 @@ import { bindPickups } from "./pickups.js";
 
 // Touch/keyboard only describe a camera-relative desired direction.
 // The locomotion controller alone owns step placement and the character root.
-export function bindMovement(viewport,character,poseWorkbench,assets){
+export function bindMovement(viewport,character,poseWorkbench,assets,firepit){
   const B=BABYLON,{camera}=viewport,walk=createWalkController(character);
   const byId=id=>document.getElementById(id);
   const stick=byId("move-stick"),knob=byId("move-knob"),panel=byId("walk-controls"),preview=byId("walk-preview");
@@ -23,7 +23,7 @@ export function bindMovement(viewport,character,poseWorkbench,assets){
     setStick((e.clientX-r.left-r.width/2)/34,(e.clientY-r.top-r.height/2)/34);
   }
   function release(){pointer=null;setStick(0,0);keys.clear();shift=false;}
-  const pickups=bindPickups(viewport,character,walk,release,assets);
+  const pickups=bindPickups(viewport,character,walk,release,assets,firepit);
   stick.addEventListener("pointerdown",e=>{
     if(pointer!==null||!active||!outdoors||pickups.busy()) return;
     e.preventDefault();pointer=e.pointerId;stick.setPointerCapture(pointer);readPointer(e);

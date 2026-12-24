@@ -1,37 +1,38 @@
 import { fireColor } from "./particles.js";
 
 export function createFire(scene, composition, { circle, fireParticles }) {
-  const campfire = composition.root;
+  const campfire=composition.root,scale=composition.scale;
+  const particles=(...args)=>fireParticles(...args,scale);
   const cookingInterior = composition.cooking.interior;
   const open = { flameRate: 58, smokeRate: 9, sparkRate: 8, lightColor: "#FFAA53", lightHeight: 0.48,
     intensity: 0.85, glowHeight: 0.30, glowAlpha: 0.12 };
   const covered = { flameRate: 19, smokeRate: 5, sparkRate: 4, lightColor: "#FF862F", lightHeight: 0.23,
     intensity: 2.4, glowHeight: 0.18, glowAlpha: 0.07 };
   let profile = open;
-  const flame = fireParticles("flame circles", 96, 0.36, 0.17, open.flameRate, [0.55, 0.90],
+  const flame = particles("flame circles", 96, 0.36, 0.17, open.flameRate, [0.55, 0.90],
     [[-0.12, 0.75, -0.12], [0.12, 1.04, 0.12]]);
-  flame.addSizeGradient(0, 0.38, 0.52);
-  flame.addSizeGradient(0.55, 0.21, 0.32);
-  flame.addSizeGradient(1, 0.06, 0.10);
+  flame.addSizeGradient(0, 0.38*scale, 0.52*scale);
+  flame.addSizeGradient(0.55, 0.21*scale, 0.32*scale);
+  flame.addSizeGradient(1, 0.06*scale, 0.10*scale);
   flame.addColorGradient(0, fireColor("#FFF2A3", 0.95), fireColor("#FFD46A", 0.92));
   flame.addColorGradient(0.5, fireColor("#FFAB39", 0.92), fireColor("#FF8427", 0.85));
   flame.addColorGradient(0.85, fireColor("#F66B26", 0.5));
   flame.addColorGradient(1, fireColor("#E94C1B", 0));
 
-  const smoke = fireParticles("drifting smoke circles", 32, 0.88, 0.10, open.smokeRate, [1.5, 2.4],
+  const smoke = particles("drifting smoke circles", 32, 0.88, 0.10, open.smokeRate, [1.5, 2.4],
     [[0.12, 0.43, -0.12], [0.31, 0.68, 0.12]]);
-  smoke.addSizeGradient(0, 0.15, 0.26);
-  smoke.addSizeGradient(0.48, 0.26, 0.43);
-  smoke.addSizeGradient(1, 0.42, 0.61);
+  smoke.addSizeGradient(0, 0.15*scale, 0.26*scale);
+  smoke.addSizeGradient(0.48, 0.26*scale, 0.43*scale);
+  smoke.addSizeGradient(1, 0.42*scale, 0.61*scale);
   smoke.addColorGradient(0, fireColor("#494440", 0));
   smoke.addColorGradient(0.18, fireColor("#494440", 0.48), fireColor("#77706A", 0.34));
   smoke.addColorGradient(0.6, fireColor("#928B83", 0.26), fireColor("#595651", 0.32));
   smoke.addColorGradient(1, fireColor("#A49C94", 0));
 
-  const sparks = fireParticles("rising ember sparks", 24, 0.43, 0.14, open.sparkRate, [1.0, 1.8],
+  const sparks = particles("rising ember sparks", 24, 0.43, 0.14, open.sparkRate, [1.0, 1.8],
     [[-0.21, 0.95, -0.19], [0.25, 1.4, 0.19]]);
-  sparks.addSizeGradient(0, 0.032, 0.065);
-  sparks.addSizeGradient(1, 0.012, 0.026);
+  sparks.addSizeGradient(0, 0.032*scale, 0.065*scale);
+  sparks.addSizeGradient(1, 0.012*scale, 0.026*scale);
   sparks.addColorGradient(0, fireColor("#FFD16D", 1), fireColor("#FF9B39", 1));
   sparks.addColorGradient(0.55, fireColor("#FF7B25", 0.85));
   sparks.addColorGradient(1, fireColor("#E95A21", 0));
@@ -52,12 +53,12 @@ export function createFire(scene, composition, { circle, fireParticles }) {
   glow.material = glowMaterial;
 
   const firelight = new BABYLON.PointLight("firelight",
-    new BABYLON.Vector3(0, campfire.position.y + open.lightHeight, 0), scene);
+    new BABYLON.Vector3(0, campfire.position.y+open.lightHeight*scale, 0), scene);
   // One explicit receiver list; the iron cavity receives only studio lighting.
   firelight.includedOnlyMeshes = campfire.getChildMeshes().filter(mesh => mesh !== cookingInterior && mesh !== glow);
   firelight.diffuse = BABYLON.Color3.FromHexString(open.lightColor);
   firelight.specular = firelight.diffuse.clone();
-  firelight.range = 2.1;
+  firelight.range=2.1*scale;
   firelight.intensity = open.intensity;
   glow.setEnabled(false);
   firelight.setEnabled(false);
@@ -82,7 +83,7 @@ export function createFire(scene, composition, { circle, fireParticles }) {
       const outward = Math.min(1, t / 0.60);
       const rise = Math.max(0, (t - 0.50) / 0.50);
       const r = 0.10 + 0.64 * Math.sin(outward * Math.PI / 2);
-      p.position.set(Math.cos(path.angle) * r, campfire.position.y + 0.24 + 0.12 * outward + 0.64 * rise, Math.sin(path.angle) * r);
+      p.position.set(Math.cos(path.angle)*r*scale,campfire.position.y+(0.24+0.12*outward+0.64*rise)*scale,Math.sin(path.angle)*r*scale);
       p.scale.set(0.65, 0.65);
     }
   };
@@ -94,14 +95,14 @@ export function createFire(scene, composition, { circle, fireParticles }) {
       system.startPositionFunction = potOn ? (world, result, particle, local) => {
         const angle = Math.random() * Math.PI * 2;
         const radius = (index === 0 ? 0.10 : 0.78) + Math.random() * 0.09;
-        const height = campfire.position.y + (index === 0 ? 0.24 : index === 1 ? 0.94 : 0.55);
-        result.set(Math.cos(angle) * radius, height, Math.sin(angle) * radius);
+        const height=campfire.position.y+(index===0?.24:index===1?.94:.55)*scale;
+        result.set(Math.cos(angle)*radius*scale,height,Math.sin(angle)*radius*scale);
       } : openEmission[index].position;
       system.startDirectionFunction = potOn ? (world, result, particle, local) => {
         const x = particle.position.x, z = particle.position.z;
         const radius = Math.hypot(x, z) || 1;
         const outward = index === 0 ? 0.14 : index === 1 ? 0.28 : 0.38;
-        result.set(x / radius * outward, index === 0 ? 0.85 : index === 1 ? 0.56 : 1.22, z / radius * outward);
+        result.set(x/radius*outward*scale,(index===0?.85:index===1?.56:1.22)*scale,z/radius*outward*scale);
       } : openEmission[index].direction;
     });
     // Keep the glow below the vessel, rather than projecting through its opening.
@@ -112,7 +113,7 @@ export function createFire(scene, composition, { circle, fireParticles }) {
     sparks.emitRate = profile.sparkRate;
     firelight.diffuse = BABYLON.Color3.FromHexString(profile.lightColor);
     firelight.specular = firelight.diffuse.clone();
-    firelight.position.y = campfire.position.y + profile.lightHeight;
+    firelight.position.y = campfire.position.y+profile.lightHeight*scale;
     glow.position.y = profile.glowHeight;
     glowMaterial.alpha = profile.glowAlpha;
   }

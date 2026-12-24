@@ -60,3 +60,6 @@ input[type="range"] { width: 100%; margin: 0; accent-color: #c5c5c5; }
 #drop-ghost { position:fixed; z-index:20; width:56px;height:56px; display:grid;place-items:center; transform:translate(-50%,-50%); background:#28362dd9; border:2px solid #ffe6a0; border-radius:10px; pointer-events:none; }
 #drop-ghost svg { width:44px;height:44px; }
 #drop-ghost[hidden] { display:none; }
+#firepit-status { position:fixed; transform:translate(-50%,-100%); background:#28362dda; color:#fff5cf; padding:5px 8px; border-radius:6px; font-size:12px; white-space:nowrap; pointer-events:none; }
+#firepit-status.targeted { background:#42572bed; border:1px solid #f8df84; color:#fff; }
+#firepit-status[hidden] {display:none;}
