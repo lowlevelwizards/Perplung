@@ -20,6 +20,7 @@
       "./src/character/ik.js",
       "./src/character/walk.js",
       "./src/character/pickup.js",
+      "./src/character/throw.js",
       "./src/character/held.js",
       "./src/character/limbs.js",
       "./src/character/model.js",
@@ -32,6 +33,7 @@
       "./src/environment/contact-shadows.js",
       "./src/environment/scatter.js",
       "./src/geometry.js",
+      "./src/materials.js",
       "./src/main.js",
       "./src/objects/mushroom.js",
       "./src/objects/pot.js",
@@ -43,6 +45,7 @@
       "./src/workbench/pickups.js",
       "./src/workbench/firepit.js",
       "./src/workbench/viewport.js",
+      "./src/workbench/outline.js",
     ]) {
       const url = new URL(path, document.baseURI);
       const key = url.href;
@@ -59,7 +62,7 @@
     style.href = "./src/workbench/style.css?_fresh=" + fresh;
     document.head.append(style);
   </script>
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <title>Low Level Wizards</title>
 </head>
 <body>
@@ -149,7 +152,7 @@
     </div>
     <div class="control" id="material-finish">
       <label for="finish">Finish</label>
-      <input id="finish" type="range" min="0" max="100" value="0">
+      <input id="finish" type="range" min="0" max="100" value="12">
       <div class="endpoints" aria-hidden="true"><span>Matte</span><span>Glossy</span></div>
     </div>
     <div class="control" id="environment-control" hidden>

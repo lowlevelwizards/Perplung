@@ -12,6 +12,13 @@ import { createFire } from "./effects/fire.js";
 import { createHeat } from "./effects/heat.js";
 
 const canvas = document.getElementById("viewport");
+// Safari's callout/selection and page-pinch handlers are separate from game
+// pointer events. Leave normal clicks, native controls and camera pinch intact.
+const editable=target=>target instanceof Element&&!!target.closest('input[type="text"],textarea,[contenteditable="true"]');
+for(const type of ["contextmenu","selectstart","dragstart","dblclick"])
+  document.addEventListener(type,event=>{if(!editable(event.target))event.preventDefault();});
+for(const type of ["gesturestart","gesturechange","gestureend"])
+  document.addEventListener(type,event=>{if(!editable(event.target))event.preventDefault();},{passive:false});
 
 try {
   const viewport = createViewport(canvas);

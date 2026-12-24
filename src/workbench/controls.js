@@ -1,4 +1,4 @@
-import { setGloss } from "../materials.js";
+import { defaultGloss, setGloss } from "../materials.js";
 import { characterHeight } from "../character/rig.js";
 import { bindPoseWorkbench } from "./pose.js";
 import { bindMovement } from "./movement.js";
@@ -135,7 +135,8 @@ export function bindControls(viewport, models) {
   dirtColor.addEventListener("input", () => updateEnvironment());
   const woodPalette = document.getElementById("wood-palette");
   const finishControl = document.getElementById("material-finish");
-  const finishValues = { stick: "15", mushroom: "15", pot: "15" };
+  const finishDefault=String(Math.round(defaultGloss*100));
+  const finishValues = { stick: finishDefault, mushroom: finishDefault, pot: finishDefault };
   function applySelectedFinish() {
     const finishKey = model.value === "campfire" ? "stick" : model.value;
     const selectedMaterial = finishKey === "stick" ? stick.material :

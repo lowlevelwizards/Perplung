@@ -76,7 +76,6 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
   }
   buttons.forEach((slot,i)=>{
     slot.addEventListener("click",()=>{if(suppressClick){suppressClick=false;return;}selectSlot(i);});
-    slot.addEventListener("contextmenu",e=>e.preventDefault());
     slot.addEventListener("pointerdown",e=>startDrag(e,i));
     slot.addEventListener("pointermove",moveDrag);
     slot.addEventListener("pointerup",e=>endDrag(e));
