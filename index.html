@@ -20,6 +20,7 @@
       "./src/character/ik.js",
       "./src/character/walk.js",
       "./src/character/pickup.js",
+      "./src/character/held.js",
       "./src/character/limbs.js",
       "./src/character/model.js",
       "./src/effects/fire.js",
@@ -72,6 +73,7 @@
       <button type="button" aria-label="Slot 3: Empty" aria-pressed="false"><span class="slot-number">3</span><span class="slot-icon"></span></button>
       <button type="button" aria-label="Slot 4: Empty" aria-pressed="false"><span class="slot-number">4</span><span class="slot-icon"></span></button>
     </div>
+    <div id="drop-ghost" aria-hidden="true" hidden></div>
     <button type="button" id="pickup-button" hidden>Pick up</button>
     <div role="status" id="pickup-feedback" hidden></div>
   </div>

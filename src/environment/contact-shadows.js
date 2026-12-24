@@ -19,12 +19,29 @@ export function createContactShadows(scene, surfaceY, contacts, sharedMaterial =
   const data = new BABYLON.VertexData();
   Object.assign(data, {positions, normals, uvs, indices, colors});
   data.applyToMesh(mesh);
-  if(!sharedMaterial)mesh.setVerticesData(BABYLON.VertexBuffer.ColorKind,colors,true);
+  if(!sharedMaterial){
+    mesh.setVerticesData(BABYLON.VertexBuffer.ColorKind,colors,true);
+    mesh.setVerticesData(BABYLON.VertexBuffer.PositionKind,positions,true);
+  }
   // Remove one collected object's contact without rebuilding the shared batch.
   mesh.hideContact=contact=>{
     const i=contacts.indexOf(contact);
     if(i<0)return;
     for(let v=0;v<4;v++)colors[(i*4+v)*4+3]=0;
+    mesh.updateVerticesData(BABYLON.VertexBuffer.ColorKind,colors);
+  };
+  mesh.moveContact=(contact,next)=>{
+    const i=contacts.indexOf(contact);if(i<0)return;
+    const [x,z,rx,rz,strength,yaw=0]=next;
+    const cosine=Math.cos(yaw),sine=Math.sin(yaw);
+    [[0,0],[0,1],[1,1],[1,0]].forEach(([u,v],j)=>{
+      const dx=(2*u-1)*rx,dz=(2*v-1)*rz,k=i*4+j;
+      positions[k*3]=x+dx*cosine+dz*sine;
+      positions[k*3+2]=z-dx*sine+dz*cosine;
+      colors[k*4+3]=strength;
+    });
+    contact.splice(0,contact.length,...next);
+    mesh.updateVerticesData(BABYLON.VertexBuffer.PositionKind,positions,true);
     mesh.updateVerticesData(BABYLON.VertexBuffer.ColorKind,colors);
   };
   mesh.hasVertexAlpha = true;

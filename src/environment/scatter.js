@@ -125,56 +125,65 @@ export function createOutdoorScatter(scene, assets, groundY, clearingRadius, gra
     const records=[];let activeCount=items.length;
     const colors = profile.colors ? new Float32Array(items.length*4) : null;
     const vertices = mesh.getVerticesData(BABYLON.VertexBuffer.PositionKind);
-    items.forEach((item,i) => {
+    function buildPlacement(item){
       scale.set(...item.scale);
       BABYLON.Quaternion.RotationYawPitchRollToRef(item.rotation[1],item.rotation[0],item.rotation[2],quaternion);
       position.set(item.x,0,item.z);
       BABYLON.Matrix.ComposeToRef(scale,quaternion,position,matrix);
-      // A local, subtle shear tilts the stem axis without rotating the cap plane.
-      // It remains the same rigid mesh and static instance matrix, with no extra draw.
-      if (item.lean) {
-        const m = matrix.m;
-        for (let axis=0; axis<3; axis++) {
-          m[4+axis] += item.lean[0]*m[axis] + item.lean[1]*m[8+axis];
-        }
+      if(item.lean){
+        const m=matrix.m;
+        for(let axis=0;axis<3;axis++)m[4+axis]+=item.lean[0]*m[axis]+item.lean[1]*m[8+axis];
       }
-      const [minY,maxY] = transformedYRange(vertices, matrix, vertex);
-      const height = maxY-minY;
-      const insideDirt = Math.hypot(item.x,item.z) < clearingRadius * 0.90;
-      matrix.setTranslationFromFloats(item.x,
-        groundY+(insideDirt ? clearingLift : 0)-minY-0.002-height*item.burial,item.z);
-      matrix.copyToArray(matrices,i*16);
-      if (colors) colors.set([item.color.r,item.color.g,item.color.b,1],i*4);
-      // Soft projected footprint, slightly away from the existing sun, using the same shadow batch.
-      const [rx,rz,strength] = profile.shadow;
-      const offset = height * (1-item.burial) * 0.16;
-      const contact=[item.x-offset,item.z-offset,scale.x*rx,scale.z*rz,strength,item.rotation[1]];
-      contacts.push(contact);
+      const [minY,maxY]=transformedYRange(vertices,matrix,vertex),height=maxY-minY;
+      const surface=groundY+(Math.hypot(item.x,item.z)<clearingRadius*.90?clearingLift:0);
+      matrix.setTranslationFromFloats(item.x,surface-minY-.002-height*item.burial,item.z);
+      const [rx,rz,strength]=profile.shadow,offset=height*(1-item.burial)*.16;
+      return {matrix:matrix.clone(),x:item.x,z:item.z,y:surface+height*(1-item.burial)*.76,surface,
+        contact:[item.x-offset,item.z-offset,scale.x*rx,scale.z*rz,strength,item.rotation[1]]};
+    }
+    items.forEach((item,i)=>{
+      const placement=buildPlacement(item);
+      placement.matrix.copyToArray(matrices,i*16);
+      if(colors)colors.set([item.color.r,item.color.g,item.color.b,1],i*4);
+      contacts.push(placement.contact);
       if(kind!=="pebble"){
-        const surface=groundY+(insideDirt?clearingLift:0);
-        const record={id:kind+"-"+i,kind,index:i,x:item.x,z:item.z,
-          y:surface+height*(1-item.burial)*.76,surface,scale:item.scale,
-          color:item.color,active:true,contact};
+        const record={id:kind+"-"+i,kind,index:i,x:placement.x,z:placement.z,y:placement.y,surface:placement.surface,
+          scale:item.scale,color:item.color,rotation:item.rotation,active:true,contact:placement.contact};
         records.push(record);collectibles.push(record);
       }
     });
     mesh.thinInstanceSetBuffer("matrix",matrices,16,kind==="pebble");
     if (colors) mesh.thinInstanceSetBuffer("color",colors,4,kind==="pebble");
-    for(const record of records)record.take=()=>{
-      if(!record.active)return false;
-      const i=record.index,last=--activeCount;
-      if(i!==last){
-        mesh.thinInstanceSetMatrixAt(i,BABYLON.Matrix.FromArray(matrices,last*16),false);
-        if(colors)mesh.thinInstanceSetAttributeAt("color",i,Array.from(colors.subarray(last*4,last*4+4)),false);
-        records[i]=records[last];records[i].index=i;
-      }
-      records.pop();record.active=false;
-      mesh.thinInstanceCount=activeCount;
-      mesh.thinInstanceBufferUpdated("matrix");
-      if(colors)mesh.thinInstanceBufferUpdated("color");
-      if(activeCount===0)mesh.setEnabled(false);
-      return true;
-    };
+    for(const record of records){
+      record.take=()=>{
+        if(!record.active)return false;
+        const i=record.index,last=--activeCount;
+        if(i!==last){
+          mesh.thinInstanceSetMatrixAt(i,BABYLON.Matrix.FromArray(matrices,last*16),false);
+          if(colors)mesh.thinInstanceSetAttributeAt("color",i,Array.from(colors.subarray(last*4,last*4+4)),false);
+          records[i]=records[last];records[i].index=i;
+        }
+        records.pop();record.active=false;mesh.thinInstanceCount=activeCount;
+        mesh.thinInstanceBufferUpdated("matrix");if(colors)mesh.thinInstanceBufferUpdated("color");
+        if(activeCount===0)mesh.setEnabled(false);
+        return true;
+      };
+      // The same instance record is restored at its new location, never duplicated.
+      record.prepareDrop=(x,z,yaw)=>buildPlacement({x,z,scale:record.scale,
+        rotation:[record.rotation[0],yaw,record.rotation[2]],burial:0.025});
+      record.restore=(placement,visible)=>{
+        if(record.active||activeCount>=items.length)return false;
+        const i=activeCount++;
+        mesh.thinInstanceCount=activeCount;
+        mesh.thinInstanceSetMatrixAt(i,placement.matrix,false);
+        if(colors)mesh.thinInstanceSetAttributeAt("color",i,[record.color.r,record.color.g,record.color.b,1],false);
+        mesh.thinInstanceBufferUpdated("matrix");if(colors)mesh.thinInstanceBufferUpdated("color");
+        mesh.thinInstanceRefreshBoundingInfo();
+        records.push(record);record.index=i;record.active=true;
+        Object.assign(record,{x:placement.x,z:placement.z,y:placement.y,surface:placement.surface});
+        mesh.setEnabled(visible);return true;
+      };
+    }
     mesh.isPickable=false;
     mesh.freezeWorldMatrix();
     return mesh;

@@ -131,6 +131,7 @@ export function createViewport(canvas) {
   return { engine, scene, camera, setEnvironment, buildOutdoorDetails, referenceSpot,
     getCollectibles:()=>collectibles,
     takeCollectible:item=>{if(!item.take())return false;shadow?.hideContact(item.contact);return true;},
+    dropCollectible:(item,placement)=>{if(!item.restore(placement,ground.isEnabled()))return false;shadow?.moveContact(item.contact,placement.contact);return true;},
     setReferenceVisible: visible => referenceShadow?.setEnabled(visible),
     moveReferenceShadow: point => {
       if(referenceShadow){

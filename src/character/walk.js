@@ -1,4 +1,5 @@
 import { joints } from "./rig.js";
+import { heldPoses } from "./held.js";
 
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const smooth=t=>t*t*(3-2*t);
@@ -38,7 +39,8 @@ export function createWalkController(character) {
   const ankleY=joints.ankleL[1][1],hipY=joints.hipL[1][1],width=joints.hipL[1][0];
   let feet={},step=null,next="L",yaw=0,walking=false,settings={...walkDefaults};
   let pace=0,lastSpeed=0,lastFlight=0,lastEnergy=0,lastTurn=0,lastVelocity=V.Zero();
-  let idleTime=0,idleShift=0,resolvedFeet={},carrying=false,carry=0;
+  let idleTime=0,idleShift=0,resolvedFeet={},carrying=null,carry=0,tossTime=1;
+  const carryPose={...heldPoses.stone};
   // Presentation follows the feet, but does not inherit their full frequency.
   // One time-based response per upper-body bone; no competing rig or animation.
   const visual={pelvisY:hipY,spineScale:1,headScale:1,spine:V.Zero(),chest:V.Zero(),head:V.Zero()};
@@ -226,21 +228,23 @@ export function createWalkController(character) {
       -.038*headCycle*energy*elasticity+look*.70,-bodyRoll*.60+.020*headCycle*energy*elasticity),dt,.065,settlingFade);
     for(const side of ["L","R"]){
       const sign=side==="L"?1:-1;
-      const held=side==="R"?carry:0;
+      const held=side==="R"?carry:0,fling=side==="R"?tossPulse():0;
       const shoulderX=(.30+.04*style)*sign*armCycle*energy;
-      bones["shoulder"+side].setRotation(new V(lerp(shoulderX,.18,held),0,
-        sign*lerp(-.98+(.07-.29*style)*blend+.025*armCycle*sign*energy,-1.16,held)),B.Space.LOCAL);
+      bones["shoulder"+side].setRotation(new V(lerp(shoulderX,carryPose.pitch,held)+.38*fling,0,
+        sign*lerp(-.98+(.07-.29*style)*blend+.025*armCycle*sign*energy,-carryPose.shoulder,held)),B.Space.LOCAL);
       bones["elbow"+side].setRotation(new V(0,sign*lerp(.12+(.12+.62*style)*energy+
-        .09*handCycle*sign*energy,.45,held),0),B.Space.LOCAL);
-      bones["wrist"+side].setRotation(new V(0,sign*.065*handCycle*energy*(1-.5*style)*(1-held),.02*cycle*energy*(1-held)),B.Space.LOCAL);
+        .09*handCycle*sign*energy,carryPose.elbow,held)-sign*.20*fling,0),B.Space.LOCAL);
+      bones["wrist"+side].setRotation(new V(0,sign*(.065*handCycle*energy*(1-.5*style)*(1-held)+carryPose.wrist*held),.02*cycle*energy*(1-held)+.10*fling),B.Space.LOCAL);
     }
     s.supportPoint=supportPoint;s.supportLift=supportLift;s.supportPitch=supportPitch;
     s.swingPoint=swingPoint;s.swingLift=lift;
   }
+  function tossPulse(){return tossTime<.36?Math.sin(Math.PI*tossTime/.36)**2:0;}
   function carryRest(){
-    bones.shoulderR.setRotation(new V(.18*carry,0,.98+.18*carry),B.Space.LOCAL);
-    bones.elbowR.setRotation(new V(0,-(.12+.33*carry),0),B.Space.LOCAL);
-    bones.wristR.setRotation(V.Zero(),B.Space.LOCAL);
+    const fling=tossPulse();
+    bones.shoulderR.setRotation(new V(carryPose.pitch*carry+.38*fling,0,lerp(.98,carryPose.shoulder,carry)),B.Space.LOCAL);
+    bones.elbowR.setRotation(new V(0,-lerp(.12,carryPose.elbow,carry)+.20*fling,0),B.Space.LOCAL);
+    bones.wristR.setRotation(new V(0,-carryPose.wrist*carry,.10*fling),B.Space.LOCAL);
   }
   function idle(dt){
     idleTime+=dt;
@@ -265,6 +269,8 @@ export function createWalkController(character) {
   function update(dt,direction,faceOnly=false){
     const strength=clamp(Math.hypot(direction.x,direction.z),0,1);
     carry=lerp(carry,carrying?1:0,response(dt,.10));
+    if(carrying)for(const key of ["pitch","shoulder","elbow","wrist"])carryPose[key]=lerp(carryPose[key],heldPoses[carrying][key],response(dt,.10));
+    tossTime=Math.min(1,tossTime+dt);
     pace=lerp(pace,strength,1-Math.exp(-dt/.16));
     const lookYaw=strength>.06?Math.atan2(-direction.x,-direction.z):null;
     let changed=false,remaining=dt;
@@ -291,5 +297,5 @@ export function createWalkController(character) {
   function contacts(){return {feet,step,walking,resolvedFeet};}
   function paceName(){return step?((step.settling||step.braking)?"Stopping":step.turnOnly?"Turning":step.gait.name):walking?gaitAt(pace,settings).name:"Idle";}
   reset();
-  return {update,reset,configure,contacts,paceName,setCarrying:value=>{carrying=!!value;}};
+  return {update,reset,configure,contacts,paceName,setCarrying:kind=>{carrying=heldPoses[kind]?kind:null;},toss:()=>{tossTime=0;}};
 }
