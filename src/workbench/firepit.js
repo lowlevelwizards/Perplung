@@ -32,9 +32,9 @@ export function bindFirepit(viewport,campfire,character){
   function setActive(reference,camp){outdoors=reference;study=camp;if(!near()){label.hidden=true;hover=false;}}
   viewport.onTap((x,y)=>{
     if(!hit(x,y))return false;
-    if(!study&&onInteract?.(x,y))return true;
+    if(!study)return !!onInteract?.(x,y);
     if(!near())return false;
-    campfire.light();return true;
+    campfire.lightPreview();return true;
   });
   function update(){
     const hand=handSource(),heldStick=hand==="stick",heldPot=hand==="pot",emptyHand=!hand;

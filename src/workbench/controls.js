@@ -6,7 +6,7 @@ import { bindFirepit } from "./firepit.js";
 
 export function bindControls(viewport, models) {
   const { engine, camera } = viewport;
-  const { stick, stone, mushroom, pot, campfire, fire, water, heat, character, surfaceEffects } = models;
+  const { stick, stone, mushroom, pot, campfire, fire, water, heat, character, surfaceEffects, client } = models;
   const cooking = campfire.cooking;
   const tray = document.getElementById("model-controls");
   const trayToggle = document.getElementById("controls-toggle");
@@ -18,7 +18,7 @@ export function bindControls(viewport, models) {
   });
   const poseWorkbench = bindPoseWorkbench(viewport,character);
   const firepit=bindFirepit(viewport,campfire,character);
-  const movement=bindMovement(viewport,character,poseWorkbench,{stick,stone,mushroom,pot},firepit,surfaceEffects);
+  const movement=bindMovement(viewport,character,poseWorkbench,{stick,stone,mushroom,pot},firepit,surfaceEffects,client);
   const pose=document.getElementById("character-pose");
   document.getElementById("pose-reset").addEventListener("click",()=>movement.reset());
   const outfitToggle = document.getElementById("character-outfit");
@@ -108,9 +108,9 @@ export function bindControls(viewport, models) {
     document.getElementById("dirt-control").hidden = !active;
     viewport.setEnvironment(active, groundColor.value, skyColor.value, dirtColor.value, person);
     if(resetCamera){
-      if(reference) character.root.position.copyFrom(viewport.referenceSpot);
+      if(reference){character.root.position.copyFrom(viewport.referenceSpot);character.root.position.x=client.motion().position.x;character.root.position.z=client.motion().position.z;}
       else character.root.position.set(0,-characterHeight/2,0);
-      character.root.rotation.setAll(0);
+      character.root.rotation.setAll(0);if(reference)character.root.rotation.y=client.motion().yaw;
       viewport.moveReferenceShadow(character.root.position);
     }
     movement.setActive(person&&pose.value==="walk",reference,resetCamera);
@@ -176,7 +176,7 @@ export function bindControls(viewport, models) {
     camera.radius = showCampfire ? 5.4 : showStick ? 5 : showPot ? 4.1 : 3.2;
     updateEnvironment(true);
   }
-  fireToggle.addEventListener("click",()=>{campfire.toggle();updateFireState();});
+  fireToggle.addEventListener("click",()=>{if(model.value==="campfire")campfire.togglePreview();else client.command({type:"toggleFire",pitId:campfire.id});updateFireState();});
   finish.addEventListener("input", applySelectedFinish);
   model.addEventListener("change", selectModel);
   selectModel();

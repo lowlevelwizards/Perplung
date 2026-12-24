@@ -1,3 +1,4 @@
+import { reachSeconds, recoverSeconds, pickupContactSeconds } from "../game/actions.js";
 import { clamp, smooth } from "../math.js";
 
 // Layer a quick reach over the motor's current frame, keeping its foot
@@ -9,9 +10,9 @@ export function createPickupAction(character,item,onGrab,forcedSide=null){
   const twoHanded=item.kind==="pot",initial=localTarget(),side=forcedSide||(initial.x>.055?"L":"R");
 
   let elapsed=0,recovery=0,grabbed=false,finished=false;
-  const reachTime=.18,recoverTime=.23;
+  const reachTime=reachSeconds,recoverTime=recoverSeconds;
   function apply(weight,target,walk){
-    if(weight<=0)return Infinity;
+    if(weight<=0)return;
     const distance=Math.hypot(target.x,target.z),far=clamp((distance-.25)/.35,0,1);
     const angle=Math.atan2(-target.x,-target.z),turn=clamp(angle,-1.15,1.15);
     const dir=new V(target.x,0,target.z).normalize();
@@ -23,23 +24,20 @@ export function createPickupAction(character,item,onGrab,forcedSide=null){
       const start=bones[name].getRotation(B.Space.LOCAL).clone();
       bones[name].setRotation(V.Lerp(start,new V(amount*bend,turn*yaw,0),weight),B.Space.LOCAL);
     }
-    let error=0;
     for(const hand of twoHanded?["L","R"]:[side]){
       const contact=twoHanded?target.add(new V((hand==="L"?1:-1)*.30,.015,0)):target;
       const startWrist=ik.position("wrist"+hand),shoulder=ik.position("shoulder"+hand);
       const wristTarget=contact.add(shoulder.subtract(contact).normalize().scale(.060));
       ik.blendHand(hand,V.Lerp(startWrist,wristTarget,weight),weight);
-      error=Math.max(error,V.Distance(ik.position("hand"+hand),contact));
     }
-    return error;
   }
   function update(dt,walk){
     if(finished)return true;
     elapsed+=dt;
     const target=localTarget();
     if(!grabbed){
-      const weight=smooth(elapsed/reachTime),error=apply(weight,target,walk);
-      if((elapsed>=.07&&Math.hypot(target.x,target.z)<.70&&(error<=.15||twoHanded&&elapsed>=reachTime&&Math.hypot(target.x,target.z)<.50))||(forcedSide&&elapsed>=reachTime)){
+      const weight=smooth(elapsed/reachTime);apply(weight,target,walk);
+      if((elapsed>=(twoHanded?reachTime:pickupContactSeconds)&&Math.hypot(target.x,target.z)<(twoHanded?.57:.70))||(forcedSide&&elapsed>=reachTime)){
         onGrab(side);grabbed=true;recovery=0;
       }else if(elapsed>=1.0||(elapsed>.16&&Math.hypot(target.x,target.z)>1.15)){grabbed=true;recovery=0;}
     }else{

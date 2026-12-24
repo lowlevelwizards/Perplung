@@ -1,9 +1,10 @@
+import { generateLayout, groundY, clearingSize, clearingLift, clearingCoverage, surfaceAt, spawn } from "../game/layout.js";
 import { createOutlines } from "./outline.js";
 import { createGrassPatches, createGrassGroundTexture } from "../environment/grass.js";
 import { createContactShadows } from "../environment/contact-shadows.js";
 import { createOutdoorScatter } from "../environment/scatter.js";
 
-export function createViewport(canvas) {
+export function createViewport(canvas,layout=generateLayout()) {
   const engine = new BABYLON.Engine(canvas, true);
   const scene = new BABYLON.Scene(engine);
   const outlines=createOutlines(scene);
@@ -62,7 +63,7 @@ export function createViewport(canvas) {
     return new BABYLON.Color3(color.r / base.r, color.g / base.g, color.b / base.b);
   }
   const ground = BABYLON.MeshBuilder.CreateGround("study ground", {width: 200, height: 200}, scene);
-  ground.position.y = -0.225;
+  ground.position.y = groundY;
   ground.isPickable = false;
   const grass = new BABYLON.StandardMaterial("study grass", scene);
   grass.specularColor = BABYLON.Color3.Black();
@@ -125,28 +126,17 @@ export function createViewport(canvas) {
     }
     return found;
   }
-  const clearingSize = 4.4 * Math.sqrt(3); // Triple the area, not the texture pixel size.
-  const grassPatches = createGrassPatches(scene, ground.position.y, contacts, clearingSize / 2 + 0.2);
+  const grassPatches = createGrassPatches(scene, ground.position.y, contacts, layout.grass);
   const tuftColor = grassPatches.material.diffuseColor.clone();
   // One painted clearing overlay, with a soft irregular alpha boundary.
   const clearing = BABYLON.MeshBuilder.CreateGround("bare earth clearing", {width: clearingSize, height: clearingSize}, scene);
-  const clearingLift = 0.007; // Slight physical separation avoids depth fighting at shallow camera angles.
   clearing.position.y = ground.position.y + clearingLift;
-  const referenceSpot = new BABYLON.Vector3(-1.55, clearing.position.y, -.2);
+  const referenceSpot = new BABYLON.Vector3(spawn.x, clearing.position.y, spawn.z);
   clearing.isPickable = false;
   const dirt = new BABYLON.StandardMaterial("study dirt", scene);
   dirt.specularColor = BABYLON.Color3.Black();
   const dirtSize = 256;
   const dirtTile = terrainTexture("dirt", 0.25 * clearingSize / 4.4);
-  function clearingCoverage(nx,ny){
-    const angle=Math.atan2(ny,nx),edge=.84+.045*Math.sin(angle*3+.7)+.025*Math.cos(angle*7);
-    const t=Math.max(0,Math.min(1,(edge-Math.hypot(nx,ny))/.17));
-    return t*t*(3-2*t);
-  }
-  function surfaceAt(x,z){
-    const bare=clearingCoverage(x/(clearingSize/2),z/(clearingSize/2))>=.5;
-    return {kind:bare?"dirt":"grass",y:bare?clearing.position.y:ground.position.y};
-  }
   const mask = new Uint8Array(dirtSize*dirtSize*4);
   for(let y=0;y<dirtSize;y++) for(let x=0;x<dirtSize;x++) {
     const nx=(x+0.5-dirtSize/2)/(dirtSize/2), ny=(y+0.5-dirtSize/2)/(dirtSize/2);
@@ -161,10 +151,11 @@ export function createViewport(canvas) {
   dirt.transparencyMode=BABYLON.Material.MATERIAL_ALPHABLEND;
   clearing.material=dirt;
   clearing.alphaIndex=0;
-  let shadow, referenceShadow, scatter = [],collectibles=[];
+  let shadow, referenceShadow, scatter = [],collectibles=[],records=new Map(),lastItemRevision=-1;
   function buildOutdoorDetails(assets, propContacts, referenceFootprint) {
-    const outdoor = createOutdoorScatter(scene, assets, clearingSize / 2, contacts, surfaceAt);
+    const outdoor = createOutdoorScatter(scene, assets, layout.placements, surfaceAt);
     scatter = outdoor.meshes;collectibles=outdoor.collectibles;
+    records=new Map(collectibles.map(record=>[record.id,record]));lastItemRevision=-1;
     // One shadow receiver above both ground layers; no dirt overlay can cover the shadows.
     shadow = createContactShadows(scene, ground.position.y + clearingLift, [...contacts, ...propContacts, ...outdoor.contacts]);
     if (referenceFootprint) {
@@ -191,11 +182,25 @@ export function createViewport(canvas) {
     camera.upperBetaLimit = active ? Math.PI / 2 - 0.025 : null;
     if (active) camera.beta = Math.min(camera.beta, camera.upperBetaLimit);
   }
+  function hideCollectible(item){if(!item.take())return false;shadow?.hideContact(item.contact);return true;}
+  function showCollectible(item,placement){if(!item.restore(placement,ground.isEnabled()))return false;shadow?.moveContact(item.contact,placement.contact);return true;}
+  function syncWorld(world){
+    if(lastItemRevision===world.itemRevision)return;
+    lastItemRevision=world.itemRevision;
+    for(const state of Object.values(world.items)){
+      const record=records.get(state.id);if(!record)continue;
+      const onGround=state.location.type==="ground";
+      if(record.active&&!onGround){hideCollectible(record);continue;}
+      if(onGround&&(!record.active||record.x!==state.x||record.z!==state.z||record.rotation[1]!==state.rotation[1])){
+        if(record.active)hideCollectible(record);
+        showCollectible(record,record.prepareDrop(state.x,state.z,state.rotation[1]));
+        record.rotation=[...state.rotation];
+      }
+    }
+  }
   setEnvironment(false, "#AAED71", "#7FD4E9");
   return { engine, scene, camera, projection,surfaceAt,groundAt,outlines,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,
-    getCollectibles:()=>collectibles,
-    takeCollectible:item=>{if(!item.take())return false;shadow?.hideContact(item.contact);return true;},
-    dropCollectible:(item,placement)=>{if(!item.restore(placement,ground.isEnabled()))return false;shadow?.moveContact(item.contact,placement.contact);return true;},
+    getCollectibles:()=>collectibles,getRecord:id=>records.get(id),syncWorld,
     setReferenceVisible: visible => referenceShadow?.setEnabled(visible),
     moveReferenceShadow: point => {
       if(referenceShadow){

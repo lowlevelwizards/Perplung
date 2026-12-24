@@ -1,15 +1,8 @@
 import { setGloss } from "../materials.js";
 import { createShadedMesh } from "../geometry.js";
 
-export const stonePalette = {
-  gray: "#999999",
-  dustyTan: "#B4A18A",
-  slate: "#7F8D98",
-  olive: "#929780",
-  chalk: "#C7C1B5",
-  rose: "#AE938D"
-};
-
+import { stonePalette } from "../game/catalog.js";
+export { stonePalette };
 export function createStone(scene) {
   // Authored stone: three offset rings form broad planar sides.
   const stoneOutline = [

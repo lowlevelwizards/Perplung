@@ -1,11 +1,13 @@
+import { stanceDimensions } from "../game/motor.js";
 import { createLimbIK } from "./ik.js";
 
 // One bind pose for body, garments and equipment. Y up, front -Z;
 // X is lateral, origin at the soles. Distances are in scene world units.
 export const characterHeight = 1.65;
 export const headDepthScale = 1.20;
+const {hipY,ankleY,width}=stanceDimensions;
 export const joints = {
-  pelvis: [null, [0,.45,0]],
+  pelvis: [null, [0,hipY,0]],
   spine: ["pelvis", [0,.60,0]],
   chest: ["spine", [0,.79,0]],
   neck: ["chest", [0,.94,0]],
@@ -18,14 +20,14 @@ export const joints = {
   elbowR: ["shoulderR", [-.46,.84,0]],
   wristR: ["elbowR", [-.64,.84,0]],
   handR: ["wristR", [-.705,.84,0]],
-  hipL: ["pelvis", [.113,.45,0]],
-  kneeL: ["hipL", [.113,.245,0]],
-  ankleL: ["kneeL", [.113,.095,0]],
-  footL: ["ankleL", [.113,.045,-.05]],
-  hipR: ["pelvis", [-.113,.45,0]],
-  kneeR: ["hipR", [-.113,.245,0]],
-  ankleR: ["kneeR", [-.113,.095,0]],
-  footR: ["ankleR", [-.113,.045,-.05]]
+  hipL: ["pelvis", [width,hipY,0]],
+  kneeL: ["hipL", [width,.245,0]],
+  ankleL: ["kneeL", [width,ankleY,0]],
+  footL: ["ankleL", [width,.045,-.05]],
+  hipR: ["pelvis", [-width,hipY,0]],
+  kneeR: ["hipR", [-width,.245,0]],
+  ankleR: ["kneeR", [-width,ankleY,0]],
+  footR: ["ankleR", [-width,.045,-.05]]
 };
 
 export function createCharacterRig(scene) {

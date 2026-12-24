@@ -1,33 +1,12 @@
-import { randomStream, sampleAnnulus } from "./generation.js";
+import { randomStream } from "./generation.js";
 
-// Atlas pixel bounds include a small transparent margin; the lower edge anchors each tuft.
-const cells = [
-  [29, 41, 222, 222], [283, 35, 475, 222],
-  [32, 286, 219, 476], [281, 305, 483, 476]
-];
-const segments = 4;
-
-export function createGrassPatches(scene, groundY, contacts, clearingRadius) {
-  const rootY = groundY - 0.028; // Bury the transparent atlas margin and silhouette roots.
-  const positions = [], normals = [], uvs = [], indices = [], colors = [], tufts = [];
-  const random = randomStream(1739);
-  const variety = randomStream(9137);
-
-  function tuft(x, z, height, cell) {
-    const [left, top, right, bottom] = cell;
-    // Independent width and height, both centered on the requested 18% increase.
-    const width = height * (right - left) / (bottom - top) * (1.18 + (variety() - 0.5) * 0.24);
-    height *= 1.18 + (variety() - 0.5) * 0.24;
-    const bend = height * (variety() - 0.5) * 0.28;
-    const lean = width * (variety() - 0.5) * 0.20;
-    if (Math.hypot(x,z) < clearingRadius + width / 2 + Math.abs(bend) + Math.abs(lean)) return;
-
-    const hue = variety() * 2 - 1;
-    const brightness = 1 + (variety() - 0.5) * 0.14 + hue * 0.055;
-    const color = [brightness * (1 + hue * 0.14), brightness, brightness * (1 - hue * 0.18), 1];
-    const start = positions.length / 3;
-    tufts.push({x, z, width, start, height, bend, lean});
-    contacts.push([x, z, width * 0.77, width * 0.62, 0.32]);
+const segments=4;
+export function createGrassPatches(scene,groundY,contacts,grass){
+  const rootY=groundY-.028;
+  const positions=[],normals=[],uvs=[],indices=[],colors=[],tufts=[];
+  for(const t of grass.tufts){
+    const {x,z,width,height,bend,lean,cell,color}=t,[left,top,right,bottom]=cell;
+    const start=positions.length/3;tufts.push({...t,start});
     for (let row = 0; row <= segments; row++) {
       const t = row / segments;
       // Cool, occluded roots fade into warmer tips using the existing vertex colors.
@@ -48,25 +27,7 @@ export function createGrassPatches(scene, groundY, contacts, clearingRadius) {
       }
     }
   }
-
-  // Sparse, repeatable clusters around the study; keep the existing distribution.
-  for (let ring = 0; ring < 3; ring++) {
-    const patches = 6 + ring * 2;
-    for (let p = 0; p < patches; p++) {
-      const angle = (p + random() * 0.75) / patches * Math.PI * 2;
-      const radius = clearingRadius + 0.7 + ring * 2.4 + random() * 0.85;
-      const cx = Math.cos(angle) * radius, cz = Math.sin(angle) * radius;
-      const count = 3 + Math.floor(random() * 3);
-      for (let i = 0; i < count; i++) {
-        const [dx,dz] = sampleAnnulus(random,0,0.65);
-        const x = cx + dx, z = cz + dz;
-        const height = 0.30 + random() * 0.20;
-        if (Math.hypot(x,z) < clearingRadius + height * 0.6) continue;
-        random(); // Preserve the seeded layout after removing crossed-plane rotation.
-        tuft(x, z, height, cells[Math.floor(random() * cells.length)]);
-      }
-    }
-  }
+  contacts.push(...grass.contacts);
 
   const mesh = new BABYLON.Mesh("grass patches", scene);
   const vertices = new Float32Array(positions);

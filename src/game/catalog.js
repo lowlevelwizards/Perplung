@@ -1,0 +1,11 @@
+// Shared authored dimensions and palette for generation and presentation.
+export const stickSize={length:.53,thickness:.46,variation:.055,handScale:.83};
+export const potSize=.73;
+export const stonePalette = {
+  gray: "#999999",
+  dustyTan: "#B4A18A",
+  slate: "#7F8D98",
+  olive: "#929780",
+  chalk: "#C7C1B5",
+  rose: "#AE938D"
+};

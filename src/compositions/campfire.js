@@ -1,14 +1,15 @@
+import { firepitScale, firepitRadius } from "../game/layout.js";
 import * as rules from "../game/campfire-state.js";
 import { clamp, lerp, smooth } from "../math.js";
 import { transformedYRange } from "../geometry.js";
 import { stickSize } from "../objects/stick.js";
 import { potFloorY, potBaseY, potSize } from "../objects/pot.js";
 
-export function createCampfire(scene, stick, stone, material, pot) {
+export function createCampfire(scene, stick, stone, material, pot, liveState, resolveItem) {
   // First composition: shared meshes, individually authored placements.
   const campfire = new BABYLON.TransformNode("campfire", scene);
   campfire.position.y = -0.22;
-  const scale=.66;
+  const scale=firepitScale;
   campfire.scaling.setAll(scale);
   function placeCampfirePart(source, name, position, rotation, scale) {
     const part = source.clone(name, campfire, true);
@@ -70,9 +71,8 @@ export function createCampfire(scene, stick, stone, material, pot) {
   });
   const woodVertices=stick.getVerticesData(BABYLON.VertexBuffer.PositionKind);
   const supportRadius=potSize*.35+.035;
-  const animation=Array(5).fill(null),state=rules.createCampfireState(),{fuel}=state;
-  // Only presentation/transfer handles live here; rules store stable item IDs.
-  const items=new Map();
+  const animation=Array(5).fill(null);
+  let state=liveState,fuel=state.fuel,shownIds=[],shownPotId=null;
   let study=false,previewPot=false,potMotion=null,lastWarm=-1;
   const cooking=pot.createCookingVariant(),cookingPot=cooking.mesh;
   cookingPot.parent=campfire;cookingPot.scaling.setAll(potSize/scale);
@@ -119,21 +119,16 @@ export function createCampfire(scene, stick, stone, material, pot) {
     }
     for(const part of firewood)part.material.clipPlane=visible?clip:null;
   }
-  function setStudy(on,preview){study=on;previewPot=preview;syncPot();}
+  function setStudy(on,preview){
+    if(on!==study){study=on;state=on?JSON.parse(JSON.stringify(liveState)):liveState;fuel=state.fuel;}
+    previewPot=preview;
+    syncState();
+  }
   function nextPot(yaw=state.potYaw){
     if(state.potId!==null)return null;
     measureSupport();
     const pos=new BABYLON.Vector3(0,potTarget(),0),matrix=BABYLON.Matrix.Compose(new BABYLON.Vector3(potScale,potScale,potScale),BABYLON.Quaternion.RotationYawPitchRoll(yaw,0,0),pos);
     return {yaw,matrix:matrix.multiply(campfire.computeWorldMatrix(true))};
-  }
-  function placePot(item,placement){
-    const id=item?.record?.id;
-    if(item?.kind!=="pot"||!rules.placePot(state,id,placement?.yaw??state.potYaw))return false;
-    items.set(id,item);cookingPot.rotation.set(0,state.potYaw,0);syncPot(true);return true;
-  }
-  function takePot(){
-    const id=rules.takePot(state),item=items.get(id);
-    items.delete(id);syncPot();return item??null;
   }
   function resetLog(i){
     const [pos,rot]=stack[i],part=firewood[i];
@@ -144,33 +139,32 @@ export function createCampfire(scene, stick, stone, material, pot) {
     const i=fuel.length;if(i>=5)return null;
     resetLog(i);return {index:i,matrix:firewood[i].computeWorldMatrix(true).clone()};
   }
-  function addFuel(reservation,item){
-    if(!reservation||item?.kind!=="stick"||!rules.addFuel(state,item.record?.id))return false;
-    items.set(item.record.id,item);
-    const i=fuel.length-1;resetLog(i);firewood[i].setEnabled(true);supportDirty=true;
-    animation[i]={age:0,celebrate:false};
-    if(fuel.length===3&&!state.lit)for(let j=0;j<3;j++)animation[j]={age:-j*.045,celebrate:true};
-    if(showPot())settlePot();
-    return true;
-  }
-  function takeFuel(){
-    const id=rules.takeFuel(state);if(id===null)return null;
-    const item=items.get(id),i=fuel.length;items.delete(id);
-    firewood[i].setEnabled(false);resetLog(i);supportDirty=true;
-    if(showPot())settlePot();return item;
-  }
-  function settleConsumed(id){
-    items.delete(id);
-    const from=firewood.slice(1).map(part=>part.position.clone());
-    for(let i=0;i<firewood.length;i++){
-      resetLog(i);firewood[i].setEnabled(i<fuel.length);
-      if(i<fuel.length)animation[i]={age:0,celebrate:false,from:from[i]};
+  // The composition projects committed world state; no gameplay mutation.
+  // Compare only the five IDs; the existing authored stack animation is reused.
+  function syncState(){
+    const ids=fuel.map(f=>f.id);
+    if(ids.length!==shownIds.length||ids.some((id,i)=>id!==shownIds[i])){
+      const from=firewood.map(part=>part.position.clone()),old=shownIds;
+      for(let i=0;i<firewood.length;i++){
+        if(ids[i]!==undefined&&ids[i]===old[i])continue;
+        resetLog(i);firewood[i].setEnabled(i<ids.length);
+        if(i<ids.length){
+          const previous=old.indexOf(ids[i]);
+          animation[i]={age:0,celebrate:false,...(previous<0?{}:{from:from[previous]})};
+        }
+      }
+      if(ids.length===3&&old.length===2&&!state.lit)for(let i=0;i<3;i++)animation[i]={age:-i*.045,celebrate:true};
+      shownIds=ids;supportDirty=true;if(showPot())settlePot();
     }
-    if(showPot())settlePot();
+    if(state.potId!==shownPotId){
+      shownPotId=state.potId;cookingPot.rotation.set(0,state.potYaw,0);
+      syncPot(true);
+    }else if(showPot()!==cookingPot.isEnabled(false))syncPot();
   }
   function update(dt){
     if(!campfire.isEnabled())return;
-    const consumed=rules.advance(state,dt);if(consumed!==null)settleConsumed(consumed);
+    if(study)rules.advance(state,dt);
+    syncState();
     for(let i=0;i<fuel.length;i++){
       const f=fuel[i],part=firewood[i],a=animation[i];
       if(!state.lit&&!a)continue;
@@ -204,9 +198,9 @@ export function createCampfire(scene, stick, stone, material, pot) {
     if(showPot())seatPot();
     if(showPot())clip.d=-(campfire.position.y+scale*(cookingPot.position.y+potFloorY*potScale)-.015);
   }
-  const light=()=>rules.light(state),toggle=()=>rules.toggle(state);
+  const lightPreview=()=>study&&rules.light(state),togglePreview=()=>study&&rules.toggle(state);
   syncPot();
-  return {root:campfire,outlineParts:[...ring,ash,...firewood,cookingPot],scale,radius:1.15*scale,cooking,groundContacts,
-    nextFuel,addFuel,takeFuel,nextPot,placePot,takePot,setStudy,update,light,toggle,
-    get potItem(){return items.get(state.potId)??null;},get potVisible(){return showPot();},get fuelCount(){return fuel.length;},get lit(){return state.lit;},get strength(){return rules.strength(state);},get ember(){return state.ember;}};
+  return {id:liveState.id,root:campfire,outlineParts:[...ring,ash,...firewood,cookingPot],scale,radius:firepitRadius,cooking,groundContacts,
+    nextFuel,nextPot,setStudy,update,syncState,lightPreview,togglePreview,
+    get potItem(){return resolveItem(state.potId)??null;},get potVisible(){return showPot();},get fuelCount(){return fuel.length;},get lit(){return state.lit;},get strength(){return rules.strength(state);},get ember(){return state.ember;}};
 }
