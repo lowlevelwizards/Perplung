@@ -6,7 +6,7 @@ export function createGrassPatches(scene,groundY,contacts,grass){
   const positions=[],normals=[],uvs=[],indices=[],colors=[],tufts=[];
   for(const t of grass.tufts){
     const {x,z,width,height,bend,lean,cell,color}=t,[left,top,right,bottom]=cell;
-    const start=positions.length/3;tufts.push({...t,start});
+    const start=positions.length/3,y=t.rootY??rootY;tufts.push({...t,start});
     for (let row = 0; row <= segments; row++) {
       const t = row / segments;
       // Cool, occluded roots fade into warmer tips using the existing vertex colors.
@@ -16,7 +16,7 @@ export function createGrassPatches(scene,groundY,contacts,grass){
       const blue = color[2] * (0.91 + light * 0.03);
       // Shared vertices between the four strips: only the positions rotate with the camera.
       for (let side = 0; side < 2; side++) {
-        positions.push(x + (side - 0.5) * width, rootY + height * t, z);
+        positions.push(x + (side - 0.5) * width, y + height * t, z);
         normals.push(0, 1, 0);
         uvs.push((side ? right : left) / 512, 1 - (bottom + (top - bottom) * t) / 512);
         colors.push(red, green, blue, 1);
@@ -43,7 +43,7 @@ export function createGrassPatches(scene,groundY,contacts,grass){
   for (const t of tufts) {
     extent = Math.max(extent, Math.abs(t.x) + t.width/2 + Math.abs(t.bend) + Math.abs(t.lean),
       Math.abs(t.z) + t.width/2 + Math.abs(t.bend) + Math.abs(t.lean));
-    maxHeight = Math.max(maxHeight, t.height);
+    maxHeight = Math.max(maxHeight, (t.rootY??rootY)+t.height-groundY);
   }
   mesh.setBoundingInfo(new BABYLON.BoundingInfo(
     new BABYLON.Vector3(-extent, rootY, -extent),

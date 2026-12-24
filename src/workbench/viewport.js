@@ -134,8 +134,7 @@ export function createViewport(canvas,layout=generateLayout()) {
     }
     return found;
   }
-  const grassPatches = createGrassPatches(scene, ground.position.y, contacts, layout.grass);
-  const tuftColor = grassPatches.material.diffuseColor.clone();
+  let grassPatches,tuftColor;
   const bushPatches=createBushPatches(scene,ground.position.y,contacts,layout.bushes);
   // One painted clearing overlay, with a soft irregular alpha boundary.
   const clearing = BABYLON.MeshBuilder.CreateGround("bare earth clearing", {width: clearingSize, height: clearingSize}, scene);
@@ -164,6 +163,9 @@ export function createViewport(canvas,layout=generateLayout()) {
   function buildOutdoorDetails(assets, propContacts, referenceFootprint) {
     const outdoor = createOutdoorScatter(scene, assets, layout.placements, surfaceAt);
     scatter = outdoor.meshes;collectibles=outdoor.collectibles;
+    grassPatches = createGrassPatches(scene,ground.position.y,contacts,{...layout.grass,tufts:[...layout.grass.tufts,...outdoor.mossTufts]});
+    tuftColor=grassPatches.material.diffuseColor.clone();
+    grassPatches.setEnabled(ground.isEnabled());
     records=new Map(collectibles.map(record=>[record.id,record]));lastItemRevision=-1;
     // One shadow receiver above both ground layers; no dirt overlay can cover the shadows.
     shadow = createContactShadows(scene, ground.position.y + clearingLift, [...contacts, ...propContacts, ...outdoor.contacts]);
@@ -179,14 +181,14 @@ export function createViewport(canvas,layout=generateLayout()) {
     clearing.setEnabled(active);
     dirt.diffuseColor = terrainTint(dirtColor, "#D4BA8E");
     ground.setEnabled(active);
-    grassPatches.setEnabled(active);
+    grassPatches?.setEnabled(active);
     bushPatches.setEnabled(active);
     shadow?.setEnabled(active);
     if (!active) referenceShadow?.setEnabled(false);
     for (const mesh of scatter) mesh.setEnabled(active&&(mesh.metadata?.staticEnvironment||mesh.thinInstanceCount>0));
     setLighting(active, characterStudy);
     grass.diffuseColor = terrainTint(groundColor, "#AAED71");
-    grassPatches.material.diffuseColor = tuftColor.multiply(grass.diffuseColor);
+    if(grassPatches)grassPatches.material.diffuseColor = tuftColor.multiply(grass.diffuseColor);
     const sky = BABYLON.Color3.FromHexString(skyColor);
     scene.clearColor = active ? new BABYLON.Color4(sky.r, sky.g, sky.b, 1) : studioColor.clone();
     camera.upperBetaLimit = active ? Math.PI / 2 - 0.025 : null;

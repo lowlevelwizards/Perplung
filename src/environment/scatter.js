@@ -37,7 +37,7 @@ function clone(asset, name) {
 // All natural rigid props share one placement, grounding, shadow and instance-buffer path.
 // Authoring a new family only requires its mesh and placement parameters.
 export function createOutdoorScatter(scene,assets,placements,surfaceAt){
-  const contacts=[],collectibles=[];
+  const contacts=[],collectibles=[],mossTufts=[];
   const dust=BABYLON.Color3.FromHexString("#E6CCA5");
   const mineralMaterial = new BABYLON.StandardMaterial("scattered minerals", scene);
   mineralMaterial.diffuseColor = BABYLON.Color3.White();
@@ -120,11 +120,11 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt){
   const stones=clone(assets.stone,"scattered stones");
   stones.material=setGloss(mineralMaterial.clone("scattered stone finish"));
 
-  return {contacts,collectibles, meshes:[
+  return {contacts,collectibles,mossTufts, meshes:[
     batch(createPebble(scene,mineralMaterial), "pebble"),
     batch(clone(assets.stick,"scattered sticks"), "stick"),
     batch(stones, "stone"),
-    createBoulderBatch(scene,placements.boulder,(item,vertices)=>buildPlacement(item,vertices,profiles.boulder),contacts),
+    createBoulderBatch(scene,placements.boulder,(item,vertices)=>buildPlacement(item,vertices,profiles.boulder),contacts,mossTufts),
     batch(clone(assets.mushroom,"scattered mushrooms"), "mushroom"),
     batch(clone(assets.pot,"scattered pot"), "pot")
   ].filter(Boolean)};

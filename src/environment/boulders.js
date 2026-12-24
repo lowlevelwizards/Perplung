@@ -2,6 +2,7 @@ import { stoneGeometry } from "../objects/stone.js";
 import { stonePalette } from "../game/catalog.js";
 import { setGloss } from "../materials.js";
 import { randomStream } from "./generation.js";
+import { cells } from "../game/layout.js";
 
 // Shape is authored through silhouettes and offset/tilted cross sections, not
 // unrestricted vertex noise. The original loose-stone loft uses this same builder.
@@ -11,13 +12,13 @@ const shapes={
     [[-.25,.59,0,0],[-.12,.98,-.015,.01],[.11,.96,.02,0],[.25,.52,.035,-.025]]),
   slab: stoneGeometry(
     [[-.49,-.23],[-.23,-.35],[.26,-.32],[.49,-.10],[.40,.25],[-.02,.32],[-.43,.22]],
-    [[-.085,.87,0,0],[-.030,1,0,0],[.085,.91,.015,-.018,.025,-.018]]),
+    [[-.085,.86,0,0],[-.045,1,0,0],[.014,.97,-.006,.006],[.085,.85,.025,-.018,.025,-.018]]),
   upright: stoneGeometry(
     [[-.34,-.20],[-.08,-.32],[.28,-.25],[.39,.03],[.14,.31],[-.28,.26]],
     [[-.32,.76,0,0],[-.14,1,-.04,.01],[.18,.84,.035,.02],[.32,.47,.065,-.05,.07,.02]]),
   fractured: stoneGeometry(
     [[-.48,-.12],[-.21,-.39],[.28,-.27],[.49,.02],[.13,.36],[-.40,.25]],
-    [[-.22,.84,0,0],[-.06,1,0,0],[.23,.76,-.055,.025,.20,-.13]]),
+    [[-.22,.84,0,0],[-.065,1,0,0],[.025,.94,-.025,.018,.15,-.04],[.23,.69,-.07,.035,.20,-.13]]),
   irregular: stoneGeometry(
     [[-.47,-.05],[-.34,-.32],[.12,-.39],[.30,-.22],[.49,.07],[.30,.26],[-.15,.37],[-.42,.24]],
     [[-.23,.74,-.025,.018],[-.09,1,0,0],[.10,.85,-.07,.04,.10,.04],[.23,.50,-.10,.04,-.07,.05]])
@@ -81,74 +82,96 @@ function mineralPatches(seed){
   };
 }
 
-// Moss grows into lush joined cushions, with fresh lime tips and a
-// scattering of young colonies around the softer teal-green edges.
-const mossColors=["#419E76","#55BB7C","#82CE72","#A6DB57","#BCE56A"].map(rgb);
+// Paint a coherent living carpet. Each cushion is one scalloped silhouette
+// with nested pigment levels; light always sits inside and uphill of shadow.
+const mossColors=["#447F61","#68A34F","#8CC554","#BDDF69"].map(rgb);
 function mossPattern(seed){
-  const random=randomStream(seed+87),blobs=[],accents=[];
-  const phase=random()*Math.PI*2;
-  const add=(list,x,y,r,color)=>list.push({x,y,r2:r*r,color});
-  for(let i=0;i<3;i++){
-    const a=phase+i*2.4+random()*.5,d=[.19,.28,.39][i];
-    const x=.5+Math.cos(a)*d,y=.5+Math.sin(a)*d,r=[.31,.25,.18][i]*(.92+random()*.20);
-    add(blobs,x,y,r,mossColors[1]);
-    for(let j=0;j<9;j++){
-      const t=a+j*Math.PI*2/9+(random()-.5)*.9;
-      const l=r*(.67+random()*.38);
-      add(blobs,x+Math.cos(t)*l,y+Math.sin(t)*l,r*(.20+random()*.29),mossColors[1]);
-      // A varied fringe of little spots and two-lobed satellites.
-      if(j%3!==1){
-        const off=r*(1.27+random()*.43),sx=x+Math.cos(t)*off,sy=y+Math.sin(t)*off;
-        const sr=.015+random()*.038;
-        add(blobs,sx,sy,sr,mossColors[j%4===0?2:0]);
-        if(j%2===0)add(blobs,sx-Math.sin(t)*sr*1.25,sy+Math.cos(t)*sr*1.25,sr*.60,mossColors[j%4===0?3:2]);
-      }
+  const random=randomStream(seed+87),clumps=[],phase=random()*Math.PI*2;
+  function cushion(a,d,r,stretch=1){
+    const x=.5+Math.cos(a)*d,y=.5+Math.sin(a)*d,c=Math.cos(a),s=Math.sin(a);
+    const lobes=[],tips=[];
+    function lobe(x,y,rx,ry,angle){
+      lobes.push({x,y,rx,ry,c:Math.cos(angle),s:Math.sin(angle)});
     }
-    // Broad spring-green lobes, then bright small lime tips. Break up
-    // the solid base without turning the surface into uniform confetti.
-    for(let j=0;j<7;j++){
-      const t=a+j*2.1+random()*.8,d2=r*(.12+random()*.65);
-      const sx=x+Math.cos(t)*d2,sy=y+Math.sin(t)*d2;
-      const rr=r*(.15+random()*.21);
-      add(accents,sx,sy,rr,mossColors[j%4===0?0:2]);
-      if(j%3!==0&&j%4!==0){
-        // Offset bright tips across the lobe edge rather than centering
-        // concentric spots inside it.
-        const tx=sx+Math.cos(t)*rr*.78,ty=sy+Math.sin(t)*rr*.78;
-        add(accents,tx,ty,rr*(.32+random()*.22),mossColors[j%4===1?4:3]);
-      }
+    lobe(x,y,r*stretch,r*.84,a);
+    for(let j=0;j<5;j++){
+      const t=a+j*Math.PI*2/5+(random()-.5)*.8;
+      const off=r*(.52+random()*.41),size=r*(.38+random()*.30);
+      lobe(x+Math.cos(t)*off,y+Math.sin(t)*off,size*(.9+random()*.25),size,t);
     }
-    for(let j=0;j<6;j++){
-      const t=a+j*2.4+random()*.55,d2=r*(.86+random()*.38);
-      add(accents,x+Math.cos(t)*d2,y+Math.sin(t)*d2,.012+random()*.020,mossColors[j%3===0?3:2]);
+    // A few small sunlit flecks, only inside the warm crown.
+    for(let j=0;j<5;j++){
+      const t=a+j*2.4+random()*.8,off=r*(.12+random()*.55),rr=r*(.065+random()*.075);
+      tips.push({x:x+Math.cos(t)*off,y:y+Math.sin(t)*off,r2:rr*rr});
     }
+    clumps.push({x,y,r,c,s,lobes,tips});
   }
-  const hit=(b,u,v)=>(u-b.x)**2+(v-b.y)**2<b.r2;
+  // Side drapes and smaller colonies first; overlapping crown cushions
+  // then sit visibly on top. No independent color spots on bare mineral.
+  cushion(phase+.30,.54,.145,1.5);
+  cushion(phase+2.73,.49,.125,1.38);
+  cushion(phase+4.75,.48,.085,1.15);
+  cushion(phase+1.50,.31,.20);
+  cushion(phase+3.75,.26,.225);
+  cushion(phase-.22,.12,.27);
   return (u,v)=>{
-    for(let i=accents.length-1;i>=0;i--)if(hit(accents[i],u,v))return accents[i].color;
-    for(let i=blobs.length-1;i>=0;i--)if(hit(blobs[i],u,v))return blobs[i].color;
+    for(let i=clumps.length-1;i>=0;i--){
+      const q=clumps[i];let depth=-1;
+      for(const b of q.lobes){
+        const dx=u-b.x,dy=v-b.y,x=(dx*b.c+dy*b.s)/b.rx,y=(-dx*b.s+dy*b.c)/b.ry;
+        depth=Math.max(depth,(1-x*x-y*y)*Math.min(b.rx,b.ry)*.5);
+      }
+      if(depth<=0)continue;
+      const uphill=-((u-q.x)*q.c+(v-q.y)*q.s);
+      const edge=Math.max(.009,Math.min(.035,Math.min(.027,q.r*.17)-.085*uphill));
+      const core=Math.min(.059,q.r*.32);
+      if(depth<edge)return mossColors[0];
+      if(depth+.28*uphill<core)return mossColors[1];
+      if(q.tips.some(t=>(u-t.x)**2+(v-t.y)**2<t.r2))return mossColors[3];
+      return mossColors[2];
+    }
     return null;
+  };
+}
+const mossPatterns=minerals.map((_,i)=>mossPattern(i*31+15));
+
+// One purposeful kinked fracture, projected over cap and side together.
+// The fork stops naturally instead of turning into repeated random scratches.
+function fracturePattern(seed){
+  const random=randomStream(seed+237),a=random()*Math.PI*2,c=Math.cos(a),s=Math.sin(a);
+  const rotate=([x,y])=>[.5+x*c-y*s,.5+x*s+y*c];
+  const points=[[-.74,-.08],[-.43,-.035],[-.24,.065],[-.095,.045]].map(rotate);
+  const fork=[points[2],rotate([-.10,.20]),rotate([-.04,.28])];
+  const segments=[...points.slice(1).map((p,i)=>[points[i],p]),...fork.slice(1).map((p,i)=>[fork[i],p])];
+  return (u,v)=>{
+    for(let i=0;i<segments.length;i++){
+      const [[x,y],[xx,yy]]=segments[i],dx=xx-x,dy=yy-y,t=clamp(((u-x)*dx+(v-y)*dy)/(dx*dx+dy*dy));
+      const width=(i<3?.011:.006)*(1-.35*t);
+      if((u-x-dx*t)**2+(v-y-dy*t)**2<width*width)return .75;
+    }
+    return 1;
   };
 }
 function mineralAtlas(scene){
   const data=new Uint8Array(atlasW*atlasH*4);
   for(let index=0;index<minerals.length*4;index++){
     const mineral=rgb(minerals[Math.floor(index/4)]),bands=!!(index&1),moss=!!(index&2),seed=Math.floor(index/4)*31+15;
-    const mossAt=moss?mossPattern(seed):null,patchAt=mineralPatches(seed);
+    const mossAt=moss?mossPatterns[Math.floor(index/4)]:null,patchAt=mineralPatches(seed);
+    const crackAt=!bands&&Math.floor(index/4)%3===2?fracturePattern(seed):null;
     const fill=(rect,top)=>{
       const surfaceSeed=seed+(top?24:0);
       const markAt=surfaceMarks(surfaceSeed,top);
       // Pad the UV islands so texture filtering does not bleed between tiles.
       for(let y=-3;y<rect.h+3;y++)for(let x=-3;x<rect.w+3;x++){
         const u=clamp(x/(rect.w-1)),v=clamp(y/(rect.h-1));
-        const angle=u*Math.PI*2,rad=.49+(1-v)*.85;
+        const angle=u*Math.PI*2,rad=.49+(1-v)*.71;
         const px=top?u:.5+Math.cos(angle)*rad,py=top?v:.5+Math.sin(angle)*rad;
-        let shade=markAt(u,v)*patchAt(px,py);
+        let shade=markAt(u,v)*patchAt(px,py)*(crackAt?.(px,py)??1);
         if(bands&&!top){
           const h=v+.024*Math.sin(angle+seed)+.009*Math.sin(2*angle+seed);
           if(Math.abs(h-.25)<.017||Math.abs(h-.44)<.022||Math.abs(h-.56)<.012||Math.abs(h-.79)<.014)shade=.84;
         }
-        const green=(top||v>.47)?mossAt?.(px,py):null;
+        const green=mossAt?.(px,py);
         const p=(((Math.floor(index/columns)*tileH+rect.y+y)*atlasW)+(index%columns)*tileW+rect.x+x)*4;
         for(let c=0;c<3;c++)data[p+c]=green?green[c]:Math.round(Math.min(255,mineral[c]*shade));
         data[p+3]=255;
@@ -161,7 +184,30 @@ function mineralAtlas(scene){
   return texture;
 }
 
-export function createBoulderBatch(scene,rocks,place,contacts){
+// The grass renderer already has a batched tuft atlas. Use exact cap
+// triangle contacts so the tiny foliage never floats above the stone.
+function plantMossTufts(rock,geo,world,mossAt,tufts){
+  const {sides,rings}=geo,top=(rings.length-1)*sides;
+  const random=randomStream((Math.floor(rock.x*14731)^Math.floor(rock.z*9371))>>>0);
+  const count=Math.max(rock.scale[0],rock.scale[2])>1.5?2:1,used=[];
+  for(let attempt=0;attempt<18&&used.length<count;attempt++){
+    const j=1+Math.floor(random()*(sides-2)),a=.20+random()*.50,b=(1-a)*(.20+random()*.60);
+    const weights=[a,b,1-a-b],corners=[0,j,j+1];
+    let x=0,y=0,z=0,u=.5,v=.5;
+    for(let k=0;k<3;k++){
+      const n=corners[k],p=(top+n)*3,w=weights[k],angle=n/sides*Math.PI*2;
+      x+=world[p]*w;y+=world[p+1]*w;z+=world[p+2]*w;
+      u+=.49*Math.cos(angle)*w;v+=.49*Math.sin(angle)*w;
+    }
+    const pigment=mossAt(u,v);
+    if(!pigment||pigment===mossColors[0]||used.some(p=>Math.hypot(p.x-x,p.z-z)<.28))continue;
+    const height=.12+random()*.10,cell=cells[Math.floor(random()*cells.length)];
+    tufts.push({x,z,rootY:y-.024,height,width:height*(cell[2]-cell[0])/(cell[3]-cell[1]),bend:.015,lean:(random()-.5)*.04,cell,color:[1.08,.99,.86,1]});
+    used.push({x,z});
+  }
+}
+
+export function createBoulderBatch(scene,rocks,place,contacts,tufts){
   if(!rocks.length)return null;
   const positions=[],normals=[],uvs=[],colors=[],indices=[],point=new BABYLON.Vector3();
   for(const rock of rocks){
@@ -178,13 +224,14 @@ export function createBoulderBatch(scene,rocks,place,contacts){
     for(let i=1;i<world.length;i+=3)topY=Math.max(topY,world[i]);
     const visibleHeight=Math.max(.01,topY-placement.surface),index=slot(rock.color,rock.bands,rock.moss);
     const sideCount=(rings.length-1)*sides*6,topStart=(rings.length-1)*sides;
+    if(rock.moss)plantMossTufts(rock,geo,world,mossPatterns[Math.floor(index/4)],tufts);
     // Expand only at UV seams. At this tiny scale a static merged batch is
     // cheaper and simpler than five geometry batches x every surface treatment.
     for(let k=0;k<geo.indices.length;k++){
       const j=geo.indices[k],p=j*3,ring=Math.floor(j/sides),sector=j%sides;
       positions.push(world[p],world[p+1],world[p+2]);normals.push(smooth[p],smooth[p+1],smooth[p+2]);
       const h=clamp((world[p+1]-placement.surface)/visibleHeight);
-      colors.push(mix(.75,1.08,h),mix(.83,1.04,h),mix(.92,.93,h),1);
+      colors.push(mix(.68,1.11,h),mix(.74,1.045,h),mix(.90,.93,h),1);
       if(k<sideCount){
         const seam=Math.floor(k/6)%sides===sides-1&&sector===0;
         const v=clamp((rings[ring][0]-rings[0][0])/(rings.at(-1)[0]-rings[0][0]));
