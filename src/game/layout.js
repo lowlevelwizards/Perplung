@@ -1,11 +1,11 @@
 import { randomStream, sampleAnnulus, createAnchorSampler } from "../environment/generation.js";
-import { ecologyAnchors, habitatSampler, bushRadius } from "../environment/ecology.js";
+import { ecologyAnchors, habitatSampler, bushRadius, crownSurface, reachableCrown } from "../environment/ecology.js";
 import { rockWorldVertices, sampleRockTop } from "../environment/rock-geometry.js";
 import { placedWood, woodForms, woodFamilies } from "../environment/wood-geometry.js";
 import { bodyRadius, rockColliders, solidHull } from "./collision.js";
 import { stickSize, potSize, stonePalette, rockShapes } from "./catalog.js";
 
-export const layoutVersion=3,defaultSeed=0,groundY=-.225,clearingLift=.007,clearingSize=4.4*Math.sqrt(3);
+export const layoutVersion=4,defaultSeed=0,groundY=-.225,clearingLift=.007,clearingSize=4.4*Math.sqrt(3);
 export const spawn={x:-1.55,z:-.2,yaw:0};
 export const firepitId="campfire-0",firepitScale=.66,firepitRadius=1.15*firepitScale;
 const clearingEdge=angle=>.84+.045*Math.sin(angle*3+.7)+.025*Math.cos(angle*7);
@@ -78,14 +78,14 @@ export function generateGrass(anchors,placements,seed=0){
 // Habitat weights are authored per family; other fields describe grounding and appearance.
 export const profiles = {
   pebble:   { collectible: false, count: 18, habitats: [["rock",53],["dirt",37],["meadow",10]], bury: [0,0],       shadow: [0.80,0.85,0.25], colors: true },
-  stick:    { count: 17, habitats: [["bush",65],["wood",9],["dirt",15],["meadow",11]], bury: [0.12,0.28], shadow: [1.02,0.58,0.34] },
+  stick:    { count: 17, habitats: [["bush",40],["wood",42],["dirt",12],["meadow",6]], bury: [0.12,0.28], shadow: [1.02,0.58,0.34] },
   stone:    { count: 17, habitats: [["rock",57],["dirt",33],["meadow",10]], bury: [0.23,0.43], shadow: [0.86,0.80,0.37], colors: true },
-  mushroom: { count: 13, habitats: [["rock",38],["bush",40],["wood",13],["meadow",9]], bury: [0.05,0.15], shadow: [0.86,0.83,0.33] },
+  mushroom: { count: 13, habitats: [["rock",24],["bush",20],["wood",52],["meadow",4]], bury: [0.05,0.15], shadow: [0.86,0.83,0.33] },
   pot: {count:1,bury:[0,0],shadow:[.80,.65,.36]},
   boulder: {collectible:false,count:12,bury:[.12,.28],shadow:[.66,.62,.50],colors:true}
 };
 
-export function generateScatter(rocks,anchors,seed=0){
+export function generateScatter(rocks,anchors,seed=0,wood=[]){
   let random,details;
   function family(salt){random=randomStream((6823^seed^salt)>>>0);details=randomStream((1597^seed^salt)>>>0);}
   const range = (min, max) => min + random() * (max - min);
@@ -147,15 +147,29 @@ export function generateScatter(rocks,anchors,seed=0){
     for(let attempt=0;attempt<16;attempt++){
       const p=sampleRockTop(rock,surface,random);
       if(p.y<surface+.06||p.y>surface+.40)continue;
-      let face=null,depth=Infinity;
-      for(const e of hull.edges){const d=e.offset-p.x*e.nx-p.z*e.nz;if(d<depth){depth=d;face=e;}}
-      if(depth<.08||depth>.31)continue;
-      const reach=depth+bodyRadius+.035;
-      if(!anchors.clear(p.x+face.nx*reach,p.z+face.nz*reach,bodyRadius+.01))continue;
+      if(!reachableCrown(p,hull,anchors,bodyRadius))continue;
       if(placements.mushroom.some(m=>Math.hypot(m.x-p.x,m.z-p.z)<.34))continue;
       const size=range(.24,.32);
       place("mushroom",p.x,p.z,[size,size,size],[range(-.10,.10),turn(),range(-.10,.10)],null,"rockTop",p.y);
       planted++;break;
+    }
+  }
+
+  // Grow fungi on actual exposed deadwood crowns. Favor low accessible
+  // surfaces, keeping the ordinary collectible/stack/transfer rules.
+  family(67);
+  for(let i=0;i<wood.length;i++){
+    const w=wood[i],hull=anchors.wood[i],surface=surfaceAt(w.x,w.z).y;
+    if(random()>.90)continue;
+    const geo=placedWood(w,surface);
+    for(let attempt=0;attempt<64;attempt++){
+      const x=range(hull.minX,hull.maxX),z=range(hull.minZ,hull.maxZ);
+      const p=crownSurface(geo,x,z);
+      if(!p||p.y<surface+.12||p.y>surface+.62||!reachableCrown(p,hull,anchors,bodyRadius))continue;
+      if(placements.mushroom.some(m=>Math.hypot(m.x-x,m.z-z)<.34))continue;
+      const size=range(.23,.32);
+      place("mushroom",x,z,[size,size*range(.92,1.10),size],[range(-.10,.10),turn(),range(-.10,.10)],null,"woodTop",p.y);
+      break;
     }
   }
 
@@ -230,16 +244,35 @@ function generateDeadwood(rocks,bushes,seed){
   const random=randomStream((83261^seed)>>>0),range=(a,b)=>a+random()*(b-a);
   const occupied=[...rocks.map(r=>[r.x,r.z,r.radius]),...bushes.map(b=>[b.x,b.z,bushRadius(b)]),[...potSpot,.62]];
   const anchor=createAnchorSampler(random,occupied),specs=[],hulls=[],families=Object.keys(woodFamilies);
-  const forms=["flared","hollow","weathered","fallen","flared","hollow","weathered"];
+  // The stump comes first; its fallen trunk inherits the same family.
+  // Broad independent length/diameter/height ranges avoid a row of clones.
+  const forms=["flared","weathered","flared","weathered","hollow","fallen","hollow"];
+  const stumps=[];
   for(let i=0;i<forms.length;i++){
-    const form=forms[i],stump=woodForms[form].kind==="stump",diameter=stump?range(.85,1.36):range(.74,1.10);
-    const spec={form,family:families[(i+seed%families.length)%families.length],seed:Math.floor(random()*2**32),
-      x:0,z:0,diameter,height:diameter*range(.51,.78),length:stump?diameter:range(1.85,2.85),yaw:range(0,Math.PI*2),roll:stump?0:range(-.18,.18)};
+    const form=forms[i],stump=woodForms[form].kind==="stump";
+    const parent=stump?null:stumps[(i-4)%Math.max(1,stumps.length)];
+    const family=parent?.spec.family??families[(i+seed%families.length)%families.length];
+    const diameter=stump?range(.70,1.48):parent?parent.spec.diameter*(i===4?range(.43,.59):range(.64,.93)):range(.60,1.22);
+    const height=stump?diameter*range(.34,.96):diameter;
+    const spec={form,family,seed:Math.floor(random()*2**32),
+      x:0,z:0,diameter,height,length:stump?diameter:range(1.42,3.48),yaw:range(0,Math.PI*2),roll:stump?0:range(-.20,.20)};
     const local=placedWood(spec).points,radius=Math.max(...local.map(p=>Math.hypot(p.x,p.z)))+.07;
-    const spot=anchor(clearingSize/2+radius*.4,i<3?8.4:12.4,radius)??anchor(clearingSize/2+radius*.4,13,radius);
+    const min=clearingSize/2+radius*.4;
+    let spot=null;
+    if(parent){
+      // Try the matching tree first, then the other nearby tree families
+      // before falling back to isolated deadwood.
+      for(const tree of [parent,...stumps.filter(t=>t!==parent)]){
+        spot=anchor(min,13,radius,tree.hull);
+        if(spot){spec.family=tree.spec.family;break;}
+      }
+    }
+    spot??=anchor(min,i<3?8.4:12.4,radius)??anchor(min,13,radius);
     if(!spot)continue;
     [spec.x,spec.z]=spot;specs.push(spec);
-    hulls.push(solidHull(local.map(p=>({x:p.x+spec.x,y:p.y,z:p.z+spec.z})),spec.x,spec.z));
+    const hull=solidHull(local.map(p=>({x:p.x+spec.x,y:p.y,z:p.z+spec.z})),spec.x,spec.z);
+    hulls.push(hull);
+    if(stump)stumps.push({spec,hull});
   }
   return {specs,hulls};
 }
@@ -249,7 +282,7 @@ export function generateLayout(seed=defaultSeed){
   const rockHulls=rockColliders(rocks);
   const bushes=generateBushes(clearingSize/2,rockHulls,seed);
   const wood=generateDeadwood(rockHulls,bushes,seed),anchors=ecologyAnchors(rocks,bushes,rockHulls,wood.hulls);
-  const placements=generateScatter(rocks,anchors,seed);
+  const placements=generateScatter(rocks,anchors,seed,wood.specs);
   const grass=generateGrass(anchors,placements,seed);
   const items=Object.entries(placements).filter(([kind])=>profiles[kind].collectible!==false).flatMap(([kind,rows])=>rows.map(({habitat,surfaceY,...row},i)=>({...row,id:kind+"-"+i,kind})));
   return {seed,version:layoutVersion,grass,placements,items,bushes,rockHulls,deadwood:wood.specs,woodHulls:wood.hulls,solidHulls:[...rockHulls,...wood.hulls]};

@@ -41,3 +41,18 @@ test("logs and stumps use the same solid motor collision as boulders",()=>{
     }
   }
 });
+
+test("stumps and logs vary independently and favor matching tree families nearby",()=>{
+  let logs=0,matched=0;const diameters=[],heights=[],lengths=[];
+  for(let seed=0;seed<40;seed++){
+    const l=generateLayout(seed),stumps=l.deadwood.filter(w=>woodForms[w.form].kind==="stump");
+    for(const w of l.deadwood){
+      diameters.push(w.diameter);
+      if(woodForms[w.form].kind==="stump"){heights.push(w.height);continue;}
+      logs++;lengths.push(w.length);
+      if(stumps.some(s=>s.family===w.family&&Math.hypot(s.x-w.x,s.z-w.z)<4.5))matched++;
+    }
+  }
+  assert(matched/logs>.80);
+  for(const values of [diameters,heights,lengths])assert(Math.max(...values)/Math.min(...values)>2);
+});

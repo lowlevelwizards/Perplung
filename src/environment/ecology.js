@@ -63,3 +63,37 @@ export function habitatSampler(random,anchors,terrain,occupied=[]){
   }
   return {sample,free};
 }
+
+// Highest real mesh surface at a proposed XZ point, never the inside of
+// a hollow or the underside of a prop. Reject steep triangles so a plant
+// can actually sit on the crown rather than hanging off a side.
+export function crownSurface(geometry,x,z){
+  const {points,indices}=geometry;
+  let hit=null;
+  for(let i=0;i<indices.length;i+=3){
+    const a=points[indices[i]],b=points[indices[i+1]],c=points[indices[i+2]];
+    const ux=b.x-a.x,uz=b.z-a.z,vx=c.x-a.x,vz=c.z-a.z,det=ux*vz-uz*vx;
+    if(Math.abs(det)<1e-9)continue;
+    const dx=x-a.x,dz=z-a.z,u=(dx*vz-dz*vx)/det,v=(ux*dz-uz*dx)/det;
+    if(u<0||v<0||u+v>1)continue;
+    const uy=b.y-a.y,vy=c.y-a.y,y=a.y+u*uy+v*vy;
+    if(hit&&y<=hit.y)continue;
+    const slope=Math.abs(det)/Math.hypot(det,uy*vz-uz*vy,ux*vy-uy*vx);
+    hit={x,y,z,slope};
+  }
+  return hit?.slope>=.68?hit:null;
+}
+
+// A top anchor is useful only if the character has a free, reachable
+// stance outside the prop's projected collision hull.
+export function reachableCrown(point,hull,anchors,bodyRadius,maxDepth=.31){
+  let face=null,depth=Infinity;
+  for(const e of hull.edges){
+    const d=e.offset-point.x*e.nx-point.z*e.nz;
+    if(d<depth){depth=d;face=e;}
+  }
+  if(!face||depth<.08||depth>maxDepth)return null;
+  const reach=depth+bodyRadius+.035;
+  const x=point.x+face.nx*reach,z=point.z+face.nz*reach;
+  return anchors.clear(x,z,bodyRadius+.01)?{x,z,reach}:null;
+}

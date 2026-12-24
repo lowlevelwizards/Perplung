@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateLayout,surfaceAt,profiles } from "../src/game/layout.js";
-import { ecologyAnchors } from "../src/environment/ecology.js";
+import { ecologyAnchors,crownSurface,reachableCrown } from "../src/environment/ecology.js";
+import { placedWood,woodForms } from "../src/environment/wood-geometry.js";
 import { bodyRadius } from "../src/game/collision.js";
 import { createWorld,joinPlayer,execute } from "../src/game/world.js";
 import { createMotion } from "../src/game/motor.js";
@@ -19,9 +20,9 @@ test("seeded habitats favor their anchors without spawning props inside them",()
       const count=counts[kind]??={};
       for(const p of rows){
         count[p.habitat]=(count[p.habitat]??0)+1;
-        if(p.habitat==="rockTop"){
+        if(p.habitat==="rockTop"||p.habitat==="woodTop"){
           assert(["mushroom","grass"].includes(kind));
-          assert(rockHulls.some(r=>r.edges.every(e=>p.x*e.nx+p.z*e.nz<e.offset)));
+          assert((p.habitat==="woodTop"?layout.woodHulls:rockHulls).some(r=>r.edges.every(e=>p.x*e.nx+p.z*e.nz<e.offset)));
           if(kind==="mushroom"){
             topped++;assert(p.surfaceY>surfaceAt(p.x,p.z).y);
           }else{grassTop++;assert(Number.isFinite(p.rootY));}
@@ -39,8 +40,9 @@ test("seeded habitats favor their anchors without spawning props inside them",()
     }
   }
   for(const kind of ["stone","pebble"])assert(counts[kind].rock+counts[kind].dirt>counts[kind].meadow*4);
-  assert(counts.stick.bush>counts.stick.dirt+counts.stick.meadow);
-  assert(counts.mushroom.rock+counts.mushroom.bush>counts.mushroom.meadow*4);
+  assert(counts.stick.bush+counts.stick.wood>counts.stick.dirt+counts.stick.meadow);
+  assert(counts.stick.wood>counts.stick.meadow*3);
+  assert(counts.mushroom.wood>counts.mushroom.rock&&counts.mushroom.wood>counts.mushroom.bush);
   assert(topped>10&&grassTop>10&&edge>100&&meadow>100);
 });
 test("rock-top mushrooms have a reachable face and keep their ordinary item identity",()=>{
@@ -56,4 +58,28 @@ test("rock-top mushrooms have a reachable face and keep their ordinary item iden
   Object.assign(player.motion,createMotion(x,z,Math.atan2(x-p.x,z-p.z)));
   const id="mushroom-"+i;assert(execute(w,player.id,1,{type:"pickup",id}).ok);
   assert.equal(w.items[id].location.playerId,player.id);assert.equal(player.slots[0],id);
+});
+
+test("deadwood crowns grow reachable mushrooms on the real exterior mesh",()=>{
+  const kinds=new Set();let count=0;
+  for(let seed=0;seed<40;seed++){
+    const l=generateLayout(seed),anchors=ecologyAnchors(l.placements.boulder,l.bushes,l.rockHulls,l.woodHulls);
+    const crowns=l.placements.mushroom.filter(p=>p.habitat==="woodTop");
+    assert(crowns.length>0);
+    for(const p of crowns){
+      const i=l.woodHulls.findIndex(h=>h.edges.every(e=>p.x*e.nx+p.z*e.nz<=e.offset)),wood=l.deadwood[i];
+      assert(wood);
+      const surface=surfaceAt(wood.x,wood.z).y,hit=crownSurface(placedWood(wood,surface),p.x,p.z);
+      assert(hit&&Math.abs(hit.y-p.surfaceY)<1e-7);
+      const stance=reachableCrown(p,l.woodHulls[i],anchors,bodyRadius);
+      assert(stance&&stance.reach<pickupReach);
+      kinds.add(woodForms[wood.form].kind);count++;
+      if(seed===0){
+        const w=createWorld(seed,l),player=joinPlayer(w,"forager"),id="mushroom-"+l.placements.mushroom.indexOf(p);
+        Object.assign(player.motion,createMotion(stance.x,stance.z,Math.atan2(stance.x-p.x,stance.z-p.z)));
+        assert(execute(w,player.id,1,{type:"pickup",id}).ok);
+      }
+    }
+  }
+  assert.equal(kinds.size,2);assert(count>80);
 });
