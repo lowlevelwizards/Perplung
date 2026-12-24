@@ -52,24 +52,25 @@ export function createBushPatches(scene,groundY,contacts,bushes){
       const scale=envelope[i]+(envelope[i+1]-envelope[i])*(k-i);
       const a=yaw+layer*1.27+(random()-.5)*.60,c=Math.cos(a),s=Math.sin(a);
       const cx=x+(random()-.5)*width*.14,cz=z+(random()-.5)*depth*.14;
-      const rise=groundY+height*(.17+t*.78);
-      const tiltX=(random()-.5)*height*.19,tiltZ=(random()-.5)*height*.19;
+      const rise=groundY+height*(.18+t*.77);
+      const tiltX=(random()-.5)*height*.10,tiltZ=(random()-.5)*height*.10;
       const rx=width*scale*.5,rz=depth*scale*.5;
       const shade=.81+.21*t;
       const start=positions.length/3;
-      // Four quads per card, with a gently domed center and drooping leaf tips.
-      // This keeps the tiers connected in a grazing view without extra cards.
-      for(let row=0;row<3;row++)for(let col=0;col<3;col++){
-        const u=col/2,v=row/2,dx=(u*2-1)*rx,dz=(v*2-1)*rz;
-        const edge=Math.max(Math.abs(u*2-1),Math.abs(v*2-1));
-        const droop=height*(.20+.11*(1-t))*edge;
+      // Round off the crown and turn the edges down far enough to overlap
+      // the next tier, even at ground-level camera angles. Bury the bottom skirt.
+      const segments=4,stride=segments+1;
+      for(let row=0;row<=segments;row++)for(let col=0;col<=segments;col++){
+        const u=col/segments,v=row/segments,dx=(u*2-1)*rx,dz=(v*2-1)*rz;
+        const edge=Math.min(1,Math.hypot(u*2-1,v*2-1));
+        const droop=height*(layer===0?.35:.62)*edge**2.2;
         positions.push(cx+dx*c+dz*s,rise-droop+(u*2-1)*tiltX+(v*2-1)*tiltZ,cz-dx*s+dz*c);
         normals.push(0,1,0);uvs.push(u,v);
         colors.push(color[0]*shade,color[1]*(shade+.04),color[2]*(shade+.09),1);
-        if(row<2&&col<2){const n=start+row*3+col;indices.push(n,n+3,n+4,n,n+4,n+1);}
+        if(row<segments&&col<segments){const n=start+row*stride+col;indices.push(n,n+stride,n+stride+1,n,n+stride+1,n+1);}
       }
     }
-    contacts.push([x,z,width*.56,depth*.56,.46,yaw]);
+    contacts.push([x,z,width*.56,depth*.56,.53,yaw]);
   }
   const mesh=new BABYLON.Mesh("layered bushes",scene),data=new BABYLON.VertexData();
   Object.assign(data,{positions,normals,uvs,indices,colors});data.applyToMesh(mesh);
