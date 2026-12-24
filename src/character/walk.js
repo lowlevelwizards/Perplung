@@ -30,7 +30,7 @@ export function gaitAt(input,settings=walkDefaults){
 
 // World-space contacts remain authoritative through all paces. Only the
 // active swing and a brief running toe-off may move an airborne foot.
-export function createWalkController(character) {
+export function createWalkController(character,onFootfall=null) {
   const B=BABYLON,{root,rig}=character,{bones,ik}=rig;
   const {Vector3:V}=B;
   const ankleY=joints.ankleL[1][1],hipY=joints.hipL[1][1],width=joints.hipL[1][0];
@@ -287,6 +287,8 @@ export function createWalkController(character) {
       renderStep(done?1:step.elapsed/step.duration,advance,lookYaw);
       changed=true;
       if(!done)break;
+      if(onFootfall&&!step.turnOnly&&!step.settling&&!step.braking&&step.flight>.25&&step.average>1.45)
+        onFootfall(step.goal,step.heading,step.average);
       feet[step.swing]={point:step.goal,yaw:step.yawEnd,lift:0,pitch:0,heel:step.heelPitch};
       const old=feet[step.support];
       feet[step.support]={point:step.supportPoint,yaw:old.yaw,lift:step.supportLift,pitch:step.supportPitch,heel:0};

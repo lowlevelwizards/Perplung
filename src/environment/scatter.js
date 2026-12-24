@@ -48,7 +48,7 @@ function clone(asset, name) {
 
 // All natural rigid props share one placement, grounding, shadow and instance-buffer path.
 // Authoring a new family only requires its mesh and placement parameters.
-export function createOutdoorScatter(scene, assets, groundY, clearingRadius, grassContacts, clearingLift) {
+export function createOutdoorScatter(scene, assets, clearingRadius, grassContacts, surfaceAt) {
   const random = randomStream(6823), details = randomStream(1597);
   const range = (min, max) => min + random() * (max - min);
   const vary = (min,max) => min + details() * (max-min);
@@ -142,7 +142,7 @@ export function createOutdoorScatter(scene, assets, groundY, clearingRadius, gra
         for(let axis=0;axis<3;axis++)m[4+axis]+=item.lean[0]*m[axis]+item.lean[1]*m[8+axis];
       }
       const [minY,maxY]=transformedYRange(vertices,matrix,vertex),height=maxY-minY;
-      const surface=groundY+(Math.hypot(item.x,item.z)<clearingRadius*.90?clearingLift:0);
+      const surface=surfaceAt(item.x,item.z).y;
       matrix.setTranslationFromFloats(item.x,surface-minY-.002-height*item.burial,item.z);
       const [rx,rz,strength]=profile.shadow,offset=height*(1-item.burial)*.16;
       return {matrix:matrix.clone(),x:item.x,z:item.z,y:surface+height*(1-item.burial)*.76,surface,

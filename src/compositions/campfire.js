@@ -71,7 +71,7 @@ export function createCampfire(scene, stick, stone, material, pot) {
   const supportRadius=potSize*.35+.035;
   const animation=Array(5).fill(null),fuel=[];
   const burnSeconds=24,emberSeconds=9;
-  let lit=false,ember=0,potItem=null,study=false,previewPot=false,potMotion=null,lastWarm=-1;
+  let lit=false,ember=0,potItem=null,study=false,previewPot=false,potMotion=null,lastWarm=-1,potYaw=0;
   const cooking=pot.createCookingVariant(),cookingPot=cooking.mesh;
   cookingPot.parent=campfire;cookingPot.scaling.setAll(potSize/scale);
   const potScale=potSize/scale;
@@ -89,7 +89,7 @@ export function createCampfire(scene, stick, stone, material, pot) {
         if((vertex.x-campfire.position.x)**2+(vertex.z-campfire.position.z)**2<=supportRadius**2)top=Math.max(top,vertex.y);
       }
     }
-    support=Math.max(.045,(top-campfire.position.y-.025)/scale);
+    support=Math.max(.015,(top-campfire.position.y-.065)/scale);
   }
   const potTarget=()=>support-potBaseY*potScale;
   function seatPot(){
@@ -118,13 +118,13 @@ export function createCampfire(scene, stick, stone, material, pot) {
     for(const part of firewood)part.material.clipPlane=visible?clip:null;
   }
   function setStudy(on,preview){study=on;previewPot=preview;syncPot();}
-  function nextPot(){
+  function nextPot(yaw=potYaw){
     if(potItem)return null;
     measureSupport();
-    const pos=new BABYLON.Vector3(0,potTarget(),0),matrix=BABYLON.Matrix.Compose(new BABYLON.Vector3(potScale,potScale,potScale),BABYLON.Quaternion.Identity(),pos);
-    return {matrix:matrix.multiply(campfire.computeWorldMatrix(true))};
+    const pos=new BABYLON.Vector3(0,potTarget(),0),matrix=BABYLON.Matrix.Compose(new BABYLON.Vector3(potScale,potScale,potScale),BABYLON.Quaternion.RotationYawPitchRoll(yaw,0,0),pos);
+    return {yaw,matrix:matrix.multiply(campfire.computeWorldMatrix(true))};
   }
-  function placePot(item){if(potItem||!item)return false;potItem=item;syncPot(true);return true;}
+  function placePot(item,placement){if(potItem||!item)return false;potItem=item;potYaw=placement?.yaw??potYaw;cookingPot.rotation.set(0,potYaw,0);syncPot(true);return true;}
   function takePot(){const item=potItem;potItem=null;syncPot();return item;}
   function resetLog(i){
     const [pos,rot]=stack[i],part=firewood[i];
@@ -170,9 +170,10 @@ export function createCampfire(scene, stick, stone, material, pot) {
       const f=fuel[i],part=firewood[i],a=animation[i];
       if(!lit&&!a)continue;
       supportDirty=true;
-      const dark=clamp((1-f.remaining)*.88+f.exposure*.23,0,.90);
-      part.material.diffuseColor.set(1-dark,1-dark,1-dark*.96);
-      part.material.specularColor.set(.12*(1-dark),.12*(1-dark),.12*(1-dark));
+      const dark=clamp((1-f.remaining)*.88+f.exposure*.23,0,1);
+      // Warm, readable charcoal: tint the existing bark to this explicit floor.
+      part.material.diffuseColor.set(lerp(1,.45,dark),lerp(1,.42,dark),lerp(1,.38,dark));
+      const sheen=lerp(.12,.035,dark);part.material.specularColor.set(sheen,sheen,sheen);
       // Charred wood thins progressively as it is consumed.
       let shrink=1-.30*(1-f.remaining),hop=0,wobble=0,pop=1,slide=0;
       if(a){
@@ -189,9 +190,9 @@ export function createCampfire(scene, stick, stone, material, pot) {
     }
     if(potMotion){
       potMotion.age+=dt;const t=clamp(potMotion.age/.48,0,1),decay=1-t;
-      cookingPot.rotation.set(.09*Math.sin(5*Math.PI*t)*decay,0,.12*Math.sin(4*Math.PI*t)*decay);
+      cookingPot.rotation.set(.09*Math.sin(5*Math.PI*t)*decay,potYaw,.12*Math.sin(4*Math.PI*t)*decay);
       cookingPot.scaling.setAll(potScale*(1+.055*Math.sin(Math.PI*t)*decay));
-      if(t===1){cookingPot.rotation.setAll(0);cookingPot.scaling.setAll(potScale);potMotion=null;}
+      if(t===1){cookingPot.rotation.set(0,potYaw,0);cookingPot.scaling.setAll(potScale);potMotion=null;}
     }
     const warm=lit?.6:ember*ember;
     if(warm!==lastWarm){lastWarm=warm;ashMaterial.emissiveColor.set(.20*warm,.048*warm,.006*warm);}

@@ -60,7 +60,7 @@ export function posePotCarry(character,mesh,walk=null,lift=null){
   const B=BABYLON,{ik}=character.rig,pelvis=ik.position("pelvis"),size=mesh.scaling.x;
   const step=walk?.contacts().step,phase=step?Math.PI*step.elapsed/step.duration:0,sign=step?.swing==="L"?1:-1;
   const sway=step?Math.sin(phase)*sign*.020:0,fore=step?Math.sin(2*phase)*.012:0;
-  const target=new B.Vector3(pelvis.x*.5+sway,Math.max(.19,.70+(pelvis.y-.45)*1.55),-.565+fore);
+  const target=new B.Vector3(pelvis.x*.5+sway,Math.max(.19,.69+(pelvis.y-.45)*1.55),-.565+(.80-size)*.5+fore);
   mesh.position.copyFrom(lift?B.Vector3.Lerp(lift.position,target,lift.weight):target);
   const q=B.Quaternion.RotationYawPitchRoll(sway*.8,fore*.7,sway*.9);
   mesh.rotationQuaternion=lift?B.Quaternion.Slerp(lift.rotation,q,lift.weight):q;

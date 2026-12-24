@@ -9,6 +9,7 @@ import { createCampfire } from "./compositions/campfire.js";
 import { createWater } from "./effects/water.js";
 import { createParticleFactory } from "./effects/particles.js";
 import { createFire } from "./effects/fire.js";
+import { createSurfaceEffects } from "./effects/surface.js";
 import { createHeat } from "./effects/heat.js";
 
 const canvas = document.getElementById("viewport");
@@ -34,7 +35,8 @@ try {
   const particles = createParticleFactory(scene, campfire.root.position.y);
   const fire = createFire(scene, campfire, particles);
   const heat = createHeat(scene, particles.fireParticles, water.mesh);
-  const controls = bindControls(viewport, { stick, stone, mushroom, pot, campfire, fire, water, heat, character });
+  const surfaceEffects=createSurfaceEffects(scene,particles,viewport.surfaceAt);
+  const controls = bindControls(viewport, { stick, stone, mushroom, pot, campfire, fire, water, heat, character, surfaceEffects });
 
   engine.runRenderLoop(() => {
     const dt = Math.min(engine.getDeltaTime() / 1000, 0.05);

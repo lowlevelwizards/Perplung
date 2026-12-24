@@ -138,14 +138,20 @@ export function createViewport(canvas) {
   dirt.specularColor = BABYLON.Color3.Black();
   const dirtSize = 256;
   const dirtTile = terrainTexture("dirt", 0.25 * clearingSize / 4.4);
+  function clearingCoverage(nx,ny){
+    const angle=Math.atan2(ny,nx),edge=.84+.045*Math.sin(angle*3+.7)+.025*Math.cos(angle*7);
+    const t=Math.max(0,Math.min(1,(edge-Math.hypot(nx,ny))/.17));
+    return t*t*(3-2*t);
+  }
+  function surfaceAt(x,z){
+    const bare=clearingCoverage(x/(clearingSize/2),z/(clearingSize/2))>=.5;
+    return {kind:bare?"dirt":"grass",y:bare?clearing.position.y:ground.position.y};
+  }
   const mask = new Uint8Array(dirtSize*dirtSize*4);
   for(let y=0;y<dirtSize;y++) for(let x=0;x<dirtSize;x++) {
     const nx=(x+0.5-dirtSize/2)/(dirtSize/2), ny=(y+0.5-dirtSize/2)/(dirtSize/2);
-    const angle=Math.atan2(ny,nx);
-    const edge=0.84+0.045*Math.sin(angle*3+0.7)+0.025*Math.cos(angle*7);
-    const t=Math.max(0,Math.min(1,(edge-Math.hypot(nx,ny))/0.17));
     const i=(y*dirtSize+x)*4;
-    mask.set([255,255,255,Math.round(255*t*t*(3-2*t))],i);
+    mask.set([255,255,255,Math.round(255*clearingCoverage(nx,ny))],i);
   }
   const dirtMask = BABYLON.RawTexture.CreateRGBATexture(mask,dirtSize,dirtSize,scene,true,false,BABYLON.Texture.BILINEAR_SAMPLINGMODE);
   dirtMask.hasAlpha=true;
@@ -157,7 +163,7 @@ export function createViewport(canvas) {
   clearing.alphaIndex=0;
   let shadow, referenceShadow, scatter = [],collectibles=[];
   function buildOutdoorDetails(assets, propContacts, referenceFootprint) {
-    const outdoor = createOutdoorScatter(scene, assets, ground.position.y, clearingSize / 2, contacts, clearingLift);
+    const outdoor = createOutdoorScatter(scene, assets, clearingSize / 2, contacts, surfaceAt);
     scatter = outdoor.meshes;collectibles=outdoor.collectibles;
     // One shadow receiver above both ground layers; no dirt overlay can cover the shadows.
     shadow = createContactShadows(scene, ground.position.y + clearingLift, [...contacts, ...propContacts, ...outdoor.contacts]);
@@ -186,7 +192,7 @@ export function createViewport(canvas) {
     if (active) camera.beta = Math.min(camera.beta, camera.upperBetaLimit);
   }
   setEnvironment(false, "#AAED71", "#7FD4E9");
-  return { engine, scene, camera, projection,groundAt,outlines,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,
+  return { engine, scene, camera, projection,surfaceAt,groundAt,outlines,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,
     getCollectibles:()=>collectibles,
     takeCollectible:item=>{if(!item.take())return false;shadow?.hideContact(item.contact);return true;},
     dropCollectible:(item,placement)=>{if(!item.restore(placement,ground.isEnabled()))return false;shadow?.moveContact(item.contact,placement.contact);return true;},

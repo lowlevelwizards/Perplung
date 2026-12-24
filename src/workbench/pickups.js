@@ -4,7 +4,7 @@ import { createThrowAction } from "../character/throw.js";
 import { createPickupAction } from "../character/pickup.js";
 import { attachHeldModel, createHeldModel, disposeHeldModel, posePotCarry, setGripScale } from "../character/held.js";
 
-export function bindPickups(viewport,character,walk,release,assets,firepit){
+export function bindPickups(viewport,character,walk,release,assets,firepit,surfaceEffects){
   const B=BABYLON,root=character.root,slots=Array(5).fill(null);
   let lastPocket=0,queuedSelect=null,potLift=null;
   let selected=0,enabled=false,candidate=null,pending=null,held=null,check=0;
@@ -120,6 +120,15 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     if(!on){potLift=null;finishDrop();clearHeld();clearEquipped();pending=null;candidate=null;outline(null);firepit.setSelected(false);}
     else {candidate=null;refresh();syncEquip();}
   }
+  function beginPotLift(world){
+    const local=world.multiply(root.computeWorldMatrix(true).clone().invert());
+    const rotation=new B.Quaternion(),position=new B.Vector3();
+    local.decompose(new B.Vector3(),rotation,position);
+    const angles=rotation.toEulerAngles(),yaw=angleDelta(0,angles.y);
+    // Identical opposite handles make half-turns equivalent.
+    const nearestYaw=Math.abs(yaw)>Math.PI*.5?yaw-Math.sign(yaw)*Math.PI:yaw;
+    potLift={position,rotation:B.Quaternion.RotationYawPitchRoll(nearestYaw,angles.x,angles.z),age:0,weight:0};
+  }
   function grab(side){
     const {item,slot}=pending;
     if(slots[slot]||!viewport.takeCollectible(item))return;
@@ -127,7 +136,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     if(slot===4)lastPocket=selected<4?selected:lastPocket;
     selected=slot;equipWanted=true;pending.grabbed=true;hotbar.render();
     held=makeHandModel(slots[slot],side,"pickup in hand");
-    if(item.kind==="pot"){walk.setCarrying("pot");posePotCarry(character,held,walk);}
+    if(item.kind==="pot"){beginPotLift(item.matrix);walk.setCarrying("pot");posePotCarry(character,held,walk,potLift);}
     flash(itemTitle(item.kind)+" collected");outline(null);
   }
   function dropPotAtFeet(){
@@ -163,7 +172,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     const alignment=reach>.03?B.Vector3.Dot(front,direction.scale(1/reach)):1;
     const pot=item.kind==="pot";
     const style=pot||reach<.50&&alignment>-.30?"place":alignment<-.52&&reach<2.0?"behind":reach<1.65?"underhand":"overhand";
-    const placement=intoPit?(pot?camp.nextPot():camp.nextFuel()):item.record.prepareDrop(point.x,point.z,pot?root.rotation.y:Math.atan2(direction.x,direction.z));
+    const placement=intoPit?(pot?camp.nextPot(root.rotation.y):camp.nextFuel()):item.record.prepareDrop(point.x,point.z,pot?root.rotation.y:Math.atan2(direction.x,direction.z));
     if(!placement){flash(pot?"Firepit already has a pot":"Firepit full · 5/5");return;}
     let mesh;
     if(equipped&&equippedSlot===index){mesh=equipped;equipped=null;equippedSlot=-1;setGripScale(B,mesh,item);}
@@ -175,7 +184,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     hotbar.render();walk.setCarrying(item.kind);setCandidate(null);firepit.setSelected(intoPit);
   }
   function releaseDrop(){
-    const s=toss;if(s.pot)posePotCarry(character,s.mesh,walk);
+    const s=toss;if(s.pot){posePotCarry(character,s.mesh,walk);if(s.intoPit)s.placement=firepit.campfire.nextPot(root.rotation.y)||s.placement;}
     character.rig.skeleton.computeAbsoluteMatrices();
     const world=s.mesh.computeWorldMatrix(true).clone();
     const scale=new B.Vector3(),startQ=new B.Quaternion(),start=new B.Vector3();
@@ -191,14 +200,15 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     if(!toss)return;
     const s=toss;toss=null;
     // Even if the player changes view mid-toss, the world receives the same item.
-    const dropped=s.intoPit?(s.pot?firepit.campfire.placePot(s.item):firepit.campfire.addFuel(s.placement,s.item)):viewport.dropCollectible(s.item.record,s.placement);
+    const dropped=s.intoPit?(s.pot?firepit.campfire.placePot(s.item,s.placement):firepit.campfire.addFuel(s.placement,s.item)):viewport.dropCollectible(s.item.record,s.placement);
+    if(dropped&&s.pot&&!s.intoPit&&enabled)surfaceEffects?.potImpact(s.placement.x,s.placement.z);
     if(!dropped){slots[s.index]=s.item;if(s.pot){selected=4;equipWanted=true;}hotbar.render();}
     disposeHand(s.mesh);firepit.setSelected(false);setCandidate(null);
     if(enabled){refresh();syncEquip();flash(dropped?s.intoPit?(s.pot?"Pot placed":firepit.campfire.fuelCount===3?"Fire ready · Tap to light":`Stick added · ${firepit.campfire.fuelCount}/5`):itemTitle(s.item.kind)+" dropped":"Could not drop item");}
   }
   function updateDrop(dt,direction){
     const s=toss;
-    walk.update(dt,direction);
+    walk.update(dt,s.pot&&s.intoPit&&!s.released?B.Vector3.Zero():direction);
     if(!s.motion){
       const end=s.placement.matrix.getTranslation();
       s.motion=s.style==="place"?createPickupAction(character,{kind:s.item.kind,x:s.point.x,y:end.y+.04,z:s.point.z},releaseDrop,"R"):
@@ -226,12 +236,10 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
   }
   function liftPot(){
     const camp=firepit.campfire,mesh=camp.cooking.mesh;
-    const local=mesh.computeWorldMatrix(true).multiply(root.computeWorldMatrix(true).clone().invert());
-    const rotation=new B.Quaternion(),position=new B.Vector3();
-    local.decompose(new B.Vector3(),rotation,position);
+    const world=mesh.computeWorldMatrix(true).clone();
     const item=camp.takePot();if(!item)return;
     lastPocket=selected;slots[4]=item;selected=4;equipWanted=true;pending.grabbed=true;
-    potLift={position,rotation,age:0,weight:0};
+    beginPotLift(world);
     held=makeHandModel(item,"R","pickup in hand");
     walk.setCarrying("pot");posePotCarry(character,held,walk,potLift);
     hotbar.render();flash("Pot recovered");
@@ -259,6 +267,10 @@ export function bindPickups(viewport,character,walk,release,assets,firepit){
     }
     if(d>1.25){
       walk.update(dt,direction.normalize().scale(d>2.2?1:d>1.65?.58:.25));return true;
+    }
+    if(p.pit==="placePot"){
+      const delta=angleDelta(root.rotation.y,Math.atan2(-direction.x,-direction.z));
+      if(d>.08&&Math.abs(delta)>.18){walk.update(dt,direction.normalize().scale(.35),true);return true;}
     }
     walk.update(dt,B.Vector3.Zero());
     pending=null;firepit.setSelected(false);

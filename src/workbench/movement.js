@@ -3,8 +3,8 @@ import { bindPickups } from "./pickups.js";
 
 // Touch/keyboard only describe a camera-relative desired direction.
 // The locomotion controller alone owns step placement and the character root.
-export function bindMovement(viewport,character,poseWorkbench,assets,firepit){
-  const B=BABYLON,{camera}=viewport,walk=createWalkController(character);
+export function bindMovement(viewport,character,poseWorkbench,assets,firepit,surfaceEffects){
+  const B=BABYLON,{camera}=viewport,walk=createWalkController(character,(point,heading,speed)=>surfaceEffects?.footfall(point,heading,speed));
   const byId=id=>document.getElementById(id);
   const stick=byId("move-stick"),knob=byId("move-knob"),panel=byId("walk-controls"),preview=byId("walk-preview");
   const inputs=[...panel.querySelectorAll("input")],keys=new Set();
@@ -23,7 +23,7 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit){
     setStick((e.clientX-r.left-r.width/2)/34,(e.clientY-r.top-r.height/2)/34);
   }
   function release(){pointer=null;setStick(0,0);keys.clear();shift=false;}
-  const pickups=bindPickups(viewport,character,walk,release,assets,firepit);
+  const pickups=bindPickups(viewport,character,walk,release,assets,firepit,surfaceEffects);
   stick.addEventListener("pointerdown",e=>{
     if(pointer!==null||!active||!outdoors)return;
     pickups.interruptApproach();
@@ -56,7 +56,7 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit){
       if(enabled)walk.reset();
     }
     active=enabled;outdoors=external;
-    pickups.setActive(active&&outdoors);
+    pickups.setActive(active&&outdoors);surfaceEffects?.setActive(active&&outdoors);
     stick.hidden=!(active&&outdoors);panel.hidden=!active;preview.hidden=outdoors;byId("preview-pace-control").hidden=outdoors;
   }
   function reset(){

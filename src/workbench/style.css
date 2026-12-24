@@ -47,7 +47,7 @@ input[type="range"] { width: 100%; margin: 0; accent-color: #c5c5c5; }
 /* Four physical inventory slots; leave the center of the scene uncluttered. */
 #move-stick { bottom: 83px; }
 #hotbar { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 5px; }
-#hotbar button { width: 51px; height: 51px; padding: 3px; border: 2px solid #fffd; border-radius: 16px; background: #25362c9e; position: relative; }
+#hotbar button { width: 51px; height: 51px; padding: 3px; border: 2px solid #fffd; border-radius: 23px; background: #25362c9e; position: relative; }
 #hotbar button[aria-pressed="true"] { border-color: #ffebac; background: #3c5131dc; }
 #hotbar .slot-number { position:absolute; top: 3px; left: 5px; font-size: 10px; color:#fffd; }
 .slot-icon { display:grid;place-items:center;width:100%;height:100%; }
