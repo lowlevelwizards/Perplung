@@ -117,7 +117,7 @@ export function createViewport(canvas,layout=generateLayout()) {
   }
   function pickCollectible(x,y){
     const r=canvas.getBoundingClientRect();
-    const occluder=m=>!!m.metadata?.rockOccluder&&m.isEnabled();
+    const occluder=m=>!!m.metadata?.solidOccluder&&m.isEnabled();
     const pick=scene.pick(x-r.left,y-r.top,m=>m.isEnabled()&&(!!m.metadata?.collectibleAt||occluder(m)));
     if(pick?.hit&&occluder(pick.pickedMesh))return null;
     const exact=pick?.hit?pick.pickedMesh.metadata.collectibleAt(pick.thinInstanceIndex):null;
@@ -164,7 +164,7 @@ export function createViewport(canvas,layout=generateLayout()) {
   clearing.alphaIndex=0;
   let shadow, referenceShadow, scatter = [],collectibles=[],records=new Map(),lastItemRevision=-1,flushScatter=()=>{};
   function buildOutdoorDetails(assets, propContacts, referenceFootprint) {
-    const outdoor = createOutdoorScatter(scene, assets, layout.placements, surfaceAt);
+    const outdoor = createOutdoorScatter(scene, assets, layout.placements, surfaceAt,layout.deadwood);
     scatter = outdoor.meshes;collectibles=outdoor.collectibles;flushScatter=outdoor.flushUpdates;
     const grass=createGrassPatches(scene,ground.position.y,contacts,{...layout.grass,tufts:[...layout.grass.tufts,...outdoor.mossTufts]});
     grassPatches=grass.mesh;grassReaction=grass.react;

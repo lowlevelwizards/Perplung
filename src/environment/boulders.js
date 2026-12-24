@@ -178,6 +178,6 @@ export function createBoulderBatch(scene,rocks,place,contacts,tufts){
   Object.assign(data,{positions,normals,uvs,colors,indices});data.applyToMesh(mesh);
   const material=setGloss(new BABYLON.StandardMaterial("shared rock surfaces",scene));
   material.diffuseTexture=mineralAtlas(scene,used);mesh.material=material;
-  mesh.metadata={staticEnvironment:true,rockOccluder:true};mesh.isPickable=false;mesh.freezeWorldMatrix();
+  mesh.metadata={staticEnvironment:true,solidOccluder:true};mesh.isPickable=false;mesh.freezeWorldMatrix();
   return mesh;
 }

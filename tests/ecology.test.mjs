@@ -11,7 +11,7 @@ test("seeded habitats favor their anchors without spawning props inside them",()
   const counts={};let topped=0,edge=0,meadow=0,grassTop=0;
   for(let seed=0;seed<40;seed++){
     const layout=generateLayout(seed),{placements,bushes,grass,rockHulls}=layout;
-    const anchors=ecologyAnchors(placements.boulder,bushes,rockHulls);
+    const anchors=ecologyAnchors(placements.boulder,bushes,rockHulls,layout.woodHulls);
     assert.equal(placements.stick.length,profiles.stick.count);
     assert.equal(placements.stone.length,profiles.stone.count);
     for(const [kind,rows] of [...Object.entries(placements),["grass",grass.tufts]]){
@@ -45,7 +45,7 @@ test("seeded habitats favor their anchors without spawning props inside them",()
 });
 test("rock-top mushrooms have a reachable face and keep their ordinary item identity",()=>{
   const layout=generateLayout(0),w=createWorld(0,layout),player=joinPlayer(w,"forager");
-  const anchors=ecologyAnchors(layout.placements.boulder,layout.bushes,layout.rockHulls);
+  const anchors=ecologyAnchors(layout.placements.boulder,layout.bushes,layout.rockHulls,layout.woodHulls);
   const i=layout.placements.mushroom.findIndex(p=>p.habitat==="rockTop");
   assert(i>=0);
   const p=layout.placements.mushroom[i],r=anchors.rock.find(r=>r.edges.every(e=>p.x*e.nx+p.z*e.nz<e.offset));

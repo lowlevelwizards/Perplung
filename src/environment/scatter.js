@@ -2,6 +2,7 @@ import { setGloss } from "../materials.js";
 import { cookedMushroomTint } from "../game/catalog.js";
 import { profiles } from "../game/layout.js";
 import { transformedYRange } from "../geometry.js";
+import { createDeadwoodBatch } from "./deadwood.js";
 import { createBoulderBatch } from "./boulders.js";
 
 function createPebble(scene, material) {
@@ -36,7 +37,7 @@ function clone(asset, name) {
 
 // All natural rigid props share one placement, grounding, shadow and instance-buffer path.
 // Authoring a new family only requires its mesh and placement parameters.
-export function createOutdoorScatter(scene,assets,placements,surfaceAt){
+export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=[]){
   const contacts=[],collectibles=[],mossTufts=[],dirty=new Map();
   // All instance edits in one world sync or presentation frame share a
   // single upload per changed buffer. Bounds need rebuilding only on relocation.
@@ -151,6 +152,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt){
     batch(clone(assets.stick,"scattered sticks"), "stick"),
     batch(stones, "stone"),
     createBoulderBatch(scene,placements.boulder,(item,vertices)=>buildPlacement(item,vertices,profiles.boulder),contacts,mossTufts),
+    createDeadwoodBatch(scene,deadwood,surfaceAt,contacts),
     ...assets.mushroom.variants.map((variant,index)=>{
       const itemIndices=placements.mushroom.flatMap((_,i)=>assets.mushroom.profileIndex("mushroom-"+i)===index?[i]:[]);
       return batch(clone(variant,"scattered mushrooms "+index),"mushroom",itemIndices);

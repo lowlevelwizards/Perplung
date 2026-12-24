@@ -1,10 +1,11 @@
 import { randomStream, sampleAnnulus, createAnchorSampler } from "../environment/generation.js";
 import { ecologyAnchors, habitatSampler, bushRadius } from "../environment/ecology.js";
 import { rockWorldVertices, sampleRockTop } from "../environment/rock-geometry.js";
-import { bodyRadius, rockColliders } from "./collision.js";
+import { placedWood, woodForms, woodFamilies } from "../environment/wood-geometry.js";
+import { bodyRadius, rockColliders, solidHull } from "./collision.js";
 import { stickSize, potSize, stonePalette, rockShapes } from "./catalog.js";
 
-export const layoutVersion=2,defaultSeed=0,groundY=-.225,clearingLift=.007,clearingSize=4.4*Math.sqrt(3);
+export const layoutVersion=3,defaultSeed=0,groundY=-.225,clearingLift=.007,clearingSize=4.4*Math.sqrt(3);
 export const spawn={x:-1.55,z:-.2,yaw:0};
 export const firepitId="campfire-0",firepitScale=.66,firepitRadius=1.15*firepitScale;
 const clearingEdge=angle=>.84+.045*Math.sin(angle*3+.7)+.025*Math.cos(angle*7);
@@ -20,7 +21,7 @@ export function surfaceAt(x,z){
 
 const terrain={kindAt:(x,z)=>surfaceAt(x,z).kind,edgeAt:a=>(clearingEdge(a)-.085)*clearingSize/2,edgeRadius:clearingSize/2};
 const potSpot=[-2.25,2.75];
-const grassHabitats=[["rock",28],["bush",28],["meadow",29],["edge",15]];
+const grassHabitats=[["rock",25],["bush",25],["wood",12],["meadow",25],["edge",13]];
 
 // Atlas pixel bounds include a small transparent margin; the lower edge anchors each tuft.
 export const cells = [
@@ -77,9 +78,9 @@ export function generateGrass(anchors,placements,seed=0){
 // Habitat weights are authored per family; other fields describe grounding and appearance.
 export const profiles = {
   pebble:   { collectible: false, count: 18, habitats: [["rock",53],["dirt",37],["meadow",10]], bury: [0,0],       shadow: [0.80,0.85,0.25], colors: true },
-  stick:    { count: 17, habitats: [["bush",72],["dirt",15],["meadow",13]], bury: [0.12,0.28], shadow: [1.02,0.58,0.34] },
+  stick:    { count: 17, habitats: [["bush",65],["wood",9],["dirt",15],["meadow",11]], bury: [0.12,0.28], shadow: [1.02,0.58,0.34] },
   stone:    { count: 17, habitats: [["rock",57],["dirt",33],["meadow",10]], bury: [0.23,0.43], shadow: [0.86,0.80,0.37], colors: true },
-  mushroom: { count: 13, habitats: [["rock",43],["bush",47],["meadow",10]], bury: [0.05,0.15], shadow: [0.86,0.83,0.33] },
+  mushroom: { count: 13, habitats: [["rock",38],["bush",40],["wood",13],["meadow",9]], bury: [0.05,0.15], shadow: [0.86,0.83,0.33] },
   pot: {count:1,bury:[0,0],shadow:[.80,.65,.36]},
   boulder: {collectible:false,count:12,bury:[.12,.28],shadow:[.66,.62,.50],colors:true}
 };
@@ -223,12 +224,33 @@ export function generateBoulders(clearingRadius,seed=0){
   return rocks;
 }
 
+// Deadwood has its own seeded stream, authored forms and species palette.
+// Place the large landmarks first; smaller plants use their actual hulls.
+function generateDeadwood(rocks,bushes,seed){
+  const random=randomStream((83261^seed)>>>0),range=(a,b)=>a+random()*(b-a);
+  const occupied=[...rocks.map(r=>[r.x,r.z,r.radius]),...bushes.map(b=>[b.x,b.z,bushRadius(b)]),[...potSpot,.62]];
+  const anchor=createAnchorSampler(random,occupied),specs=[],hulls=[],families=Object.keys(woodFamilies);
+  const forms=["flared","hollow","weathered","fallen","flared","hollow","weathered"];
+  for(let i=0;i<forms.length;i++){
+    const form=forms[i],stump=woodForms[form].kind==="stump",diameter=stump?range(.85,1.36):range(.74,1.10);
+    const spec={form,family:families[(i+seed%families.length)%families.length],seed:Math.floor(random()*2**32),
+      x:0,z:0,diameter,height:diameter*range(.51,.78),length:stump?diameter:range(1.85,2.85),yaw:range(0,Math.PI*2),roll:stump?0:range(-.18,.18)};
+    const local=placedWood(spec).points,radius=Math.max(...local.map(p=>Math.hypot(p.x,p.z)))+.07;
+    const spot=anchor(clearingSize/2+radius*.4,i<3?8.4:12.4,radius)??anchor(clearingSize/2+radius*.4,13,radius);
+    if(!spot)continue;
+    [spec.x,spec.z]=spot;specs.push(spec);
+    hulls.push(solidHull(local.map(p=>({x:p.x+spec.x,y:p.y,z:p.z+spec.z})),spec.x,spec.z));
+  }
+  return {specs,hulls};
+}
+
 export function generateLayout(seed=defaultSeed){
   const rocks=generateBoulders(clearingSize/2,seed);
   const rockHulls=rockColliders(rocks);
-  const bushes=generateBushes(clearingSize/2,rockHulls,seed),anchors=ecologyAnchors(rocks,bushes,rockHulls);
+  const bushes=generateBushes(clearingSize/2,rockHulls,seed);
+  const wood=generateDeadwood(rockHulls,bushes,seed),anchors=ecologyAnchors(rocks,bushes,rockHulls,wood.hulls);
   const placements=generateScatter(rocks,anchors,seed);
   const grass=generateGrass(anchors,placements,seed);
   const items=Object.entries(placements).filter(([kind])=>profiles[kind].collectible!==false).flatMap(([kind,rows])=>rows.map(({habitat,surfaceY,...row},i)=>({...row,id:kind+"-"+i,kind})));
-  return {seed,version:layoutVersion,grass,placements,items,bushes,rockHulls};
+  return {seed,version:layoutVersion,grass,placements,items,bushes,rockHulls,deadwood:wood.specs,woodHulls:wood.hulls,solidHulls:[...rockHulls,...wood.hulls]};
 }

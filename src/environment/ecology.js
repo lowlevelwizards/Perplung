@@ -4,10 +4,10 @@ import { rockColliders } from "../game/collision.js";
 // A bush's rotated, layered crown (including offset leaves) fits this
 // conservative envelope. Rocks use their exact authored projected hull.
 export const bushRadius=b=>Math.max(b.width,b.depth)*.72;
-export function ecologyAnchors(rocks,bushes,rock=rockColliders(rocks)){
+export function ecologyAnchors(rocks,bushes,rock=rockColliders(rocks),wood=[]){
   const bush=bushes.map(b=>({x:b.x,z:b.z,radius:bushRadius(b)}));
-  const groups={rock,bush};
-  const clear=(x,z,radius=0)=>rock.every(r=>r.edges.some(e=>x*e.nx+z*e.nz>e.offset+radius))&&
+  const groups={rock,bush,wood},solid=[...rock,...wood];
+  const clear=(x,z,radius=0)=>solid.every(r=>r.edges.some(e=>x*e.nx+z*e.nz>e.offset+radius))&&
     bush.every(b=>(x-b.x)**2+(z-b.z)**2>(b.radius+radius)**2);
   function near(random,kind,radius,gap){
     const group=groups[kind],a=group[Math.floor(random()*group.length)];if(!a)return null;
@@ -25,7 +25,7 @@ export function ecologyAnchors(rocks,bushes,rock=rockColliders(rocks)){
     const distance=edge+gap[0]+random()*(gap[1]-gap[0]);
     return [a.x+dx*distance,a.z+dz*distance];
   }
-  return {rock,bush,clear,near};
+  return {rock,bush,wood,clear,near};
 }
 
 // Habitat preferences are weights, not hard quotas. Choose once, try a
@@ -38,7 +38,7 @@ export function habitatSampler(random,anchors,terrain,occupied=[]){
     return options.at(-1)[0];
   }
   function attempt(kind,radius,max,gap){
-    if(kind==="rock"||kind==="bush")return anchors.near(random,kind,radius,gap);
+    if(kind==="rock"||kind==="bush"||kind==="wood")return anchors.near(random,kind,radius,gap);
     if(kind==="edge"){
       const a=random()*Math.PI*2,r=edgeAt(a)+radius*.35+.09+random()*.36;
       return [Math.cos(a)*r,Math.sin(a)*r];

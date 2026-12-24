@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { generateLayout,surfaceAt } from "../src/game/layout.js";
+import { placedWood,woodForms } from "../src/environment/wood-geometry.js";
+import { ecologyAnchors } from "../src/environment/ecology.js";
+import { bodyRadius } from "../src/game/collision.js";
+import { createMotion,advanceMotion } from "../src/game/motor.js";
+
+test("wood forms share one deterministic grounded loft and reserve ecology footprints",()=>{
+  const seen=new Set();let checked=0;
+  for(let seed=0;seed<30;seed++){
+    const layout=generateLayout(seed),anchors=ecologyAnchors(layout.placements.boulder,layout.bushes,layout.rockHulls,layout.woodHulls);
+    assert(layout.deadwood.length>=6);
+    for(let i=0;i<layout.deadwood.length;i++){
+      const w=layout.deadwood[i],h=layout.woodHulls[i],surface=surfaceAt(w.x,w.z).y,geo=placedWood(w,surface);
+      seen.add(w.form);
+      assert(geo.indices.every(i=>i>=0&&i<geo.points.length));
+      assert(geo.points.every(p=>Number.isFinite(p.x+p.y+p.z)));
+      assert.equal(geo.surfaces.length,geo.points.length);
+      assert.equal(geo.uvs.length,geo.points.length*2);
+      assert(geo.points.every(p=>h.edges.every(e=>p.x*e.nx+p.z*e.nz<=e.offset+1e-7)));
+      const bottom=Math.min(...geo.points.map(p=>p.y));
+      assert(bottom<surface&&bottom>surface-w.diameter*.08);
+      assert(geo.surfaces.includes("cut")||geo.surfaces.includes("rim"));
+      assert.equal(geo.surfaces.includes("inner"),!!woodForms[w.form].hollow);
+      assert([...layout.rockHulls,...layout.woodHulls.filter((_,j)=>j!==i),...anchors.bush].every(other=>
+        Math.hypot(w.x-other.x,w.z-other.z)>=h.radius+other.radius-1e-6));
+      checked++;
+    }
+  }
+  assert.equal(seen.size,Object.keys(woodForms).length);assert(checked>=180);
+});
+test("logs and stumps use the same solid motor collision as boulders",()=>{
+  const l=generateLayout(0);
+  for(const h of l.woodHulls){
+    const m=createMotion(h.x,h.maxZ+1,0);
+    // Test the same projected hull in isolation, with an actual fixed-step stride.
+    for(let frame=0;frame<140;frame++){
+      advanceMotion(m,1/60,{x:0,z:-1},false,null,undefined,null,[h]);
+      assert(h.edges.some(e=>m.position.x*e.nx+m.position.z*e.nz>=e.offset+bodyRadius-.003));
+    }
+  }
+});
