@@ -11,6 +11,7 @@ export function bindPickups(viewport,character,walk,release,assets){
   const hotbar=document.getElementById("hotbar"),button=document.getElementById("pickup-button");
   const buttons=[...hotbar.querySelectorAll("button")],feedback=document.getElementById("pickup-feedback");
   let selected=0,enabled=false,candidate=null,pending=null,action=null,held=null,check=0,feedbackTime=0;
+  let equipWanted=false,equipped=null,equippedSlot=-1,popTime=0;
   const range=.64;
   const marker=B.MeshBuilder.CreateTorus("pickup contact",{diameter:.66,thickness:.018,tessellation:28},scene);
   const material=new B.StandardMaterial("pickup contact tint",scene);material.emissiveColor=new B.Color3(.98,.91,.62);
@@ -19,13 +20,19 @@ export function bindPickups(viewport,character,walk,release,assets){
     buttons.forEach((slot,i)=>{
       const item=slots[i];
       slot.setAttribute("aria-pressed",String(i===selected));
-      slot.setAttribute("aria-label",`Slot ${i+1}: ${item?title(item.kind):"Empty"}`);
+      slot.setAttribute("aria-label",`Slot ${i+1}: ${item?title(item.kind):"Empty"}${i===selected&&equipWanted&&item?", equipped":""}`);
       slot.querySelector(".slot-icon").innerHTML=item?icons[item.kind]:"";
       slot.querySelector(".slot-icon").style.color=item?.color||"#99948b";
       slot.classList.toggle("occupied",!!item);
+      slot.classList.toggle("equipped",i===selected&&equipWanted&&!!item);
     });
   }
-  buttons.forEach((slot,i)=>slot.addEventListener("click",()=>{selected=i;renderSlots();}));
+  function selectSlot(i){
+    if(pending)return;
+    equipWanted=i===selected&&equipWanted?false:!!slots[i];
+    selected=i;renderSlots();syncEquip();
+  }
+  buttons.forEach((slot,i)=>slot.addEventListener("click",()=>selectSlot(i)));
   function emptySlot(){return slots[selected]===null?selected:slots.indexOf(null);}
   function distance(item){return Math.hypot(item.x-root.position.x,item.z-root.position.z);}
   function flash(message){feedback.textContent=message;feedback.hidden=false;feedbackTime=1.6;}
@@ -52,35 +59,70 @@ export function bindPickups(viewport,character,walk,release,assets){
     if(slot<0){flash("Hotbar full");return;}
     if(!candidate||distance(candidate)>range)return;
     pending={item:candidate,slot,phase:"stop",grabbed:false};
-    release();setCandidate(candidate);
+    release();clearEquipped();setCandidate(candidate);
   }
   button.addEventListener("click",begin);
   window.addEventListener("keydown",e=>{
     if(!enabled||["INPUT","SELECT","BUTTON"].includes(e.target.tagName))return;
     if(e.code==="KeyE"){e.preventDefault();begin();}
-    if(/^Digit[1-4]$/.test(e.code)){selected=Number(e.code.slice(-1))-1;renderSlots();}
+    if(/^Digit[1-4]$/.test(e.code))selectSlot(Number(e.code.slice(-1))-1);
   });
-  function clearHeld(){if(held){held.dispose();held=null;}}
+  // Both pickup and equipped views share the same real asset and hand socket.
+  function makeHandModel(item,side,name){
+    const mesh=assets[item.kind].mesh.clone(name,null,true);
+    const sign=side==="L"?1:-1;
+    mesh.parent=character.sockets["hand"+side];mesh.position.setAll(0);
+    mesh.scaling.set(...item.scale);
+    mesh.rotationQuaternion=item.kind==="stick"?B.Quaternion.RotationYawPitchRoll(-Math.PI/2,0,sign*.16):
+      B.Quaternion.RotationYawPitchRoll(0,0,sign*1.12);
+    if(item.kind==="mushroom"){
+      // The hand grips the stem below the cap rather than the center of the cap.
+      const rotation=new B.Matrix();mesh.rotationQuaternion.toRotationMatrix(rotation);
+      mesh.position.copyFrom(B.Vector3.TransformNormal(new B.Vector3(0,.25*item.scale[1],0),rotation));
+    }
+    if(item.kind==="stone"&&item.color){
+      mesh.material=mesh.material.clone(name+" tint");
+      mesh.material.diffuseColor=B.Color3.FromHexString(item.color);
+      mesh.metadata={privateMaterial:mesh.material};
+    }
+    mesh.isPickable=false;mesh.setEnabled(true);
+    return mesh;
+  }
+  function disposeHand(mesh){
+    if(!mesh)return;
+    const privateMaterial=mesh.metadata?.privateMaterial;
+    mesh.dispose();privateMaterial?.dispose();
+  }
+  function clearHeld(){disposeHand(held);held=null;}
+  function clearEquipped(){disposeHand(equipped);equipped=null;equippedSlot=-1;walk.setCarrying(false);}
+  function syncEquip(){
+    const item=enabled&&!pending&&equipWanted?slots[selected]:null;
+    if(item&&equippedSlot===selected&&equipped)return;
+    clearEquipped();
+    if(!item)return;
+    equipped=makeHandModel(item,"R","equipped item: "+item.kind);
+    equippedSlot=selected;popTime=0;
+    equipped.scaling.set(...item.scale.map(n=>n*.12));
+    walk.setCarrying(true);
+    const slot=buttons[selected];slot.classList.remove("equipping");
+    void slot.offsetWidth;slot.classList.add("equipping");
+  }
   function cancel(message,resetRig=true){
     clearHeld();pending=null;action=null;if(resetRig)walk.reset();
-    if(message)flash(message);setCandidate(null);refresh();
+    if(message)flash(message);setCandidate(null);refresh();syncEquip();
   }
   function setActive(on){
     if(enabled===on)return;
     enabled=on;hotbar.hidden=!on;
-    if(!on){clearHeld();pending=null;action=null;candidate=null;marker.setEnabled(false);button.hidden=true;feedback.hidden=true;}
-    else {candidate=null;refresh();}
+    if(!on){clearHeld();clearEquipped();pending=null;action=null;candidate=null;marker.setEnabled(false);button.hidden=true;feedback.hidden=true;}
+    else {candidate=null;refresh();syncEquip();}
   }
   function grab(side){
     const {item,slot}=pending;
     if(slots[slot]||!viewport.takeCollectible(item))return;
-    slots[slot]={kind:item.kind,color:item.color?.toHexString()};
-    selected=slot;pending.grabbed=true;renderSlots();
-    // One transient object follows the real hand socket until the item is stowed.
-    held=assets[item.kind].mesh.clone("pickup in hand",null,true);
-    held.parent=character.sockets["hand"+side];held.position.setAll(0);
-    held.rotationQuaternion=B.Quaternion.Identity();held.scaling.set(...item.scale);
-    held.isPickable=false;held.setEnabled(true);
+    slots[slot]={kind:item.kind,color:item.color?.toHexString(),scale:[...item.scale]};
+    selected=slot;equipWanted=true;pending.grabbed=true;renderSlots();
+    held=makeHandModel(slots[slot],side,"pickup in hand");
     flash(title(item.kind)+" collected");marker.setEnabled(false);
   }
   function advance(dt){
@@ -108,6 +150,13 @@ export function bindPickups(viewport,character,walk,release,assets){
   function update(dt){
     if(!enabled)return;
     if(feedbackTime>0){feedbackTime-=dt;if(feedbackTime<=0)feedback.hidden=true;}
+    if(equipped&&popTime<.22){
+      popTime=Math.min(.22,popTime+dt);
+      const t=popTime/.22,q=t-1;
+      // Small, damped overshoot, pivoted around the actual grasp.
+      const scale=.12+.88*(1+2.15*q*q*q+1.15*q*q);
+      equipped.scaling.set(...slots[equippedSlot].scale.map(n=>n*scale));
+    }
     if(!pending){check+=dt;if(check>=.10){check=0;refresh();}}
   }
   renderSlots();

@@ -52,3 +52,6 @@ input[type="range"] { width: 100%; margin: 0; accent-color: #c5c5c5; }
 #pickup-button:disabled { opacity:.75; }
 #pickup-feedback { position:absolute; bottom:70px; left:50%; transform:translateX(-50%); background:#233329d9; padding:5px 9px; border-radius:6px; white-space:nowrap; font-size:12px; color:#fff; pointer-events:none; }
 #hotbar[hidden],#pickup-button[hidden],#pickup-feedback[hidden] {display:none;}
+#hotbar button.equipped { border-color:#ffdc75; background:#465d35ed; box-shadow:0 0 0 1px #ffdc7566; }
+#hotbar button.equipping .slot-icon { animation:equip-pop .22s ease-out; }
+@keyframes equip-pop { 0%{transform:scale(.65)} 65%{transform:scale(1.12)} 100%{transform:scale(1)} }

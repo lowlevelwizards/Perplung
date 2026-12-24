@@ -38,7 +38,7 @@ export function createWalkController(character) {
   const ankleY=joints.ankleL[1][1],hipY=joints.hipL[1][1],width=joints.hipL[1][0];
   let feet={},step=null,next="L",yaw=0,walking=false,settings={...walkDefaults};
   let pace=0,lastSpeed=0,lastFlight=0,lastEnergy=0,lastTurn=0,lastVelocity=V.Zero();
-  let idleTime=0,idleShift=0,resolvedFeet={};
+  let idleTime=0,idleShift=0,resolvedFeet={},carrying=false,carry=0;
   // Presentation follows the feet, but does not inherit their full frequency.
   // One time-based response per upper-body bone; no competing rig or animation.
   const visual={pelvisY:hipY,spineScale:1,headScale:1,spine:V.Zero(),chest:V.Zero(),head:V.Zero()};
@@ -94,7 +94,7 @@ export function createWalkController(character) {
     const center=horizontal(root.position);
     for(const side of ["L","R"]) feet[side]={point:absoluteFoot(center,yaw,side),yaw,lift:0,pitch:0,heel:0,grounded:true};
     resolvedFeet={L:{...feet.L},R:{...feet.R}};
-    resetVisual();rig.setPose("relaxed");
+    resetVisual();rig.setPose("relaxed");carryRest();
   }
   function configure(values){settings={...settings,...values};}
   function begin(direction,strength,faceOnly=false){
@@ -113,13 +113,13 @@ export function createWalkController(character) {
       goal=absoluteFoot(end,yawEnd,swing);
       flight=0;energy=0;
     }else{
-      const limit=braking?Math.PI/6:Math.PI/4;
+      const limit=braking?Math.PI/6:Math.PI/3;
       yawEnd=yaw+clamp(change,-limit,limit);
       // At speed, brake into a turn; sharp changes still use real steps.
-      turnOnly=faceOnly||Math.abs(change)>Math.PI/4;
+      turnOnly=faceOnly||Math.abs(change)>Math.PI/3;
       const turnScale=clamp(1-Math.abs(change)*1.4,0,1);
       flight*=turnScale;
-      energy*=turnOnly?.45:1;
+      energy*=turnOnly?.22:1;
       if(braking){flight=0;energy=.65;}
       stepDistance=braking?clamp(lastSpeed*.115,.12,.30):turnOnly?0:gait.stride*(first?.5:1)*(1-Math.abs(change)*.45);
       const heading=braking?yaw:yawEnd;
@@ -131,7 +131,7 @@ export function createWalkController(character) {
       if(length>supportRange)end.subtractInPlace(supportOffset.scale(1-supportRange/length));
       goal=absoluteFoot(end,yawEnd,swing).add(forward(yawEnd).scale(braking?.045:turnOnly?0:Math.min(stepDistance,V.Distance(start,end))*(.5-.08*flight)));
     }
-    const duration=settling?.32:braking?clamp(2*V.Distance(start,end)/lastSpeed,.18,.30):turnOnly?.28:clamp(gait.stride/gait.speed,.16,.58);
+    const duration=settling?(faceOnly?.20:.28):braking?clamp(2*V.Distance(start,end)/lastSpeed,.18,.30):turnOnly?.19:clamp(gait.stride/gait.speed,.16,.58);
     const move=end.subtract(start),distance=move.length(),average=distance/duration;
     const heading=distance>1e-6?move.scale(1/distance):V.Zero();
     const along=V.Dot(lastVelocity,heading);
@@ -142,8 +142,8 @@ export function createWalkController(character) {
     const endSlope=settling||braking?0:1;
     const turnAngle=angleDelta(yaw,yawEnd),angularSpeed=turnAngle/duration;
     const turnStart=Math.abs(angularSpeed)>1e-5?clamp(lastTurn/angularSpeed,0,1.7):0;
-    const turnEnd=turnOnly?1:0;
-    const heelPitch=settling?0:turnOnly?.045:.13*(1-.62*flight);
+    const turnEnd=turnOnly&&Math.abs(change)>(braking?Math.PI/6:Math.PI/3)+.01?1:0;
+    const heelPitch=settling?0:turnOnly?.025:.13*(1-.62*flight);
     const landing=footPivot(goal,yawEnd,heelPitch);
     step={start,end,yawStart:yaw,yawEnd,swing,support,from:feet[swing].point.clone(),
       fromYaw:feet[swing].yaw,fromLift:feet[swing].lift,fromPitch:feet[swing].pitch,
@@ -172,7 +172,7 @@ export function createWalkController(character) {
     const pitch=lerp(s.fromPitch,s.heelPitch,swingBlend)-.16*Math.sin(Math.PI*2*swingT)*Math.sin(Math.PI*swingT);
     const minimumLift=footPivot(V.Zero(),0,pitch).lift;
     const lift=Math.max(minimumLift,lerp(s.fromLift,s.landing.lift,swingBlend)+
-      (s.settling?settings.height*.55:s.gait.height)*liftArc);
+      (s.settling?settings.height*.45:s.turnOnly?.032:s.gait.height)*liftArc);
     const swingYaw=s.fromYaw+angleDelta(s.fromYaw,s.yawEnd)*swingBlend;
     const foot=feet[s.support];
     const heelPitch=foot.heel*(1-smooth(clamp(t/(.22-.10*flight),0,1)));
@@ -204,7 +204,7 @@ export function createWalkController(character) {
     const handCycle=swingSign*Math.cos(phase-.45),headCycle=swingSign*Math.cos(phase-.38);
     const turnRate=lerp(s.fromTurn,s.angularSpeed*s.turnEnd,smooth(t))+
       Math.sin(phase)*s.angularSpeed*(1-s.turnEnd);
-    const bank=clamp(turnRate*.027,-.095,.095)*blend;
+    const bank=clamp(turnRate*.019,-.065,.065)*blend;
     const bodyRoll=.045*shift/.024+bank;
     const impact=Math.cos(2*phase-.42);
     // Tiny volume-preserving deformation follows a continuous time response.
@@ -226,14 +226,21 @@ export function createWalkController(character) {
       -.038*headCycle*energy*elasticity+look*.70,-bodyRoll*.60+.020*headCycle*energy*elasticity),dt,.065,settlingFade);
     for(const side of ["L","R"]){
       const sign=side==="L"?1:-1;
-      bones["shoulder"+side].setRotation(new V((.30+.04*style)*sign*armCycle*energy,0,
-        sign*(-.98+(.07-.29*style)*blend+.025*armCycle*sign*energy)),B.Space.LOCAL);
-      bones["elbow"+side].setRotation(new V(0,sign*(.12+(.12+.62*style)*energy+
-        .09*handCycle*sign*energy),0),B.Space.LOCAL);
-      bones["wrist"+side].setRotation(new V(0,sign*.065*handCycle*energy*(1-.5*style),.02*cycle*energy),B.Space.LOCAL);
+      const held=side==="R"?carry:0;
+      const shoulderX=(.30+.04*style)*sign*armCycle*energy;
+      bones["shoulder"+side].setRotation(new V(lerp(shoulderX,.18,held),0,
+        sign*lerp(-.98+(.07-.29*style)*blend+.025*armCycle*sign*energy,-1.16,held)),B.Space.LOCAL);
+      bones["elbow"+side].setRotation(new V(0,sign*lerp(.12+(.12+.62*style)*energy+
+        .09*handCycle*sign*energy,.45,held),0),B.Space.LOCAL);
+      bones["wrist"+side].setRotation(new V(0,sign*.065*handCycle*energy*(1-.5*style)*(1-held),.02*cycle*energy*(1-held)),B.Space.LOCAL);
     }
     s.supportPoint=supportPoint;s.supportLift=supportLift;s.supportPitch=supportPitch;
     s.swingPoint=swingPoint;s.swingLift=lift;
+  }
+  function carryRest(){
+    bones.shoulderR.setRotation(new V(.18*carry,0,.98+.18*carry),B.Space.LOCAL);
+    bones.elbowR.setRotation(new V(0,-(.12+.33*carry),0),B.Space.LOCAL);
+    bones.wristR.setRotation(V.Zero(),B.Space.LOCAL);
   }
   function idle(dt){
     idleTime+=dt;
@@ -253,9 +260,11 @@ export function createWalkController(character) {
     smoothRotation("spine",new V(.007*breath*fade,.018*sway*fade,.028*sway*fade),dt,.12,1);
     smoothRotation("chest",new V(.012*breath*fade,glance*.18,0),dt,.14,1);
     smoothRotation("head",new V(.008*breath*fade,glance,-.016*sway*fade),dt,.14,1);
+    carryRest();
   }
   function update(dt,direction,faceOnly=false){
     const strength=clamp(Math.hypot(direction.x,direction.z),0,1);
+    carry=lerp(carry,carrying?1:0,response(dt,.10));
     pace=lerp(pace,strength,1-Math.exp(-dt/.16));
     const lookYaw=strength>.06?Math.atan2(-direction.x,-direction.z):null;
     let changed=false,remaining=dt;
@@ -275,12 +284,12 @@ export function createWalkController(character) {
       lastSpeed=step.average*step.endSlope;lastVelocity=step.heading.scale(lastSpeed);
       lastTurn=step.angularSpeed*step.turnEnd;lastFlight=step.flight;lastEnergy=step.energy;
       const settled=step.settling;step=null;
-      if(settled){walking=false;idleTime=0;idleShift=0;pace=0;lastSpeed=0;lastFlight=0;lastEnergy=0;lastTurn=0;lastVelocity.setAll(0);resetVisual();rig.setPose("relaxed");}
+      if(settled){walking=false;idleTime=0;idleShift=0;pace=0;lastSpeed=0;lastFlight=0;lastEnergy=0;lastTurn=0;lastVelocity.setAll(0);resetVisual();rig.setPose("relaxed");carryRest();}
     }
     return changed;
   }
   function contacts(){return {feet,step,walking,resolvedFeet};}
   function paceName(){return step?((step.settling||step.braking)?"Stopping":step.turnOnly?"Turning":step.gait.name):walking?gaitAt(pace,settings).name:"Idle";}
   reset();
-  return {update,reset,configure,contacts,paceName};
+  return {update,reset,configure,contacts,paceName,setCarrying:value=>{carrying=!!value;}};
 }
