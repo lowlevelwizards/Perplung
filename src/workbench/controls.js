@@ -63,6 +63,7 @@ export function bindControls(viewport, models) {
   const potToggle = document.getElementById("pot-toggle");
   let previewPotOn=false,lastPotVisible=false;
   let waterVisible = false, waterParent = pot.mesh;
+  const liveCooking=()=>model.value==="character"&&environment.value==="outdoors";
 
   let lastFireState="";
   function updateFireState(){
@@ -150,7 +151,7 @@ export function bindControls(viewport, models) {
   function updateCookingControls() {
     waterVisible = model.value === "pot" || ((model.value === "campfire" || (model.value === "character" && environment.value === "outdoors")) && campfire.potVisible);
     waterParent = model.value === "pot" ? pot.mesh : cooking.mesh;
-    waterControl.hidden = !waterVisible;
+    waterControl.hidden = !waterVisible||liveCooking();
   }
   function selectModel() {
     const showStick = model.value === "stick";
@@ -185,16 +186,17 @@ export function bindControls(viewport, models) {
   let heatVisible = false;
   heatControl.hidden = true;
   function updateWater(dt) {
-    water.update({ dt, target: waterTarget, visible: waterVisible, parent: waterParent });
+    const live=liveCooking(),ingredients=campfire.ingredients,servings=campfire.servings;
+    water.update({dt,target:live?(servings?servings/4:ingredients/3):waterTarget,visible:waterVisible,parent:waterParent,broth:live,ingredients:live?(servings?Math.min(3,servings):ingredients):0,stirring:live&&campfire.stirring});
   }
 
   function updateHeat(dt) {
     const visible = waterVisible && water.mesh.isEnabled();
-    if (visible !== heatVisible) {
+    if (visible !== heatVisible||heatControl.hidden!==(!visible||liveCooking())) {
       heatVisible = visible;
-      heatControl.hidden = !visible;
+      heatControl.hidden = !visible||liveCooking();
     }
-    heat.update({ dt, target: heatTarget, visible });
+    heat.update({dt,target:liveCooking()?(campfire.lit?1.8:0):heatTarget,visible});
   }
   return { updateWater, updateHeat, updateMovement:movement.update,presentMovement:movement.present, updateFireState,gameVisible:()=>model.value==="character"&&environment.value==="outdoors" };
 }

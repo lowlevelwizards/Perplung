@@ -49,7 +49,7 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
   }
   function itemView(id){
     const item=client.world().items[id];
-    return item?{id,kind:item.kind,scale:item.scale,color:item.color,record:viewport.getRecord(id)}:null;
+    return item?{id,kind:item.kind,scale:item.scale,color:item.color,cooked:!!item.cooked,record:viewport.getRecord(id)}:null;
   }
   function clearHeld(a){disposeHeldModel(a.held);a.held=null;a.heldId=null;a.pickup=null;}
   function clearTransfer(a){if(a.transfer){disposeHeldModel(a.transfer.mesh);a.transfer=null;}}
@@ -91,7 +91,7 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
   function beginTransfer(a,t){
     const item=itemView(t.id);if(!item)return null;
     const point=new B.Vector3(t.point.x,0,t.point.z);
-    const placement=t.pitId?(item.kind==="pot"?campfire.nextPot(t.yaw):campfire.nextFuel()):item.record?.prepareDrop(point.x,point.z,t.yaw);
+    const placement=t.pitId?campfire.nextDrop(item,t):item.record?.prepareDrop(point.x,point.z,t.yaw);
     if(!placement)return null;
     let mesh=a.heldId===t.id?a.held:null;
     if(mesh){a.held=null;a.heldId=null;a.pickup=null;}

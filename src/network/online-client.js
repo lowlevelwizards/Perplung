@@ -11,7 +11,7 @@ export function mirrorState(world,state,localId){
     Object.assign(p,{selected:row.selected,equipped:row.equipped,connected:row.connected,lastSequence:row.sequence});
     for(let i=0;i<5;i++)p.slots[i]=row.slots[i]||null;
     p.transfer=row.transferId?{id:row.transferId,style:row.transferStyle,yaw:row.transferYaw,reach:row.transferReach,flight:row.transferFlight,
-      point:{x:row.transferX,z:row.transferZ},startTick:row.transferStartTick,releaseTick:row.releaseTick,finishTick:row.finishTick,pitId:row.pitId||null}:null;
+      point:{x:row.transferX,z:row.transferZ},startTick:row.transferStartTick,releaseTick:row.releaseTick,finishTick:row.finishTick,pitId:row.pitId||null,destination:row.destination||null}:null;
   }
   for(const id of Object.keys(world.players))if(id!==localId&&!state.players.has(id))delete world.players[id];
   if(world.itemRevision!==state.itemRevision){
@@ -25,12 +25,13 @@ export function mirrorState(world,state,localId){
       // replication only introduces a rounding difference.
       for(const key of ["x","z","burial"])if(Math.abs(item[key]-row[key])>1e-5)item[key]=row[key];
       if(Math.abs(item.rotation[1]-row.yaw)>1e-5)item.rotation[1]=row.yaw;
-      item.location=loc;
+      item.location=loc;item.cooked=row.cooked;
     }
     world.itemRevision=state.itemRevision;
   }
   const camp=world.campfire;
-  Object.assign(camp,{lit:state.lit,ember:state.ember,potId:state.potId||null,potYaw:state.potYaw});
+  Object.assign(camp,{lit:state.lit,ember:state.ember,potId:state.potId||null,potYaw:state.potYaw,ingredients:state.ingredients,servings:state.servings,stirUntil:state.stirUntil});
+  camp.roasts=Array.from(state.roasts,r=>({id:r.id,slot:r.slot,startTick:r.startTick,ejectTick:r.ejectTick,landTick:r.landTick,x:r.x,z:r.z,cooked:r.cooked}));
   camp.fuel.length=state.fuel.length;
   for(let i=0;i<state.fuel.length;i++)camp.fuel[i]={id:state.fuel[i].id,remaining:state.fuel[i].remaining,exposure:state.fuel[i].exposure};
 }

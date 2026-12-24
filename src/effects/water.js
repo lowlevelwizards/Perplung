@@ -25,14 +25,27 @@ export function createWater(scene) {
   waterMaterial.alpha = 0.83;
   water.material = waterMaterial;
   water.setEnabled(false);
+  const brothColor=BABYLON.Color3.FromHexString("#BC8F49"),waterColor=waterMaterial.diffuseColor.clone();
+  let bits=[],wasBroth=false,stirAngle=0;
+  function ensureBits(){
+    if(bits.length)return;
+    const mat=new BABYLON.StandardMaterial("mushroom pieces",scene);mat.diffuseColor=BABYLON.Color3.FromHexString("#E8C898");
+    mat.specularColor.set(.08,.08,.08);
+    for(let i=0;i<6;i++){
+      const bit=i?bits[0].clone("broth mushroom "+i,water,true):BABYLON.MeshBuilder.CreateSphere("broth mushroom 0",{diameter:1,segments:5},scene);
+      bit.parent=water;bit.material=mat;bit.isPickable=false;bits.push(bit);
+      bit.setEnabled(false);
+    }
+  }
   let waterLevel = 0, waterTime = 0;
-  function update({ dt, target: waterTarget, visible, parent }) {
+  function update({ dt, target: waterTarget, visible, parent, broth=false, ingredients=0, stirring=false }) {
     waterTime += dt;
+    if(broth!==wasBroth){wasBroth=broth;waterMaterial.diffuseColor.copyFrom(broth?brothColor:waterColor);waterMaterial.alpha=broth?1:.83;}
     waterLevel += (waterTarget - waterLevel) * (1 - Math.exp(-dt * 8));
     if (Math.abs(waterTarget - waterLevel) < 0.001) waterLevel = waterTarget;
     const active = visible && waterLevel > 0.001;
     if (active !== water.isEnabled()) water.setEnabled(active);
-    if (!active) return;
+    if (!active){for(const bit of bits)bit.setEnabled(false);return;}
     if (water.parent !== parent) water.parent = parent;
     const y = emptyY + waterLevel * (fullY - emptyY);
     let radius = inner[0][1];
@@ -42,6 +55,15 @@ export function createWater(scene) {
     }
     water.position.y = y;
     water.scaling.set(radius - 0.001, 1, radius - 0.001);
+    if(broth&&ingredients)ensureBits();
+    if(stirring)stirAngle+=dt*7;
+    for(let i=0;i<bits.length;i++){
+      const bit=bits[i],show=broth&&i<ingredients*2;
+      bit.setEnabled(show);if(!show)continue;
+      const a=i*Math.PI/3+stirAngle+.15*Math.sin(waterTime+i);
+      bit.position.set(.56*Math.cos(a),.006+.003*Math.sin(waterTime*2+i),.56*Math.sin(a));
+      bit.scaling.set(.23,.035,.19);bit.rotation.y=a;
+    }
     // Subtle moving sheen, without moving the boundary or simulating fluid.
     normals[0] = 0.035 * Math.sin(waterTime * 1.5);
     normals[2] = 0.035 * Math.cos(waterTime * 1.2);

@@ -1,7 +1,7 @@
 // Serializable campfire rules: no scene, meshes, UI, or wall-clock dependence.
 // Local play calls these directly; a future host can execute the same rules.
 export function createCampfireState(){
-  return {fuel:[],lit:false,ember:0,potId:null,potYaw:0};
+  return {fuel:[],lit:false,ember:0,potId:null,potYaw:0,ingredients:0,servings:0,stirUntil:0,roasts:[]};
 }
 export function addFuel(state,id){
   if(typeof id!=="string"||state.fuel.length>=5||state.fuel.some(f=>f.id===id))return false;
@@ -41,3 +41,30 @@ export function advance(state,dt){
   return first.id;
 }
 export const strength=state=>Math.min(1.4,Math.pow(state.fuel.reduce((n,f)=>n+f.remaining,0)/3,.66));
+
+// A small shared recipe, not a crafting tree. Times are authoritative ticks.
+export const recipe={mushrooms:3,servings:4,roastTicks:180,popTicks:32,stirTicks:54,maxRoasts:3};
+export function foodContents(state){return state.ingredients>0||state.servings>0||state.stirUntil>0;}
+export function addMushroom(state){if(!state.potId||state.servings||state.stirUntil||state.ingredients>=recipe.mushrooms)return false;state.ingredients++;return true;}
+export function beginStir(state,tick){if(!state.potId||!state.lit||state.ingredients!==recipe.mushrooms||state.stirUntil||state.servings)return false;state.stirUntil=tick+recipe.stirTicks;return true;}
+export function serve(state){if(!state.servings)return false;state.servings--;return true;}
+export function beginRoast(state,id,tick){
+  if(state.potId||state.roasts.length>=recipe.maxRoasts)return null;
+  const slot=[0,1,2].find(i=>!state.roasts.some(r=>r.slot===i));
+  const angle=slot*Math.PI*2/3+.4;
+  const r={id,slot,startTick:tick,ejectTick:0,landTick:0,x:Math.cos(angle)*1.08,z:Math.sin(angle)*1.08,cooked:false};
+  state.roasts.push(r);return r;
+}
+// The world owns item locations; the recipe owns its timing and count.
+export function advanceCooking(state,tick){
+  if(state.stirUntil&&tick>=state.stirUntil){state.stirUntil=0;state.ingredients=0;state.servings=recipe.servings;}
+  const landed=[];
+  for(const r of state.roasts){
+    if(!r.ejectTick&&(!state.lit||tick-r.startTick>=recipe.roastTicks)){
+      r.cooked=state.lit&&tick-r.startTick>=recipe.roastTicks;r.ejectTick=tick;r.landTick=tick+recipe.popTicks;
+    }
+    if(r.landTick&&tick>=r.landTick)landed.push(r);
+  }
+  if(landed.length)state.roasts=state.roasts.filter(r=>!landed.includes(r));
+  return landed;
+}

@@ -189,9 +189,10 @@ export function createViewport(canvas,layout=generateLayout()) {
     lastItemRevision=world.itemRevision;
     for(const state of Object.values(world.items)){
       const record=records.get(state.id);if(!record)continue;
-      const onGround=state.location.type==="ground";
+      const onGround=state.location.type==="ground",changedCook=!!record.cooked!==!!state.cooked;
+      record.cooked=!!state.cooked;
       if(record.active&&!onGround){hideCollectible(record);continue;}
-      if(onGround&&(!record.active||record.x!==state.x||record.z!==state.z||record.rotation[1]!==state.rotation[1])){
+      if(onGround&&(changedCook||!record.active||record.x!==state.x||record.z!==state.z||record.rotation[1]!==state.rotation[1])){
         if(record.active)hideCollectible(record);
         showCollectible(record,record.prepareDrop(state.x,state.z,state.rotation[1]));
         record.rotation=[...state.rotation];

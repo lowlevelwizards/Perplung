@@ -9,3 +9,6 @@ export const stonePalette = {
   chalk: "#C7C1B5",
   rose: "#AE938D"
 };
+
+// Shared warm toasted tint for a cooked mushroom, applied to its original colors.
+export const cookedMushroomTint=[.83,.67,.48];

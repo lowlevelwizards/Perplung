@@ -16,9 +16,9 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(!views.has(id)){
       const record=viewport.getRecord(id),item=client.world().items[id];
       if(!record||!item)return null;
-      views.set(id,{id,kind:item.kind,color:item.color,scale:item.scale,record});
+      views.set(id,{id,kind:item.kind,color:item.color,scale:item.scale,cooked:!!item.cooked,record});
     }
-    return views.get(id);
+    const view=views.get(id);view.cooked=!!client.world().items[id].cooked;return view;
   }
   function syncInventory(){
     const p=client.player();let changed=selected!==p.selected||equipWanted!==p.equipped;
@@ -50,10 +50,12 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   const busy=()=>waiting||!!pending||!!toss||!!client.player().transfer;
   const hotbar=bindHotbar({
     state:()=>({slots,selected,equipWanted,enabled,busy:busy()}),
-    onSelect:selectSlot,onDrop:drop,onPickup:()=>begin(),
-    onHover:(item,x,y)=>firepit.setHover((item?.kind==="stick"||item?.kind==="pot")&&firepit.hit(x,y))
+    onSelect:selectSlot,onDrop:drop,onPickup:()=>begin(),onEat:()=>{
+      if(!busy()&&equipWanted&&slots[selected]?.cooked)command({type:"eatMushroom",id:slots[selected].id},r=>{if(r.ok){syncEquip();flash("A warm roasted mushroom!");}else flash(r.reason);});
+    },
+    onHover:(item,x,y)=>firepit.setHover(["stick","pot","mushroom"].includes(item?.kind)&&!item?.cooked&&firepit.hit(x,y)?item.kind:null)
   });
-  firepit.setHandSource(()=>equipped?slots[equippedSlot]?.kind:held?slots[selected]?.kind:null);
+  firepit.setHandSource(()=>{const item=equipped?slots[equippedSlot]:held?slots[selected]:null;return item?.cooked?"cooked mushroom":item?.kind??null;});
   function selectSlot(i){
     if(busy())return;
     if(slots[4]){queuedSelect=i===4?null:i;dropPotAtFeet();return;}
@@ -98,6 +100,12 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     const camp=firepit.campfire,n=camp.fuelCount;
     if(mode==="placePot"&&camp.potItem){flash("Firepit already has a pot");return;}
     if(mode==="feed"&&n>=5){flash("Firepit full · 5/5");return;}
+    if(mode==="food"){
+      if(slots[index]?.cooked){flash("Already cooked");return;}
+      if(camp.potItem&&(camp.ingredients>=3||camp.stirring||camp.servings)){flash("Soup pot full");return;}
+      if(!camp.potItem&&!camp.lit){flash("Light the fire first");return;}
+      if(!camp.potItem&&camp.roastCount>=3){flash("Wait for the mushrooms to finish");return;}
+    }
     if(mode==="take"&&emptySlot()<0){flash("Hotbar full");return;}
     if(Math.hypot(root.position.x,root.position.z)>approachRange+camp.radius){flash("Move closer to the firepit");return;}
     pending={pit:mode,index};
@@ -108,7 +116,14 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(busy())return true;
     const camp=firepit.campfire;
     if(slots[4]){approachPit("placePot",4);return true;}
-    if(camp.potItem&&firepit.potHit(x,y)&&!equipWanted&&(camp.lit||camp.fuelCount<3)){approachPit("takePot",4);return true;}
+    if(camp.potItem&&!equipWanted&&(firepit.potHit(x,y)||camp.servings||camp.lit&&(camp.ingredients||camp.stirring))){
+      if(camp.stirring){flash("Stirring soup…");return true;}
+      if(camp.servings){approachPit("serveSoup");return true;}
+      if(camp.ingredients===3){if(camp.lit)approachPit("stirSoup");else flash("Light the fire first");return true;}
+      if(camp.ingredients){flash(`Add ${3-camp.ingredients} more mushroom${camp.ingredients===2?"":"s"}`);return true;}
+      approachPit("takePot",4);return true;
+    }
+    if(equipWanted&&slots[selected]?.kind==="mushroom"){approachPit("food");return true;}
     if(equipWanted&&slots[selected]?.kind==="stick"){approachPit("feed");return true;}
     if(!equipWanted&&!camp.lit&&camp.fuelCount>0&&camp.fuelCount<3){approachPit("take");return true;}
     if(!camp.lit&&camp.fuelCount>=3){approachPit("light");return true;}
@@ -174,7 +189,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
       if(!slots[slot])return;
       held=makeHandModel(slots[slot],side,"pickup in hand");
       if(item.kind==="pot"){beginPotLift(item.matrix);walk.setCarrying("pot");posePotCarry(character,held,walk,potLift);}
-      flash(itemTitle(item.kind)+" collected");outline(null);
+      flash(itemTitle(item.kind,item.cooked)+" collected");outline(null);
     });
   }
   function dropPotAtFeet(){
@@ -192,8 +207,8 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(!enabled||busy()||!item||item.record.active)return;
     if(slots[4]&&index!==4){flash("Set the pot down first");return;}
     const camp=firepit.campfire,point=feed?camp.root.position:viewport.groundAt(screenX,screenY);
-    const intoPit=(item.kind==="stick"||item.kind==="pot")&&(feed||firepit.hit(screenX,screenY)||point&&Math.hypot(point.x,point.z)<camp.radius);
-    if(intoPit&&!feed){approachPit(item.kind==="pot"?"placePot":"feed",index);return;}
+    const intoPit=(["stick","pot","mushroom"].includes(item.kind))&&(feed||firepit.hit(screenX,screenY)||point&&Math.hypot(point.x,point.z)<camp.radius);
+    if(intoPit&&!feed){approachPit(item.kind==="pot"?"placePot":item.kind==="mushroom"?"food":"feed",index);return;}
     if(!point){flash("Aim at the ground");return;}
     const reach=Math.hypot(point.x-root.position.x,point.z-root.position.z);
     if(!intoPit&&reach>4.5){flash("Too far away");return;}
@@ -207,7 +222,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(!result.ok){flash(result.reason);queuedSelect=null;return;}
     if(!client.player().transfer){clearEquipped();syncEquip();return;}
     const transfer=result.transfer,{style,reach,yaw}=transfer,pot=item.kind==="pot";
-    const placement=intoPit?(pot?camp.nextPot(yaw):camp.nextFuel()):item.record.prepareDrop(point.x,point.z,yaw);
+    const placement=intoPit?camp.nextDrop(item,transfer):item.record.prepareDrop(point.x,point.z,yaw);
     if(!placement){flash("Waiting for placement");return;}
     let mesh;
     if(equipped&&equippedSlot===index){mesh=equipped;equipped=null;equippedSlot=-1;equippedItemId=null;setGripScale(B,mesh,item);}
@@ -234,7 +249,16 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     syncInventory();viewport.syncWorld(client.world());firepit.campfire.syncState();
     if(dropped&&s.pot&&!s.intoPit&&enabled)surfaceEffects?.potImpact(s.placement.x,s.placement.z);
     disposeHand(s.mesh);firepit.setSelected(false);setCandidate(null);hotbar.render();
-    if(enabled){refresh();syncEquip();if(done)flash(dropped?s.intoPit?(s.pot?"Pot placed":firepit.campfire.fuelCount===3?"Fire ready · Tap to light":`Stick added · ${firepit.campfire.fuelCount}/5`):itemTitle(s.item.kind)+" dropped":"Could not drop item");}
+    if(enabled){
+      refresh();syncEquip();
+      if(done){
+        const camp=firepit.campfire,destination=s.transfer.destination;
+        const message=!dropped?"Could not drop item":!s.intoPit?itemTitle(s.item.kind,s.item.cooked)+" dropped":
+          destination==="roast"?"Roasting mushroom…":destination==="soup"?(camp.ingredients===3?"3/3 · Ready to stir":`Mushroom added · ${camp.ingredients}/3`):
+          s.pot?"Pot placed":camp.fuelCount===3?"Fire ready · Tap to light":`Stick added · ${camp.fuelCount}/5`;
+        flash(message);
+      }
+    }
   }
   function updateDrop(dt,direction){
     const s=toss;
@@ -293,7 +317,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(d>1.25){
       walk.update(dt,direction.normalize().scale(d>2.2?1:d>1.65?.58:.25));return true;
     }
-    if(p.pit==="placePot"){
+    if(p.pit==="placePot"||p.pit==="stirSoup"||p.pit==="serveSoup"){
       const delta=angleDelta(root.rotation.y,Math.atan2(-direction.x,-direction.z));
       if(d>.08&&Math.abs(delta)>.18){walk.update(dt,direction.normalize().scale(.35),true);return true;}
     }
@@ -309,7 +333,11 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     }
     walk.update(dt,B.Vector3.Zero());
     pending=null;firepit.setSelected(false);
-    if(p.pit==="feed"||p.pit==="placePot"){drop(p.index,0,0,true);return true;}
+    if(p.pit==="feed"||p.pit==="placePot"||p.pit==="food"){drop(p.index,0,0,true);return true;}
+    if(p.pit==="stirSoup"||p.pit==="serveSoup"){
+      command({type:p.pit,pitId:camp.id},r=>{if(!r.ok)flash(r.reason);else flash(p.pit==="stirSoup"?"Stirring mushroom soup…":`Enjoyed soup · ${r.servings} left`);});
+      return true;
+    }
     if(p.pit==="light"){command({type:"light",pitId:camp.id},r=>{if(!r.ok)flash(r.reason);});return true;}
     command({type:"takeFuel",pitId:camp.id},result=>{if(result.ok){syncEquip();flash("Stick recovered");}else flash(result.reason);});
     return true;

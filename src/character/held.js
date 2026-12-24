@@ -1,3 +1,4 @@
+import { cookedMushroomTint } from "../game/catalog.js";
 import { stickSize } from "../objects/stick.js";
 
 // Authored resting hand poses and actual mesh-local grip points. Each grip
@@ -39,9 +40,9 @@ export function attachHeldModel(character,mesh,item,side,name){
 export function createHeldModel(character,assets,item,side,name){
   const B=BABYLON,mesh=assets[item.kind].mesh.clone(name,null,true);
   attachHeldModel(character,mesh,item,side,name);
-  if(item.kind==="stone"&&item.color){
+  if(item.kind==="stone"&&item.color||item.kind==="mushroom"&&item.cooked){
     mesh.material=mesh.material.clone(name+" tint");
-    mesh.material.diffuseColor=B.Color3.FromHexString(item.color);
+    mesh.material.diffuseColor=item.cooked?new B.Color3(...cookedMushroomTint):B.Color3.FromHexString(item.color);
     mesh.metadata={privateMaterial:mesh.material};
   }
   mesh.isPickable=false;mesh.setEnabled(true);

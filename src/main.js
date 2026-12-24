@@ -37,7 +37,7 @@ try {
   const mushroom = createMushroom(scene);
   const pot = createPot(scene);
   const character = createCharacter(scene);
-  const campfire = createCampfire(scene, stick.mesh, stone, stick.material, pot,client.world().campfire,id=>viewport.getRecord(id));
+  const campfire = createCampfire(scene, stick.mesh, stone, stick.material, pot,client.world().campfire,id=>viewport.getRecord(id),mushroom,()=>client.world().tick);
   viewport.buildOutdoorDetails({stick, stone, mushroom, pot}, campfire.groundContacts, [.44,.32,.34]);
   const water = createWater(scene);
   const particles = createParticleFactory(scene, campfire.root.position.y);

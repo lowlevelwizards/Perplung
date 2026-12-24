@@ -54,3 +54,45 @@ test("same fixed ticks and inputs reproduce movement; disconnected input expires
   disconnectPlayer(w,a.id);ticks(s,120);assert(!a.motion.walking);
   assert(!setInput(w,a.id,{x:1,z:0}));assert.equal(a.motion.lastSpeed,0);
 });
+
+test("roasting returns the same mushroom, cooked after three seconds, then can be eaten once",()=>{
+  const {w,a,s}=fixture(),item=w.items["mushroom-0"];
+  for(let i=0;i<3;i++){const f=w.items["stick-"+i];f.location={type:"fuel",containerId:firepitId};w.campfire.fuel.push({id:f.id,remaining:1,exposure:0});}
+  assert(take(w,a,item).ok);put(a,1,0,Math.PI/2);
+  assert(!cmd(w,a,{type:"drop",slot:0,id:item.id,pitId:firepitId}).ok);
+  assert(cmd(w,a,{type:"light",pitId:firepitId}).ok);
+  assert(cmd(w,a,{type:"drop",slot:0,id:item.id,pitId:firepitId}).ok);
+  ticks(s,60);assert.equal(item.location.type,"roast");
+  const copy=createSession(restoreWorld(snapshot(w)));
+  ticks(s,240);ticks(copy,240);assert.deepEqual(s.snapshot(),copy.snapshot());
+  assert.equal(item.location.type,"ground");assert.equal(item.cooked,true);
+  assert(take(w,a,item).ok);assert(cmd(w,a,{type:"eatMushroom",id:item.id}).ok);
+  assert(!cmd(w,a,{type:"eatMushroom",id:item.id}).ok);assert.equal(item.location.type,"consumed");
+});
+test("soup reserves the third ingredient, protects the pot, and yields exactly four servings",()=>{
+  const {w,a,b,s}=fixture(),pot=w.items["pot-0"];
+  pot.location={type:"pot",containerId:firepitId};w.campfire.potId=pot.id;
+  for(let i=0;i<3;i++){const f=w.items["stick-"+i];f.location={type:"fuel",containerId:firepitId};w.campfire.fuel.push({id:f.id,remaining:1,exposure:0});}
+  for(let i=0;i<2;i++){
+    const item=w.items["mushroom-"+i];assert(take(w,a,item).ok);put(a,1,0,Math.PI/2);
+    assert(cmd(w,a,{type:"drop",id:item.id,slot:0,pitId:firepitId}).ok);ticks(s,60);
+  }
+  assert.equal(w.campfire.ingredients,2);
+  assert(!cmd(w,a,{type:"stirSoup",pitId:firepitId}).ok);
+  const third=w.items["mushroom-2"],fourth=w.items["mushroom-3"];assert(take(w,a,third).ok);assert(take(w,b,fourth).ok);
+  put(a,.9,0,Math.PI/2);put(b,-.9,0,-Math.PI/2);
+  assert(cmd(w,a,{type:"drop",id:third.id,slot:0,pitId:firepitId}).ok);
+  assert(!cmd(w,b,{type:"drop",id:fourth.id,slot:0,pitId:firepitId}).ok);
+  assert(!cmd(w,b,{type:"takePot",pitId:firepitId}).ok);
+  ticks(s,60);assert.equal(w.campfire.ingredients,3);
+  assert(!cmd(w,a,{type:"stirSoup",pitId:firepitId}).ok);
+  assert(cmd(w,a,{type:"light",pitId:firepitId}).ok);
+  assert(cmd(w,a,{type:"stirSoup",pitId:firepitId}).ok);
+  assert(!cmd(w,a,{type:"stirSoup",pitId:firepitId}).ok);
+  assert(!cmd(w,a,{type:"serveSoup",pitId:firepitId}).ok);
+  ticks(s,60);assert.equal(w.campfire.servings,4);assert.equal(w.campfire.ingredients,0);
+  assert(cmd(w,b,{type:"select",slot:0}).ok); // deselect held mushroom
+  for(let i=0;i<4;i++)assert(cmd(w,i%2?a:b,{type:"serveSoup",pitId:firepitId}).ok);
+  assert(!cmd(w,a,{type:"serveSoup",pitId:firepitId}).ok);assert.equal(w.campfire.servings,0);
+  assert(cmd(w,a,{type:"takePot",pitId:firepitId}).ok);
+});

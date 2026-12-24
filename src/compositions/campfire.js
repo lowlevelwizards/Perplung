@@ -1,3 +1,4 @@
+import { cookedMushroomTint } from "../game/catalog.js";
 import { firepitScale, firepitRadius } from "../game/layout.js";
 import * as rules from "../game/campfire-state.js";
 import { clamp, lerp, smooth } from "../math.js";
@@ -5,7 +6,7 @@ import { transformedYRange } from "../geometry.js";
 import { stickSize } from "../objects/stick.js";
 import { potFloorY, potBaseY, potSize } from "../objects/pot.js";
 
-export function createCampfire(scene, stick, stone, material, pot, liveState, resolveItem) {
+export function createCampfire(scene, stick, stone, material, pot, liveState, resolveItem, mushroom, currentTick) {
   // First composition: shared meshes, individually authored placements.
   const campfire = new BABYLON.TransformNode("campfire", scene);
   campfire.position.y = -0.22;
@@ -139,6 +140,45 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
     const i=fuel.length;if(i>=5)return null;
     resetLog(i);return {index:i,matrix:firewood[i].computeWorldMatrix(true).clone()};
   }
+  // Roasting and landing use the same physical mushroom record. Only up to
+  // three temporary meshes exist, and the ground instance returns at landing.
+  const roastViews=new Map();
+  function foodPlacement(item,destination,slot=0){
+    const record=resolveItem(item.id);if(!record)return null;
+    const angle=slot*Math.PI*2/3+.4;
+    const x=destination==="roast"?Math.cos(angle)*.20:0,z=destination==="roast"?Math.sin(angle)*.20:0;
+    const placement=record.prepareDrop(x,z,record.rotation[1]);
+    const y=destination==="soup"?cookingPot.getAbsolutePosition().y+.16:campfire.position.y+.25;
+    placement.matrix.setTranslationFromFloats(x,y,z);
+    return placement;
+  }
+  function nextDrop(item,transfer){
+    return transfer.destination==="soup"||transfer.destination==="roast"?foodPlacement(item,transfer.destination):
+      item.kind==="pot"?nextPot(transfer.yaw):nextFuel();
+  }
+  function syncRoasts(){
+    const active=study?[]:state.roasts;
+    for(const [id,view] of roastViews)if(!active.some(r=>r.id===id)){view.mesh.material.dispose();view.mesh.dispose();roastViews.delete(id);}
+    for(const r of active){
+      const record=resolveItem(r.id);if(!record)continue;
+      let view=roastViews.get(r.id);
+      if(!view){
+        const mesh=mushroom.mesh.clone("roasting mushroom "+r.id,null,true);mesh.isPickable=false;
+        mesh.material=mushroom.material.clone("roast tint "+r.id);
+        const from=foodPlacement(record,"roast",r.slot).matrix.getTranslation();
+        const end=record.prepareDrop(r.x,r.z,record.rotation[1]).matrix.getTranslation();
+        view={mesh,from,end};roastViews.set(r.id,view);
+      }
+      const {mesh,from,end}=view,B=BABYLON;mesh.setEnabled(campfire.isEnabled());
+      const tick=currentTick(),t=r.ejectTick?clamp((tick-r.ejectTick)/rules.recipe.popTicks,0,1):0;
+      mesh.position.copyFrom(B.Vector3.Lerp(from,end,t));
+      mesh.position.y+=.50*4*t*(1-t);
+      mesh.scaling.set(...record.scale);
+      const elapsed=Math.max(0,tick-r.startTick),toast=r.ejectTick?(r.cooked?1:0):clamp(elapsed/rules.recipe.roastTicks,0,1);
+      mesh.material.diffuseColor.set(...cookedMushroomTint.map(v=>lerp(1,v,toast)));
+      mesh.rotation.set(record.rotation[0]+Math.sin(Math.PI*t)*.45,record.rotation[1],record.rotation[2]);
+    }
+  }
   // The composition projects committed world state; no gameplay mutation.
   // Compare only the five IDs; the existing authored stack animation is reused.
   function syncState(){
@@ -162,9 +202,9 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
     }else if(showPot()!==cookingPot.isEnabled(false))syncPot();
   }
   function update(dt){
-    if(!campfire.isEnabled())return;
+    if(!campfire.isEnabled()){for(const {mesh} of roastViews.values())mesh.setEnabled(false);return;}
     if(study)rules.advance(state,dt);
-    syncState();
+    syncState();syncRoasts();
     for(let i=0;i<fuel.length;i++){
       const f=fuel[i],part=firewood[i],a=animation[i];
       if(!state.lit&&!a)continue;
@@ -201,6 +241,7 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
   const lightPreview=()=>study&&rules.light(state),togglePreview=()=>study&&rules.toggle(state);
   syncPot();
   return {id:liveState.id,root:campfire,outlineParts:[...ring,ash,...firewood,cookingPot],scale,radius:firepitRadius,cooking,groundContacts,
-    nextFuel,nextPot,setStudy,update,syncState,lightPreview,togglePreview,
+    nextFuel,nextPot,nextDrop,setStudy,update,syncState,lightPreview,togglePreview,
+    get ingredients(){return state.ingredients;},get servings(){return state.servings;},get stirring(){return !!state.stirUntil;},get roastCount(){return state.roasts.length;},
     get potItem(){return resolveItem(state.potId)??null;},get potVisible(){return showPot();},get fuelCount(){return fuel.length;},get lit(){return state.lit;},get strength(){return rules.strength(state);},get ember(){return state.ember;}};
 }

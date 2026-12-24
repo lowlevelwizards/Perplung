@@ -4,7 +4,7 @@ import { generateLayout, layoutVersion, spawn, firepitId, firepitRadius } from "
 import { angleDelta } from "../math.js";
 import * as fire from "./campfire-state.js";
 
-export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=2;
+export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=3;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),origin={x:0,z:0};
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=100&&Math.abs(p.z)<=100;
@@ -43,18 +43,30 @@ function beginDrop(state,p,cmd){
   if(cmd.pitId!=null&&cmd.pitId!==firepitId)return reject("Unknown firepit");
   if(!finitePoint(point))return reject("Aim at the ground");
   const pos=p.motion.position,pot=item.kind==="pot",pit=cmd.pitId===firepitId,profile=dropProfile(item.kind,pos,p.motion.yaw,point);
+  let destination=null;
   if(pit){
-    if(item.kind!=="stick"&&!pot)return reject("Not for the firepit");
+    if(!["stick","pot","mushroom"].includes(item.kind))return reject("Not for the firepit");
     if(profile.reach>1.35)return reject("Move closer to the firepit");
     if(pot&&profile.reach>.08&&Math.abs(angleDelta(p.motion.yaw,Math.atan2(pos.x,pos.z)))>.30)return reject("Face the firepit");
     const pending=Object.values(state.players).map(other=>other.transfer).filter(t=>t?.pitId===firepitId);
-    if(pot&&(state.campfire.potId!==null||pending.some(t=>state.items[t.id].kind==="pot")))return reject("Firepit already has a pot");
-    if(!pot&&state.campfire.fuel.length+pending.filter(t=>state.items[t.id].kind==="stick").length>=5)return reject("Firepit full · 5/5");
+    const camp=state.campfire,count=kind=>pending.filter(t=>t.destination===kind).length;
+    destination=pot?"pot":item.kind==="stick"?"fuel":camp.potId?"soup":"roast";
+    if(pot&&(camp.potId||count("pot")))return reject("Firepit already has a pot");
+    if(pot&&(camp.roasts.length||count("roast")))return reject("Wait for the mushrooms to finish");
+    if(destination==="fuel"&&camp.fuel.length+count("fuel")>=5)return reject("Firepit full · 5/5");
+    if(item.kind==="mushroom"){
+      if(item.cooked)return reject("Already cooked");
+      if(destination==="roast"){
+        if(!camp.lit)return reject("Light the fire first");
+        if(count("pot"))return reject("Wait for the pot");
+        if(camp.roasts.length+count("roast")>=fire.recipe.maxRoasts)return reject("Firepit busy");
+      }else if(camp.servings||camp.stirUntil||camp.ingredients+count("soup")>=fire.recipe.mushrooms)return reject("Soup pot full");
+    }
   }else{
     if(profile.reach>(pot?.70:4.5))return reject("Too far away");
     if(distance(point,origin)<firepitRadius+.10)return reject("Choose clear ground");
   }
-  const transfer={id:item.id,slot:cmd.slot,pitId:pit?firepitId:null,point:{x:point.x,z:point.z},...profile,startTick:state.tick,
+  const transfer={id:item.id,slot:cmd.slot,pitId:pit?firepitId:null,destination,point:{x:point.x,z:point.z},...profile,startTick:state.tick,
     releaseTick:state.tick+ticks(profile.release),finishTick:state.tick+ticks(profile.duration)+1};
   p.transfer=transfer;p.slots[cmd.slot]=null;
   if(p.selected===cmd.slot)p.equipped=false;
@@ -65,9 +77,11 @@ function beginDrop(state,p,cmd){
 function finishDrop(state,p){
   const t=p.transfer,item=state.items[t.id];p.transfer=null;
   if(t.pitId){
-    const pot=item.kind==="pot";
-    const ok=pot?fire.placePot(state.campfire,item.id,t.yaw):fire.addFuel(state.campfire,item.id);
-    if(ok){item.location={type:pot?"pot":"fuel",containerId:t.pitId};state.itemRevision++;return;}
+    const camp=state.campfire;
+    const ok=t.destination==="pot"?fire.placePot(camp,item.id,t.yaw):
+      t.destination==="fuel"?fire.addFuel(camp,item.id):
+      t.destination==="soup"?fire.addMushroom(camp):fire.beginRoast(camp,item.id,state.tick);
+    if(ok){item.location=t.destination==="soup"?{type:"consumed"}:{type:t.destination,containerId:t.pitId};state.itemRevision++;return;}
     // An unexpected changed destination returns the original item to its slot.
     receive(state,p,item,t.slot);return;
   }
@@ -106,8 +120,21 @@ export function execute(state,id,sequence,cmd){
       if(cmd.pitId!==firepitId)return reject("Unknown firepit");
       if(distance(pos,origin)>.98)return reject("Move closer to the pot");
       if(p.slots[4])return reject("Hands occupied");
+      if(fire.foodContents(state.campfire)||Object.values(state.players).some(other=>other.transfer?.destination==="soup"))return reject("Finish the soup first");
       const itemId=fire.takePot(state.campfire);if(itemId===null)return reject("Pot no longer available");
       return receive(state,p,state.items[itemId],4);
+    }
+    case "stirSoup":case "serveSoup":{
+      if(cmd.pitId!==firepitId||distance(pos,origin)>1.35)return reject("Move closer to the pot");
+      if(p.slots[4]||p.equipped)return reject("Keep your hands free");
+      if(!state.campfire.potId)return reject("No pot");
+      if(cmd.type==="stirSoup")return fire.beginStir(state.campfire,state.tick)?accept():reject(state.campfire.lit?"Add three mushrooms":"Light the fire first");
+      return fire.serve(state.campfire)?accept({servings:state.campfire.servings}):reject("Soup not ready");
+    }
+    case "eatMushroom":{
+      const item=state.items[p.slots[p.selected]];
+      if(!p.equipped||!item||item.id!==cmd.id||item.kind!=="mushroom"||!item.cooked)return reject("Equip a cooked mushroom");
+      item.location={type:"consumed"};p.slots[p.selected]=null;p.equipped=false;state.itemRevision++;return accept();
     }
     case "light":case "toggleFire":{
       if(cmd.pitId!==firepitId)return reject("Unknown firepit");
@@ -149,6 +176,9 @@ export function advanceWorld(state){
   }
   const consumed=fire.advance(state.campfire,tickSeconds);
   if(consumed!==null){state.items[consumed].location={type:"consumed"};state.itemRevision++;}
+  for(const r of fire.advanceCooking(state.campfire,state.tick)){
+    const item=state.items[r.id];Object.assign(item,{cooked:r.cooked,x:r.x,z:r.z,burial:.025,location:{type:"ground"}});state.itemRevision++;
+  }
 }
 export function snapshot(state){return clone(state);}
 export function restoreWorld(data){

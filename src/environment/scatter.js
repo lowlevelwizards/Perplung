@@ -1,4 +1,5 @@
 import { setGloss } from "../materials.js";
+import { cookedMushroomTint } from "../game/catalog.js";
 import { profiles } from "../game/layout.js";
 import { transformedYRange } from "../geometry.js";
 
@@ -47,7 +48,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt){
     if (!items.length) { mesh.dispose(); return null; }
     const matrices = new Float32Array(items.length*16);
     const records=[];let activeCount=items.length;
-    const colors = profile.colors ? new Float32Array(items.length*4) : null;
+    const colors = profile.colors||kind==="mushroom" ? new Float32Array(items.length*4) : null;
     const vertices = mesh.getVerticesData(BABYLON.VertexBuffer.PositionKind);
     function buildPlacement(item){
       scale.set(...item.scale);
@@ -70,7 +71,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt){
       const item={...data,color:kind==="pebble"?BABYLON.Color3.Lerp(base,dust,.65):base};
       const placement=buildPlacement(item);
       placement.matrix.copyToArray(matrices,i*16);
-      if(colors)colors.set([item.color.r,item.color.g,item.color.b,1],i*4);
+      if(colors)colors.set(item.color?[item.color.r,item.color.g,item.color.b,1]:[1,1,1,1],i*4);
       contacts.push(placement.contact);
       if(kind!=="pebble"){
         const record={id:kind+"-"+i,kind,index:i,x:placement.x,z:placement.z,y:placement.y,surface:placement.surface,
@@ -102,7 +103,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt){
         const i=activeCount++;
         mesh.thinInstanceCount=activeCount;
         mesh.thinInstanceSetMatrixAt(i,placement.matrix,false);
-        if(colors)mesh.thinInstanceSetAttributeAt("color",i,[record.color.r,record.color.g,record.color.b,1],false);
+        if(colors)mesh.thinInstanceSetAttributeAt("color",i,kind==="mushroom"?[...(record.cooked?cookedMushroomTint:[1,1,1]),1]:[record.color.r,record.color.g,record.color.b,1],false);
         mesh.thinInstanceBufferUpdated("matrix");if(colors)mesh.thinInstanceBufferUpdated("color");
         mesh.thinInstanceRefreshBoundingInfo();
         records.push(record);record.index=i;record.active=true;

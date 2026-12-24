@@ -4,12 +4,13 @@ const icons={
   stone:'<svg viewBox="0 0 40 40"><path d="m5 26 5-14 15-5 11 11-4 13-18 4z" fill="currentColor"/><path d="m10 12 15-5 11 11-22 4z" fill="#ffffff" opacity=".24"/><path d="m5 26 9-4 18 9-18 4z" fill="#000000" opacity=".16"/></svg>',
   mushroom:'<svg viewBox="0 0 40 40"><path d="M17 19h7l3 14-7 3-7-3z" fill="#EBD8BE"/><path d="M5 19C5 4 35 3 35 19l-5 5H10z" fill="#D98B7D"/><path d="M9 16c2-6 9-8 14-7" fill="none" stroke="#ECA59A" stroke-width="3" stroke-linecap="round"/></svg>'
 };
-export const itemTitle=kind=>kind[0].toUpperCase()+kind.slice(1);
+export const itemTitle=(kind,cooked=false)=>cooked?"Cooked mushroom":kind[0].toUpperCase()+kind.slice(1);
+const itemIcon=item=>item.cooked?icons.mushroom.replace("#D98B7D","#B67548").replace("#ECA59A","#E9A76B").replace("#EBD8BE","#DBBA88"):icons[item.kind];
 // DOM and gestures only. The controller owns the inventory and all world actions.
-export function bindHotbar({state,onSelect,onDrop,onHover,onPickup}){
+export function bindHotbar({state,onSelect,onDrop,onHover,onPickup,onEat}){
   const bar=document.getElementById("hotbar"),button=document.getElementById("pickup-button"),feedback=document.getElementById("pickup-feedback"),ghost=document.getElementById("drop-ghost");
   const buttons=[...bar.querySelectorAll("button")],iconsBySlot=buttons.map(b=>b.querySelector(".slot-icon"));
-  let drag=null,suppressClick=false,suppressTimer=null,feedbackTime=0;
+  let currentCandidate=null,candidateOptions={},drag=null,suppressClick=false,suppressTimer=null,feedbackTime=0;
   const displayed=Array(buttons.length).fill(undefined);
   function render(){
     const {slots,selected,equipWanted}=state();
@@ -17,10 +18,11 @@ export function bindHotbar({state,onSelect,onDrop,onHover,onPickup}){
       const item=slots[i],equipped=i===selected&&equipWanted&&!!item;
       if(i===4)slot.hidden=!item;
       slot.setAttribute("aria-pressed",String(i===selected));
-      slot.setAttribute("aria-label",`${i===4?"Hands":"Slot "+(i+1)}: ${item?itemTitle(item.kind):"Empty"}${equipped?", equipped":""}`);
-      if(displayed[i]!==item){displayed[i]=item;iconsBySlot[i].innerHTML=item?icons[item.kind]:"";iconsBySlot[i].style.color=item?.color||"#99948b";}
+      slot.setAttribute("aria-label",`${i===4?"Hands":"Slot "+(i+1)}: ${item?itemTitle(item.kind,item.cooked):"Empty"}${equipped?", equipped":""}`);
+      if(displayed[i]!==item){displayed[i]=item;iconsBySlot[i].innerHTML=item?itemIcon(item):"";iconsBySlot[i].style.color=item?.color||"#99948b";}
       slot.classList.toggle("occupied",!!item);slot.classList.toggle("equipped",equipped);
     });
+    updateButton();
   }
   function clearDrag(){
     if(drag){clearTimeout(drag.timer);buttons[drag.index].classList.remove("dragging");drag=null;}
@@ -37,7 +39,7 @@ export function bindHotbar({state,onSelect,onDrop,onHover,onPickup}){
     if(!drag||drag.pointer!==e.pointerId)return;
     if(drag.held&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>12){
       const item=drag.item;
-      if(ghost.hidden){ghost.innerHTML=icons[item.kind];ghost.style.color=item.color||"#99948b";ghost.hidden=false;}
+      if(ghost.hidden){ghost.innerHTML=itemIcon(item);ghost.style.color=item.color||"#99948b";ghost.hidden=false;}
       ghost.style.left=e.clientX+"px";ghost.style.top=e.clientY+"px";
       onHover(item,e.clientX,e.clientY);
     }
@@ -60,14 +62,18 @@ export function bindHotbar({state,onSelect,onDrop,onHover,onPickup}){
     slot.addEventListener("pointerup",e=>endDrag(e));
     for(const type of ["pointercancel","lostpointercapture"])slot.addEventListener(type,e=>endDrag(e,true));
   });
-  button.addEventListener("click",onPickup);
+  function edible(){const {slots,selected,equipWanted}=state();return equipWanted&&slots[selected]?.cooked;}
+  function updateButton(){
+    const {enabled,busy}=state(),item=currentCandidate,{full,toss}=candidateOptions;
+    const eat=edible();
+    button.hidden=!enabled||!item&&!eat;button.disabled=!!busy||!!full&&!eat;
+    button.textContent=eat?"Eat mushroom":toss?"Dropping…":busy?"Picking up…":full?"Hotbar full":item?`Pick up ${itemTitle(item.kind,item.cooked).toLowerCase()}`:"Pick up";
+  }
+  button.addEventListener("click",()=>edible()?onEat():onPickup());
   return {
     render,clearDrag,
     setActive(on){bar.hidden=!on;if(!on){clearDrag();button.hidden=true;feedback.hidden=true;}},
-    candidate(item,{enabled,busy,toss,full}){
-      button.hidden=!item||!enabled;button.disabled=full||busy;
-      button.textContent=toss?"Dropping…":busy?"Picking up…":full?"Hotbar full":item?`Pick up ${itemTitle(item.kind).toLowerCase()}`:"Pick up";
-    },
+    candidate(item,options){currentCandidate=item;candidateOptions=options;updateButton();},
     flash(message){feedback.textContent=message;feedback.hidden=false;feedbackTime=1.6;},
     update(dt){if(feedbackTime>0){feedbackTime-=dt;if(feedbackTime<=0)feedback.hidden=true;}},
     pop(i){
