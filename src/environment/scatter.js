@@ -44,7 +44,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt){
   const scale = new BABYLON.Vector3(), position = new BABYLON.Vector3(), vertex = new BABYLON.Vector3();
   const quaternion = new BABYLON.Quaternion(), matrix = new BABYLON.Matrix();
   function batch(mesh, kind) {
-    const items = placements[kind], profile = profiles[kind];
+    const items = placements[kind], profile = profiles[kind], collectible=profile.collectible!==false;
     if (!items.length) { mesh.dispose(); return null; }
     const matrices = new Float32Array(items.length*16);
     const records=[];let activeCount=items.length;
@@ -73,14 +73,14 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt){
       placement.matrix.copyToArray(matrices,i*16);
       if(colors)colors.set(item.color?[item.color.r,item.color.g,item.color.b,1]:[1,1,1,1],i*4);
       contacts.push(placement.contact);
-      if(kind!=="pebble"){
+      if(collectible){
         const record={id:kind+"-"+i,kind,index:i,x:placement.x,z:placement.z,y:placement.y,surface:placement.surface,
           scale:item.scale,color:item.color,rotation:item.rotation,active:true,contact:placement.contact,matrix:placement.matrix};
         records.push(record);collectibles.push(record);
       }
     });
-    mesh.thinInstanceSetBuffer("matrix",matrices,16,kind==="pebble");
-    if (colors) mesh.thinInstanceSetBuffer("color",colors,4,kind==="pebble");
+    mesh.thinInstanceSetBuffer("matrix",matrices,16,!collectible);
+    if (colors) mesh.thinInstanceSetBuffer("color",colors,4,!collectible);
     for(const record of records){
       record.take=()=>{
         if(!record.active)return false;
@@ -111,17 +111,20 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt){
         mesh.setEnabled(visible);return true;
       };
     }
-    mesh.isPickable=kind!=="pebble";
+    mesh.isPickable=collectible;
     if(mesh.isPickable){mesh.thinInstanceEnablePicking=true;mesh.metadata={collectibleAt:i=>records[i]};}
     mesh.freezeWorldMatrix();
     return mesh;
   }
   const stones=clone(assets.stone,"scattered stones");
   stones.material=setGloss(mineralMaterial.clone("scattered stone finish"));
+  const boulders=clone(assets.stone,"scattered boulders");
+  boulders.material=stones.material;
   return {contacts,collectibles, meshes:[
     batch(createPebble(scene,mineralMaterial), "pebble"),
     batch(clone(assets.stick,"scattered sticks"), "stick"),
     batch(stones, "stone"),
+    batch(boulders, "boulder"),
     batch(clone(assets.mushroom,"scattered mushrooms"), "mushroom"),
     batch(clone(assets.pot,"scattered pot"), "pot")
   ].filter(Boolean)};

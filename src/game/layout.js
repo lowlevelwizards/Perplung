@@ -64,11 +64,12 @@ export function generateGrass(clearingRadius,seed=0){
 // Zone: inner minimum, inner edge margin, outer edge margin, outer maximum.
 const looseZone = [1.8,0.45,0.2,12];
 export const profiles = {
-  pebble:   { count: 18, inside: 7, zone: [1.75,0.65,0.15,11.5], bury: [0,0],       shadow: [0.80,0.85,0.25], colors: true },
+  pebble:   { collectible: false, count: 18, inside: 7, zone: [1.75,0.65,0.15,11.5], bury: [0,0],       shadow: [0.80,0.85,0.25], colors: true },
   stick:    { count: 17, inside: 3, zone: looseZone, bury: [0.12,0.28], shadow: [1.02,0.58,0.34] },
   stone:    { count: 17, inside: 3, zone: looseZone, bury: [0.23,0.43], shadow: [0.86,0.80,0.37], colors: true },
   mushroom: { count: 13, bury: [0.05,0.15], shadow: [0.86,0.83,0.33] },
-  pot: {count:1,bury:[0,0],shadow:[.80,.65,.36]}
+  pot: {count:1,bury:[0,0],shadow:[.80,.65,.36]},
+  boulder: {collectible:false,count:12,bury:[.12,.28],shadow:[.66,.62,.50],colors:true}
 };
 
 export function generateScatter(clearingRadius,grassContacts,seed=0){
@@ -144,11 +145,15 @@ export function generateScatter(clearingRadius,grassContacts,seed=0){
 
   return placements;
 }
+// Approximate ground footprints for later decorative placement, independent of item generation.
+function propFootprints(placements){
+  return Object.entries(placements).flatMap(([kind,rows])=>rows.map(({x,z,scale})=>
+    [x,z,kind==="pot"?.62:kind==="stick"?scale[0]*.60:Math.max(scale[0],scale[2])*.55]));
+}
 // Cosmetic, independently seeded foliage. Preserve every existing collectible placement.
 export function generateBushes(clearingRadius,placements,seed=0){
   const random=randomStream((52741^seed)>>>0);
-  const occupied=Object.entries(placements).flatMap(([kind,rows])=>rows.map(({x,z,scale})=>
-    [x,z,kind==="pot"?.62:kind==="stick"?scale[0]*.60:Math.max(scale[0],scale[2])*.55]));
+  const occupied=propFootprints(placements);
   const anchor=createAnchorSampler(random,occupied), bushes=[];
   for(let i=0;i<23;i++){
     const size=(.68+random()*.50)*1.4, depth=size*(.78+random()*.28);
@@ -162,9 +167,33 @@ export function generateBushes(clearingRadius,placements,seed=0){
   }
   return bushes;
 }
+// Larger permanent stones use the same mineral palette and grounding as loose stones,
+// but occupy a separate static batch and are not inventory items.
+export function generateBoulders(clearingRadius,placements,bushes,seed=0){
+  const random=randomStream((96319^seed)>>>0),range=(a,b)=>a+(b-a)*random();
+  const occupied=propFootprints(placements);
+  occupied.push(...bushes.map(b=>[b.x,b.z,Math.max(b.width,b.depth)*.52]));
+  const anchor=createAnchorSampler(random,occupied),rocks=[];
+  const minerals=Object.values(stonePalette),profile=profiles.boulder;
+  for(let i=0;i<profile.count;i++){
+    const large=i<5,size=large?range(1.65,2.65):range(.75,1.40);
+    const width=size*range(.83,1.14),depth=size*range(.76,1.22);
+    const radius=Math.max(width,depth)*.58;
+    const spot=anchor(clearingRadius+radius+.20,i<7?8.5:13,radius);
+    if(!spot)continue;
+    const [x,z]=spot;
+    rocks.push({x,z,scale:[width,size*range(.70,1.75),depth],
+      rotation:[range(-.24,.24),range(0,Math.PI*2),range(-.24,.24)],
+      color:minerals[Math.floor(random()*minerals.length)],burial:range(...profile.bury),lean:null});
+  }
+  return rocks;
+}
+
 export function generateLayout(seed=defaultSeed){
   const grass=generateGrass(clearingSize/2+.2,seed);
   const placements=generateScatter(clearingSize/2,grass.contacts,seed);
-  const items=Object.entries(placements).filter(([kind])=>kind!=="pebble").flatMap(([kind,rows])=>rows.map((row,i)=>({...row,id:kind+"-"+i,kind})));
-  return {seed,version:layoutVersion,grass,placements,items,bushes:generateBushes(clearingSize/2,placements,seed)};
+  const bushes=generateBushes(clearingSize/2,placements,seed);
+  placements.boulder=generateBoulders(clearingSize/2,placements,bushes,seed);
+  const items=Object.entries(placements).filter(([kind])=>profiles[kind].collectible!==false).flatMap(([kind,rows])=>rows.map((row,i)=>({...row,id:kind+"-"+i,kind})));
+  return {seed,version:layoutVersion,grass,placements,items,bushes};
 }
