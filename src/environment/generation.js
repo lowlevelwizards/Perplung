@@ -20,16 +20,16 @@ export function footprintIndex(occupied){
   for(const p of occupied)add(p);
   return {near:(x,z,r)=>index.query(around(x,z,r)),reserve(p){occupied.push(p);add(p);}};
 }
-export function createAnchorSampler(random, occupied, allowed = ()=>true) {
+export function createAnchorSampler(random, occupied, allowed = ()=>true,separation=0) {
   const footprints=footprintIndex(occupied);
-  return (min, max, radius, near = null) => {
+  return (min, max, radius, near = null,gap=[.13,1.20]) => {
     if (max < min) return null;
     for (let attempt = 0; attempt < (near?90:60); attempt++) {
-      const [dx,dz] = sampleAnnulus(random, near ? near.radius+radius+.13 : min,
-        near ? near.radius+radius+1.20 : max);
+      const [dx,dz] = sampleAnnulus(random, near ? near.radius+radius+gap[0] : min,
+        near ? near.radius+radius+gap[1] : max);
       const x=dx+(near?.x??0),z=dz+(near?.z??0);
       if(near&&(Math.hypot(x,z)<min||Math.hypot(x,z)>max))continue;
-      if (!allowed(x,z,radius)||footprints.near(x,z,radius).some(([px,pz,r]) => (x-px)**2 + (z-pz)**2 < (r+radius)**2)) continue;
+      if (!allowed(x,z,radius)||footprints.near(x,z,radius+separation).some(([px,pz,r]) => (x-px)**2 + (z-pz)**2 < (r+radius+separation)**2)) continue;
       footprints.reserve([x,z,radius]);
       return [x,z];
     }

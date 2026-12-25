@@ -1,21 +1,21 @@
 import { expandLandscape } from "../environment/landscape-ecology.js";
 import { indexHulls } from "./spatial.js";
 import { randomStream, sampleAnnulus, createAnchorSampler } from "../environment/generation.js";
-import { ecologyAnchors, habitatSampler, bushRadius, createCrownSampler, reachableCrown } from "../environment/ecology.js";
+import { ecologyAnchors, habitatSampler, bushRadius, createCrownSampler, reachableCrown, habitatRules, anchorPoint, weightedHabitat } from "../environment/ecology.js";
 import { rockWorldVertices, sampleRockTop } from "../environment/rock-geometry.js";
 import { placedWood, woodGeometry, woodForms, woodFamilies, treeAges } from "../environment/wood-geometry.js";
 import { seededItemSurface } from "./item-surfaces.js";
 import { bodyRadius, rockColliders, solidHull } from "./collision.js";
 import { stickSize, potSize, stonePalette, rockShapes } from "./catalog.js";
 
-import { groundY,clearingSize,clearingEdge,surfaceAt,clearOfTrails,sampleTrail } from "../environment/terrain.js";
+import { groundY,clearingSize,clearingEdge,surfaceAt,clearOfTrails,sampleTrail,sampleLocalTrail,trailsInBounds } from "../environment/terrain.js";
 export { groundY,clearingSize,clearingLift,clearingCoverage,surfaceAt } from "../environment/terrain.js";
-export const layoutVersion=9,defaultSeed=0;
+export const layoutVersion=10,defaultSeed=0;
 export const spawn={x:-1.55,z:-.2,yaw:0};
 export const firepitId="campfire-0",firepitScale=.66,firepitRadius=1.15*firepitScale;
-const terrain={kindAt:(x,z)=>surfaceAt(x,z).kind,edgeAt:a=>(clearingEdge(a)-.085)*clearingSize/2,edgeRadius:clearingSize/2,sampleTrail};
+const terrain={kindAt:(x,z)=>surfaceAt(x,z).kind,edgeAt:a=>(clearingEdge(a)-.085)*clearingSize/2,edgeRadius:clearingSize/2,sampleTrail,sampleEdge:(r,max)=>sampleLocalTrail(r,trailsInBounds({minX:-max,maxX:max,minZ:-max,maxZ:max}),true)};
 const potSpot=[-2.25,2.75];
-const grassHabitats=[["rock",25],["bush",25],["wood",12],["tree",10],["meadow",20],["edge",13]];
+const grassHabitats=habitatRules.grass.weights;
 
 // Atlas pixel bounds include a small transparent margin; the lower edge anchors each tuft.
 export const cells = [
@@ -29,7 +29,7 @@ export function generateGrass(anchors,placements,seed=0,options=null){
   const random=randomStream((1739^seed)>>>0),variety=randomStream((9137^seed)>>>0);
   const occupied=propFootprints(placements);
   const sampler=habitatSampler(random,anchors,options?{...terrain,domain:options.domain}:terrain,occupied);
-  function tuft(x, z, height, cell,habitat,rootY=null) {
+  function tuft(x, z, height, cell,habitat,rootY=null,edgeAnchor=null,angle=0) {
     const [left, top, right, bottom] = cell;
     // Independent width and height, both centered on the requested 18% increase.
     const width = height * (right - left) / (bottom - top) * (1.18 + (variety() - 0.5) * 0.24);
@@ -37,6 +37,7 @@ export function generateGrass(anchors,placements,seed=0,options=null){
     const bend = height * (variety() - 0.5) * 0.28;
     const lean = width * (variety() - 0.5) * 0.20;
     const clearance=width*.50+Math.abs(bend)+Math.abs(lean);
+    if(edgeAnchor)[x,z]=anchorPoint(edgeAnchor,angle,clearance,.015+random()*.10);
     if(rootY==null&&(options&&!options.domain.contains(x,z,clearance)||surfaceAt(x,z).kind!=="grass"||!sampler.free(x,z,clearance)||
        tufts.some(p=>(p.x-x)**2+(p.z-z)**2<.14**2)))return false;
 
@@ -48,15 +49,18 @@ export function generateGrass(anchors,placements,seed=0,options=null){
   }
   // A mixture of open meadow patches, prop skirts and smaller grass
   // at the actual painted dirt boundary. Individual tufts still clear props.
-  for(let patch=0;patch<(options?.grassPatches??24);patch++){
-    const center=sampler.sample(grassHabitats,.15,11.4,[.14,.75],false);if(!center)continue;
-    const count=3+Math.floor(random()*3),edge=center.habitat==="edge";
+  const used=new Map(),patchBudget=Math.ceil((options?.grassPatches??28)*1.4);
+  for(let patch=0;patch<patchBudget;patch++){
+    const center=sampler.sample(grassHabitats,.15,!options&&patch>=Math.floor(patchBudget*.76)?21.8:11.4,habitatRules.grass.gap,false,used);if(!center)continue;
+    const edge=center.habitat==="edge",count=center.anchor?2+Math.floor(random()*2):edge?3+Math.floor(random()*2):4+Math.floor(random()*3);
     let placed=0;
     for(let attempt=0;attempt<count*9&&placed<count;attempt++){
-      const [dx,dz]=sampleAnnulus(random,0,edge?.38:.58);
+      const [dx,dz]=sampleAnnulus(random,0,edge?.24:.63);
+      const angle=center.angle==null?0:center.angle+(random()-.5)*1.8;
       const height=edge?.17+random()*.11:.30+random()*.20;
-      if(tuft(center.x+dx,center.z+dz,height,cells[Math.floor(random()*cells.length)],center.habitat))placed++;
+      if(tuft(center.x+dx,center.z+dz,height,cells[Math.floor(random()*cells.length)],center.habitat,null,center.anchor,angle))placed++;
     }
+    if(placed&&center.anchor)used.set(center.anchor,(used.get(center.anchor)??0)+placed);
   }
   // Non-mossy stones occasionally get a small crown tuft too. Mossy
   // stones already get color-matched shoots from their pigment renderer.
@@ -71,10 +75,10 @@ export function generateGrass(anchors,placements,seed=0,options=null){
 // Per-family authored settings. Depth is a fraction of actual rotated height.
 // Habitat weights are authored per family; other fields describe grounding and appearance.
 export const profiles = {
-  pebble:   { align:1, collectible: false, count: 18, habitats: [["rock",53],["dirt",37],["meadow",10]], bury: [0,0],       shadow: [0.80,0.85,0.25], colors: true },
-  stick:    { align:1, count: 17, habitats: [["bush",29],["wood",37],["tree",20],["dirt",10],["meadow",4]], bury: [0.12,0.28], shadow: [1.02,0.58,0.34] },
-  stone:    { align:.65, count: 17, habitats: [["rock",57],["dirt",33],["meadow",10]], bury: [0.23,0.43], shadow: [0.86,0.80,0.37], colors: true },
-  mushroom: { align:.12, count: 13, habitats: [["rock",19],["bush",16],["wood",43],["tree",19],["meadow",3]], bury: [0.05,0.15], shadow: [0.86,0.83,0.33] },
+  pebble:   { align:1, collectible: false, count: 18, habitats: habitatRules.pebble.weights, bury: [0,0],       shadow: [0.80,0.85,0.25], colors: true },
+  stick:    { align:1, count: 17, habitats: habitatRules.stick.weights, bury: [0.12,0.28], shadow: [1.02,0.58,0.34] },
+  stone:    { align:.65, count: 17, habitats: habitatRules.stone.weights, bury: [0.23,0.43], shadow: [0.86,0.80,0.37], colors: true },
+  mushroom: { align:.12, count: 13, habitats: habitatRules.mushroom.weights, bury: [0.05,0.15], shadow: [0.86,0.83,0.33] },
   pot: {align:.78,count:1,bury:[0,0],shadow:[.80,.65,.36]},
   boulder: {collectible:false,count:12,bury:[.12,.28],shadow:[.66,.62,.50],colors:true}
 };
@@ -99,8 +103,8 @@ export function generateScatter(rocks,anchors,seed=0,wood=[],options=null){
     placements[kind].push({x,z,scale,rotation,color,burial,lean,habitat,...(options?{id:options.id(kind,placements[kind].length)}:{}),...(surfaceY==null?{}:{surfaceY})});
   }
   const groundAnchor=(kind,index,radius,max=12)=>{
-    const habitat=!options&&kind==="stick"&&index<3?[["dirt",100],["bush",0],["meadow",0]]:options&&kind==="mushroom"?[["wood",75],["rock",10],["bush",8],["tree",6],["meadow",1]]:profiles[kind].habitats;
-    return anchor.sample(habitat,radius,!options&&kind==="stick"&&index<3?clearingSize/2:max);
+    const habitat=!options&&kind==="stick"&&index<3?[["dirt",100],["bush",0],["meadow",0]]:profiles[kind].habitats;
+    return anchor.sample(habitat,radius,!options&&kind==="stick"&&index<3?clearingSize/2:max,habitatRules[kind].gap);
   };
   family(17);
   for (let i = 0; i < count("stick"); i++) {
@@ -116,21 +120,23 @@ export function generateScatter(rocks,anchors,seed=0,wood=[],options=null){
     const p = groundAnchor("stone",i,size*0.75);
     if (!p) continue;
     place("stone", p.x,p.z, [width,size*range(0.55,1.25),depth],
-      [range(-0.16,0.16),turn(),range(-0.16,0.16)], mineral(),p.habitat);
+      [range(-0.16,0.16),turn(),range(-0.16,0.16)], p.color&&random()<.82?p.color:mineral(),p.habitat);
   }
   family(53);
-  for (let i = 0; i < count("mushroom"); i++) {
-    const center = groundAnchor("mushroom",i,.46,i<7?8.5:12);
-    if (!center) continue;
-    const count = random()<0.54 ? 2 : 1, direction = turn();
-    const {x,z,habitat} = center;
-    for (let member=0; member<count; member++) {
-      const offset = count===1 ? 0 : (member-0.5)*0.36;
-      const size = member===0 ? range(0.28,0.43) : range(0.19,0.31);
-      if(options&&(!options.domain.contains(x+Math.cos(direction)*offset,z+Math.sin(direction)*offset,size*.5)||!anchors.clear(x+Math.cos(direction)*offset,z+Math.sin(direction)*offset,size*.5)))continue;
-      // Yaw remains random; tilt sets the cap plane while lean varies the stem separately.
-      place("mushroom", x+Math.cos(direction)*offset,z+Math.sin(direction)*offset,
-        [size,size*range(0.87,1.15),size], [range(-0.18,0.18),turn(),range(-0.18,0.18)],null,habitat);
+  for (let i=0;i<count("mushroom");i++){
+    const center=anchor.sample(habitatRules.mushroom.weights,.23,i<7&&!options?8.5:12,habitatRules.mushroom.gap,false);
+    if(!center)continue;
+    const members=random()<.22?3:random()<.62?2:1,direction=turn();
+    for(let member=0;member<members;member++){
+      const size=member===0?range(.28,.43):range(.19,.31),radius=size*.53;
+      for(let attempt=0;attempt<10;attempt++){
+        const offset=member===0?0:.26+random()*.15,a=direction+member*2.1+attempt*.63;
+        const [x,z]=center.anchor?anchorPoint(center.anchor,center.angle+(member===0?0:(member%2?1:-1)*(.28+attempt*.19)),radius,.02+random()*.10):
+          [center.x+Math.cos(a)*offset,center.z+Math.sin(a)*offset];
+        if((options&&!options.domain.contains(x,z,radius))||(!options&&Math.hypot(x,z)>12)||surfaceAt(x,z).kind!=="grass"||!anchor.free(x,z,radius))continue;
+        anchor.reserve(x,z,radius);
+        place("mushroom",x,z,[size,size*range(.87,1.15),size],[range(-.18,.18),turn(),range(-.18,.18)],null,center.habitat);break;
+      }
     }
   }
 
@@ -171,21 +177,26 @@ export function generateScatter(rocks,anchors,seed=0,wood=[],options=null){
   }
 
   family(71);
-  // Sparse groups of tiny, slightly raised stones on both bare dirt and grass.
-  for (let patch = 0; patch < count("pebble"); patch++) {
-    const center = groundAnchor("pebble",patch,0.38);
-    if (!center) continue;
-    const {x,z,habitat} = center, count = 3 + Math.floor(random()*4), phase = turn();
-    for (let i = 0; i < count; i++) {
-      const angle = phase + i/count*Math.PI*2 + range(-0.20,0.20);
-      const radius = range(0.07,0.24);
-      const width = range(0.055,0.145), depth = width*range(0.60,1.05);
-      if(options&&(!options.domain.contains(x+Math.cos(angle)*radius,z+Math.sin(angle)*radius,width*.5)||!anchors.clear(x+Math.cos(angle)*radius,z+Math.sin(angle)*radius,width*.5)))continue;
-      place("pebble", x+Math.cos(angle)*radius, z+Math.sin(angle)*radius,
-        [width,range(0.035,0.085),depth], [range(-0.13,0.13),turn(),range(-0.13,0.13)],
-        mineral(),habitat);
+  // Pebble colonies hug the very same perimeter arc; on dirt they retain
+  // their small irregular patch. Reserve each member, not a distant disk.
+  for(let patch=0;patch<count("pebble");patch++){
+    const center=anchor.sample(habitatRules.pebble.weights,.12,12,habitatRules.pebble.gap,false);
+    if(!center)continue;
+    const {x,z,habitat}=center,n=3+Math.floor(random()*4),phase=turn();
+    for(let i=0;i<n;i++){
+      const width=range(.055,.145),depth=width*range(.60,1.05),clearance=Math.max(width,depth)*.55;
+      for(let attempt=0;attempt<5;attempt++){
+        const a=phase+i/n*Math.PI*2+range(-.20,.20),r=range(.065,.23);
+        const point=center.anchor?anchorPoint(center.anchor,center.angle+(random()-.5)*.75,clearance,range(.015,.16)):[x+Math.cos(a)*r,z+Math.sin(a)*r];
+        const [px,pz]=point;
+        if((options&&!options.domain.contains(px,pz,clearance))||(!options&&Math.hypot(px,pz)>12)||!anchor.free(px,pz,clearance))continue;
+        if(habitat==="dirt"?surfaceAt(px,pz).kind!=="dirt":surfaceAt(px,pz).kind!=="grass")continue;
+        anchor.reserve(px,pz,clearance);
+        place("pebble",px,pz,[width,range(.035,.085),depth],[range(-.13,.13),turn(),range(-.13,.13)],center.color&&random()<.84?center.color:mineral(),habitat);break;
+      }
     }
   }
+
   family(89);
   if(!options)place("pot",...potSpot,[potSize,potSize,potSize],[0,0,0],null,"camp");
   return placements;
@@ -196,14 +207,21 @@ function propFootprints(placements){
     [x,z,kind==="pot"?.62:kind==="stick"?scale[0]*.80:Math.max(scale[0],scale[2])*.55]));
 }
 // Major props own their footprints before smaller ecology is placed.
-export function generateBushes(clearingRadius,rockHulls,seed=0){
+export function generateBushes(clearingRadius,rockHulls,seed=0,trees=[],rocks=[]){
   const random=randomStream((52741^seed)>>>0);
   const occupied=[...rockHulls.map(r=>[r.x,r.z,r.radius]),[...potSpot,.62]];
   const anchor=createAnchorSampler(random,occupied,clearOfTrails), bushes=[];
   for(let i=0;i<23;i++){
     const size=(.68+random()*.50)*1.4, depth=size*(.78+random()*.28);
     const radius=bushRadius({width:size,depth});
-    const spot=anchor(clearingRadius+.20+radius,i<10?7.4:11.8,radius)??anchor(clearingRadius+.20+radius,12.4,radius);
+    const habitat=weightedHabitat(random,habitatRules.bush.weights),near=habitat==="tree"?trees:habitat==="rock"?rocks:[];
+    const candidates=near.filter(h=>Math.hypot(h.x,h.z)<12.6);
+    let spot=null;
+    for(let attempt=0;attempt<5&&!spot&&candidates.length;attempt++){
+      const parent=candidates[Math.floor(random()*candidates.length)];
+      spot=anchor(clearingRadius+.20+radius,12.4,radius,parent,habitatRules.bush.gap);
+    }
+    spot??=anchor(clearingRadius+.20+radius,i<10?7.4:11.8,radius)??anchor(clearingRadius+.20+radius,12.4,radius);
     if(!spot)continue;
     const [x,z]=spot;
     const hue=random()*2-1;
@@ -218,7 +236,7 @@ export function generateBushes(clearingRadius,rockHulls,seed=0){
 export function generateBoulders(clearingRadius,seed=0){
   const random=randomStream((96319^seed)>>>0),range=(a,b)=>a+(b-a)*random();
   const occupied=[[...potSpot,.62]];
-  const anchor=createAnchorSampler(random,occupied,clearOfTrails),rocks=[];
+  const anchor=createAnchorSampler(random,occupied,clearOfTrails,habitatRules.rock.separation),rocks=[],rockAnchors=[];
   const minerals=Object.values(stonePalette),profile=profiles.boulder;
   const appearance=randomStream((94303^seed)>>>0);
   for(let i=0;i<profile.count;i++){
@@ -230,8 +248,11 @@ export function generateBoulders(clearingRadius,seed=0){
       shape:rockShapes[(i+seed%rockShapes.length)%rockShapes.length],
       bands:appearance()<.40,moss:appearance()<.43};
     const radius=Math.max(...rockWorldVertices(rock).map(p=>Math.hypot(p.x,p.z)))+.06;
-    const spot=anchor(clearingRadius+radius+.20,i<7?8.5:13,radius)??anchor(clearingRadius+radius+.20,13,radius);
-    if(spot){[rock.x,rock.z]=spot;rocks.push(rock);}
+    const parent=rocks.length&&i>=4&&random()<.83?rockAnchors[Math.floor(random()*Math.min(5,rockAnchors.length))]:null;
+    let spot=parent?anchor(clearingRadius+radius+.20,13,radius,parent,habitatRules.rock.gap):null;
+    if(spot&&random()<.86)rock.color=parent.color;
+    spot??=anchor(clearingRadius+radius+.20,i<7?8.5:13,radius)??anchor(clearingRadius+radius+.20,13,radius);
+    if(spot){[rock.x,rock.z]=spot;rockAnchors.push({...rock,radius});rocks.push(rock);}
   }
   return rocks;
 }
@@ -261,8 +282,8 @@ function generateDeadwood(rocks,seed){
       // Try the matching tree first, then the other nearby tree families
       // before falling back to isolated deadwood.
       for(const tree of [parent,...stumps.filter(t=>t!==parent)]){
-        spot=anchor(min,13,radius,tree.hull);
-        if(spot){spec.family=tree.spec.family;break;}
+        spot=anchor(min,13,radius,tree.hull,habitatRules.log.gap);
+        if(spot){spec.family=tree.spec.family;spec.yaw=Math.atan2(spot[0]-tree.spec.x,spot[1]-tree.spec.z)+range(-.24,.24);break;}
       }
     }
     spot??=anchor(min,i<3?8.4:12.4,radius)??anchor(min,14,radius);
@@ -341,7 +362,7 @@ export function generateCampLayout(seed=defaultSeed){
   // Reserve matched deadwood groves before filling their gaps with bushes.
   const wood=generateDeadwood(rockHulls,seed);
   const trees=generateTrees(rockHulls,wood,seed);
-  const bushes=generateBushes(clearingSize/2,[...rockHulls,...wood.hulls,...trees.hulls],seed);
+  const bushes=generateBushes(clearingSize/2,[...rockHulls,...wood.hulls,...trees.hulls],seed,trees.hulls,rockHulls);
   const anchors=ecologyAnchors(rocks,bushes,rockHulls,wood.hulls,trees.hulls);
   const placements=generateScatter(rocks,anchors,seed,wood.specs);
   const grass=generateGrass(anchors,placements,seed);

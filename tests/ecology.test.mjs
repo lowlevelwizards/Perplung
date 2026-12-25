@@ -33,6 +33,11 @@ test("seeded habitats favor their anchors without spawning props inside them",()
         const radius=kind==="grass"?p.width*.5+Math.abs(p.bend)+Math.abs(p.lean):
           kind==="pot"?.62:kind==="stick"?p.scale[0]*.75:Math.max(p.scale[0],p.scale[2])*.50;
         assert(anchors.clear(p.x,p.z,radius),`seed ${seed}: ${kind} intersects anchor`);
+        if(["rock","wood","tree","bush"].includes(p.habitat)){
+          const distance=Math.min(...anchors[p.habitat].map(a=>a.edges?
+            Math.max(...a.edges.map(e=>p.x*e.nx+p.z*e.nz-e.offset)):Math.hypot(p.x-a.x,p.z-a.z)-a.radius));
+          assert(distance-radius<=.31,`seed ${seed}: ${kind} floats too far from ${p.habitat}`);
+        }
         if(kind==="grass"){
           assert.equal(surfaceAt(p.x,p.z).kind,"grass");
           if(p.habitat==="edge"){edge++;assert(p.height<.37);}
@@ -44,7 +49,8 @@ test("seeded habitats favor their anchors without spawning props inside them",()
   for(const kind of ["stone","pebble"])assert(counts[kind].rock+counts[kind].dirt>counts[kind].meadow*4);
   assert(counts.stick.bush+counts.stick.wood+counts.stick.tree>counts.stick.dirt+counts.stick.meadow);
   assert(counts.stick.wood>counts.stick.meadow*3);
-  assert(counts.mushroom.wood>counts.mushroom.rock&&counts.mushroom.wood>counts.mushroom.bush);
+  assert(["wood","rock","tree","bush"].every(k=>counts.mushroom[k]>100));
+  assert(counts.mushroom.wood+counts.mushroom.rock+counts.mushroom.tree+counts.mushroom.bush>counts.mushroom.meadow*8);
   assert(topped>10&&grassTop>10&&edge>100&&meadow>100);
 });
 test("rock-top mushrooms have a reachable face and keep their ordinary item identity",()=>{
@@ -84,4 +90,22 @@ test("deadwood crowns grow reachable mushrooms on the real exterior mesh",()=>{
     }
   }
   assert.equal(kinds.size,2);assert(count>80);
+});
+
+test("natural large prop clusters retain shared minerals and accessible gathering space",()=>{
+  for(const seed of [0,1,9,17]){
+    const l=generateLayout(seed),rocks=l.rockHulls,adjacent=(a,b)=>a!==b&&Math.hypot(a.x-b.x,a.z-b.z)-a.radius-b.radius<.95;
+    const clusters=rocks.filter(a=>rocks.some(b=>adjacent(a,b)));
+    assert(clusters.length/rocks.length>.30&&clusters.length<rocks.length);
+    const matched=clusters.filter(a=>rocks.some(b=>adjacent(a,b)&&l.placements.boulder[rocks.indexOf(a)].color===l.placements.boulder[rocks.indexOf(b)].color));
+    assert(matched.length/clusters.length>.65);
+    const shrubs=l.bushes.filter(b=>[...l.treeHulls,...rocks].some(h=>Math.max(...h.edges.map(e=>b.x*e.nx+b.z*e.nz-e.offset))-Math.max(b.width,b.depth)*.72<1.2));
+    assert(shrubs.length/l.bushes.length>.70);
+    for(const item of l.items.filter(p=>p.supportId==="ground"&&p.kind!=="pot")){
+      // At least one unoccupied body-width stance within pickup reach.
+      const reachable=[.30,.55,pickupReach-.02].some(d=>Array.from({length:16},(_,i)=>i*Math.PI/8).some(a=>
+        l.solidHulls.every(h=>h.edges.some(e=>(item.x+Math.cos(a)*d)*e.nx+(item.z+Math.sin(a)*d)*e.nz>=e.offset+bodyRadius))));
+      assert(reachable,`seed ${seed}: ${item.id} has no reachable stance`);
+    }
+  }
 });

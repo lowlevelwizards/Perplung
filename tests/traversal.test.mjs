@@ -174,12 +174,15 @@ test("T4 reserves real intermediate footholds and a standable finish on seeded r
       for(const e of h.edges){const v=e.nx*dx+e.nz*dz;if(v>1e-8)radius=Math.min(radius,(e.offset+bodyRadius-e.nx*h.x-e.nz*h.z)/v);}
       const m=createMotion(h.x+dx*(radius+.025),h.z+dz*(radius+.025),Math.atan2(dx,dz));
       if(hulls.some(k=>hullContains(k,m.position.x,m.position.z,bodyRadius)))continue;
-      const plan=planHandTraversal(m,zero,hulls);if(plan?.kind==="climb")return {m,h,plan};
+      const plan=planHandTraversal(m,zero,hulls);if(plan?.kind==="climb"&&plan.obstacleId===id)return {m,h,plan};
     }
-    assert.fail("Expected a real approach to "+id);
+    return null;
   }
-  for(const id of ["rock-3","wood-2"]){
-    const {m,h,plan}=approach(id),[first,last]=plan.segments;
+  for(const family of ["rock-","wood-"]){
+    let found=null;
+    for(const h of hulls.filter(h=>h.id.startsWith(family))){found=approach(h.id);if(found)break;}
+    assert(found,"Expected a real climb approach for "+family);
+    const {m,h,plan}=found,id=h.id,[first,last]=plan.segments;
     assert.equal(plan.obstacleId,id);assert(plan.end.y-plan.start.y>=climbLimits.minRise-.001);
     assert(plan.end.y-plan.start.y<=climbLimits.maxRise+.001);
     assert.deepEqual(first.end,last.start);
