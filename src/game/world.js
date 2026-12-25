@@ -11,9 +11,10 @@ import { rockColliders } from "./collision.js";
 import * as fire from "./campfire-state.js";
 import { inventorySlots, slotItems, pocketSlot, planPickup, pileMembers, planItemDrop, planGroundDrop, commitGroundDrop } from "./items.js";
 
+import { createVitality,foodKind,canNourish,nourish,updateVitality } from "./vitality.js";
 import { tickRate } from "./day-clock.js";
 export { tickRate };
-export const tickSeconds=1/tickRate,protocolVersion=26;
+export const tickSeconds=1/tickRate,protocolVersion=27;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),origin={x:0,z:0};
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=terrainExtent&&Math.abs(p.z)<=terrainExtent;
@@ -41,7 +42,7 @@ export function joinPlayer(state,id){
   if(Object.hasOwn(state.players,id))return state.players[id];
   const n=Object.keys(state.players).length;
   return state.players[id]={id,motion:createMotion(spawn.x,spawn.z+n*.55,spawn.yaw),slots:Array(5).fill(null),settings:{...walkDefaults},selected:0,equipped:false,lastPocket:0,
-    transfer:null,foodAction:null,lastSequence:0,input:{x:0,z:0,faceOnly:false,jumpId:0,tick:state.tick},connected:true};
+    vitality:createVitality(),resting:false,transfer:null,foodAction:null,lastSequence:0,input:{x:0,z:0,faceOnly:false,jumpId:0,tick:state.tick},connected:true};
 }
 function receive(state,p,item,slot){
   p.slots[slot]??=item.id;if(slot===4&&p.selected<4)p.lastPocket=p.selected;
@@ -167,7 +168,12 @@ export function execute(state,id,sequence,cmd){
   if(consuming(p.foodAction,state.tick))return reject("Finish eating first");
   if(isTraversing(p.motion))return reject("Stable footing first");
   const pos=p.motion.position;
+  if(cmd.type!=="rest")p.resting=false;
   switch(cmd.type){
+    case "rest":{
+      if(p.equipped||p.slots[4])return reject("Free your hands first");
+      p.resting=!p.resting;return accept({resting:p.resting});
+    }
     case "select":return setSelection(p,cmd.slot);
     case "pickup":{
       const item=typeof cmd.id==="string"&&Object.hasOwn(state.items,cmd.id)?state.items[cmd.id]:null;
@@ -203,13 +209,17 @@ export function execute(state,id,sequence,cmd){
       if(p.slots[4]||p.equipped)return reject("Keep your hands free");
       if(!state.campfire.potId)return reject("No pot");
       if(cmd.type==="stirSoup")return fire.beginStir(state.campfire,state.tick)?accept():reject(state.campfire.lit?"Add three mushrooms":"Light the fire first");
+      if(!canNourish(p.vitality,"soup"))return reject("Already nourished");
       if(!fire.serve(state.campfire))return reject("Soup not ready");
-      p.foodAction={kind:"soup",id:null,startTick:state.tick};return accept({servings:state.campfire.servings});
+      p.resting=false;nourish(p.vitality,"soup",state.tick);p.foodAction={kind:"soup",id:null,startTick:state.tick};return accept({servings:state.campfire.servings});
     }
-    case "eatMushroom":{
+    case "eatFood":case "eatMushroom":{
       const item=state.items[p.slots[p.selected]];
-      if(!p.equipped||!item||item.id!==cmd.id||item.kind!=="mushroom"||!item.cooked)return reject("Equip a cooked mushroom");
-      const remaining=slotItems(state,p,p.selected).filter(i=>i.id!==item.id);item.location={type:"consumed"};p.slots[p.selected]=remaining[0]?.id??null;p.equipped=!!p.slots[p.selected];p.foodAction={kind:"mushroom",id:item.id,startTick:state.tick};itemsChanged(state,[item.id]);return accept();
+      const food=foodKind(item);
+      if(!p.equipped||!item||item.id!==cmd.id||!food)return reject("Equip food");
+      if(!canNourish(p.vitality,food))return reject("Already nourished");
+      p.resting=false;nourish(p.vitality,food,state.tick);
+      const remaining=slotItems(state,p,p.selected).filter(i=>i.id!==item.id);item.location={type:"consumed"};p.slots[p.selected]=remaining[0]?.id??null;p.equipped=!!p.slots[p.selected];p.foodAction={kind:item.kind,id:item.id,startTick:state.tick};itemsChanged(state,[item.id]);return accept();
     }
     case "light":case "toggleFire":{
       if(cmd.pitId!==firepitId)return reject("Unknown firepit");
@@ -232,17 +242,35 @@ export function disconnectPlayer(state,id){
 }
 export function movementMode(state,p,tick=state.tick){
   const kind=p.slots[4]?"pot":p.transfer&&tick<p.transfer.releaseTick?state.items[p.transfer.id].kind:null;
-  return {kind,obstacles:obstacles(state),locked:!!p.transfer?.pitId&&kind==="pot",jumpAllowed:!p.transfer&&!consuming(p.foodAction,tick)&&kind!=="pot",lowStepAllowed:!p.transfer&&!consuming(p.foodAction,tick)};
+  return {kind,obstacles:obstacles(state),exhausted:!!p.vitality?.exhausted,locked:!!p.transfer?.pitId&&kind==="pot",jumpAllowed:!p.transfer&&!consuming(p.foodAction,tick)&&kind!=="pot",lowStepAllowed:!p.transfer&&!consuming(p.foodAction,tick)};
 }
 export function advancePlayerMotion(motion,dt,input,mode,settings=walkDefaults,view=null){
-  const changed=advanceMotion(motion,dt,mode.locked?{x:0,z:0}:input,mode.locked?false:input.faceOnly,mode.kind,settings,view,mode.obstacles,input.jumpId??0,mode.jumpAllowed!==false&&!mode.locked,mode.lowStepAllowed!==false,true);
+  const strength=Math.hypot(input.x,input.z),factor=mode.exhausted&&strength>.73?.73/strength:1;
+  const drive=factor===1?input:{...input,x:input.x*factor,z:input.z*factor};
+  const changed=advanceMotion(motion,dt,mode.locked?{x:0,z:0}:drive,mode.locked?false:input.faceOnly,mode.kind,settings,view,mode.obstacles,input.jumpId??0,mode.jumpAllowed!==false&&!mode.locked,mode.lowStepAllowed!==false,true);
   const {x,z}=motion.position;
   if(Math.abs(x)>playableExtent||Math.abs(z)>playableExtent)Object.assign(motion,createMotion(Math.max(-playableExtent,Math.min(playableExtent,x)),Math.max(-playableExtent,Math.min(playableExtent,z)),motion.yaw));
   return changed;
 }
+function brambleAt(state,pos){
+  for(const b of layoutForWorld(state).brambles??[]){
+    if((pos.x-b.x)**2+(pos.z-b.z)**2<b.radius**2&&pos.y<surfaceAt(pos.x,pos.z).y+.38)return b.id;
+  }
+  return null;
+}
 export function movePlayer(state,p,view=null){
   const input=p.connected&&state.tick-p.input.tick<=ticks(.30)?p.input:{x:0,z:0,faceOnly:false};
-  return advancePlayerMotion(p.motion,tickSeconds,input,movementMode(state,p),p.settings??walkDefaults,view);
+  const m=p.motion,old={x:m.position.x,z:m.position.z},serial=m.traversalSerial,prior=m.traversal;
+  if(Math.hypot(input.x,input.z)>.06||input.jumpId>(m.lastJumpId??0))p.resting=false;
+  const changed=advancePlayerMotion(m,tickSeconds,input,movementMode(state,p),p.settings??walkDefaults,view);
+  const speed=Math.hypot(m.position.x-old.x,m.position.z-old.z)/tickSeconds,dist=distance(m.position,origin);
+  const rest=p.resting&&!m.step&&!m.traversal&&!m.walking&&!p.transfer&&!consuming(p.foodAction,state.tick);
+  updateVitality(p.vitality??=createVitality(),{tick:state.tick,dt:tickSeconds,speed,runEffort:Math.max(0,Math.min(1,(m.pace-.80)/.20)),traversal:m.traversal,
+    started:m.traversalSerial!==serial,landingImpact:m.traversal?.kind==="landing"&&prior?.kind==="air"?m.traversal.impact:0,
+    resting:rest,warmth:dist<2.8&&(state.campfire.lit||state.campfire.ember>0),
+    flame:state.campfire.lit&&dist<firepitRadius*.75&&m.position.y<.5,
+    brambleId:brambleAt(state,m.position),runRequested:Math.hypot(input.x,input.z)>.86});
+  return changed;
 }
 export function advanceWorld(state){
   state.tick++;

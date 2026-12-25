@@ -1,3 +1,4 @@
+import { addForage } from "../environment/forage.js";
 import { expandLandscape } from "../environment/landscape-ecology.js";
 import { indexHulls } from "./spatial.js";
 import { randomStream, sampleAnnulus, createAnchorSampler, footprintIndex } from "../environment/generation.js";
@@ -10,7 +11,7 @@ import { stickSize, potSize, stonePalette, rockShapes } from "./catalog.js";
 
 import { groundY,clearingSize,clearingEdge,surfaceAt,campExtent,playableExtent,clearOfTrails,sampleTrail,sampleLocalTrail,trailsInBounds } from "../environment/terrain.js";
 export { groundY,clearingSize,clearingLift,clearingCoverage,surfaceAt } from "../environment/terrain.js";
-export const layoutVersion=11,defaultSeed=0;
+export const layoutVersion=12,defaultSeed=0;
 export const spawn={x:-1.55,z:-.2,yaw:0};
 export const firepitId="campfire-0",firepitScale=.66,firepitRadius=1.15*firepitScale;
 const terrain={kindAt:(x,z)=>surfaceAt(x,z).kind,edgeAt:a=>(clearingEdge(a)-.085)*clearingSize/2,edgeRadius:clearingSize/2,sampleTrail,sampleEdge:(r,max)=>sampleLocalTrail(r,trailsInBounds({minX:-max,maxX:max,minZ:-max,maxZ:max}),true)};
@@ -109,6 +110,8 @@ export function generateGrass(anchors,placements,seed=0,options=null){
 // Per-family authored settings. Depth is a fraction of actual rotated height.
 // Habitat weights are authored per family; other fields describe grounding and appearance.
 export const profiles = {
+  berry:{align:.4,shadow:[.85,.8,.27],bury:[.04,.04]},
+  brambles:{align:.16,collectible:false,shadow:[.72,.66,.30],bury:[.015,.015]},
   pebble:   { align:1, collectible: false, count: 18, habitats: habitatRules.pebble.weights, bury: [0,0],       shadow: [0.80,0.85,0.25], colors: true },
   stick:    { align:1, count: 8, habitats: habitatRules.stick.weights, bury: [0.12,0.28], shadow: [1.02,0.58,0.34] },
   stone:    { align:.65, count: 7, habitats: habitatRules.stone.weights, bury: [0.23,0.43], shadow: [0.86,0.80,0.37], colors: true },
@@ -414,5 +417,5 @@ export function generateCampLayout(seed=defaultSeed){
 
 export function generateLayout(seed=defaultSeed){
   const core=generateCampLayout(seed);
-  return expandLandscape(seed,core,{generateScatter,generateGrass,profiles});
+  return addForage(expandLandscape(seed,core,{generateScatter,generateGrass,profiles}));
 }

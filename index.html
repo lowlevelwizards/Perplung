@@ -41,6 +41,7 @@
       "./src/environment/day-palette.js",
       "./src/environment/deadwood.js",
       "./src/environment/ecology.js",
+      "./src/environment/forage.js",
       "./src/environment/generation.js",
       "./src/environment/grass.js",
       "./src/environment/landscape-ecology.js",
@@ -79,6 +80,7 @@
       "./src/game/spatial.js",
       "./src/game/stance.js",
       "./src/game/traversal-preview.js",
+      "./src/game/vitality.js",
       "./src/game/world-checkpoint.js",
       "./src/game/world.js",
       "./src/geometry.js",
@@ -89,6 +91,7 @@
       "./src/network/remote-players.js",
       "./src/network/room-client.js",
       "./src/network/room-ui.js",
+      "./src/objects/forage.js",
       "./src/objects/mushroom.js",
       "./src/objects/pot.js",
       "./src/objects/stick.js",
@@ -103,6 +106,7 @@
       "./src/workbench/pickups.js",
       "./src/workbench/pose.js",
       "./src/workbench/viewport.js",
+      "./src/workbench/vitality.js",
       // END GENERATED MODULE MAP
     ]) {
       const url = new URL(path, document.baseURI);
@@ -152,6 +156,13 @@
       <span id="move-knob"></span>
     </div>
     <button id="jump-button" type="button" aria-label="Jump" hidden><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 24V7M9 14l7-7 7 7M7 27h18" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button id="rest-button" type="button" aria-label="Rest" hidden><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="7" r="4" fill="currentColor"/><path d="M16 12v8l9 5H7l9-5M8 19l8-3 8 3" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <svg id="vitality-arc" width="84" height="32" viewBox="0 0 84 32" role="img" aria-label="Vitality" hidden>
+      <path d="M9 25Q37 -7 65 25" pathLength="100" stroke="#28392cba" stroke-width="8" fill="none" stroke-linecap="round"/>
+      <path class="vital-cap" d="M9 25Q37 -7 65 25" pathLength="100" stroke="#85946b" stroke-width="5.5" fill="none" stroke-linecap="round"/>
+      <path class="vital-current" d="M9 25Q37 -7 65 25" pathLength="100" stroke="#f5f6ce" stroke-width="4.5" fill="none" stroke-linecap="round"/>
+      <path class="vital-reserve" d="M70 25Q75 29 80 29" pathLength="100" stroke="#ffc968" stroke-width="5" fill="none" stroke-linecap="round"/>
+    </svg>
     <div id="hotbar" role="group" aria-label="Item hotbar" hidden>
       <button type="button" aria-label="Slot 1: Empty" aria-pressed="false"><span class="slot-icon"></span><span class="stack-pips" aria-hidden="true" hidden><i></i><i></i><i></i><i></i></span></button>
       <button type="button" aria-label="Slot 2: Empty" aria-pressed="false"><span class="slot-icon"></span><span class="stack-pips" aria-hidden="true" hidden><i></i><i></i><i></i><i></i></span></button>

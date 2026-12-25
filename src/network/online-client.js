@@ -9,6 +9,8 @@ export function mirrorState(world,state,localId){
   for(const [id,row] of state.players){
     let p=world.players[id];if(!p)p=world.players[id]={id,slots:Array(5).fill(null)};
     Object.assign(p,{selected:row.selected,equipped:row.equipped,connected:row.connected,lastSequence:row.sequence});
+    Object.assign(p.vitality??={}, {current:row.vitalCurrent,cap:row.vitalCap,reserve:row.vitalReserve,exhausted:row.vitalExhausted,resting:row.resting});
+    p.resting=row.resting;
     for(let i=0;i<5;i++)p.slots[i]=row.slots[i]||null;
     if(row.foodKind&&p.foodAction?.startTick!==row.foodTick)p.foodAction={kind:row.foodKind,id:row.foodId||null,startTick:row.foodTick};
     if(!row.transferId)p.transfer=null;

@@ -114,3 +114,10 @@ input[type="range"] { width: 100%; margin: 0; accent-color: #c5c5c5; }
 #jump-button:active { background:#657d50cc; transform:scale(.94); }
 #jump-button:disabled { opacity:.36; }
 #jump-button[hidden] { display:none; }
+
+#vitality-arc{position:absolute;left:0;top:0;pointer-events:none;filter:drop-shadow(0 1px 2px #293c3380);z-index:2}
+#vitality-arc[hidden],#rest-button[hidden]{display:none}
+#rest-button{position:absolute;right:18px;bottom:224px;width:43px;height:43px;border-radius:50%;padding:7px;color:#fff;background:#243b2c99;border:2px solid #fff8}
+#rest-button[aria-pressed="true"]{border-color:#ffe5a0;background:#6b6341d9}
+#rest-button:disabled{opacity:.4}
+#rest-button svg{width:100%;height:100%}

@@ -15,6 +15,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
   const {Vector3:V}=B;
   const {ankleY,hipY,width}=stanceDimensions;
   let motion=createMotion(),settings={...walkDefaults},resolvedFeet={},carrying=null,carry=0;
+  let vitality=null,restBlend=0,fatigue=0;
   let authority=null,handEntry=null,handEntryId=null;
   const armNames=["shoulderL","elbowL","wristL","shoulderR","elbowR","wristR"];
   const vec=p=>new V(p.x,p.y??0,p.z);
@@ -122,7 +123,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     const turnRate=lerp(s.fromTurn,s.angularSpeed*s.turnEnd,smooth(t))+
       Math.sin(phase)*s.angularSpeed*(1-s.turnEnd);
     const bank=clamp(turnRate*.019,-.065,.065)*blend;
-    const bodyRoll=.045*shift/.024+bank;
+    const bodyRoll=.045*shift/.024+bank+fatigue*.025*Math.sin(phase)*swingSign;
     const impact=Math.cos(2*phase-.42);
     // Tiny volume-preserving deformation follows a continuous time response.
     // At a run, it is deliberately quieter than at a walk.
@@ -136,7 +137,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
       lookDelta=Math.sign(s.turnAngle)*Math.abs(lookDelta);
     const look=clamp(lookDelta,-.64,.64);
     const inertia=clamp(-s.acceleration*.012,-.075,.075)*Math.sin(phase);
-    smoothRotation("spine",new V((.018-.15*style)*blend+inertia,.055*cycle*energy*elasticity+look*.11,bodyRoll),dt,.075,settlingFade);
+    smoothRotation("spine",new V((.018-.15*style-.055*fatigue)*blend+inertia,.055*cycle*energy*elasticity+look*.11,bodyRoll),dt,.075,settlingFade);
     smoothRotation("chest",new V((.01-.08*style)*blend+.021*Math.sin(2*phase-.42)*blend*energy*elasticity,
       .046*armCycle*energy*elasticity+look*.18,bank*.28),dt,.095,settlingFade);
     smoothRotation("head",new V((.06*style+.025*Math.sin(2*phase-1)*elasticity)*blend*energy,
@@ -171,8 +172,8 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     handEntry=null;motion=m;const {idleTime,idleShift,yaw,feet}=m;
     root.position.x=m.position.x;root.position.z=m.position.z;root.rotation.y=yaw;setRootHeight(m.position.x,m.position.z);
     const fade=smooth(clamp(idleTime/.8,0,1));
-    const sway=Math.sin(idleTime*2*Math.PI/5.8),breath=Math.sin(idleTime*2*Math.PI/3.7);
-    const pelvis=new V(idleShift,hipY-(.013+.0025*breath)*fade,0);
+    const sway=Math.sin(idleTime*2*Math.PI/5.8),breath=Math.sin(idleTime*2*Math.PI/lerp(3.7,1.7,fatigue));
+    const pelvis=new V(idleShift*(1-restBlend),hipY-(.013+(.0025+.014*fatigue)*breath)*fade-.23*restBlend,.075*restBlend);
     visual.pelvisY=pelvis.y;
     const center=horizontal(root.position);
     const targets={};
@@ -182,10 +183,14 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     const glance=.18*Math.sin(Math.PI*glancePhase)**2*(Math.floor(idleTime/10)%2?1:-1)*fade;
     smoothVolume("spine",1+.008*breath*fade,dt,.12,1);
     smoothVolume("head",1,dt,.12,1);
-    smoothRotation("spine",new V(.007*breath*fade,.018*sway*fade,.028*sway*fade),dt,.12,1);
-    smoothRotation("chest",new V(.012*breath*fade,glance*.18,0),dt,.14,1);
+    smoothRotation("spine",new V(.007*breath*fade-.19*restBlend-.06*fatigue,.018*sway*fade,.028*sway*fade),dt,.12,1);
+    smoothRotation("chest",new V(.012*breath*fade+.055*restBlend,glance*.18,0),dt,.14,1);
     smoothRotation("head",new V(.008*breath*fade,glance,-.016*sway*fade),dt,.14,1);
     carryRest(dt);
+    if(restBlend>.01)for(const side of ["L","R"]){
+      const sign=side==="L"?1:-1;
+      ik.blendHand(side,new V(sign*.16,.29,-.15),restBlend,new V(sign*.75,-.55,.15));
+    }
   }
   // Traversal is a pose sampled from the same authoritative motion, never
   // another position controller. Body leads; limbs follow in smooth arcs.
@@ -279,6 +284,8 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
   const view={step:renderStep,idle,traverse:renderTraversal,footfall:(point,heading,speed,supportId)=>onFootfall?.(vec(point),vec(heading),speed,supportId),
     settled(){handEntry=null;handEntryId=null;}};
   function updateCarry(dt){
+    restBlend=lerp(restBlend,vitality?.resting?1:0,response(dt,.16));
+    fatigue=lerp(fatigue,vitality?Math.max(0,1-vitality.current/Math.max(1,vitality.cap*.45)):0,response(dt,.35));
     carry=lerp(carry,heldPoses[carrying]?1:0,response(dt,.10));
     if(heldPoses[carrying])for(const key of ["pitch","shoulder","elbow","wrist"])carryPose[key]=lerp(carryPose[key],heldPoses[carrying][key],response(dt,.10));
   }
@@ -296,5 +303,5 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
   function paceName(){return motionPace(motion,authority?.settings?.()??settings);}
   function bindAuthority(next){if(authority===next)return;authority=next;reset();}
   reset();
-  return {update,present,reset,configure,contacts,posePelvis,paceName,bindAuthority,setTerrain:next=>{ground=next;setRootHeight(root.position.x,root.position.z);},setCarrying:kind=>{carrying=heldPoses[kind]||kind==="pot"?kind:null;}};
+  return {update,present,reset,configure,setVitality:value=>{vitality=value;},contacts,posePelvis,paceName,bindAuthority,setTerrain:next=>{ground=next;setRootHeight(root.position.x,root.position.z);},setCarrying:kind=>{carrying=heldPoses[kind]||kind==="pot"?kind:null;}};
 }

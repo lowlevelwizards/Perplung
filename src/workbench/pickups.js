@@ -1,3 +1,4 @@
+import { foodKind,canNourish } from "../game/vitality.js";
 import { isTraversing,planHandTraversal } from "../game/motor.js";
 import { createTransferView, createTransferAction, releaseTransferGroup, poseTransferGroup, disposeTransferGroup } from "../character/transfer-view.js";
 import { createEatingPresenter } from "../character/eating.js";
@@ -55,9 +56,9 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   let wasEating=false;
   const busy=()=>waiting||!!pending||!!toss||!!client.player().transfer||isEating();
   const hotbar=bindHotbar({
-    state:()=>({slots,counts,selected,equipWanted,enabled,busy:busy()||isTraversing(client.motion())}),
+    state:()=>({slots,counts,selected,equipWanted,enabled,canEat:canNourish(client.player().vitality,foodKind(slots[selected])),busy:busy()||isTraversing(client.motion())}),
     onSelect:selectSlot,onDrop:(i,x,y,all)=>drop(i,x,y,false,all),onPickup:all=>begin(null,all),onEat:()=>{
-      if(!busy()&&!isTraversing(client.motion())&&equipWanted&&slots[selected]?.cooked)command({type:"eatMushroom",id:slots[selected].id},r=>{if(r.ok){syncEquip();flash("A warm roasted mushroom!");}else flash(r.reason);});
+      if(!busy()&&!isTraversing(client.motion())&&equipWanted&&canNourish(client.player().vitality,foodKind(slots[selected])))command({type:"eatFood",id:slots[selected].id},r=>{if(r.ok){syncEquip();flash("Nourished");}else flash(r.reason);});
     },
     onHover:previewDrop
   });
@@ -65,7 +66,8 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   function pitIntent(item,potTarget=false){
     const w=client.world(),camp=w.campfire;
     const storeFuel=!item&&canTakeFuel(camp)&&emptySlot(w.items[camp.fuel.at(-1).id])>=0;
-    return interactionFor(camp,item,pendingDrops(w),storeFuel,potTarget);
+    const intent=interactionFor(camp,item,pendingDrops(w),storeFuel,potTarget);
+    return intent?.mode==="serveSoup"&&!canNourish(client.player().vitality,"soup")?null:intent;
   }
   firepit.setActionSource(hover=>{
     if(isTraversing(client.motion())||isEating()||busy()&&!pending?.pit)return null;
@@ -468,7 +470,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     const active=isEating();
     if(active!==wasEating){wasEating=active;hotbar.render();if(!active&&!pending&&!toss)syncEquip();}
     eating.update(client.player().foodAction,client.world().tick,dt,enabled&&!isTraversing(client.motion()));
-    if(!pending&&!toss){check+=dt;if(check>=.10){check=0;refresh();}}
+    if(!pending&&!toss){check+=dt;if(check>=.10){check=0;refresh();hotbar.updateButton();}}
   }
   hotbar.render();
   return {setActive,advance,update,beforePose:eating.restore,jumpBlocked:()=>waiting||!!toss||!!pending?.action||!!pending?.requesting,cancel:(resetRig=true)=>{hotbar.clearDrag();landingMarker?.setEnabled(false);finishDrop();if(pending)cancel(null,resetRig);},interruptApproach:(all=false)=>{if(pending&&!pending.action&&!pending.requesting&&(all||pending.pit||pending.potDrop||distance(pending.item)>.92))cancel(null,false);},busy:()=>!!pending||!!toss};

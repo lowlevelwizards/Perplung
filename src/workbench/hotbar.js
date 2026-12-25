@@ -1,5 +1,7 @@
 import { holdGestureMs } from "../game/actions.js";
+import { foodKind } from "../game/vitality.js";
 const icons={
+  berry:'<svg viewBox="0 0 40 40"><path d="M20 12q4-8 13-7-2 8-13 9" fill="#7fa65b"/><g fill="#98516c" stroke="#bf8295" stroke-width="2"><circle cx="15" cy="18" r="8"/><circle cx="27" cy="19" r="8"/><circle cx="20" cy="28" r="9"/></g></svg>',
   pot:'<svg viewBox="0 0 40 40"><path d="M7 15Q1 7 12 12M33 15Q39 7 28 12" stroke="#B1B2B5" stroke-width="3.5" fill="none"/><path d="M8 12h24l2 10-4 9H10L6 22z" fill="#71767C"/><ellipse cx="20" cy="12" rx="13" ry="5" fill="#45494D" stroke="#A4A7AA" stroke-width="2.5"/><path d="M11 26l3 3h12" stroke="#909399" stroke-width="2" fill="none"/></svg>',
   stick:'<svg viewBox="0 0 40 40"><path d="M9 33 30 9M17 24 10 13M25 15 34 17" fill="none" stroke="#C17B4A" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="M11 30 28 11" stroke="#E8B17D" stroke-width="2.6" stroke-linecap="round"/></svg>',
   stone:'<svg viewBox="0 0 40 40"><path d="m5 26 5-14 15-5 11 11-4 13-18 4z" fill="currentColor"/><path d="m10 12 15-5 11 11-22 4z" fill="#ffffff" opacity=".24"/><path d="m5 26 9-4 18 9-18 4z" fill="#000000" opacity=".16"/></svg>',
@@ -71,12 +73,12 @@ export function bindHotbar({state,onSelect,onDrop,onHover,onPickup,onEat}){
     slot.addEventListener("pointerup",e=>endDrag(e));
     for(const type of ["pointercancel","lostpointercapture"])slot.addEventListener(type,e=>endDrag(e,true));
   });
-  function edible(){const {slots,selected,equipWanted}=state();return equipWanted&&slots[selected]?.cooked;}
+  function edible(){const {slots,selected,equipWanted}=state();return equipWanted&&!!foodKind(slots[selected]);}
   function updateButton(){
-    const {enabled,busy}=state(),item=currentCandidate,{full,toss}=candidateOptions;
-    const eat=edible();
+    const {enabled,busy,canEat}=state(),item=currentCandidate,{full,toss}=candidateOptions;
+    const eat=edible()&&canEat;
     button.hidden=!enabled||!item&&!eat;button.disabled=!!busy||!!full&&!eat;
-    const label=eat?"Eat mushroom":toss?"Dropping…":busy?"Picking up…":full?"Hotbar full":item?`Pick up ${itemTitle(item.kind,item.cooked).toLowerCase()}`:"Pick up";
+    const label=eat?"Eat food":toss?"Dropping…":busy?"Picking up…":full?"Hotbar full":item?`Pick up ${itemTitle(item.kind,item.cooked).toLowerCase()}`:"Pick up";
     button.setAttribute("aria-label",label);
     const visual=eat?'<svg viewBox="0 0 40 40"><path d="M10 8v12m5-12v12m5-12v12m-5 0v14M28 8c-5 5-5 13 0 15v11" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" fill="none"/></svg>':item?itemIcon(item)+'<span class="pickup-plus" aria-hidden="true">+</span>':"";
     if(button.dataset.visual!==visual){button.dataset.visual=visual;button.innerHTML=visual;}
@@ -88,13 +90,14 @@ export function bindHotbar({state,onSelect,onDrop,onHover,onPickup,onEat}){
   button.addEventListener("pointercancel",()=>{pickupPress=null;});
   button.addEventListener("click",()=>{
     const all=pickupPress!==null&&performance.now()-pickupPress>=holdGestureMs;pickupPress=null;
-    if(edible())onEat();else onPickup(all);
+    if(edible()&&state().canEat)onEat();else onPickup(all);
   });
   return {
     render,clearDrag,
     setActive(on){bar.hidden=!on;if(!on){clearDrag();button.hidden=true;feedback.hidden=true;}},
     candidate(item,options){currentCandidate=item;candidateOptions=options;updateButton();},
     flash(message){feedback.textContent=message;feedback.hidden=false;feedbackTime=1.6;},
+    updateButton,
     update(dt){if(feedbackTime>0){feedbackTime-=dt;if(feedbackTime<=0)feedback.hidden=true;}},
     pop(i){
       const icon=iconsBySlot[i];for(const animation of icon.getAnimations())animation.cancel();

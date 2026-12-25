@@ -7,7 +7,7 @@ import { bindFirepit } from "./firepit.js";
 
 export function bindControls(viewport, models) {
   const { engine, camera } = viewport;
-  const { stick, stone, mushroom, pot, campfire, fire, water, heat, character, surfaceEffects, foodEffects,client } = models;
+  const { stick, stone, mushroom, pot, berry, campfire, fire, water, heat, character, surfaceEffects, foodEffects,client } = models;
   const cooking = campfire.cooking;
   const tray = document.getElementById("model-controls");
   const trayToggle = document.getElementById("controls-toggle");
@@ -22,7 +22,7 @@ export function bindControls(viewport, models) {
   qualitySelect.addEventListener("change",()=>viewport.quality.set(qualitySelect.value));
   const poseWorkbench = bindPoseWorkbench(viewport,character);
   const firepit=bindFirepit(viewport,campfire,character);
-  const movement=bindMovement(viewport,character,poseWorkbench,{stick,stone,mushroom,pot},firepit,surfaceEffects,client,foodEffects);
+  const movement=bindMovement(viewport,character,poseWorkbench,{stick,stone,mushroom,pot,berry},firepit,surfaceEffects,client,foodEffects);
   const pose=document.getElementById("character-pose");
   document.getElementById("pose-reset").addEventListener("click",()=>movement.reset());
   const outfitToggle = document.getElementById("character-outfit");

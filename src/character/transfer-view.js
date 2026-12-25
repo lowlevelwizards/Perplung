@@ -3,7 +3,7 @@ import { clamp } from "../math.js";
 import { createHeldModel, disposeHeldModel } from "./held.js";
 import { createPickupAction } from "./pickup.js";
 import { createThrowAction } from "./throw.js";
-const tumbleByItem={stick:.42,mushroom:.24,stone:.14,pot:0};
+const tumbleByItem={berry:.22,stick:.42,mushroom:.24,stone:.14,pot:0};
 // The same authored flight, tumble and short-path rotation for all clients.
 export function poseTransferFlight(s,time){
   const B=BABYLON;

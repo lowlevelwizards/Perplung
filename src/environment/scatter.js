@@ -115,15 +115,15 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
         const prepared=rows.map((index,i)=>{
           const item=placements[kind][index],placement=buildPlacement(item,vertices,profile),base=BABYLON.Color3.FromHexString(item.color);
           placement.matrix.copyToArray(matrices,i*16);contacts.push(placement.contact);
-          const pigment=BABYLON.Color3.Lerp(base,dust,.65);colors.set([pigment.r,pigment.g,pigment.b,1],i*4);return placement;
+          const pigment=kind==="pebble"?BABYLON.Color3.Lerp(base,dust,.65):base;colors.set([pigment.r,pigment.g,pigment.b,1],i*4);return placement;
         });
-        const bounds=descriptorBounds(prepared,p=>({x:p.x,y:p.y,z:p.z,rx:.3,ry:.3,rz:.3}));
+        const bounds=descriptorBounds(prepared,p=>({x:p.x,y:p.y,z:p.z,rx:kind==="brambles"?1.1:.3,ry:kind==="brambles"?.7:.3,rz:kind==="brambles"?1.1:.3}));
         lods.registerDescriptor(bounds,level=>{
           if(level)return null;
           const mesh=regionMesh(template.clone(template.name,null,true),key);mesh.makeGeometryUnique();
           mesh.thinInstanceSetBuffer("matrix",matrices,16,true);mesh.thinInstanceSetBuffer("color",colors,4,true);
           mesh.isPickable=false;mesh.freezeWorldMatrix();return mesh;
-        },{size:.035,protect:6,max:1,key});
+        },{size:kind==="brambles"?.18:.035,protect:6,max:1,key});
       }
       return;
     }
@@ -266,6 +266,8 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
   assets.mushroom.variants.forEach((variant,index)=>{
     family(clone(variant,"scattered mushrooms "+index),"mushroom",all("mushroom").filter(i=>assets.mushroom.profileIndex(placements.mushroom[i].id??"mushroom-"+i)===index));
   });
+  family(clone(assets.berry,"scattered berries"),"berry",all("berry"));
+  family(clone(assets.brambles,"bramble patches"),"brambles",all("brambles"));
   family(clone(assets.pot,"scattered pot"),"pot",all("pot"));
   flushUpdates();
   return {contacts,collectibles,mossTufts,flushUpdates,meshes,

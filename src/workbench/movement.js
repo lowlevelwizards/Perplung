@@ -1,3 +1,4 @@
+import { bindVitality } from "./vitality.js";
 import { createWalkController, walkDefaults } from "../character/walk.js";
 import { planHandTraversal,isHandTraversal,isTraversing } from "../game/motor.js";
 import { traversalPreview } from "../game/traversal-preview.js";
@@ -14,6 +15,7 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
   const previewPace=byId("preview-pace"),paceLabel=byId("walk-pace");
   let lastPace="Idle",shift=false;
   let pointer=null,x=0,y=0,active=false,outdoors=false,previewing=false,jumpId=0,cameraHeight=0;
+  const restButton=byId("rest-button"),vitality=bindVitality(viewport,character,client);
   const jumpButton=byId("jump-button"),jumpIcon=jumpButton.querySelector("path"),jumpPath=jumpIcon.getAttribute("d");
   let cueAge=1,mantleCue=null,cueKey="";
   const options={...walkDefaults};
@@ -64,6 +66,7 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
   }
   function release(){pointer=null;setStick(0,0);keys.clear();shift=false;client.stop();}
   const pickups=bindPickups(viewport,character,walk,release,assets,firepit,surfaceEffects,client,foodEffects);
+  restButton.addEventListener("click",()=>{if(!active||!outdoors||restButton.disabled)return;release();client.command({type:"rest"});});
   const jumpBlocked=()=>!movementMode(client.world(),client.player()).jumpAllowed||pickups.jumpBlocked()||isHandTraversal(client.motion().traversal);
   function requestJump(){
     if(!active||!outdoors||jumpBlocked())return;
@@ -112,7 +115,7 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
     if(active&&outdoors){character.root.position.x=client.motion().position.x;character.root.position.z=client.motion().position.z;character.root.position.y=client.motion().position.y;character.root.rotation.y=client.motion().yaw;}
     pickups.setActive(active&&outdoors);surfaceEffects?.setActive(active&&outdoors);if(!active||!outdoors)foodEffects?.clear();
     cameraHeight=character.root.position.y; jumpId=client.motion().lastJumpId??0;
-    jumpButton.hidden=!(active&&outdoors);
+    jumpButton.hidden=!(active&&outdoors);restButton.hidden=!(active&&outdoors);
     stick.hidden=!(active&&outdoors);panel.hidden=!active||(client.online&&outdoors);preview.hidden=outdoors;byId("preview-pace-control").hidden=outdoors;
   }
   function reset(){
@@ -137,6 +140,7 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
       direction=new B.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)).scale(Number(previewPace.value));
     }
     if(!outdoors)client.stop();
+    walk.setVitality(outdoors?client.player().vitality:null);
     pickups.beforePose();
     const beforeX=character.root.position.x,beforeY=character.root.position.y,beforeZ=character.root.position.z;
     if(pickups.busy()?pickups.advance(dt,direction):walk.update(dt,direction,false,jumpId)){
@@ -150,6 +154,8 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
       poseWorkbench.updateWalkOverlay();
     }
     pickups.update(dt);
+    const player=client.player();restButton.disabled=!!player.equipped||!!player.slots[4]||pickups.busy()||isTraversing(client.motion());
+    restButton.setAttribute("aria-pressed",String(!!player.resting));
     const blocked=jumpBlocked();
     if(jumpButton.disabled!==blocked)jumpButton.disabled=blocked;
     cueAge+=dt;
@@ -166,6 +172,7 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
     const gait=pickups.busy()?"Picking up":walk.paceName();if(gait!==lastPace){lastPace=gait;paceLabel.textContent=gait;}
   }
   function present(){
+    vitality.update(Math.min(.05,viewport.engine.getDeltaTime()/1000),active&&outdoors);
     if(!active||!outdoors||!client.presentation)return;
     const pose=client.presentation();if(!pose)return;
     const r=character.root,dx=pose.x-r.position.x,dz=pose.z-r.position.z,newY=pose.y??client.motion().position.y,dy=newY-r.position.y;
