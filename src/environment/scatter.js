@@ -266,7 +266,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
   const stones=clone(assets.stone,"scattered stones");
   stones.material=setGloss(mineralMaterial.clone("scattered stone finish"));
   family(createPebble(scene,mineralMaterial),"pebble",all("pebble"));
-  family(clone(assets.stick,"scattered sticks"),"stick",all("stick"));
+  family(clone({mesh:assets.stick.gatheredMesh,shade(){} },"scattered sticks"),"stick",all("stick"));
   family(stones,"stone",all("stone"));
   if(placements.boulder.length){
     const material=resources.get("rocks",()=>createRockMaterial(scene,placements.boulder));

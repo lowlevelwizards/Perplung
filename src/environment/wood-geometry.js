@@ -5,7 +5,7 @@ import { randomStream } from "./generation.js";
 // Profile data is the tree-family seam: silhouettes, root flare, bark color
 // and exposed wood can evolve together without different prop renderers.
 export const woodFamilies={
-  oak:{bark:"#BB7849",cut:"#F0C28B",inner:"#A9633E",taper:.91,roots:1.0},
+  oak:{bark:"#C9824D",cut:"#F0C28B",inner:"#A9633E",taper:.91,roots:1.0},
   hazel:{bark:"#C29B67",cut:"#F0CDA0",inner:"#A37C50",taper:.86,roots:.82},
   elder:{bark:"#827D70",cut:"#D9C9A5",inner:"#71685A",taper:.94,roots:.80}
 };
@@ -60,7 +60,7 @@ export function treeDimensions(species,age,form,random){
   return {height,diameter};
 }
 export const treeSpecies={
-  oak:{growth:oakGrowth,foliage:"oak",leaf:"#5D8B43",leafColors:["#4E7946","#5D8B43","#76A34B","#8DB34F","#537F42"]},
+  oak:{growth:oakGrowth,foliage:"oak",leaf:"#54A45F",leafColors:["#418D65","#55A05A","#69B76B","#86C96D","#4B9968"]},
   hazel:{growth:hazelGrowth,foliage:"hazel",leaf:"#9BB64B",leafColors:["#668A3E","#87A441","#9BB64B","#B6C95A","#8CA840"]},
   elder:{growth:elderGrowth,foliage:"elder",leaf:"#438A75",leafColors:["#376F62","#438A75","#519D84","#72B39B","#3F8570"]}
 };

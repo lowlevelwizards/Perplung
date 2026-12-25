@@ -118,5 +118,11 @@ export function createStick(scene) {
     stick.setVerticesData(BABYLON.VertexBuffer.ColorKind, colors);
   }
   applyPalette("redwood");
-  return { mesh: stick, material, shade: shadeStick, applyPalette };
+  shadeStick("smooth");
+  const gatheredMesh=stick.clone("gathered stick source",null,true);
+  gatheredMesh.makeGeometryUnique();
+  const gatheredColors=new Float32Array(stick.getTotalVertices()*4);
+  for(let i=0;i<faceIndices.length;i++)gatheredColors.set(i<capStart?[1,1,1,1]:[1.23,1.18,1.09,1],faceIndices[i]*4);
+  gatheredMesh.setVerticesData(BABYLON.VertexBuffer.ColorKind,gatheredColors);gatheredMesh.setEnabled(false);
+  return { mesh: stick,gatheredMesh,material,shade: shadeStick,applyPalette };
 }

@@ -2,9 +2,10 @@ import { densityKeep } from "./lod.js";
 import { surfaceAt,terrainNormal } from "./terrain.js";
 import { plantRenderer,grassBatchLimit } from "./plant-render.js";
 import { randomStream } from "./generation.js";
+import { setGloss } from "../materials.js";
 import { attachWind } from "./wind.js";
 
-const baseColor=[105/255,173/255,66/255];
+const baseColor=[89/255,173/255,99/255];
 const contact={reach:.44,widthReach:.65,bend:.90,drop:.37,frequency:16,recovery:10};
 export function createGrassPatches(scene,groundY,contacts,grass,wind,resources,system,detail=0){
   const segments=detail===0?4:detail===1?2:1;
@@ -29,7 +30,7 @@ export function createGrassPatches(scene,groundY,contacts,grass,wind,resources,s
         positions.push(x + (side - 0.5) * width, y + height * t, z);
         plantRoot.push(x,z,height,(side-.5)*width);
         plantShape.push(tufts.length-1,t*t,bend,lean);
-        windData.push(x,z,height*.35*t*t,detail>=2?0:height*.055*t*t);
+        windData.push(x,z,height*.52*t*t,detail>=2?0:height*.075*t*t);
         normals.push(...normal);
         uvs.push((side ? right : left) / 512, 1 - (bottom + (top - bottom) * t) / 512);
         colors.push(red, green, blue, 1);
@@ -74,7 +75,7 @@ export function createGrassPatches(scene,groundY,contacts,grass,wind,resources,s
     material.opacityTexture = atlas;
     material.opacityTexture.getAlphaFromRGB = false;
     material.diffuseColor = new BABYLON.Color3(...baseColor);
-    material.specularColor = BABYLON.Color3.Black();
+    setGloss(material,.12);
     material.backFaceCulling = false;
     material.transparencyMode = BABYLON.Material.MATERIAL_ALPHATEST;
     material.alphaCutOff = 0.5;
@@ -102,7 +103,7 @@ export function createGrassGroundTexture(scene, url) {
   const texture = new BABYLON.DynamicTexture("grass color variation", size, scene, true,
     BABYLON.Texture.TRILINEAR_SAMPLINGMODE);
   const ctx = texture.getContext();
-  ctx.fillStyle = "#AAED71";
+  ctx.fillStyle = "#80DB72";
   ctx.fillRect(0, 0, size, size);
   texture.update();
   const image = new Image();
@@ -127,9 +128,10 @@ export function createGrassGroundTexture(scene, url) {
         const hue = horizontal[row * size + x] * (1-b)
           + horizontal[((row+1) % fieldSize) * size + x] * b;
         const i = (y * size + x) * 4;
-        pixels.data[i] *= 1 + hue * 0.19;
-        pixels.data[i+1] *= 1 + hue * 0.025;
-        pixels.data[i+2] *= 1 - hue * 0.26;
+        const g=pixels.data[i+1];
+        pixels.data[i] *= .83*(1 + hue * .16);
+        pixels.data[i+1] *= .97*(1 + hue * .025);
+        pixels.data[i+2] = (pixels.data[i+2]*1.27+g*.12)*(1-hue*.18);
       }
     }
     ctx.putImageData(pixels, 0, 0);

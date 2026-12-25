@@ -41,9 +41,9 @@ export function createWind(seed=0){
 // portion of a mature trunk that owns collision. Both wood and leaf cards
 // sample this same curve so branches and foliage move together.
 export function treeWindWeight(tree,y){
-  const {height,diameter,base}=tree,lock=Math.min(1.50,height*.31);
+  const {height,diameter,base}=tree,small=1-clamp((height-1.25)/4.3,0,1),lock=Math.min(1.50,height*(.31-.075*small));
   const t=clamp((y-base-lock)/Math.max(.15,height-lock),0,1.15);
-  const flex=clamp(.055*.13/Math.max(.045,diameter/height),.023,.080);
+  const flex=clamp(.055*.13/Math.max(.045,diameter/height)*(1.22+.52*small),.029,.125);
   return height*flex*t*t;
 }
 

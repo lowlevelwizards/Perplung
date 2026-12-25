@@ -3,7 +3,7 @@ import { setGloss } from "../materials.js";
 // Tiny shared meshes, no per-object materials or animation.
 export function createBerry(scene){
   const B=BABYLON,material=new B.StandardMaterial("blackberry",scene);
-  material.diffuseColor=B.Color3.White();setGloss(material);
+  material.diffuseColor=B.Color3.White();setGloss(material,.20);
   const colorMesh=(mesh,hex)=>{
     const c=B.Color3.FromHexString(hex),colors=[];
     for(let i=0;i<mesh.getTotalVertices();i++)colors.push(c.r,c.g,c.b,1);
@@ -18,7 +18,7 @@ export function createBerry(scene){
     for(const [i,[x,y,z,d]] of lobes.entries()){
       const m=B.MeshBuilder.CreateSphere("berry lobe",{diameter:d,segments:5},scene);
       m.position.set(x,y,z);m.scaling.y=1.08;
-      parts.push(colorMesh(m,i===0||i===3||i===7?(red?"#CD6A64":"#60445F"):(red?"#B25957":"#48354C")));
+      parts.push(colorMesh(m,i===0||i===3||i===7?(red?"#CD6A64":"#865883"):(red?"#B25957":"#69466F")));
     }
     // Oversized five-leaved calyx, bigger again than the approved model.
     for(let j=0;j<5;j++){

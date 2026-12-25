@@ -45,7 +45,7 @@ test("hazel grows from slender shoots into a multi-stem coppice with its own pal
     assert(g.collisionPositions.every(p=>p[1]<=1.80));
     if(age==="elder")assert(g.surfaces.includes("cut"));
   }
-  assert.equal(woodFamilies.oak.bark,"#BB7849");assert.equal(woodFamilies.hazel.bark,"#C29B67");
+  assert.equal(woodFamilies.oak.bark,"#C9824D");assert.equal(woodFamilies.hazel.bark,"#C29B67");
   assert.equal(woodFamilies.elder.bark,"#827D70");assert.equal(treeSpecies.elder.leaf,"#438A75");
 });
 

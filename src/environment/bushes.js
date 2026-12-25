@@ -3,6 +3,7 @@ import { foliageLayers,foliagePoint,foliageSurface } from "./foliage-shape.js";
 import { plantRenderer } from "./plant-render.js";
 import { attachWind,treeWindWeight,bushWindWeights } from "./wind.js";
 import { randomStream } from "./generation.js";
+import { setGloss } from "../materials.js";
 import { treeSpecies } from "./wood-geometry.js";
 
 // Four leaf tiles plus a solid pigment tile. Rectangular power-of-two
@@ -102,16 +103,18 @@ export function createBushPatches(scene,groundY,contacts,bushes,crowns=[],wind,r
     const tree=bush.windTree,kind=crown?bush.foliage:"berry",baseHex=crown?treeSpecies[kind].leaf:"#639F51";
     const pigment=[parseInt(baseHex.slice(1,3),16)/255,parseInt(baseHex.slice(3,5),16)/255,parseInt(baseHex.slice(5,7),16)/255];
     const bottom=crown?bush.y-height*.64:groundY,top=crown?bush.y+height*.62:groundY+height;
-    function addVertex(wx,wy,wz,localY,edge,uv,normal,card,accent=null){
+    function addVertex(wx,wy,wz,localY,edge,uv,normal,card,accent=null,tier=null){
       positions.push(wx,wy,wz);normals.push(...normal);uvs.push(...uv);
       const {bend,main,flutter}=bushWindWeights(width,height,localY-groundY,edge);
       plantShape.push(plants.length,width*.22*bend,height*.14*bend,depth*.22*bend);
       const local=card?(crown?width*.028*(.28+.72*edge):flutter):0;
       windData.push(tree?.x??x,tree?.z??z,tree?treeWindWeight(tree,wy):main,detail>=2?0:local);
-      const t=Math.max(0,Math.min(1,(localY-bottom)/(top-bottom))),shade=.84+.22*t;
-      // Cool, quiet lower foliage and golden sun-facing tips: hue and
-      // value are both continuous, even across adjoining leaf cards.
-      const tint=[shade*(.86+.23*t),shade*(.96+.10*t),shade*(1.16-.23*t)];
+      const vertical=Math.max(0,Math.min(1,(localY-bottom)/(top-bottom)));
+      // Actual card tier is the primary cue, with a local height blend
+      // to avoid a hard band between successive overlapping cards.
+      const t=tier==null?vertical:.32*vertical+.68*tier;
+      const low=[.58,.73,1.10],mid=[.98,1.0,1.0],high=[1.23,1.20,.99],u=t<.5?t*2:(t-.5)*2;
+      const tint=accent?[1,1,1]:(t<.5?low:mid).map((v,k)=>v+((t<.5?mid:high)[k]-v)*u);
       for(let k=0;k<3;k++)colors.push(Math.min(1,color[k]*tint[k]*(accent?accent[k]:card?1:pigment[k]*(.96+.09*t))));
       colors.push(1);
     }
@@ -145,7 +148,7 @@ export function createBushPatches(scene,groundY,contacts,bushes,crowns=[],wind,r
       const start=positions.length/3,segments=detail||crown?2:4,stride=segments+1;
       for(let row=0;row<=segments;row++)for(let col=0;col<=segments;col++){
         const u=col/segments,v=row/segments,{x:wx,y:wy,z:wz,localY:y,edge}=foliagePoint(shape,u,v);
-        addVertex(wx,wy,wz,y,edge,atlasUV(kind,u,v),[0,1,0],true);
+        addVertex(wx,wy,wz,y,edge,atlasUV(kind,u,v),[0,1,0],true,null,t);
         if(row<segments&&col<segments){const n=start+row*stride+col;indices.push(n,n+stride,n+stride+1,n,n+stride+1,n+1);}
       }
     }
@@ -202,7 +205,7 @@ export function createBushPatches(scene,groundY,contacts,bushes,crowns=[],wind,r
     const m=new BABYLON.StandardMaterial("leaf cards",scene);
     m.diffuseTexture=leaf.texture;m.useAlphaFromDiffuseTexture=true;
     m.transparencyMode=BABYLON.Material.MATERIAL_ALPHATEST;m.alphaCutOff=.5;
-    m.specularColor=BABYLON.Color3.Black();m.backFaceCulling=false;return m;
+    setGloss(m,.12);m.backFaceCulling=false;return m;
   });
   mesh.metadata={cutawayRanges,cutawayAlpha:leaf.alpha};
   mesh.material=material;mesh.isPickable=false;mesh.freezeWorldMatrix();

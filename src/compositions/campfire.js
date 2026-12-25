@@ -72,7 +72,7 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
   });
   const woodVertices=stick.getVerticesData(BABYLON.VertexBuffer.PositionKind);
   const supportRadius=potSize*.35+.035;
-  const animation=Array(5).fill(null);
+  const animation=Array(5).fill(null),fuelTint=Array.from({length:5},()=>BABYLON.Color3.FromHexString("#C17B4A"));
   let state=liveState,fuel=state.fuel,shownIds=[],shownPotId=null;
   let study=false,previewPot=false,potMotion=null,lastWarm=-1;
   const cooking=pot.createCookingVariant(),cookingPot=cooking.mesh;
@@ -206,6 +206,7 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
       for(let i=0;i<firewood.length;i++){
         if(ids[i]!==undefined&&ids[i]===old[i])continue;
         resetLog(i);firewood[i].setEnabled(i<ids.length);
+        const color=!study&&ids[i]?resolveItem(ids[i])?.color:null;fuelTint[i].copyFrom(color??BABYLON.Color3.FromHexString("#C17B4A"));firewood[i].material.diffuseColor.copyFrom(fuelTint[i]);
         if(i<ids.length){
           const previous=old.indexOf(ids[i]);
           animation[i]={age:0,celebrate:false,...(previous<0?{}:{from:from[previous]})};
@@ -236,7 +237,7 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
       supportDirty=true;
       const dark=clamp((1-f.remaining)*.88+f.exposure*.23,0,1);
       // Warm, readable charcoal: tint the existing bark to this explicit floor.
-      part.material.diffuseColor.set(lerp(1,.45,dark),lerp(1,.42,dark),lerp(1,.38,dark));
+      part.material.diffuseColor.set(fuelTint[i].r*lerp(1,.45,dark),fuelTint[i].g*lerp(1,.42,dark),fuelTint[i].b*lerp(1,.38,dark));
       const sheen=lerp(.12,.035,dark);part.material.specularColor.set(sheen,sheen,sheen);
       // Charred wood thins progressively as it is consumed.
       let shrink=1-.30*(1-f.remaining),hop=0,wobble=0,pop=1,slide=0;

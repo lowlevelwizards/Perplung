@@ -4,14 +4,14 @@ import { indexHulls } from "./spatial.js";
 import { randomStream, sampleAnnulus, createAnchorSampler, footprintIndex } from "../environment/generation.js";
 import { ecologyAnchors, habitatSampler, bushRadius, createCrownSampler, reachableCrown, habitatRules, anchorPoint, weightedHabitat, resourceAnchorId, meadowPatchCandidates, quietMeadowCenters } from "../environment/ecology.js";
 import { rockWorldVertices, sampleRockTop } from "../environment/rock-geometry.js";
-import { placedWood, woodGeometry, woodForms, treeDimensions } from "../environment/wood-geometry.js";
+import { placedWood, woodGeometry, woodForms, treeDimensions,woodFamilies } from "../environment/wood-geometry.js";
 import { seededItemSurface } from "./item-surfaces.js";
 import { bodyRadius, rockColliders, solidHull } from "./collision.js";
 import { stickSize, potSize, stonePalette, rockShapes, blackberryBushScale } from "./catalog.js";
 
 import { groundY,clearingSize,clearingEdge,surfaceAt,campExtent,playableExtent,clearOfTrails,sampleTrail,sampleLocalTrail,trailsInBounds } from "../environment/terrain.js";
 export { groundY,clearingSize,clearingLift,clearingCoverage,surfaceAt } from "../environment/terrain.js";
-export const layoutVersion=20,defaultSeed=0;
+export const layoutVersion=21,defaultSeed=0;
 export const spawn={x:-1.55,z:-.2,yaw:0};
 export const firepitId="campfire-0",firepitScale=.66,firepitRadius=1.15*firepitScale;
 const terrain={kindAt:(x,z)=>surfaceAt(x,z).kind,edgeAt:a=>(clearingEdge(a)-.085)*clearingSize/2,edgeRadius:clearingSize/2,sampleTrail,sampleEdge:(r,max)=>sampleLocalTrail(r,trailsInBounds({minX:-max,maxX:max,minZ:-max,maxZ:max}),true)};
@@ -114,7 +114,7 @@ export const profiles = {
   unripeBerry:{align:0,collectible:false,shadow:[0,0,0],bury:[0,0]},
   brambles:{align:.16,collectible:false,shadow:[.72,.66,.30],bury:[.015,.015]},
   pebble:   { align:1, collectible: false, count: 18, habitats: habitatRules.pebble.weights, bury: [0,0],       shadow: [0.80,0.85,0.25], colors: true },
-  stick:    { align:1, count: 8, habitats: habitatRules.stick.weights, bury: [0.12,0.28], shadow: [1.02,0.58,0.34] },
+  stick:    { align:1, count: 8, habitats: habitatRules.stick.weights, bury: [0.12,0.28], shadow: [1.02,0.58,0.34], colors:true },
   stone:    { align:.65, count: 7, habitats: habitatRules.stone.weights, bury: [0.23,0.43], shadow: [0.86,0.80,0.37], colors: true },
   mushroom: { align:.12, count: 6, habitats: habitatRules.mushroom.weights, bury: [0.05,0.15], shadow: [0.86,0.83,0.33] },
   pot: {align:.78,count:1,bury:[0,0],shadow:[.80,.65,.36]},
@@ -397,6 +397,28 @@ function generateTrees(rocks,wood,seed){
   return {specs,hulls,crowns};
 }
 
+// Pigment inheritance is a post-generation pass: not a new draw
+// from the placement random stream, and never rerolled when dropped.
+export function inheritLooseColors(layout){
+  const rocks=layout.placements.boulder,wood=[...layout.deadwood,...layout.trees],byAnchor=new Map([
+    ...layout.woodHulls.map((h,i)=>[h.id,layout.deadwood[i]]),
+    ...layout.treeHulls.map((h,i)=>[h.id,layout.trees[i]])
+  ]),byId=new Map(layout.items.map(i=>[i.id,i]));
+  function nearest(rows,p){
+    let best=null,d=Infinity;
+    for(const r of rows){const ds=(r.x-p.x)**2+(r.z-p.z)**2;if(ds<d){d=ds;best=r;}}
+    return best;
+  }
+  for(const kind of ["stone","stick"])for(const [i,p] of layout.placements[kind].entries()){
+    const source=kind==="stone"?nearest(rocks,p):byAnchor.get(p.anchorId)??nearest(wood,p);
+    if(!source)continue;
+    const color=kind==="stone"?source.color:woodFamilies[source.family]?.bark;
+    if(!color)continue;
+    p.color=color;const item=byId.get(p.id??kind+"-"+i);if(item)item.color=color;
+  }
+  return layout;
+}
+
 export function generateCampLayout(seed=defaultSeed){
   const rocks=generateBoulders(clearingSize/2,seed);
   const rockHulls=rockColliders(rocks);
@@ -412,10 +434,10 @@ export function generateCampLayout(seed=defaultSeed){
     const support=seededItemSurface(solidHulls,p);p.supportId=support.supportId;const {habitat,anchorId,...row}=p;
     return {...row,...support,id:kind+"-"+i,kind};
   }));
-  return {seed,version:layoutVersion,grass,placements,items,bushes,rockHulls,deadwood:wood.specs,woodHulls:wood.hulls,trees:trees.specs,treeHulls:trees.hulls,treeCrowns:trees.crowns,solidHulls};
+  return inheritLooseColors({seed,version:layoutVersion,grass,placements,items,bushes,rockHulls,deadwood:wood.specs,woodHulls:wood.hulls,trees:trees.specs,treeHulls:trees.hulls,treeCrowns:trees.crowns,solidHulls});
 }
 
 export function generateLayout(seed=defaultSeed){
   const core=generateCampLayout(seed);
-  return addForage(expandLandscape(seed,core,{generateScatter,generateGrass,profiles}));
+  return addForage(inheritLooseColors(expandLandscape(seed,core,{generateScatter,generateGrass,profiles})));
 }

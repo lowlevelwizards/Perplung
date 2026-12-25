@@ -37,8 +37,8 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient},surfa
       system.minInitialRotation=-.85;system.maxInitialRotation=.85;
       system.minAngularSpeed=-1.6;system.maxAngularSpeed=1.6;
       system.addSizeGradient(0,.16,.24);system.addSizeGradient(1,.12,.19);
-      system.addColorGradient(0,fireColor("#6EAC37",.98),fireColor("#94CA4C",.94));
-      system.addColorGradient(.68,fireColor("#82B843",.88));system.addColorGradient(1,fireColor("#7FAF40",0));
+      system.addColorGradient(0,fireColor("#58A965",.98),fireColor("#85C879",.94));
+      system.addColorGradient(.68,fireColor("#69B36F",.88));system.addColorGradient(1,fireColor("#65A96E",0));
       system.gravity.set(0,-2.2,0);
     }
     registerAmbient?.(system);

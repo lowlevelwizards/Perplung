@@ -4,6 +4,7 @@ import { indexHulls } from "./spatial.js";
 import { dropProfile, consuming, pitReach } from "./actions.js";
 import { createMotion, advanceMotion, walkDefaults, isTraversing } from "./motor.js";
 import { generateLayout, layoutVersion, spawn, firepitId, firepitRadius } from "./layout.js";
+import { vegetationForLayout,terrainPace } from "../environment/vegetation-query.js";
 import { surfaceAt,terrainExtent,playableExtent } from "../environment/terrain.js";
 import { angleDelta } from "../math.js";
 import { resolveItemSurface,pickupReachable,groundSupport } from "./item-surfaces.js";
@@ -15,7 +16,7 @@ import { createVitality,foodKind,canNourish,nourish,updateVitality } from "./vit
 import { tickRate } from "./day-clock.js";
 import { scheduleBerryGrowth,advanceBerryGrowth } from "./forage-growth.js";
 export { tickRate };
-export const tickSeconds=1/tickRate,protocolVersion=35;
+export const tickSeconds=1/tickRate,protocolVersion=36;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),origin={x:0,z:0};
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=terrainExtent&&Math.abs(p.z)<=terrainExtent;
@@ -244,12 +245,18 @@ export function disconnectPlayer(state,id){
 }
 export function movementMode(state,p,tick=state.tick){
   const kind=p.slots[4]?"pot":p.transfer&&tick<p.transfer.releaseTick?state.items[p.transfer.id].kind:null;
-  return {kind,obstacles:obstacles(state),exhausted:!!p.vitality?.exhausted,locked:!!p.transfer?.pitId&&kind==="pot",jumpAllowed:!p.transfer&&!consuming(p.foodAction,tick)&&kind!=="pot",lowStepAllowed:!p.transfer&&!consuming(p.foodAction,tick)};
+  return {kind,obstacles:obstacles(state),vegetation:vegetationForLayout(layoutForWorld(state)),exhausted:!!p.vitality?.exhausted,locked:!!p.transfer?.pitId&&kind==="pot",jumpAllowed:!p.transfer&&!consuming(p.foodAction,tick)&&kind!=="pot",lowStepAllowed:!p.transfer&&!consuming(p.foodAction,tick)};
 }
 export function advancePlayerMotion(motion,dt,input,mode,settings=walkDefaults,view=null){
-  const strength=Math.hypot(input.x,input.z),factor=mode.exhausted&&strength>.73?.73/strength:1;
+  const strength=Math.hypot(input.x,input.z),
+    local=mode.vegetation?.motionAt(motion.position,motion.supportId),pace=terrainPace(local??{}),
+    cap=Math.min(mode.exhausted?.73:1,pace.cap),factor=strength>cap?cap/strength:1;
   const drive=factor===1?input:{...input,x:input.x*factor,z:input.z*factor};
-  const changed=advanceMotion(motion,dt,mode.locked?{x:0,z:0}:drive,mode.locked?false:input.faceOnly,mode.kind,settings,view,mode.obstacles,input.jumpId??0,mode.jumpAllowed!==false&&!mode.locked,mode.lowStepAllowed!==false,true);
+  // The already-planted stride finishes normally. The next stride obeys
+  // the new gait immediately instead of continuing to sprint in foliage.
+  if(pace.cap<.99){motion.pace=Math.min(motion.pace,pace.cap);if(pace.cap<.65)motion.slopeMomentum=Math.min(0,motion.slopeMomentum??0);}
+  const adjusted=pace.speed===1?settings:{...settings,speed:settings.speed*pace.speed};
+  const changed=advanceMotion(motion,dt,mode.locked?{x:0,z:0}:drive,mode.locked?false:input.faceOnly,mode.kind,adjusted,view,mode.obstacles,input.jumpId??0,mode.jumpAllowed!==false&&!mode.locked,mode.lowStepAllowed!==false,true);
   const {x,z}=motion.position;
   if(Math.abs(x)>playableExtent||Math.abs(z)>playableExtent)Object.assign(motion,createMotion(Math.max(-playableExtent,Math.min(playableExtent,x)),Math.max(-playableExtent,Math.min(playableExtent,z)),motion.yaw));
   return changed;

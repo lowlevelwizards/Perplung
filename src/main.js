@@ -18,6 +18,7 @@ import { createParticleFactory } from "./effects/particles.js";
 import { createFire } from "./effects/fire.js";
 import { createFoodEffects } from "./effects/food.js";
 import { createSurfaceEffects } from "./effects/surface.js";
+import { createLeafEffects } from "./effects/leaves.js";
 import { createHeat } from "./effects/heat.js";
 
 const canvas = document.getElementById("viewport");
@@ -41,10 +42,11 @@ try {
   const pot = createPot(scene);
   const berry=createBerry(scene);
   const character = createCharacter(scene);viewport.lighting.registerCharacter(character);
-  const campfire = createCampfire(scene, stick.mesh, stone, stick.material, pot,client.world().campfire,id=>viewport.getRecord(id),mushroom,()=>client.world().tick);
+  const campfire = createCampfire(scene, stick.gatheredMesh, stone, stick.material, pot,client.world().campfire,id=>viewport.getRecord(id),mushroom,()=>client.world().tick);
   viewport.buildOutdoorDetails({stick, stone, mushroom, pot,berry}, campfire.groundContacts, [.44,.32,.34]);
   const water = createWater(scene);
   const particles = createParticleFactory(scene, campfire.root.position.y,viewport.lighting);
+  const leaves=createLeafEffects(scene,particles,layout,viewport.wind);
   const fire = createFire(scene, campfire, particles,viewport.wind,viewport.lighting);
   const heat = createHeat(scene, particles.fireParticles, water.mesh,particles.registerAmbient);
   const surfaceEffects=createSurfaceEffects(scene,particles,viewport.surfaceAt),foodEffects=createFoodEffects(scene,particles);
@@ -74,7 +76,7 @@ try {
     const presentEnd=perf?performance.now():0;
     vegetationActors.length=0;
     if(controls.gameVisible()){vegetationActors.push(character.root.position);remotes?.appendPositions(vegetationActors);}
-    viewport.reactVegetation(dt,vegetationActors,client.world().tick);
+    viewport.reactVegetation(dt,vegetationActors,client.world().tick);leaves.update(dt,vegetationActors);
     controls.updateTime(dt);particles.updateAmbient();
     controls.updateFireState();
     fire.update(dt);

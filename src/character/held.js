@@ -66,9 +66,9 @@ export function attachHeldModel(character,mesh,item,side,name){
   return mesh;
 }
 export function createHeldModel(character,assets,item,side,name){
-  const B=BABYLON,asset=assets[item.kind],mesh=(asset.meshFor?.(item.id)??asset.mesh).clone(name,null,true);
+  const B=BABYLON,asset=assets[item.kind],mesh=(item.kind==="stick"&&item.color?asset.gatheredMesh:asset.meshFor?.(item.id)??asset.mesh).clone(name,null,true);
   attachHeldModel(character,mesh,item,side,name);
-  if(item.kind==="stone"&&item.color||item.kind==="mushroom"&&item.cooked){
+  if((item.kind==="stone"||item.kind==="stick")&&item.color||item.kind==="mushroom"&&item.cooked){
     mesh.material=mesh.material.clone(name+" tint");
     mesh.material.diffuseColor=item.cooked?new B.Color3(...cookedMushroomTint):B.Color3.FromHexString(item.color);
     mesh.metadata={privateMaterial:mesh.material};

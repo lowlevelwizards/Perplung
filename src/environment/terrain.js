@@ -114,6 +114,13 @@ for(const s of trailSegments){
   paint(Math.min(s.a[0],s.b[0])-r,Math.max(s.a[0],s.b[0])+r,Math.min(s.a[1],s.b[1])-r,Math.max(s.a[1],s.b[1])+r,
     (x,z)=>smooth((s.width+.14-segmentDistance(x,z,s))/.29));
 }
+// A route is the compacted winding trail, not the entire campsite
+// clearing. The same indexed segments paint the terrain mask.
+export function pathCoverage(x,z){
+  let cover=0;
+  for(const s of trailIndex.query(around(x,z,.14)))cover=Math.max(cover,smooth((s.width+.14-segmentDistance(x,z,s))/.29));
+  return cover*(1-clearingCoverage(x/clearingRadius,z/clearingRadius));
+}
 export function dirtCoverage(x,z){
   if(Math.abs(x)>=terrainExtent||Math.abs(z)>=terrainExtent)return 0;
   const gx=(x+terrainExtent)/maskStep-.5,gz=(z+terrainExtent)/maskStep-.5;
