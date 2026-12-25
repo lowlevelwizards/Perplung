@@ -2,7 +2,7 @@
 // reads it; food and movement never maintain independent stamina counters.
 import { tickRate,daySettings } from "./day-clock.js";
 export const vitalityRules=Object.freeze({
-  maximum:100,runCost:9,jumpCost:7,mantleCost:8,climbCost:14,
+  maximum:100,runCost:0,jumpCost:7,mantleCost:8,climbCost:14,
   exhaustionLoss:12,minimumCap:6,recovery:18,restRecovery:25,capRecovery:4,
   recoveryDelay:.8,rearm:.20,prepared:15,brambleCost:12,fireCost:14,fallThreshold:4.2
 });

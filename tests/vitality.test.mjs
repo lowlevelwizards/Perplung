@@ -53,3 +53,11 @@ test("experimental forage does not spawn until its art is ready",()=>{
   assert.equal(new Set(Object.keys(w.items)).size,Object.keys(w.items).length);
   assert.deepEqual(restoreWorld(s.checkpoint()).items,w.items);
 });
+
+test("steady running does not drain vitality or prepared reserves while traversal still costs",()=>{
+  const v=createVitality();nourish(v,"soup",0);
+  for(let i=0;i<600;i++)updateVitality(v,{tick:i,dt:1/60,speed:2.6,runEffort:1,runRequested:true});
+  assert.equal(v.current,v.cap);assert.equal(v.reserve,R.prepared);assert(!v.exhausted);
+  tick(v,{started:true,traversal:{kind:"air",jump:true}});
+  assert.equal(v.reserve,R.prepared-R.jumpCost);
+});
