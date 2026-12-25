@@ -1,15 +1,16 @@
+import { throwArc } from "../game/actions.js";
 import { clamp } from "../math.js";
 import { createHeldModel, disposeHeldModel } from "./held.js";
 import { createPickupAction } from "./pickup.js";
 import { createThrowAction } from "./throw.js";
-const arcByStyle={place:.025,behind:.52,underhand:.30,overhand:.65},tumbleByItem={stick:.42,mushroom:.24,stone:.14,pot:0};
+const tumbleByItem={stick:.42,mushroom:.24,stone:.14,pot:0};
 // The same authored flight, tumble and short-path rotation for all clients.
 export function poseTransferFlight(s,time){
   const B=BABYLON;
   const duration=s.transfer.flight;
   const t=clamp(time/duration,0,1);
   B.Vector3.LerpToRef(s.start,s.end,t,s.mesh.position);
-  const arc=arcByStyle[s.style]??.65;
+  const arc=throwArc[s.style]??.65;
   s.mesh.position.y+=arc*4*t*(1-t);
   B.Vector3.LerpToRef(s.startScale,s.endScale,t,s.mesh.scaling);
   // One brief wobble, scaled by throw distance and mass; the shortest
@@ -34,7 +35,7 @@ export function captureTransferFlight(mesh,placement){
 // landing plan; every original model flies once, with one authored arm pose.
 function groundTransferPlacement(item,transfer){
   const p=transfer.landings?.find(l=>l.id===item.id);
-  return p?item.record.prepareDrop(p.x,p.z,p.yaw,p.burial):item.record?.prepareDrop(transfer.point.x,transfer.point.z,transfer.yaw);
+  return p?item.record.prepareDrop(p.x,p.z,p.yaw,p.burial,p):item.record?.prepareDrop(transfer.point.x,transfer.point.z,transfer.yaw,.025,transfer.point);
 }
 function createTransferExtras(character,assets,transfer,itemView){
   if(transfer.pitId)return [];
@@ -51,7 +52,7 @@ function createTransferExtras(character,assets,transfer,itemView){
 export function createTransferView(character,assets,item,transfer,campfire,itemView,acquireMesh){
   const placement=transfer.pitId?campfire.nextDrop(item,transfer):groundTransferPlacement(item,transfer);
   if(!placement)return null;
-  const mesh=acquireMesh(),point=new BABYLON.Vector3(transfer.point.x,0,transfer.point.z);
+  const mesh=acquireMesh(),point=new BABYLON.Vector3(transfer.point.x,transfer.point.surfaceY??0,transfer.point.z);
   return {item,mesh,placement,extras:createTransferExtras(character,assets,transfer,itemView),
     transfer,style:transfer.style,reach:transfer.reach,point,released:false,intoPit:!!transfer.pitId,pot:item.kind==="pot"};
 }

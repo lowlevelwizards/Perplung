@@ -2,6 +2,7 @@ import { randomStream, sampleAnnulus, createAnchorSampler } from "../environment
 import { ecologyAnchors, habitatSampler, bushRadius, createCrownSampler, reachableCrown } from "../environment/ecology.js";
 import { rockWorldVertices, sampleRockTop } from "../environment/rock-geometry.js";
 import { placedWood, woodForms, woodFamilies } from "../environment/wood-geometry.js";
+import { seededItemSurface } from "./item-surfaces.js";
 import { bodyRadius, rockColliders, solidHull } from "./collision.js";
 import { stickSize, potSize, stonePalette, rockShapes } from "./catalog.js";
 
@@ -286,6 +287,10 @@ export function generateLayout(seed=defaultSeed){
   const bushes=generateBushes(clearingSize/2,[...rockHulls,...wood.hulls],seed),anchors=ecologyAnchors(rocks,bushes,rockHulls,wood.hulls);
   const placements=generateScatter(rocks,anchors,seed,wood.specs);
   const grass=generateGrass(anchors,placements,seed);
-  const items=Object.entries(placements).filter(([kind])=>profiles[kind].collectible!==false).flatMap(([kind,rows])=>rows.map(({habitat,surfaceY,...row},i)=>({...row,id:kind+"-"+i,kind})));
-  return {seed,version:layoutVersion,grass,placements,items,bushes,rockHulls,deadwood:wood.specs,woodHulls:wood.hulls,solidHulls:[...rockHulls,...wood.hulls]};
+  const solidHulls=[...rockHulls,...wood.hulls];
+  const items=Object.entries(placements).filter(([kind])=>profiles[kind].collectible!==false).flatMap(([kind,rows])=>rows.map((p,i)=>{
+    const support=seededItemSurface(solidHulls,p);p.supportId=support.supportId;const {habitat,...row}=p;
+    return {...row,...support,id:kind+"-"+i,kind};
+  }));
+  return {seed,version:layoutVersion,grass,placements,items,bushes,rockHulls,deadwood:wood.specs,woodHulls:wood.hulls,solidHulls};
 }

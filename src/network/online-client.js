@@ -12,8 +12,8 @@ export function mirrorState(world,state,localId){
     for(let i=0;i<5;i++)p.slots[i]=row.slots[i]||null;
     if(row.foodKind&&p.foodAction?.startTick!==row.foodTick)p.foodAction={kind:row.foodKind,id:row.foodId||null,startTick:row.foodTick};
     if(!row.transferId)p.transfer=null;
-    else if(p.transfer?.id!==row.transferId||p.transfer?.startTick!==row.transferStartTick)p.transfer={...JSON.parse(row.transferPlan||"{}"),id:row.transferId,style:row.transferStyle,yaw:row.transferYaw,reach:row.transferReach,flight:row.transferFlight,
-      point:{x:row.transferX,z:row.transferZ},startTick:row.transferStartTick,releaseTick:row.releaseTick,finishTick:row.finishTick,pitId:row.pitId||null,destination:row.destination||null};
+    else if(p.transfer?.id!==row.transferId||p.transfer?.startTick!==row.transferStartTick){const plan=JSON.parse(row.transferPlan||"{}");p.transfer={...plan,id:row.transferId,style:row.transferStyle,yaw:row.transferYaw,reach:row.transferReach,flight:row.transferFlight,
+      point:plan.point??{x:row.transferX,z:row.transferZ},startTick:row.transferStartTick,releaseTick:row.releaseTick,finishTick:row.finishTick,pitId:row.pitId||null,destination:row.destination||null};}
   }
   for(const id of Object.keys(world.players))if(id!==localId&&!state.players.has(id))delete world.players[id];
   if(world.itemRevision!==state.itemRevision){
@@ -25,9 +25,9 @@ export function mirrorState(world,state,localId){
       if(row.slot>=0)loc.slot=row.slot;
       // Preserve original seeded double-precision placements when float32
       // replication only introduces a rounding difference.
-      for(const key of ["x","z","burial"])if(Math.abs(item[key]-row[key])>1e-5)item[key]=row[key];
+      for(const key of ["x","z","burial","surfaceY"])if(!Number.isFinite(item[key])||Math.abs(item[key]-row[key])>1e-5)item[key]=row[key];
       if(Math.abs(item.rotation[1]-row.yaw)>1e-5)item.rotation[1]=row.yaw;
-      item.location=loc;item.cooked=row.cooked;
+      item.location=loc;item.supportId=row.supportId||"ground";item.cooked=row.cooked;
     }
     world.itemRevision=state.itemRevision;
   }

@@ -1,6 +1,7 @@
 import { holdGestureMs } from "../game/actions.js";
 import { generateLayout,spawn } from "../game/layout.js";
 import { groundY,clearingLift,surfaceAt,terrainMeshData,terrainExtent,dirtMask,dirtMaskSize,terrainNormal } from "../environment/terrain.js";
+import { rayItemSurface,groundSupport } from "../game/item-surfaces.js";
 import { supportBelow } from "../game/collision.js";
 import { createOutlines } from "./outline.js";
 import { createGrassPatches, createGrassGroundTexture } from "../environment/grass.js";
@@ -118,7 +119,8 @@ export function createViewport(canvas,layout=generateLayout()) {
     const ray=scene.createPickingRay(x-r.left,y-r.top,BABYLON.Matrix.Identity(),camera);
     if(ray.direction.y>=-.001)return null;
     const hit=scene.pickWithRay(ray,m=>m===ground);
-    return hit?.hit?hit.pickedPoint:null;
+    const prop=rayItemSurface(layout.solidHulls,ray.origin,ray.direction,hit?.hit?hit.distance:Infinity);
+    return prop?{...prop,y:prop.surfaceY}:hit?.hit?{x:hit.pickedPoint.x,y:hit.pickedPoint.y,z:hit.pickedPoint.z,surfaceY:hit.pickedPoint.y,supportId:groundSupport}:null;
   }
   function pickCollectible(x,y){
     const r=canvas.getBoundingClientRect();
@@ -126,7 +128,10 @@ export function createViewport(canvas,layout=generateLayout()) {
     const pick=scene.pick(x-r.left,y-r.top,m=>m.isEnabled()&&(!!m.metadata?.collectibleAt||occluder(m)));
     if(pick?.hit&&occluder(pick.pickedMesh)&&pick.pickedMesh!==ground)return null;
     const exact=pick?.hit?pick.pickedMesh.metadata?.collectibleAt?.(pick.thinInstanceIndex):null;
-    if(exact?.active)return exact;
+    if(exact?.active){
+      const ray=scene.createPickingRay(x-r.left,y-r.top,BABYLON.Matrix.Identity(),camera);
+      if(!rayItemSurface(layout.solidHulls,ray.origin,ray.direction,Math.max(0,pick.distance-.025)))return exact;
+    }
     let best=15,found=null;
     const {project}=projection(r);
     for(const item of collectibles){
@@ -137,7 +142,7 @@ export function createViewport(canvas,layout=generateLayout()) {
         // Forgiving tap radius must not select through an opaque rock.
         const dir=center.subtract(camera.globalPosition),distance=dir.length();
         const blocked=scene.pickWithRay(new BABYLON.Ray(camera.globalPosition,dir.normalize(),Math.max(0,distance-.025)),occluder);
-        if(!blocked?.hit){best=d;found=item;}
+        if(!blocked?.hit&&!rayItemSurface(layout.solidHulls,camera.globalPosition,dir,Math.max(0,distance-.025))){best=d;found=item;}
       }
     }
     return found;
@@ -164,7 +169,7 @@ export function createViewport(canvas,layout=generateLayout()) {
   clearing.alphaIndex=0;
   let shadow, referenceShadow, scatter = [],collectibles=[],records=new Map(),lastItemRevision=-1,flushScatter=()=>{};
   function buildOutdoorDetails(assets, propContacts, referenceFootprint) {
-    const outdoor = createOutdoorScatter(scene, assets, layout.placements, surfaceAt,layout.deadwood);
+    const outdoor = createOutdoorScatter(scene, assets, layout.placements, surfaceAt,layout.deadwood,layout.solidHulls);
     scatter = outdoor.meshes;collectibles=outdoor.collectibles;flushScatter=outdoor.flushUpdates;
     const grass=createGrassPatches(scene,ground.position.y,contacts,{...layout.grass,tufts:[...layout.grass.tufts,...outdoor.mossTufts]});
     grassPatches=grass.mesh;grassReaction=grass.react;
@@ -226,11 +231,11 @@ export function createViewport(canvas,layout=generateLayout()) {
       const l=record.pendingLanding;
       record.cooked=!!state.cooked;record.pileId=pile;
       if(!onGround){if(record.active)hideCollectible(record);if(state.location.type!=="transfer")record.pendingLanding=null;continue;}
-      const changed=changedCook||!record.active||record.x!==state.x||record.z!==state.z||record.rotation[1]!==state.rotation[1]||record.burial!==state.burial;
+      const changed=changedCook||!record.active||record.x!==state.x||record.z!==state.z||record.rotation[1]!==state.rotation[1]||record.burial!==state.burial||record.supportId!==state.supportId||Math.abs(record.surfaceY-state.surfaceY)>1e-5;
       let from=null;
-      if(animate)from=record.active?(record.displayMatrix??record.matrix).clone():l?record.prepareDrop(l.x,l.z,l.yaw,l.burial).matrix:null;
+      if(animate)from=record.active?(record.displayMatrix??record.matrix).clone():l?record.prepareDrop(l.x,l.z,l.yaw,l.burial,l).matrix:null;
       if(changed){
-        showCollectible(record,record.prepareDrop(state.x,state.z,state.rotation[1],state.burial),changedCook);
+        showCollectible(record,record.prepareDrop(state.x,state.z,state.rotation[1],state.burial,state),changedCook);
         record.rotation=[...state.rotation];
       }
       if(animate&&record.active)settling.start(record,from??record.matrix);

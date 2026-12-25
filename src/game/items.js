@@ -1,3 +1,5 @@
+import { resolveItemSurface,itemSupport,itemSurfaceY,dropReachable } from "./item-surfaces.js";
+import { dropProfile } from "./actions.js";
 // IDs stay individual: a pocket slot points to its leading item, while all
 // stack members share the same authoritative inventory location.
 export const stackLimit=4;
@@ -44,16 +46,19 @@ export function pileTarget(state,item,point){
   const radius=item.kind==="stick"?.56:.43;
   let near=null,best=radius;
   for(const i of Object.values(state.items)){
-    if(!ground(i)||!sameItem(i,item))continue;
+    if(!ground(i)||!sameItem(i,item)||itemSupport(i)!==itemSupport(point)||Math.abs(itemSurfaceY(i)-itemSurfaceY(point))>.24)continue;
     const d=distance(i,point);if(d<best){best=d;near=i;}
   }
   if(!near)return {point,existing:[]};
   const existing=pileMembers(state,near);
-  return {point:{x:existing.reduce((s,i)=>s+i.x,0)/existing.length,z:existing.reduce((s,i)=>s+i.z,0)/existing.length},existing};
+  return {point:{...point,x:existing.reduce((s,i)=>s+i.x,0)/existing.length,z:existing.reduce((s,i)=>s+i.z,0)/existing.length},existing};
 }
 // One deterministic bunch placement used by the preview and the authority.
 // No serializing a separate pile object, no lost item IDs, no physics loop.
-export function planGroundDrop(state,ids,requested,yaw,target=pileTarget(state,state.items[ids[0]],requested)){
+export function planGroundDrop(state,ids,requested,yaw,colliders=[],target=pileTarget(state,state.items[ids[0]],requested)){
+  const resolved=resolveItemSurface(colliders,target.point,state.items[ids[0]].kind,false);
+  if(!resolved)return target.existing.length?planGroundDrop(state,ids,requested,yaw,colliders,{point:requested,existing:[]}):null;
+  target={...target,point:resolved};
   const item=state.items[ids[0]],{point,existing}=target;
   const grouped=item.kind!=="pot"&&(ids.length>1||existing.length>0);
   const pileId=grouped?(existing[0]?.location.containerId??"pile:"+(existing[0]?.id??ids[0])+":"+state.tick):null;
@@ -72,12 +77,36 @@ export function planGroundDrop(state,ids,requested,yaw,target=pileTarget(state,s
     return {id,dx:Math.cos(a)*r,dz:Math.sin(a)*r,yaw:a,burial:.025-Math.min(.95,Math.floor(n/6)*.28+(n%3)*.075)};
   });
   const cx=offsets.reduce((s,i)=>s+i.dx,0)/offsets.length,cz=offsets.reduce((s,i)=>s+i.dz,0)/offsets.length;
-  const landings=offsets.map(({id,dx,dz,yaw,burial})=>({id,x:point.x+dx-cx,z:point.z+dz-cz,yaw,burial}));
-  return {point,existing:existing.map(i=>i.id),pileId,landings};
+  // A pile may compact a little on a ledge, but every member needs real
+  // supporting material. If a merge cannot fit, preserve the existing pile.
+  for(const compact of [1,.78,.55]){
+    const landings=offsets.map(({id,dx,dz,yaw,burial})=>{
+      const q=resolveItemSurface(colliders,{x:point.x+(dx-cx)*compact,z:point.z+(dz-cz)*compact,supportId:point.supportId},item.kind);
+      return q?{id,x:q.x,z:q.z,supportId:q.supportId,surfaceY:q.surfaceY,yaw,burial}:null;
+    });
+    if(landings.every(Boolean)&&landings.every(l=>Math.abs(l.surfaceY-point.surfaceY)<.19))
+      return {point,existing:existing.map(i=>i.id),pileId,landings};
+  }
+  return existing.length?planGroundDrop(state,ids,requested,yaw,colliders,{point:requested,existing:[]}):null;
 }
 export function commitGroundDrop(state,plan){
   for(const l of plan.landings){
-    const item=state.items[l.id];Object.assign(item,{x:l.x,z:l.z,rotation:[item.rotation[0],l.yaw,item.rotation[2]],burial:l.burial,location:plan.pileId?{type:"ground",containerId:plan.pileId}:{type:"ground"}});
+    const item=state.items[l.id];Object.assign(item,{x:l.x,z:l.z,supportId:l.supportId,surfaceY:l.surfaceY,rotation:[item.rotation[0],l.yaw,item.rotation[2]],burial:l.burial,location:plan.pileId?{type:"ground",containerId:plan.pileId}:{type:"ground"}});
   }
   state.itemRevision++;
+}
+
+// Both drag preview and the authoritative command choose the same support,
+// pile and flight profile. The camera supplies a request, not a destination.
+export function planItemDrop(state,ids,position,yaw,requested,colliders){
+  const item=state.items[ids[0]];if(!item)return null;
+  const surface=resolveItemSurface(colliders,requested,item.kind,true);
+  if(!surface)return null;
+  let profile=dropProfile(item.kind,position,yaw,surface);
+  let plan=planGroundDrop(state,ids,surface,profile.yaw,colliders);
+  if(!plan)return null;
+  profile=dropProfile(item.kind,position,yaw,plan.point);
+  if(!dropReachable(position,surface,item.kind,dropProfile(item.kind,position,yaw,surface),colliders)||
+     !dropReachable(position,plan.point,item.kind,profile,colliders))return null;
+  return {requested:surface,point:plan.point,profile,plan};
 }

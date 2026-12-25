@@ -1,10 +1,10 @@
-import { isTraversing,isHandTraversal } from "../game/motor.js";
-import { terrainNormal } from "../environment/terrain.js";
+import { isTraversing,isHandTraversal,planHandTraversal } from "../game/motor.js";
 import { createTransferView, createTransferAction, releaseTransferGroup, poseTransferGroup, disposeTransferGroup } from "../character/transfer-view.js";
 import { createEatingPresenter } from "../character/eating.js";
-import { consuming, pickupReach, throwReach, pitReach } from "../game/actions.js";
+import { consuming, throwReach, pitReach } from "../game/actions.js";
 import { dropAvailability, pendingDrops, canTakeFuel, interactionFor } from "../game/campfire-state.js";
-import { inventorySlots, pocketSlot, pileTarget } from "../game/items.js";
+import { pickupReachable,itemSurfaceNormal,itemSurfaceY,resolveItemSurface,groundSupport } from "../game/item-surfaces.js";
+import { inventorySlots, pocketSlot, planItemDrop } from "../game/items.js";
 import { angleDelta } from "../math.js";
 import { bindHotbar, itemTitle } from "./hotbar.js";
 import { createPickupAction } from "../character/pickup.js";
@@ -55,9 +55,9 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   let wasEating=false;
   const busy=()=>waiting||!!pending||!!toss||!!client.player().transfer||isEating();
   const hotbar=bindHotbar({
-    state:()=>({slots,counts,selected,equipWanted,enabled,busy:busy()}),
+    state:()=>({slots,counts,selected,equipWanted,enabled,busy:busy()||isTraversing(client.motion())}),
     onSelect:selectSlot,onDrop:(i,x,y,all)=>drop(i,x,y,false,all),onPickup:all=>begin(null,all),onEat:()=>{
-      if(!busy()&&equipWanted&&slots[selected]?.cooked)command({type:"eatMushroom",id:slots[selected].id},r=>{if(r.ok){syncEquip();flash("A warm roasted mushroom!");}else flash(r.reason);});
+      if(!busy()&&!isTraversing(client.motion())&&equipWanted&&slots[selected]?.cooked)command({type:"eatMushroom",id:slots[selected].id},r=>{if(r.ok){syncEquip();flash("A warm roasted mushroom!");}else flash(r.reason);});
     },
     onHover:previewDrop
   });
@@ -79,21 +79,33 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     command({type:"select",slot:i},r=>{if(r.ok)syncEquip();else flash(r.reason);});
   }
   function emptySlot(item){return pocketSlot(client.world(),client.player(),client.world().items[item?.id]??item,inventory);}
+  const hulls=viewport.colliders;
+  const stateItem=item=>client.world().items[item?.id];
+  const reachable=(item,pos=client.motion().position)=>!!stateItem(item)&&pickupReachable(pos,stateItem(item),hulls);
+  function dropPlan(item,point,all=false){
+    if(!point||!item)return null;
+    const w=client.world(),member=stateItem(item);
+    const group=all?inventory.find(s=>s.some(i=>i.id===item.id))??[member]:[member];
+    return planItemDrop(w,group.map(i=>i.id),client.motion().position,client.motion().yaw,point,hulls);
+  }
   let landingMarker=null;
   function previewDrop(item,x,y,all=false){
     if(isTraversing(client.motion())){landingMarker?.setEnabled(false);return;}
     const pit=!!item&&firepit.hit(x,y);
     firepit.setHover(pit?item:null);
     const target=item&&!pit?viewport.groundAt(x,y):null;
-    const valid=target&&Math.hypot(target.x-root.position.x,target.z-root.position.z)<=throwReach&&Math.hypot(target.x,target.z)>firepit.campfire.radius+.10;
-    if(!valid){landingMarker?.setEnabled(false);return;}
+    if(!target){landingMarker?.setEnabled(false);return;}
+    const plan=dropPlan(item,target,all);
+    const possibleApproach=item.kind==="pot"&&!plan&&Math.hypot(target.x-root.position.x,target.z-root.position.z)<=throwReach?resolveItemSurface(hulls,target,item.kind,true):null;
+    const approach=possibleApproach&&(possibleApproach.supportId===client.motion().supportId||Math.abs(possibleApproach.surfaceY-client.motion().position.y)<=.28)?possibleApproach:null;
+    const p=plan?.point??approach??target,n=p.normal??itemSurfaceNormal(hulls,p);
     if(!landingMarker){
       landingMarker=B.MeshBuilder.CreateTorus("projected drop circle",{diameter:.43,thickness:.014,tessellation:32},viewport.scene);
-      const material=new B.StandardMaterial("drop circle white",viewport.scene);material.emissiveColor=B.Color3.White();material.disableLighting=true;landingMarker.material=material;landingMarker.isPickable=false;
+      const material=new B.StandardMaterial("drop circle",viewport.scene);material.disableLighting=true;landingMarker.material=material;landingMarker.isPickable=false;
     }
-    const p=pileTarget(client.world(),client.world().items[item.id],target).point;
-    landingMarker.position.set(p.x,viewport.surfaceAt(p.x,p.z).y+.025,p.z);
-    const n=terrainNormal(p.x,p.z),axis=new B.Vector3(n[2],0,-n[0]);
+    landingMarker.material.emissiveColor=plan?B.Color3.White():approach?new B.Color3(1,.78,.35):new B.Color3(1,.25,.22);
+    landingMarker.position.set(p.x,p.surfaceY+.025,p.z);
+    const axis=new B.Vector3(n[2],0,-n[0]);
     landingMarker.rotationQuaternion=axis.lengthSquared()>1e-8?B.Quaternion.RotationAxis(axis,Math.acos(n[1])):B.Quaternion.Identity();
     landingMarker.scaling.setAll(all?1.45:1);landingMarker.setEnabled(true);
   }
@@ -108,7 +120,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     let nearest=null,best=range;
     for(const item of viewport.getCollectibles()){
       if(!item.active)continue;
-      const d=distance(item);if(d<best){best=d;nearest=item;}
+      const d=distance(item);if(d<best&&reachable(item)){best=d;nearest=item;}
     }
     if(nearest!==candidate)setCandidate(nearest);
 
@@ -198,7 +210,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     // A predicted contact can lead the host by a few frames. Wait briefly
     // for its real position rather than firing an invalid pickup command.
     const confirmed=client.confirmedPose?.();
-    if(confirmed&&distance(item)<.85&&Math.hypot(item.x-confirmed.x,item.z-confirmed.z)>pickupReach){
+    if(!reachable(item)||confirmed&&!reachable(item,confirmed)){
       action.readySide=side;action.readyAge??=0;return;
     }
     action.readySide=null;action.requesting=true;
@@ -221,7 +233,9 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
       point.set(root.position.x/length*radius,root.position.y,root.position.z/length*radius);
       if(Math.hypot(point.x,point.z)<.01)point.x=radius;
     }
-    startDrop(4,point,false);
+    const supportId=client.motion().supportId??groundSupport;
+    const target=resolveItemSurface(hulls,{x:point.x,z:point.z,supportId}, "pot",true)??resolveItemSurface(hulls,{...client.motion().position,supportId},"pot",true);
+    if(target)startDrop(4,target,false);else flash("Choose a flat spot");
   }
   function drop(index,screenX,screenY,feed=false,all=false){
     if(isTraversing(client.motion()))return;
@@ -234,13 +248,17 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(!point){flash("Aim at the ground");return;}
     const reach=Math.hypot(point.x-root.position.x,point.z-root.position.z);
     if(!intoPit&&reach>throwReach){flash("Too far away");return;}
-    if(!intoPit&&item.kind==="pot"&&reach>.60){pending={potDrop:true,point,index};release();setCandidate(null);return;}
+    if(!intoPit&&item.kind==="pot"&&reach>.60){
+      const target=resolveItemSurface(hulls,point,item.kind,true);if(!target||target.supportId!==client.motion().supportId&&Math.abs(target.surfaceY-client.motion().position.y)>.28){flash("Choose a reachable flat spot");return;}
+      pending={potDrop:true,point:target,index};release();setCandidate(null);return;
+    }
+    if(!intoPit&&!dropPlan(item,point,all)){flash("Choose a reachable landing");return;}
     startDrop(index,point,intoPit,all);
   }
   function startDrop(index,point,intoPit,all=false){
     const item=slots[index],camp=firepit.campfire;
     if(!item)return;
-    command({type:"drop",id:item.id,slot:index,point:{x:point.x,z:point.z},pitId:intoPit?camp.id:null,nextSlot:queuedSelect,all:!intoPit&&all},result=>{
+    command({type:"drop",id:item.id,slot:index,point:{x:point.x,z:point.z,...(!intoPit?{supportId:point.supportId,surfaceY:point.surfaceY}:{})},pitId:intoPit?camp.id:null,nextSlot:queuedSelect,all:!intoPit&&all},result=>{
     if(!result.ok){flash(result.reason);queuedSelect=null;return;}
     if(!client.player().transfer){clearEquipped();syncEquip();return;}
     const transfer=result.transfer;
@@ -363,6 +381,13 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   function advance(dt,manual){
     if(toss)return updateDrop(dt,manual);
     if(!pending)return false;
+    if(isTraversing(client.motion())){
+      const p=pending,target=p.pit?{x:0,z:0}:p.potDrop?p.point:p.item;
+      const d=target?new B.Vector3(target.x-root.position.x,0,target.z-root.position.z):B.Vector3.Zero();
+      walk.update(dt,manual.lengthSquared()>.01?manual:d.length()>.05?d.normalize().scale(.36):B.Vector3.Zero(),false,p.climbToken??0);
+      if(manual.lengthSquared()>.01&&!p.action)cancel(null,false);
+      return true;
+    }
     // A direct tap approach may now meet a solid obstacle. Don't walk in
     // place forever: cancel only if it remains outside interaction reach
     // and makes no meaningful progress for a full settling/turn interval.
@@ -370,13 +395,15 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
       const target=pending.pit?{x:0,z:0}:pending.potDrop?pending.point:pending.item;
       const remaining=target?Math.hypot(target.x-root.position.x,target.z-root.position.z):0;
       const reach=pending.pit?1.4:pending.potDrop?.60:.92;
-      if(remaining>reach){
-        if(pending.bestDistance==null||remaining<pending.bestDistance-.08){pending.bestDistance=remaining;pending.stalled=0;}
+      const needsReach=!pending.pit&&!pending.potDrop&&pending.item&&!reachable(pending.item);
+      const metric=remaining+(needsReach?Math.abs(itemSurfaceY(stateItem(pending.item))-client.motion().position.y)*.55:0);
+      if(remaining>reach||needsReach){
+        if(pending.bestDistance==null||metric<pending.bestDistance-.06){pending.bestDistance=metric;pending.stalled=0;}
         else if((pending.stalled=(pending.stalled??0)+dt)>2){cancel(null,false);walk.update(dt,B.Vector3.Zero());return true;}
       }
     }
     if(pending.pit)return advancePit(dt);
-    if(pending.potDrop){const p=pending,dir=p.point.subtract(root.position);dir.y=0;if(dir.length()>.52){walk.update(dt,dir.normalize().scale(.35));return true;}pending=null;startDrop(p.index,p.point,false);return true;}
+    if(pending.potDrop){const p=pending,dir=new B.Vector3(p.point.x-root.position.x,0,p.point.z-root.position.z);if(dir.length()>.52){walk.update(dt,dir.normalize().scale(.35));return true;}pending=null;startDrop(p.index,p.point,false);return true;}
     const item=pending.item,d=distance(item);
     if(!pending.action&&manual.lengthSquared()>.01&&d>1.1){cancel(null,false);walk.update(dt,manual);return true;}
     if(!item.active&&!pending.grabbed&&!pending.requesting){cancel("Item no longer available",false);return true;}
@@ -386,16 +413,29 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     // movement always wins once the crouch begins; the hand keeps tracking.
     let move=manual,faceOnly=false;
     if(manual.lengthSquared()<.01&&!pending.grabbed){
-      if(d>.34)move=direction.normalize().scale(d>1.9?1:d>1.25?.73:d>.85?.44:.20);
+      const canReach=reachable(item),surface=stateItem(item);
+      // Only a visible tapped item can request a direct climb. Reserve the
+      // same contextual plan as the manual jump button, never auto-jump.
+      pending.climbProbe=(pending.climbProbe??0)-dt;
+      if(pending.climbProbe<=0&&!canReach&&surface&&surface.supportId!==groundSupport&&itemSurfaceY(surface)>client.motion().position.y+.25&&d<1.5){
+        pending.climbProbe=.12;
+        const approach=direction.length()>.02?direction.normalize():B.Vector3.Zero(),plan=planHandTraversal(client.motion(),approach, hulls);
+        if(plan?.obstacleId===surface.supportId){
+          pending.climbToken=Math.max(client.motion().lastJumpId??0,pending.climbToken??0)+1;
+          walk.update(dt,approach.scale(.35),false,pending.climbToken);return true;
+        }
+      }
+      if(d>.34||!canReach&&d>.045)move=direction.normalize().scale(d>1.9?1:d>1.25?.73:d>.85?.44:.20);
       else if(Math.abs(delta)>.95&&d>.08){move=direction.normalize().scale(.35);faceOnly=true;}
     }
     walk.update(dt,move,faceOnly);
+    if(isTraversing(client.motion()))return true;
     if(pending.readySide){
       pending.readyAge+=dt;
       if(pending.readyAge>.6){cancel("Move a little closer",false);return true;}
       grab(pending.readySide);
     }
-    if(!pending.action&&distance(item)<.92)pending.action=createPickupAction(character,item,grab);
+    if(!pending.action&&distance(item)<.92&&(reachable(item)||Math.abs(itemSurfaceY(stateItem(item))-root.position.y)<.65&&distance(item)>.68))pending.action=createPickupAction(character,item,grab);
     if(pending.action&&pending.action.update(dt,walk)&&!pending.requesting&&!pending.readySide)cancel(pending.grabbed?null:"Move a little closer",false);
     return true;
   }

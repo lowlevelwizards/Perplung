@@ -1,12 +1,14 @@
-import { dropProfile, pickupReach, consuming, throwReach, pitReach } from "./actions.js";
+import { dropProfile, consuming, pitReach } from "./actions.js";
 import { createMotion, advanceMotion, walkDefaults, isTraversing } from "./motor.js";
 import { generateLayout, layoutVersion, spawn, firepitId, firepitRadius } from "./layout.js";
+import { surfaceAt } from "../environment/terrain.js";
 import { angleDelta } from "../math.js";
+import { resolveItemSurface,pickupReachable,groundSupport } from "./item-surfaces.js";
 import { rockColliders } from "./collision.js";
 import * as fire from "./campfire-state.js";
-import { inventorySlots, slotItems, pocketSlot, planPickup, pileMembers, pileTarget, planGroundDrop, commitGroundDrop } from "./items.js";
+import { inventorySlots, slotItems, pocketSlot, planPickup, pileMembers, planItemDrop, planGroundDrop, commitGroundDrop } from "./items.js";
 
-export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=15;
+export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=16;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),origin={x:0,z:0};
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=100&&Math.abs(p.z)<=100;
@@ -51,8 +53,9 @@ function beginDrop(state,p,cmd){
   if(!finitePoint(requested))return reject("Aim at the ground");
   const pos=p.motion.position,pot=item.kind==="pot",pit=cmd.pitId===firepitId;
   const members=slotItems(state,p,cmd.slot),ids=(!pit&&!pot&&cmd.all===true?members:[item]).map(i=>i.id);
-  const target=pit?null:pileTarget(state,item,requested),point=target?.point??requested,profile=dropProfile(item.kind,pos,p.motion.yaw,point);
-  const plan=pit?null:planGroundDrop(state,ids,requested,profile.yaw,target);
+  const hulls=obstacles(state),drop=pit?null:planItemDrop(state,ids,pos,p.motion.yaw,requested,hulls);
+  if(!pit&&!drop)return reject("Choose a reachable landing");
+  const point=drop?.point??requested,profile=drop?.profile??dropProfile(item.kind,pos,p.motion.yaw,point),plan=drop?.plan??null;
   let destination=null;
   if(pit){
     if(profile.reach>pitReach)return reject("Move closer to the firepit");
@@ -61,15 +64,16 @@ function beginDrop(state,p,cmd){
     if(!availability.ok)return reject(availability.reason);
     destination=availability.destination;
   }else{
-    if(distance(pos,requested)>(pot?.70:throwReach)||profile.reach>(pot?.70:throwReach))return reject("Too far away");
     if(distance(point,origin)<firepitRadius+.10)return reject("Choose clear ground");
   }
   // Incoming props land near the requested point, then join the final
   // compact layout with a visual-only magnetic hop.
-  const landings=plan?plan.landings.filter(l=>ids.includes(l.id)).map(l=>plan.pileId?{
-    ...l,x:l.x+(requested.x-point.x)*.65,z:l.z+(requested.z-point.z)*.65
-  }:l):[];
-  const transfer={id:item.id,ids,landings,requested:{x:requested.x,z:requested.z},slot:cmd.slot,pitId:pit?firepitId:null,destination,point:{x:point.x,z:point.z},...profile,startTick:state.tick,
+  const landings=plan?plan.landings.filter(l=>ids.includes(l.id)).map(l=>{
+    if(!plan.pileId)return l;
+    const q=resolveItemSurface(hulls,{supportId:l.supportId,x:l.x+(drop.requested.x-point.x)*.65,z:l.z+(drop.requested.z-point.z)*.65},item.kind);
+    return q?{...l,x:q.x,z:q.z,surfaceY:q.surfaceY}:l;
+  }):[];
+  const transfer={id:item.id,ids,landings,requested:drop?.requested??{x:requested.x,z:requested.z},fallback:plan?{point,pileId:plan.pileId,landings:plan.landings.filter(l=>ids.includes(l.id))}:null,slot:cmd.slot,pitId:pit?firepitId:null,destination,point:{x:point.x,z:point.z,...(!pit?{supportId:point.supportId,surfaceY:point.surfaceY}:{})},...profile,startTick:state.tick,
     releaseTick:state.tick+ticks(profile.release),finishTick:state.tick+ticks(profile.duration)+1};
   p.transfer=transfer;p.slots[cmd.slot]=members.find(i=>!ids.includes(i.id))?.id??null;
   if(p.selected===cmd.slot)p.equipped=!!p.slots[cmd.slot];
@@ -88,7 +92,10 @@ function finishDrop(state,p){
     // An unexpected changed destination returns the original item to its slot.
     receive(state,p,item,t.slot);return;
   }
-  commitGroundDrop(state,planGroundDrop(state,t.ids,t.requested,t.yaw));
+  // A nearby pile may have changed in flight. Repick only on the same
+  // support; the accepted incoming placements always remain a safe fallback.
+  const plan=planGroundDrop(state,t.ids,t.requested,t.yaw,obstacles(state));
+  commitGroundDrop(state,plan??t.fallback);
 }
 // Authenticated player identity is provided by the host, never in a command.
 export function execute(state,id,sequence,cmd){
@@ -106,8 +113,8 @@ export function execute(state,id,sequence,cmd){
       const item=typeof cmd.id==="string"&&Object.hasOwn(state.items,cmd.id)?state.items[cmd.id]:null;
       if(!ground(item))return reject("Item no longer available");
       if(p.slots[4])return reject("Set the pot down first");
-      if(distance(pos,item)>pickupReach)return reject("Move a little closer");
-      const picked=planPickup(state,p,cmd.all===true?pileMembers(state,item):[item]);
+      if(!pickupReachable(pos,item,obstacles(state)))return reject("Move a little closer");
+      const picked=planPickup(state,p,cmd.all===true?pileMembers(state,item).filter(i=>pickupReachable(pos,i,obstacles(state))):[item]);
       if(!picked.length)return reject("Hotbar full");
       for(const {item:member,slot} of picked)receive(state,p,member,slot);
       return accept({id:item.id,slot:picked.at(-1).slot,ids:picked.map(a=>a.item.id)});
@@ -186,7 +193,7 @@ export function advanceWorld(state){
   const consumed=fire.advance(state.campfire,tickSeconds);
   if(consumed!==null){state.items[consumed].location={type:"consumed"};state.itemRevision++;}
   for(const r of fire.advanceCooking(state.campfire,state.tick)){
-    const item=state.items[r.id];Object.assign(item,{cooked:r.cooked,x:r.x,z:r.z,burial:.025,location:{type:"ground"}});state.itemRevision++;
+    const item=state.items[r.id];Object.assign(item,{cooked:r.cooked,x:r.x,z:r.z,supportId:groundSupport,surfaceY:surfaceAt(r.x,r.z).y,burial:.025,location:{type:"ground"}});state.itemRevision++;
   }
 }
 export function snapshot(state){return clone(state);}
@@ -225,7 +232,16 @@ export function retirePlayer(state,id){
     let x=position.x+.48*Math.sin(angle),z=position.z+.48*Math.cos(angle);
     const d=Math.hypot(x,z),r=firepitRadius+.12;
     if(d<r){x=d>1e-6?x/d*r:r;z=d>1e-6?z/d*r:0;}
-    commitGroundDrop(state,planGroundDrop(state,members.map(i=>i.id),{x,z},angle));
+    const ids=members.map(i=>i.id),hulls=obstacles(state),supportId=p.motion.supportId??groundSupport;
+    let plan=null;
+    for(const q of [{x,z,supportId},{...position,supportId},...Array.from({length:24},(_,j)=>{
+      const a=angle+j*Math.PI/4,r=.65+Math.floor(j/8)*.65;return {x:position.x+Math.sin(a)*r,z:position.z+Math.cos(a)*r,supportId:groundSupport};
+    }),{...spawn,supportId:groundSupport}]){
+      const point=resolveItemSurface(hulls,q,members[0].kind,true);
+      if(point&&(plan=planGroundDrop(state,ids,point,angle,hulls)))break;
+    }
+    if(!plan)throw Error("No safe inventory release location");
+    commitGroundDrop(state,plan);
     p.slots[i]=null;
   }
   if(!p.transfer)delete state.players[id];
