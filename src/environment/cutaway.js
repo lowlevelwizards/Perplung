@@ -49,11 +49,11 @@ function withinBounds(group,o,d){
 }
 function opaqueAt(group,a,b,c,u,v){
   if(!group.alpha)return true;
-  const {size,pixels}=group.alpha,uv=group.uvs,w=1-u-v;
-  const ix=Math.min(size-1,Math.max(0,Math.floor((uv[a*2]*w+uv[b*2]*u+uv[c*2]*v)*size)));
-  const iy=Math.min(size-1,Math.max(0,Math.floor((uv[a*2+1]*w+uv[b*2+1]*u+uv[c*2+1]*v)*size)));
+  const {size,pixels,width=size,height=size}=group.alpha,uv=group.uvs,w=1-u-v;
+  const ix=Math.min(width-1,Math.max(0,Math.floor((uv[a*2]*w+uv[b*2]*u+uv[c*2]*v)*width)));
+  const iy=Math.min(height-1,Math.max(0,Math.floor((uv[a*2+1]*w+uv[b*2+1]*u+uv[c*2+1]*v)*height)));
   // Ignore transparent card corners and very thin antialiased fringes.
-  return pixels[(iy*size+ix)*4+3]>=160;
+  return pixels[(iy*width+ix)*4+3]>=160;
 }
 function rayHits(group,o,d){
   if(!withinBounds(group,o,d))return false;

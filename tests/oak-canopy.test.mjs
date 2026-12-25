@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {generateLayout,generateCampLayout} from "../src/game/layout.js";
-import {oakGrowth,hazelGrowth,treeSpecies,woodGeometry,woodFamilies,treeDimensions} from "../src/environment/wood-geometry.js";
+import {oakGrowth,hazelGrowth,elderGrowth,treeSpecies,woodGeometry,woodFamilies,treeDimensions} from "../src/environment/wood-geometry.js";
 const canopyAt=(crowns,x,z)=>crowns.some(p=>{
   const c=Math.cos(p.yaw),s=Math.sin(p.yaw),dx=x-p.x,dz=z-p.z;
   return ((dx*c-dz*s)/(p.width*.48))**2+((dx*s+dz*c)/(p.depth*.48))**2<=1;
@@ -30,7 +30,9 @@ test("forest canopy overlaps around camp while the fire clearing and trails stay
   assert(nearCover/near>.53);assert(farCover/far>.32);
   assert(world.trees.filter(t=>t.species==="oak").length>world.trees.length*.5);
   assert(world.trees.filter(t=>t.species==="hazel").length>world.trees.length*.2);
+  assert(world.trees.filter(t=>t.species==="elder").length>world.trees.length*.08);
   assert(world.trees.every(t=>t.family===t.species));
+  assert(camp.trees.some(t=>t.species==="elder"&&Math.hypot(t.x,t.z)<15));
   assert(!world.treeHulls.some(h=>Math.hypot(h.x,h.z)<h.radius+3.5));
 });
 
@@ -53,4 +55,24 @@ test("hazel form creates stout low stools and distinctly narrow tall silhouettes
   const spec={species:"hazel",age:"adult",form:"spreading",seed:19,...wide,length:wide.height,x:0,z:0,yaw:0,roll:0};
   const g=woodGeometry(spec);assert(g.stemCount>=5);assert(g.crowns.length>=5);
   const heights=g.crowns.map(c=>c.center[1]);assert(Math.max(...heights)-Math.min(...heights)>.3);
+});
+
+test("elder has five distinct crooked silhouettes, its own canopy and stable decorative phases",()=>{
+  const phases=new Set(),widths=[],ages=Object.keys(elderGrowth);
+  for(const age of ages){
+    const {height,diameter}=treeDimensions("elder",age,"crooked",()=>.5),spec={species:"elder",family:"elder",age,form:"crooked",seed:37,height,diameter,length:height,x:0,z:0,yaw:0,roll:0};
+    const g=woodGeometry(spec);assert(g.crowns.every(c=>c.foliage==="elder"&&c.height<c.width*.48));
+    assert(g.crowns.length>=2&&g.crowns.length<=9);
+    assert(g.collisionPositions.every(p=>p[1]<=1.67));
+    const extent=Math.max(...g.crowns.map(c=>Math.hypot(c.center[0],c.center[2])+c.width*.48));widths.push(extent);
+    if(age==="elder"){assert(g.hollow&&g.surfaces.includes("inner"));assert(g.surfaces.includes("cut"));}
+    assert.deepEqual(woodGeometry(spec,3).crowns,g.crowns);
+    for(let seed=0;seed<40;seed++){
+      const tree=woodGeometry({...spec,seed}),decor=tree.crowns.filter(c=>c.decoration);
+      assert(decor.length<=2);assert(new Set(decor.map(c=>c.decoration)).size<=1);
+      if(age==="sapling"||age==="young")assert.equal(decor.length,0);
+      for(const c of decor)phases.add(c.decoration);
+    }
+  }
+  assert(widths[4]>widths[0]*2.1);assert.deepEqual(phases,new Set(["flowers","elderberries"]));
 });

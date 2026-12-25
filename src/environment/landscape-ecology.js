@@ -10,7 +10,7 @@ import { stonePalette,rockShapes,blackberryBushScale } from "../game/catalog.js"
 import { solidHull } from "../game/collision.js";
 import { seededItemSurface } from "../game/item-surfaces.js";
 
-const families=["oak","hazel"],forms=Object.keys(woodForms).filter(k=>woodForms[k].kind==="tree"),minerals=Object.values(stonePalette);
+const families=["oak","hazel","elder"],forms=Object.keys(woodForms).filter(k=>woodForms[k].kind==="tree"),minerals=Object.values(stonePalette);
 const ages=["sapling","young","adolescent","adult","elder"];
 const byId=(a,b)=>a.id<b.id?-1:a.id>b.id?1:0;
 const rockGap=habitatRules.rock.separation;
@@ -42,8 +42,11 @@ function proposals(seed,chunk){
     const id=chunkEntityId(kind,cx,cz,i),x=range(bounds.minX+.5,bounds.maxX-.5),z=range(bounds.minZ+.5,bounds.maxZ-.5);
     const priority=coordinateSeed(seed,cx,cz,Math.imul(i+1,0x51a)^(kind.charCodeAt(0)*0x7f31)),spec={id,x,z};let radius,geo;
     if(kind==="tree"){
-      const age=habitat==="woodland"?pick(["sapling","young","adolescent","adult","adult","adult","elder","elder"]):pick(ages),
-        species=(i%7===6||(age==="sapling"||age==="young")&&i%3!==0)?"hazel":"oak",form=age==="sapling"||age==="young"?pick(["upright","leaning","spreading"]):pick(forms);
+      const initialAge=habitat==="woodland"?pick(["sapling","young","adolescent","adult","adult","adult","elder","elder"]):pick(ages),
+        understory=i%7===6||(initialAge==="sapling"||initialAge==="young")&&i%3!==0,
+        species=understory?(priority%3===0?"elder":"hazel"):"oak",
+        age=species==="elder"?ages[(priority>>>5)%ages.length]:initialAge,
+        form=species==="elder"?pick(["crooked","crooked","forked","leaning","spreading","upright"]):age==="sapling"||age==="young"?pick(["upright","leaning","spreading"]):pick(forms);
       const {height,diameter}=treeDimensions(species,age,form,r);
       Object.assign(spec,{species,age,form,family:species,seed:Math.floor(r()*2**32),diameter,height,length:height,yaw:range(0,Math.PI*2),roll:0});
       geo=woodGeometry(spec);
@@ -107,11 +110,11 @@ export function expandLandscape(seed,core,{generateScatter,generateGrass,profile
     ...core.bushes.map(spec=>({x:spec.x,z:spec.z,radius:bushRadius(spec),kind:"bush",spec}))];
   // Resolve primary trees, stumps and rocks first. Other proposals are
   // dependent scenery, not competitors that can evict their anchors.
-  const primary=[],companions=[],bushRows=[],hazelRows=[];
+  const primary=[],companions=[],bushRows=[],understoryRows=[];
   for(const c of chunks){
     const rocks=c.rows.filter(r=>r.kind==="rock");
-    primary.push(...c.rows.filter(r=>r.kind!=="rock"&&r.kind!=="bush"&&r.spec.species!=="hazel"),...rocks.slice(0,1));
-    hazelRows.push(...c.rows.filter(r=>r.kind==="tree"&&r.spec.species==="hazel"));
+    primary.push(...c.rows.filter(r=>r.kind!=="rock"&&r.kind!=="bush"&&(r.kind!=="tree"||r.spec.species==="oak")),...rocks.slice(0,1));
+    understoryRows.push(...c.rows.filter(r=>r.kind==="tree"&&r.spec.species!=="oak"));
     companions.push(...rocks.slice(1));bushRows.push(...c.rows.filter(r=>r.kind==="bush"));
   }
   const accepted=resolveLandscapeProposals(primary,majorCore),occupied=[...majorCore,...accepted];
@@ -143,10 +146,11 @@ export function expandLandscape(seed,core,{generateScatter,generateGrass,profile
     if(parent&&r()<.96)row.spec.color=parent.spec.color;
     accepted.push(row);reserve(row);
   }
-  // Hazel fills remaining pockets without evicting the oak canopy.
-  for(const row of hazelRows.sort(byId)){
+  // Hazel and elder fill remaining pockets without evicting the oak canopy.
+  for(const row of understoryRows.sort(byId)){
     const r=chunkRandom(row.priority,0,0,0x621),parents=nearby(row,"tree",12).filter(p=>p.spec.species==="oak");
-    const parent=r()<.68?placeNear(row,parents,r,[.35,1.50]):null;
+    const elder=row.spec.species==="elder";
+    const parent=r()<(elder?.45:.68)?placeNear(row,parents,r,elder?[.75,2.25]:[.35,1.50]):null;
     if(!parent&&!valid(row,row.x,row.z))continue;
     accepted.push(row);reserve(row);
   }

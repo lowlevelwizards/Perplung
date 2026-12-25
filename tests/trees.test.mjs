@@ -22,7 +22,7 @@ test("seeded tree groves share wood profiles, real roots, foliage anchors and cl
       assert(treeAges[t.age]);
       assert(g.crowns.length>=2&&g.crowns.length<=9);
       assert(g.crowns.every(c=>c.y-c.height*.65>surfaceAt(c.x,c.z).y+.25));
-      assert(h.traversable===false&&h.radius<t.height*(t.species==="hazel"?.63:.44));
+      assert(h.traversable===false&&h.radius<t.height*(t.species!=="oak"?.63:.44));
       assert(g.uvs.every(v=>Number.isFinite(v)&&v>=0&&v<=1));
       if(g.hollow)assert(g.surfaces.includes("inner"));
       assert(clearOfTrails(t.x,t.z,h.radius));
@@ -33,7 +33,7 @@ test("seeded tree groves share wood profiles, real roots, foliage anchors and cl
       assert(l.items.filter(p=>p.supportId==="ground").every(p=>!hullContains(h,p.x,p.z)));
     }
   }
-  assert.equal(forms.size,5);assert.deepEqual(families,new Set(["oak","hazel"]));assert.equal(ages.size,5);assert(forks>20&&hollows>15);
+  assert.equal(forms.size,5);assert.deepEqual(families,new Set(["oak","hazel","elder"]));assert.equal(ages.size,5);assert(forks>20&&hollows>15);
 });
 test("automatic traversal cannot climb a standing trunk, but doesn't block nearby open space",()=>{
   const l=generateLayout(0),h=l.treeHulls[0],actor=createMotion(h.x,h.maxZ+.75,0);

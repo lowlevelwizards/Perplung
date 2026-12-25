@@ -1,24 +1,29 @@
 import { terrainHeight } from "./terrain.js";
-import { foliageLayers,foliagePoint } from "./foliage-shape.js";
+import { foliageLayers,foliagePoint,foliageSurface } from "./foliage-shape.js";
 import { plantRenderer } from "./plant-render.js";
 import { attachWind,treeWindWeight,bushWindWeights } from "./wind.js";
 import { randomStream } from "./generation.js";
 import { treeSpecies } from "./wood-geometry.js";
 
+// Four leaf tiles plus a solid pigment tile. Rectangular power-of-two
+// atlas; no per-species material or separate decoration draw.
+const tile=128,atlasWidth=512,atlasHeight=256,atlasCells={oak:[0,0],berry:[1,0],hazel:[0,1],elder:[1,1],solid:[2,0]};
+const atlasUV=(kind,u,v)=>{const [x,y]=atlasCells[kind];return [(x*tile+.5+u*(tile-1))/atlasWidth,(y*tile+.5+v*(tile-1))/atlasHeight];};
+const solidUV=atlasUV("solid",.5,.5);
 // Broad overlapping painted leaf silhouettes, shared by every card.
 // No tiny veins or scattered sprite objects; the silhouette does the work.
 function leafTexture(scene){
-  const tile=128,size=tile*2,canvas=document.createElement("canvas");
-  canvas.width=canvas.height=size;
+  const canvas=document.createElement("canvas");
+  canvas.width=atlasWidth;canvas.height=atlasHeight;
   const ctx=canvas.getContext("2d"),berryColors=["#518C55","#619F55","#70AC54","#8CC25A","#639D56"];
   function swatch(kind){
-    const berry=kind==="berry",hazel=kind==="hazel",ox=berry?tile:0,oy=hazel?tile:0;
+    const berry=kind==="berry",hazel=kind==="hazel",elder=kind==="elder",[cx,cy]=atlasCells[kind],ox=cx*tile,oy=cy*tile;
     const random=randomStream(40217),palette=berry?berryColors:treeSpecies[kind].leafColors;
     ctx.save();ctx.translate(ox,oy);ctx.beginPath();ctx.rect(0,0,tile,tile);ctx.clip();
     function leaf(x,y,angle,length,width,color){
       ctx.save();ctx.translate(x,y);ctx.rotate(angle);
       ctx.beginPath();ctx.moveTo(-length*.48,0);
-      if(berry){
+      if(berry||elder){
         ctx.bezierCurveTo(-length*.22,-width*.62,length*.08,-width*.59,length*.32,-width*.37);
         ctx.quadraticCurveTo(length*.44,-width*.22,length*.51,-width*.07);
         ctx.quadraticCurveTo(length*.55,0,length*.51,width*.07);
@@ -46,6 +51,25 @@ function leafTexture(scene){
       }
       ctx.fillStyle=color;ctx.fill();ctx.restore();
     }
+    if(elder){
+      // A handful of broad compound leaf sprays, each with opposing
+      // leaflet pairs and a terminal leaflet. Large readable silhouettes,
+      // no fine veins or speckle.
+      for(let ring=0;ring<2;ring++){
+        const count=ring?4:8;
+        for(let i=0;i<count;i++){
+          const a=(i+.18*random())/count*2*Math.PI+(ring?.7:0),r=ring?14+random()*9:30+random()*4;
+          ctx.save();ctx.translate(64+Math.cos(a)*r,64+Math.sin(a)*r);ctx.rotate(a);
+          const color=palette[Math.floor(random()*palette.length)],length=ring?26:31,width=ring?17:19;
+          for(const side of [-1,1]){
+            leaf(-11,side*10,side*.93,length,width,color);
+            leaf(5,side*8,side*.64,length*.93,width*.94,color);
+          }
+          leaf(19,0,0,length*.94,width*.92,color);ctx.restore();
+        }
+      }
+      ctx.restore();return;
+    }
     for(let ring=0;ring<2;ring++){
       const count=berry?(ring?7:11):hazel?(ring?5:9):(ring?5:10);
       for(let i=0;i<count;i++){
@@ -58,14 +82,14 @@ function leafTexture(scene){
     }
     leaf(64,64,2.1,41,33,palette[2]);ctx.restore();
   }
-  swatch("oak");swatch("berry");swatch("hazel");
+  swatch("oak");swatch("berry");swatch("hazel");swatch("elder");
   // Solid white atlas cell: internal canopy volumes share the exact card material.
-  ctx.fillStyle="#FFFFFF";ctx.fillRect(tile,tile,tile,tile);
-  const pixels=ctx.getImageData(0,0,size,size).data;
+  ctx.fillStyle="#FFFFFF";ctx.fillRect(2*tile,0,tile,tile);
+  const pixels=ctx.getImageData(0,0,atlasWidth,atlasHeight).data;
   for(let i=0;i<pixels.length;i+=4)if(!pixels[i+3]){pixels[i]=99;pixels[i+1]=159;pixels[i+2]=81;}
-  const tex=BABYLON.RawTexture.CreateRGBATexture(new Uint8Array(pixels),size,size,scene,true,false,BABYLON.Texture.TRILINEAR_SAMPLINGMODE);
+  const tex=BABYLON.RawTexture.CreateRGBATexture(new Uint8Array(pixels),atlasWidth,atlasHeight,scene,true,false,BABYLON.Texture.TRILINEAR_SAMPLINGMODE);
   tex.hasAlpha=true;tex.wrapU=tex.wrapV=BABYLON.Texture.CLAMP_ADDRESSMODE;
-  return {texture:tex,alpha:{pixels,size}};
+  return {texture:tex,alpha:{pixels,width:atlasWidth,height:atlasHeight}};
 }
 
 export function createBushPatches(scene,groundY,contacts,bushes,crowns=[],wind,resources,system,detail=0){
@@ -78,7 +102,7 @@ export function createBushPatches(scene,groundY,contacts,bushes,crowns=[],wind,r
     const tree=bush.windTree,kind=crown?bush.foliage:"berry",baseHex=crown?treeSpecies[kind].leaf:"#639F51";
     const pigment=[parseInt(baseHex.slice(1,3),16)/255,parseInt(baseHex.slice(3,5),16)/255,parseInt(baseHex.slice(5,7),16)/255];
     const bottom=crown?bush.y-height*.64:groundY,top=crown?bush.y+height*.62:groundY+height;
-    function addVertex(wx,wy,wz,localY,edge,uv,normal,card){
+    function addVertex(wx,wy,wz,localY,edge,uv,normal,card,accent=null){
       positions.push(wx,wy,wz);normals.push(...normal);uvs.push(...uv);
       const {bend,main,flutter}=bushWindWeights(width,height,localY-groundY,edge);
       plantShape.push(plants.length,width*.22*bend,height*.14*bend,depth*.22*bend);
@@ -88,7 +112,7 @@ export function createBushPatches(scene,groundY,contacts,bushes,crowns=[],wind,r
       // Cool, quiet lower foliage and golden sun-facing tips: hue and
       // value are both continuous, even across adjoining leaf cards.
       const tint=[shade*(.86+.23*t),shade*(.96+.10*t),shade*(1.16-.23*t)];
-      for(let k=0;k<3;k++)colors.push(Math.min(1,color[k]*tint[k]*(card?1:pigment[k]*(.96+.09*t))));
+      for(let k=0;k<3;k++)colors.push(Math.min(1,color[k]*tint[k]*(accent?accent[k]:card?1:pigment[k]*(.96+.09*t))));
       colors.push(1);
     }
     // A tiny closed, rounded inner volume per leaf bunch. It bridges the
@@ -101,7 +125,7 @@ export function createBushPatches(scene,groundY,contacts,bushes,crowns=[],wind,r
       const wx=x+dx*c+dz*s,wz=z-dx*s+dz*c,localY=cy+dy,wy=crown?localY:localY+terrainHeight(wx,wz)-groundY;
       const ny=dy/ry,normal=[(dx/rx*c+dz/rz*s)*.53,Math.max(.25,.68+ny*.32),(-dx/rx*s+dz/rz*c)*.53];
       const l=Math.hypot(...normal);
-      addVertex(wx,wy,wz,localY,0,[.75,.75],normal.map(v=>v/l),false);
+      addVertex(wx,wy,wz,localY,0,solidUV,normal.map(v=>v/l),false);
     };
     const rings=detail===0?[[-.38,.91],[.46,.81]]:[[.02,.94]];
     coreVertex(0,-ry,0);
@@ -113,15 +137,58 @@ export function createBushPatches(scene,groundY,contacts,bushes,crowns=[],wind,r
       if(rings.length===2){indices.push(a,b,b+n,a,b+n,a+n,a+n,b+n,tip);}
       else indices.push(a,b,tip);
     }
-    for(const shape of foliageLayers(bush,groundY)){
+    const shapes=foliageLayers(bush,groundY);
+    for(const shape of shapes){
       const {layer,t}=shape;
       const selected=detail===0||detail===1&&(layer===Math.floor(layers/2)||layer===layers-1)||detail>=2&&layer===layers-1;
       if(!selected)continue;
       const start=positions.length/3,segments=detail||crown?2:4,stride=segments+1;
       for(let row=0;row<=segments;row++)for(let col=0;col<=segments;col++){
         const u=col/segments,v=row/segments,{x:wx,y:wy,z:wz,localY:y,edge}=foliagePoint(shape,u,v);
-        addVertex(wx,wy,wz,y,edge,[((crown?0:128)+.5+u*127)/256,((bush.foliage==="hazel"?128:0)+.5+v*127)/256],[0,1,0],true);
+        addVertex(wx,wy,wz,y,edge,atlasUV(kind,u,v),[0,1,0],true);
         if(row<segments&&col<segments){const n=start+row*stride+col;indices.push(n,n+stride,n+stride+1,n,n+stride+1,n+1);}
+      }
+    }
+    if(crown&&bush.decoration){
+      // Flattened flower buttons or rounded berries, attached to the
+      // actual moving upper/edge card. Reuse the solid atlas cell and
+      // batch wind/cutaway attributes; no additional meshes or materials.
+      const flower=bush.decoration==="flowers",random=randomStream(bush.seed^0x95271),topCard=shapes.at(-1);
+      const n=detail?5:7,spokes=detail>=2?3:detail===1?5:7,
+        cream=[1,.93,.70],butter=[.95,.85,.57],purple=[.30,.17,.36],plum=[.43,.25,.48];
+      function button(center,rx,ry,rz,pigment){
+        const start=positions.length/3,level=detail>=2?[[0,1]]:[[-.4,.85],[.42,.86]];
+        const vertex=(dx,dy,dz)=>{
+          const normal=[dx/rx,dy/ry,dz/rz],l=Math.hypot(...normal)||1;
+          addVertex(center.x+dx,center.y+dy,center.z+dz,center.y+dy,0,solidUV,normal.map(v=>v/l),false,pigment);
+        };
+        vertex(0,-ry,0);
+        for(const [dy,r] of level)for(let j=0;j<n;j++){const a=j/n*Math.PI*2;vertex(Math.cos(a)*rx*r,dy*ry,Math.sin(a)*rz*r);}
+        const tip=positions.length/3;vertex(0,ry,0);
+        for(let j=0;j<n;j++){
+          const a=start+1+j,b=start+1+(j+1)%n;indices.push(start,b,a);
+          if(level.length===2)indices.push(a,b,b+n,a,b+n,a+n,a+n,b+n,tip);else indices.push(a,b,tip);
+        }
+      }
+      if(flower){
+        const radial=.14,petal=width*.087;
+        for(let j=0;j<spokes;j++){
+          const a=j/(spokes-1)*Math.PI*2+random()*.1,r=j===0?0:radial*(.88+random()*.17),
+            p=foliageSurface(topCard,.5+Math.cos(a)*r,.5+Math.sin(a)*r,2);
+          const size=petal*(.90+random()*.22);
+          button({...p,y:p.y+size*.27},size,size*.29,size*.92,j%3===0?butter:cream);
+        }
+      }else{
+        const phase=random()*2*Math.PI,a=phase,
+          p=foliageSurface(topCard,.5+Math.cos(a)*.46,.5+Math.sin(a)*.46,2),
+          ball=width*.062,center={x:p.x,y:p.y-ball*1.60,z:p.z};
+        // Tiny visible green stem bridges the lower fruit bunch to a leaf.
+        button({x:p.x,y:p.y-ball*.58,z:p.z},ball*.25,ball*.72,ball*.25,[.38,.52,.25]);
+        for(let j=0;j<spokes;j++){
+          const t=j/(spokes-1)*Math.PI*2,spread=j===0?0:ball*.77;
+          button({x:center.x+Math.cos(t)*spread,y:center.y-(j%2)*ball*.42,z:center.z+Math.sin(t)*spread},
+            ball*.77,ball*.85,ball*.77,j%3===0?plum:purple);
+        }
       }
     }
     cutawayRanges.push([first,indices.length]);

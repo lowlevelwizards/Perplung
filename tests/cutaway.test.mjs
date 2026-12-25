@@ -24,3 +24,13 @@ test("actual head/torso obstruction activates; side clutter, rear objects, and t
   assert(!playerObstructed(panel(0,-2,{size:1,pixels:new Uint8Array([1,1,1,0])}),eye,feet));
   assert(playerObstructed(panel(0,-2,{size:1,pixels:new Uint8Array([1,1,1,255])}),eye,feet));
 });
+
+test("wide foliage atlas uses its actual width and height for occlusion",()=>{
+  const eye={x:0,y:1,z:-5},feet={x:0,y:0,z:0},width=4,height=2,pixels=new Uint8Array(width*height*4);
+  pixels[(1*width+2)*4+3]=255;
+  const group=panel(0,-2,{width,height,pixels});
+  group[0].uvs=[.625,.75,.625,.75,.625,.75,.625,.75];
+  assert(playerObstructed(group,eye,feet));
+  group[0].uvs=[.625,.25,.625,.25,.625,.25,.625,.25];
+  assert(!playerObstructed(group,eye,feet));
+});

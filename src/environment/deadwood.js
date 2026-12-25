@@ -47,6 +47,15 @@ function woodAtlas(scene){
         else if(d<1.15)tone*=.89;
       }
       if(age===2){red=.99;green=1.015;blue=1.045;}
+    }else if(panel===6){
+      // Elder bark: light gray-brown and softly broken, broad corky
+      // streaks plus a few lenticels, not the oak's deep long furrows.
+      tone=.975+.038*Math.sin(u*19+Math.sin(v*11)*.40);
+      for(let j=0;j<8;j++){
+        const a=(j*.381+.10)%1,b=.09+j*.115,du=Math.min(Math.abs(u-a),1-Math.abs(u-a)),dv=Math.abs(v-b);
+        if(du<.032&&dv<.048)tone*=.86+.08*dv/.048;
+        if(du<.08&&dv<.007)tone*=.88;
+      }
     }else if(panel===5){
       // Smooth tawny hazel bark, with short horizontal lenticels.
       tone=.985+.018*Math.sin(u*19+Math.sin(v*7));

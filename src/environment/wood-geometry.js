@@ -41,20 +41,28 @@ export const hazelGrowth={
   adult:{height:[2.80,4.25],width:[.27,.35],stems:[5,7],spread:.32,crown:.48,bark:1,sides:7,layers:4},
   elder:{height:[2.65,4.05],width:[.31,.39],stems:[6,8],spread:.38,crown:.49,bark:2,sides:7,layers:4}
 };
+// Elder is a crooked, open-crowned small tree. Old specimens broaden
+// and acquire broken limbs and cavities instead of becoming oak-sized.
+export const elderGrowth={
+  sapling:{height:[1.10,1.65],width:[.12,.17],roots:[0,1],flare:.13,branches:[1,1],bark:0,crown:.51,reach:.26,taper:.80,bend:.16,sides:8,layers:3},
+  young:{height:[1.75,2.60],width:[.15,.21],roots:[1,2],flare:.23,branches:[1,2],bark:0,crown:.49,reach:.33,taper:.70,bend:.18,sides:8,layers:3},
+  adolescent:{height:[2.60,3.65],width:[.19,.26],roots:[2,3],flare:.32,branches:[2,3],bark:1,crown:.46,reach:.37,taper:.64,bend:.19,sides:10,layers:3},
+  adult:{height:[3.50,4.75],width:[.22,.30],roots:[3,4],flare:.46,branches:[3,4],bark:1,crown:.43,reach:.43,taper:.56,bend:.21,sides:12,layers:4},
+  elder:{height:[2.90,4.25],width:[.29,.38],roots:[3,4],flare:.59,branches:[3,4],bark:2,crown:.46,reach:.51,taper:.49,bend:.22,sides:12,layers:4}
+};
 // One seeded form adjustment for both world-generation paths. Hazel's
 // silhouettes deliberately include narrow shoots, a broad spreading fan,
 // low ancient stools and irregular clumps with a dominant leader.
 export function treeDimensions(species,age,form,random){
-  const g=treeSpecies[species].growth[age],hazel=species==="hazel",a=g.height,b=g.width;
-  const height=(a[0]+random()*(a[1]-a[0]))*(hazel?({upright:1.12,spreading:.82,leaning:.94,crooked:.86,forked:.94}[form]??1):(form==="upright"?1.06:form==="crooked"?.94:1));
-  const diameter=height*(b[0]+random()*(b[1]-b[0]))*(hazel?({upright:.83,spreading:1.18,crooked:1.12}[form]??1):1);
+  const g=treeSpecies[species].growth[age],hazel=species==="hazel",elder=species==="elder",a=g.height,b=g.width;
+  const height=(a[0]+random()*(a[1]-a[0]))*(hazel?({upright:1.12,spreading:.82,leaning:.94,crooked:.86,forked:.94}[form]??1):elder?({upright:1.06,spreading:.86,leaning:.95,crooked:.93,forked:.98}[form]??1):(form==="upright"?1.06:form==="crooked"?.94:1));
+  const diameter=height*(b[0]+random()*(b[1]-b[0]))*(hazel?({upright:.83,spreading:1.18,crooked:1.12}[form]??1):elder?({spreading:1.14,upright:.90,crooked:1.05}[form]??1):1);
   return {height,diameter};
 }
 export const treeSpecies={
   oak:{growth:oakGrowth,foliage:"oak",leaf:"#5D8B43",leafColors:["#4E7946","#5D8B43","#76A34B","#8DB34F","#537F42"]},
   hazel:{growth:hazelGrowth,foliage:"hazel",leaf:"#9BB64B",leafColors:["#668A3E","#87A441","#9BB64B","#B6C95A","#8CA840"]},
-  // Palette reserved until the separate elder-tree silhouette is authored.
-  elder:{foliage:"elder",leaf:"#438A75",leafColors:["#376F62","#438A75","#519D84","#72B39B","#3F8570"]}
+  elder:{growth:elderGrowth,foliage:"elder",leaf:"#438A75",leafColors:["#376F62","#438A75","#519D84","#72B39B","#3F8570"]}
 };
 export const treeAges=oakGrowth;
 export const treeAge=spec=>{const ages=treeSpecies[spec.species]?.growth??oakGrowth;return ages[spec.age]??ages.adult;};
@@ -64,7 +72,7 @@ const unit=a=>scale(a,1/(Math.hypot(...a)||1));
 const average=points=>scale(points.reduce(add,[0,0,0]),1/points.length);
 // Three tree-age swatches, original 256px end grain and original
 // 256px deadwood bark. Pack all five into a single power-of-two atlas.
-export const woodAtlasPanels=[{x:0,width:85},{x:170,width:171},{x:341,width:171},{x:512,width:256},{x:768,width:256},{x:85,width:85}];
+export const woodAtlasPanels=[{x:0,width:85},{x:170,width:118},{x:341,width:171},{x:512,width:256},{x:768,width:256},{x:85,width:85},{x:288,width:53}];
 const atlasUV=(panel,u,v)=>{
   const {x,width}=woodAtlasPanels[panel];
   return [(x+4+u*(width-10))/1024,(4+v*246)/256];
@@ -151,7 +159,7 @@ const smaller=(row,amount,offset=[0,0,0])=>{
 export function woodGeometry(spec,detail=0){
   const shape=woodForms[spec.form],family=woodFamily(spec),random=randomStream(spec.seed);
   const age=shape.kind==="tree"?treeAge(spec):null;
-  const out=meshBuilder(age?(spec.species==="hazel"?5:age.bark):4,detail),n=age?.sides??shape.sides,r=spec.diameter/2,h=spec.height,L=spec.length,
+  const out=meshBuilder(age?(spec.species==="hazel"?5:spec.species==="elder"?6:age.bark):4,detail),n=age?.sides??shape.sides,r=spec.diameter/2,h=spec.height,L=spec.length,
     phase=random()*Math.PI*2,radial=Array.from({length:n},()=>1+(random()-.5)*shape.irregular*2),
     rough=Array.from({length:n},()=>((random()-.5)*.17+(random()<.20?.08:0))*r*(shape.hollow?2:1));
   const radii=(factor=1)=>radial.map(a=>a*r*factor);
@@ -213,14 +221,14 @@ export function woodGeometry(spec,detail=0){
     out.trunkVertices=out.positions.length/3;out.trunkIndices=out.indices.length;
   }else if(shape.kind==="tree"){
     const range=(a,b)=>a+random()*(b-a),integer=([a,b])=>Math.floor(range(a,b+1));
-    const older=age.bark>0,elder=age.bark===2,form=spec.form;
-    const bendFactor=form==="crooked"?2.35:form==="leaning"?2.15:form==="forked"?1.18:.62;
+    const older=age.bark>0,elder=age.bark===2,form=spec.form,elderSpecies=spec.species==="elder";
+    const bendFactor=elderSpecies?({crooked:1.45,leaning:1.37,forked:1.2,spreading:1.15,upright:1.03}[form]??1.15):form==="crooked"?2.35:form==="leaning"?2.15:form==="forked"?1.18:.62;
     const amount=h*age.bend*bendFactor,heading=range(0,Math.PI*2),dx=Math.cos(heading),dz=Math.sin(heading);
     // The lower stem is nearly upright. S-curves, leans and forks develop
     // above it, keeping the ground footprint honest.
     const center=t=>{
-      const bend=form==="crooked"?Math.sin(t*Math.PI*1.24)*t:form==="leaning"?t*t:Math.sin(t*Math.PI*.63)*t;
-      const across=form==="crooked"?.36*Math.sin(t*Math.PI*2.15)*t:.12*Math.sin(t*Math.PI)*t;
+      const bend=elderSpecies?Math.sin(t*Math.PI*1.55)*t**.78:form==="crooked"?Math.sin(t*Math.PI*1.24)*t:form==="leaning"?t*t:Math.sin(t*Math.PI*.63)*t;
+      const across=elderSpecies?.30*Math.sin(t*Math.PI*2.10)*t:form==="crooked"?.36*Math.sin(t*Math.PI*2.15)*t:.12*Math.sin(t*Math.PI)*t;
       return [amount*(dx*bend-dz*across),h*t,amount*(dz*bend+dx*across)];
     };
     const count=integer(age.roots),rootPhase=range(0,Math.PI*2);
@@ -234,7 +242,7 @@ export function woodGeometry(spec,detail=0){
       return sum+b.length*weight*weight*(3-2*weight);
     },0);
     const rootHeight=Math.min(older?.92:.32,h*.18,r*.98),baseY=[0,rootHeight*.12,rootHeight*.42,rootHeight,rootHeight*1.6];
-    const topFork=(older&&form==="forked")||(elder&&random()<.52);
+    const topFork=elderSpecies?older&&form==="forked":(older&&form==="forked")||(elder&&random()<.52);
     const forkAt=topFork?range(.47,.62):1;
     const levels=[...baseY.map(y=>y/h),.20,.33,.47,.62,.76,.88,1,Math.min(.92,1.65/h),forkAt].filter(t=>t<=1).sort((a,b)=>a-b)
       .filter((t,i,all)=>i===0||t-all[i-1]>.009);
@@ -250,7 +258,7 @@ export function woodGeometry(spec,detail=0){
       });
       return ring(center(t),[1,0,0],[0,0,1],rr,phase);
     });
-    const hollow=elder&&random()<.62,cutRow=levels.findIndex((t,i)=>t*h>.43&&levels[i+1]!==undefined&&levels[i+1]*h>t*h+.25);
+    const hollow=elder&&(elderSpecies||random()<.62),cutRow=levels.findIndex((t,i)=>t*h>.43&&levels[i+1]!==undefined&&levels[i+1]*h>t*h+.25);
     const hole=hollow&&cutRow>=0?{row:cutRow,col:Math.floor(random()*n),center:center(levels[cutRow]),depth:r*.40,t0:levels[cutRow],t1:levels[cutRow+1]}:null;
     out.strip(rows,"bark",false,(k,j)=>out.barkUV(j/n,levels[k]),hole);
     out.cap(rows[0],"bark",true);out.cap(rows.at(-1),"bark");
@@ -263,24 +271,24 @@ export function woodGeometry(spec,detail=0){
     function limb(base,mid,end,radius,sides=6,broken=false){
       if(detail>=3&&broken)return;
       const axis=unit(end.map((v,i)=>v-base[i])),u=unit(cross([0,1,0],axis)),v=cross(u,axis);
-      const sections=[[base,1],[mid,.65],[end,broken?.50:.075]].map(([p,f])=>ring(p,u,v,Array(sides).fill(radius*f),phase));
+      const sections=(elderSpecies?[[base,1],[mid,.81],[add(mid,scale(end.map((q,i)=>q-mid[i]),.60)),.49],[end,broken?.50:.10]]:[[base,1],[mid,.65],[end,broken?.50:.075]]).map(([p,f])=>ring(p,u,v,Array(sides).fill(radius*f),phase));
       out.strip(sections);out.cap(sections.at(-1),broken?"cut":"bark");
     }
     function crown(p,width,a,ratio=1){
-      const center=add(p,[0,width*.085,0]),height=width*range(.40,.53)*ratio;
-      out.crowns.push({center,width,depth:width*range(.80,1.22),height,yaw:a,
+      const center=add(p,[0,width*(elderSpecies?.035:.085),0]),height=width*(elderSpecies?range(.31,.43):range(.40,.53))*ratio;
+      out.crowns.push({center,width,depth:width*(elderSpecies?range(.74,1.00):range(.80,1.22)),height,yaw:a,
         layers:age.layers,foliage:(treeSpecies[spec.species]??treeSpecies.oak).foliage});
     }
     for(let i=0;i<branchCount;i++){
-      const low=older?Math.max(elder?.31:.36,1.77/h):.48;
+      const low=elderSpecies?older?Math.min(.64,Math.max(.40,1.65/h)):.48:older?Math.max(elder?.31:.36,1.77/h):.48;
       const t=low+(branchCount===1?0:i*(.76-low)/(branchCount-1))+range(-.025,.025);
       const a=branchPhase+i*2.40+range(-.32,.32),wide=form==="spreading"?1.12:form==="upright"?.86:1;
       const reach=h*age.reach*wide*range(.74,1.04)*(1-.25*i/Math.max(1,branchCount-1));
-      const rise=h*range(.15,.26),base=center(t),mid=add(base,[Math.cos(a)*reach*.49,rise*.27,Math.sin(a)*reach*.49]);
-      const end=add(base,[Math.cos(a)*reach,rise,Math.sin(a)*reach]),radius=r*range(.38,.50)*(1-.27*i/Math.max(1,branchCount-1));
+      const rise=h*(elderSpecies?range(.10,.22):range(.15,.26)),base=center(t),mid=add(base,[Math.cos(a)*reach*(elderSpecies?.66:.49),rise*.27,Math.sin(a)*reach*(elderSpecies?.66:.49)]);
+      const end=add(base,[Math.cos(a)*reach,rise,Math.sin(a)*reach]),radius=r*(elderSpecies?range(.49,.65):range(.38,.50))*(1-.27*i/Math.max(1,branchCount-1));
       const width=h*age.crown*wide*range(.88,1.12)*(1-.12*i/Math.max(1,branchCount-1));
-      const broken=elder&&i===0&&random()<.55;
-      limb(base,mid,mid.map((v,k)=>v+(end[k]-v)*(broken?.25:.91)),radius,6,broken);
+      const broken=elder&&!elderSpecies&&i===0&&random()<.55;
+      limb(base,mid,mid.map((v,k)=>v+(end[k]-v)*(broken?.25:elderSpecies?.98:.91)),radius,6,broken);
       if(!broken)crown(end,width,a,form==="upright"?1.10:form==="spreading"?.87:1);
     }
     if(topFork){
@@ -292,13 +300,31 @@ export function woodGeometry(spec,detail=0){
       // distinct leaders instead of a uniformly round canopy.
       crown(mid,h*age.crown*.69,a+.6);
     }
-    if(older&&random()<.55){
+    if(older&&(elderSpecies&&elder||random()<.55)){
       const a=branchPhase+range(0,6.28),base=center(range(.22,.46)),len=r*range(.44,.98);
       const end=add(base,[Math.cos(a)*len,len*.48,Math.sin(a)*len]),mid=add(base,scale(end.map((v,i)=>v-base[i]),.61));
       limb(base,mid,end,r*.27,6,true);
     }
     const width=h*age.crown*(form==="upright"?.94:form==="spreading"?1.12:1);
     crown(center(1),width,branchPhase,form==="upright"?1.08:1);
+    if(elderSpecies){
+      if(elder&&out.crowns.length<8){
+        const a=branchPhase+2.1,base=center(.11),end=add(base,[Math.cos(a)*r*.95,Math.max(.48,h*.20),Math.sin(a)*r*.95]),
+          mid=add(base,scale(end.map((v,i)=>v-base[i]),.51));
+        limb(base,mid,end,r*.18,5);crown(end,h*.24,a,.95);
+      }
+      // Display only: one seeded reproductive phase per tree. A few
+      // selected crowns bear flowers OR a small berry umbel, not both.
+      // No harvesting or simulation identities for these decorations.
+      const seasonal=randomStream(Math.imul(spec.seed^0x7196a,2654435761)>>>0),mature=spec.age==="adult"||elder;
+      const roll=seasonal(),phase=roll<.47?"flowers":roll<.72&&mature?"elderberries":null;
+      if(phase&&(mature||spec.age==="adolescent"&&roll<.29)){
+        const candidates=out.crowns.map((p,i)=>({i,y:p.center[1]})).sort((a,b)=>b.y-a.y).slice(0,3);
+        const selected=candidates.splice(Math.floor(seasonal()*candidates.length),1)[0];
+        if(selected)out.crowns[selected.i].decoration=phase;
+        if(mature&&phase==="flowers"&&seasonal()<.25&&candidates.length)out.crowns[candidates[0].i].decoration=phase;
+      }
+    }
   }else{
     const curve=(random()<.5?-1:1)*L*shape.curve,taper=.74+random()*.15;
     const rows=Array.from({length:5},(_,k)=>{
