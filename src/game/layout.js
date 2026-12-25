@@ -11,7 +11,7 @@ import { stickSize, potSize, stonePalette, rockShapes, blackberryBushScale } fro
 
 import { groundY,clearingSize,clearingEdge,surfaceAt,campExtent,playableExtent,clearOfTrails,sampleTrail,sampleLocalTrail,trailsInBounds } from "../environment/terrain.js";
 export { groundY,clearingSize,clearingLift,clearingCoverage,surfaceAt } from "../environment/terrain.js";
-export const layoutVersion=15,defaultSeed=0;
+export const layoutVersion=16,defaultSeed=0;
 export const spawn={x:-1.55,z:-.2,yaw:0};
 export const firepitId="campfire-0",firepitScale=.66,firepitRadius=1.15*firepitScale;
 const terrain={kindAt:(x,z)=>surfaceAt(x,z).kind,edgeAt:a=>(clearingEdge(a)-.085)*clearingSize/2,edgeRadius:clearingSize/2,sampleTrail,sampleEdge:(r,max)=>sampleLocalTrail(r,trailsInBounds({minX:-max,maxX:max,minZ:-max,maxZ:max}),true)};
@@ -353,28 +353,30 @@ function generateTrees(rocks,wood,seed){
   const random=randomStream((47193^seed)>>>0),range=(a,b)=>a+random()*(b-a);
   const occupied=[...rocks,...wood.hulls].map(h=>[h.x,h.z,h.radius]);
   let sector=null;
-  const anchor=createAnchorSampler(random,occupied,(x,z,radius)=>clearOfTrails(x,z,radius)&&
+  const anchor=createAnchorSampler(random,occupied,(x,z,radius)=>Math.max(Math.abs(x),Math.abs(z))+radius<campExtent-.20&&clearOfTrails(x,z,radius)&&
     (sector===null||Math.cos(Math.atan2(z,x)-sector)>.66)),specs=[],hulls=[],crowns=[],groves=[];
   const forms=Object.keys(woodForms).filter(f=>woodForms[f].kind==="tree"),families=Object.keys(woodFamilies);
-  const ages=["adult","adolescent","adult","elder","young","sapling","adult","adolescent","young","elder",
-    "adult","sapling","young","adolescent","elder","adult","adolescent","sapling","young","adult",
-    "adolescent","elder","young","sapling","adolescent","adult","young","adolescent","sapling"];
+  // Mature perimeter oaks knit a canopy above the open camp. Younger
+  // understory and mixed-age groves fill the gaps instead of a sparse ring.
+  const ageMix=["adult","adolescent","elder","adult","young","adult","sapling","adolescent","adult","elder","young","adolescent"];
+  const ages=Array.from({length:66},(_,i)=>i<8?["adult","elder","adult","adult"][i%4]:ageMix[(i-8)%ageMix.length]);
   for(let i=0;i<ages.length;i++){
-    const age=ages[i],growth=treeAges[age],small=age==="sapling"||age==="young";
+    const needNear=i===8&&!specs.some(t=>Math.hypot(t.x,t.z)<10);
+    const age=needNear?"young":ages[i],growth=treeAges[age],small=age==="sapling"||age==="young";
     const form=small?["upright","leaning","spreading"][i%3]:forms[(i+seed%forms.length)%forms.length];
-    const group=groves.at(-1),neighbor=i>=4&&i%4!==0?group:null;
+    const group=groves.at(-1),neighbor=!needNear&&i>=4&&i%4!==0?group:null;
     const family=neighbor?.family??families[Math.floor(random()*families.length)];
     const height=range(...growth.height)*(form==="upright"?1.06:form==="crooked"?.94:1);
-    const diameter=height*range(...growth.width),spec={age,form,family,seed:Math.floor(random()*2**32),
+    const diameter=height*range(...growth.width),spec={species:"oak",age,form,family,seed:Math.floor(random()*2**32),
       x:0,z:0,diameter,height,length:height,yaw:range(0,Math.PI*2),roll:0};
     const local=woodGeometry(spec),rootRadius=Math.max(...local.collisionPositions.map(p=>Math.hypot(p[0],p[2])));
-    const radius=Math.max(small?.47:1.05,rootRadius*1.12+.20),min=i<14?4.9:10,max=i<7?9.6:i<14?13.2:21.3;
+    const radius=Math.max(small?.47:1.05,rootRadius*1.12+.20),min=needNear?5.1:i<18?5.1:i<42?8.5:12,max=needNear?9.85:i<8?10.6:i<18?14.8:i<42?20.5:28.5;
     // The first few landmarks spread around the clearing; later ones
     // gather into irregular groves instead of forming a uniform ring.
     sector=i<4?Math.PI*.25+i*Math.PI*.5:null;
     let spot=(neighbor?anchor(min,max,radius,neighbor):null)??anchor(min,max,radius);
     sector=null;
-    spot??=anchor(min,max,radius)??anchor(6,13.2,radius)??anchor(7,21.3,radius);
+    spot??=anchor(min,max,radius)??anchor(6,16,radius)??anchor(8,28.5,radius);
     if(!spot)continue;
     [spec.x,spec.z]=spot;
     // Nearby stumps retain their own matching tree color, forming a coherent grove.
@@ -389,7 +391,7 @@ function generateTrees(rocks,wood,seed){
     hull.maxY=Math.max(...hull.surface.points.map(p=>p.y));hull.traversable=false;
     specs.push(spec);hulls.push(hull);
     if(!neighbor)groves.push({x:spec.x,z:spec.z,radius,family:spec.family});
-    const hue=range(-.095,.095)+(age==="sapling"?.065:age==="elder"?-.065:0),tone=range(.91,1.06)*(age==="sapling"?1.08:age==="elder"?.94:1);
+    const hue=range(-.095,.095)+(age==="sapling"?.065:age==="elder"?-.085:0),tone=range(.91,1.06)*(age==="sapling"?1.08:age==="elder"?.88:1);
     for(const [j,c] of geo.crowns.entries()){
       const variation=range(.95,1.07);
       crowns.push({...c,seed:(spec.seed+j*1397)>>>0,color:[tone*variation*(1+hue),tone*variation,tone*variation*(1-hue)]});

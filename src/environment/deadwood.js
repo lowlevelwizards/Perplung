@@ -10,11 +10,11 @@ import { cells } from "../game/layout.js";
 function woodAtlas(scene){
   const w=1024,h=256,data=new Uint8Array(w*h*4);
   const swatches=Array.from({length:3},(_,age)=>{
-    const random=randomStream(51937+age*793),count=[7,12,15][age],range=(a,b)=>a+random()*(b-a);
+    const random=randomStream(51937+age*793),count=[5,10,13][age],range=(a,b)=>a+random()*(b-a);
     const grooves=Array.from({length:count},(_,i)=>({
       u:(i+.3+random()*.4)/count,v:range(.14,.86),
-      length:range(.095,.28)*(age===0?.78:1),width:range(.018,.037)*(age===2?1.12:1),
-      phase:range(0,6.28),tone:range(.76,.88)
+      length:range(.095,.28)*[.58,1,1.35][age],width:range(.018,.037)*(age===2?1.34:1),
+      phase:range(0,6.28),tone:age===2?range(.72,.86):range(.78,.91)
     }));
     const patches=Array.from({length:age===2?9:5},()=>({u:random(),v:random(),rx:range(.06,.20),ry:range(.10,.24),tone:range(-.085,.055)}));
     const knots=Array.from({length:age===0?1:age===1?2:3},()=>({u:range(.10,.9),v:range(.15,.85),rx:range(.018,.039),ry:range(.034,.066)}));
@@ -94,7 +94,7 @@ export function createWoodBatch(scene,specs,surfaceAt,contacts,tufts,mushrooms,w
     if(!detail&&decorate)contacts.push([spec.x,spec.z,spec.diameter*(tree||stump?.86:.68),tree||stump?spec.diameter*.86:spec.length*.61,.48,spec.yaw]);
     if(tree&&!detail&&decorate){
       const spread=Math.max(...geo.crowns.map(c=>Math.hypot(c.x-spec.x,c.z-spec.z)+c.width*.45));
-      contacts.push([spec.x-spec.height*.12,spec.z-spec.height*.12,spread,spread*.87,.30,spec.yaw]);
+      contacts.push([spec.x-spec.height*.12,spec.z-spec.height*.12,spread,spread*.87,.36,spec.yaw]);
     }
     if(collectOnly)continue;
     const local=geo.points.flatMap(p=>[p.x,p.y,p.z]),n=[];B.VertexData.ComputeNormals(local,geo.indices,n);
@@ -112,7 +112,7 @@ export function createWoodBatch(scene,specs,surfaceAt,contacts,tufts,mushrooms,w
       windData.push(spec.x,spec.z,tree?treeWindWeight(geo.windTree,p.y):0,0);
       const shade=kind==="cut"?1.06:kind==="rim"?.98:kind==="inner"?(tree?.40:.79+.14*t):.83+.29*t;
       const youthful=age?.bark===0,ancient=age?.bark===2;
-      const tint=kind==="bark"?(youthful?[1.055,1.08,1.015]:ancient?[.96,1.00,1.015]:[1,1,1]):[1,1,1];
+      const tint=kind==="bark"?(youthful?[1.055,1.08,1.015]:ancient?[.91,.95,.98]:[1,1,1]):[1,1,1];
       colors.push(Math.min(1,c.r*shade*tint[0]*(.92+.11*t)),Math.min(1,c.g*shade*tint[1]*(.96+.05*t)),Math.min(1,c.b*shade*tint[2]*(1.12-.12*t)),1);
     }
     positions.push(...local);normals.push(...n);uvs.push(...geo.uvs);indices.push(...geo.indices.map(i=>i+offset));cutawayRanges.push([first,indices.length]);

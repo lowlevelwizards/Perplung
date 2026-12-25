@@ -34,18 +34,18 @@ function makeDomain(bounds){
 function proposals(seed,chunk){
   const {x:cx,z:cz,bounds}=chunk,r=chunkRandom(seed,cx,cz,0x671e),range=(a,b)=>a+r()*(b-a),pick=rows=>rows[Math.floor(r()*rows.length)],rows=[];
   const density=woodlandDensity(seed,(cx+.5)*chunkSize,(cz+.5)*chunkSize);
-  const habitat=density<.38?"meadow":density>.59?"woodland":"grove";
+  const habitat=density<.24?"meadow":density>.49?"woodland":"grove";
   const family=families[Math.min(families.length-1,Math.floor(landscapeNoise(seed^0x51a,cx*chunkSize,cz*chunkSize,30)*families.length))];
-  const count={tree:habitat==="meadow"?Math.floor(range(0,3)):habitat==="grove"?Math.floor(range(3,6)):Math.floor(range(6,9)),
+  const count={tree:habitat==="meadow"?Math.floor(range(2,5)):habitat==="grove"?Math.floor(range(7,11)):Math.floor(range(11,15)),
     rock:Math.floor(range(1,habitat==="meadow"?4:3)),wood:habitat==="meadow"?+(r()<.40):Math.floor(range(1,3)),bush:habitat==="meadow"?Math.floor(range(.25,1.75)):habitat==="grove"?Math.floor(range(1,3)):Math.floor(range(2,4))};
   for(const [kind,n] of Object.entries(count))for(let i=0;i<n;i++){
     const id=chunkEntityId(kind,cx,cz,i),x=range(bounds.minX+.5,bounds.maxX-.5),z=range(bounds.minZ+.5,bounds.maxZ-.5);
     const priority=coordinateSeed(seed,cx,cz,Math.imul(i+1,0x51a)^(kind.charCodeAt(0)*0x7f31)),spec={id,x,z};let radius,geo;
     if(kind==="tree"){
-      const age=habitat==="woodland"?pick(["young","adolescent","adult","adult","elder"]):pick(ages),
+      const age=habitat==="woodland"?pick(["sapling","young","adolescent","adult","adult","adult","elder","elder"]):pick(ages),
         growth=treeAges[age],form=age==="sapling"||age==="young"?pick(["upright","leaning","spreading"]):pick(forms);
       const height=range(...growth.height)*(form==="upright"?1.06:form==="crooked"?.94:1);
-      Object.assign(spec,{age,form,family,seed:Math.floor(r()*2**32),diameter:height*range(...growth.width),height,length:height,yaw:range(0,Math.PI*2),roll:0});
+      Object.assign(spec,{species:"oak",age,form,family,seed:Math.floor(r()*2**32),diameter:height*range(...growth.width),height,length:height,yaw:range(0,Math.PI*2),roll:0});
       geo=woodGeometry(spec);
       radius=Math.max(...geo.collisionPositions.map(p=>Math.hypot(p[0],p[2])))*1.14+.23;
     }else if(kind==="rock"){
@@ -91,7 +91,7 @@ function hullFor(row){
     const h=solidHull(geo.collisionPoints,spec.x,spec.z,{id,indices:[]});
     h.surface={points:geo.points.slice(0,geo.trunkVertices),indices:geo.indices.slice(0,geo.trunkIndices)};
     h.maxY=Math.max(...h.surface.points.map(p=>p.y));h.traversable=false;
-    const r=chunkRandom(spec.seed,0,0,0x5c3),tone=.91+r()*.15,hue=(r()-.5)*.19+(spec.age==="sapling"?.065:spec.age==="elder"?-.065:0);
+    const r=chunkRandom(spec.seed,0,0,0x5c3),tone=.91+r()*.15,hue=(r()-.5)*.19+(spec.age==="sapling"?.065:spec.age==="elder"?-.085:0);
     row.crowns=geo.crowns.map((c,j)=>{const v=.95+r()*.12;return {...c,seed:(spec.seed+j*1397)>>>0,color:[tone*v*(1+hue),tone*v,tone*v*(1-hue)]};});
     return h;
   }
@@ -139,7 +139,7 @@ export function expandLandscape(seed,core,{generateScatter,generateGrass,profile
     const r=chunkRandom(row.priority,0,0,0xa19),parents=nearby(row,"rock",16).sort((a,b)=>b.radius-a.radius);
     const parent=r()<.85?placeNear(row,parents.slice(0,5),r,habitatRules.rock.gap):null;
     if(!parent&&!valid(row,row.x,row.z))continue;
-    if(parent&&r()<.86)row.spec.color=parent.spec.color;
+    if(parent&&r()<.96)row.spec.color=parent.spec.color;
     accepted.push(row);reserve(row);
   }
   // Fallen trunks radiate from their parent stump and inherit its family.

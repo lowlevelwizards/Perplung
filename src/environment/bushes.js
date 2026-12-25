@@ -3,7 +3,7 @@ import { foliageLayers,foliagePoint } from "./foliage-shape.js";
 import { plantRenderer } from "./plant-render.js";
 import { attachWind,treeWindWeight } from "./wind.js";
 import { randomStream } from "./generation.js";
-import { foliagePalette as colors } from "../game/catalog.js";
+const oakColors=["#4E7946","#5D8B43","#76A34B","#8DB34F","#537F42"];
 
 // Broad overlapping painted leaf silhouettes, shared by every card.
 // No tiny veins or scattered sprite objects; the silhouette does the work.
@@ -12,7 +12,7 @@ function leafTexture(scene){
   canvas.width=canvas.height=size;
   const ctx=canvas.getContext("2d"),berryColors=["#518C55","#619F55","#70AC54","#8CC25A","#639D56"];
   function swatch(berry){
-    const random=randomStream(40217),palette=berry?berryColors:colors;
+    const random=randomStream(40217),palette=berry?berryColors:oakColors;
     ctx.save();ctx.translate(berry?tile:0,0);ctx.beginPath();ctx.rect(0,0,tile,tile);ctx.clip();
     function leaf(x,y,angle,length,width,color){
       ctx.save();ctx.translate(x,y);ctx.rotate(angle);
@@ -24,19 +24,27 @@ function leafTexture(scene){
         ctx.quadraticCurveTo(length*.44,width*.22,length*.32,width*.37);
         ctx.bezierCurveTo(length*.08,width*.59,-length*.22,width*.62,-length*.48,0);
       }else{
-        ctx.bezierCurveTo(-length*.21,-width*.60,length*.38,-width*.56,length*.50,-width*.12);
-        ctx.quadraticCurveTo(length*.57,0,length*.50,width*.12);
-        ctx.bezierCurveTo(length*.32,width*.56,-length*.26,width*.59,-length*.48,0);
+        // Oak leaf outline: a blunt rounded tip and three big rounded
+        // lobes on each side, readable even when the card is distant.
+        const l=length,w=width;
+        ctx.bezierCurveTo(-.50*l,-.24*w,-.37*l,-.47*w,-.25*l,-.35*w);
+        ctx.bezierCurveTo(-.32*l,-.58*w,-.03*l,-.66*w,.04*l,-.39*w);
+        ctx.bezierCurveTo(.09*l,-.65*w,.34*l,-.57*w,.32*l,-.30*w);
+        ctx.bezierCurveTo(.51*l,-.38*w,.58*l,-.14*w,.56*l,0);
+        ctx.bezierCurveTo(.58*l,.14*w,.51*l,.38*w,.32*l,.30*w);
+        ctx.bezierCurveTo(.34*l,.57*w,.09*l,.65*w,.04*l,.39*w);
+        ctx.bezierCurveTo(-.03*l,.66*w,-.32*l,.58*w,-.25*l,.35*w);
+        ctx.bezierCurveTo(-.37*l,.47*w,-.50*l,.24*w,-.48*l,0);
       }
       ctx.fillStyle=color;ctx.fill();ctx.restore();
     }
     for(let ring=0;ring<2;ring++){
-      const count=berry?(ring?7:11):(ring?9:13);
+      const count=berry?(ring?7:11):(ring?5:10);
       for(let i=0;i<count;i++){
         const a=(i+.30*random())/count*Math.PI*2+(ring?.5:0),r=ring?18+random()*8:37+random()*5;
         leaf(64+Math.cos(a)*r,64+Math.sin(a)*r,a+(random()-.5)*1.36,
-          berry?(ring?41+random()*7:42+random()*6):(ring?37+random()*10:38+random()*7),
-          berry?(ring?29+random()*4:29+random()*6):(ring?25+random()*6:26+random()*9),
+          berry?(ring?41+random()*7:42+random()*6):(ring?42+random()*7:43+random()*7),
+          berry?(ring?29+random()*4:29+random()*6):(ring?32+random()*6:32+random()*8),
           palette[Math.floor(random()*palette.length)]);
       }
     }
@@ -59,7 +67,7 @@ export function createBushPatches(scene,groundY,contacts,bushes,crowns=[],wind,r
     const plant={...bush,displayY:crown?bush.y:terrainHeight(x,z),contactRadius:crown||detail?0:Math.max(width,depth)*.61+.36,contactFrequency:17,contactDamping:.58};
     for(const shape of foliageLayers(bush,groundY)){
       const {layer,t}=shape;
-      const shade=crown?.75+.31*t:.77+.29*t;
+      const shade=crown?.75+.32*t:.77+.29*t;
       const selected=detail===0||detail===1&&(layer===0||layer===Math.floor(layers/2)||layer===layers-1)||
         detail===2&&(layer===Math.floor(layers/2)||layer===layers-1)||detail===3&&layer===Math.floor(layers/2);
       if(!selected)continue;

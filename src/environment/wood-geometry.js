@@ -22,14 +22,18 @@ export const woodForms={
 };
 // Growth profiles are design data, not separately authored meshes. Trunk
 // proportions and branch counts change with age, rather than scaling clones.
-export const treeAges={
-  sapling:{height:[1.05,1.65],width:[.065,.095],roots:[0,1],flare:.16,branches:[1,2],bark:0,crown:.49,bend:.045,sides:8},
-  young:{height:[2.0,2.9],width:[.095,.135],roots:[1,2],flare:.30,branches:[2,3],bark:0,crown:.46,bend:.065,sides:10},
-  adolescent:{height:[3.1,4.3],width:[.12,.16],roots:[2,3],flare:.48,branches:[3,4],bark:1,crown:.44,bend:.09,sides:12},
-  adult:{height:[4.5,5.9],width:[.15,.21],roots:[3,4],flare:.77,branches:[4,5],bark:1,crown:.43,bend:.10,sides:16},
-  elder:{height:[5.4,7.1],width:[.21,.28],roots:[4,5],flare:1.05,branches:[4,6],bark:2,crown:.43,bend:.14,sides:18}
+// One species profile with age-specific proportions, not resized copies.
+// Crown width and branch reach grow faster than height in mature oak.
+export const oakGrowth={
+  sapling:{height:[1.05,1.65],width:[.09,.13],roots:[0,1],flare:.16,branches:[1,1],bark:0,crown:.51,reach:.20,taper:.76,bend:.035,sides:8,layers:3},
+  young:{height:[2.0,2.9],width:[.13,.18],roots:[1,2],flare:.34,branches:[2,3],bark:0,crown:.57,reach:.27,taper:.68,bend:.052,sides:10,layers:4},
+  adolescent:{height:[3.1,4.4],width:[.17,.23],roots:[2,4],flare:.52,branches:[3,4],bark:1,crown:.62,reach:.34,taper:.61,bend:.08,sides:12,layers:4},
+  adult:{height:[4.7,6.2],width:[.21,.27],roots:[3,5],flare:.74,branches:[4,5],bark:1,crown:.67,reach:.43,taper:.51,bend:.09,sides:16,layers:5},
+  elder:{height:[5.5,7.0],width:[.27,.33],roots:[4,5],flare:.91,branches:[5,6],bark:2,crown:.74,reach:.51,taper:.47,bend:.12,sides:18,layers:5}
 };
-const treeAge=spec=>treeAges[spec.age]??treeAges.adult;
+export const treeSpecies={oak:{growth:oakGrowth,foliage:"oak"}};
+export const treeAges=oakGrowth;
+const treeAge=spec=>{const ages=(treeSpecies[spec.species]??treeSpecies.oak).growth;return ages[spec.age]??ages.adult;};
 const add=(a,b)=>a.map((x,i)=>x+b[i]),scale=(a,s)=>a.map(x=>x*s);
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const unit=a=>scale(a,1/(Math.hypot(...a)||1));
@@ -163,7 +167,7 @@ export function woodGeometry(spec,detail=0){
       return [amount*(dx*bend-dz*across),h*t,amount*(dz*bend+dx*across)];
     };
     const count=integer(age.roots),rootPhase=range(0,Math.PI*2);
-    const buttresses=Array.from({length:count},(_,i)=>({angle:rootPhase+i/count*Math.PI*2+range(-.26,.26),length:age.flare*family.roots*range(.63,1.28),width:range(.57,.83)}));
+    const buttresses=Array.from({length:count},(_,i)=>({angle:rootPhase+i/count*Math.PI*2+range(-.26,.26),length:age.flare*family.roots*range(.63,1.28),width:range(.66,.93)}));
     const swellAngle=range(0,Math.PI*2),swellAt=range(.24,.49);
     const rootBlend=(angle)=>buttresses.reduce((sum,b)=>{
       const d=Math.abs(Math.atan2(Math.sin(angle-b.angle),Math.cos(angle-b.angle)))/b.width;
@@ -172,12 +176,12 @@ export function woodGeometry(spec,detail=0){
       const weight=Math.max(0,Math.min(1,1-(d-.17)/.83));
       return sum+b.length*weight*weight*(3-2*weight);
     },0);
-    const rootHeight=Math.min(.32,h*.16,r*1.05),baseY=[0,rootHeight*.12,rootHeight*.42,rootHeight,rootHeight*1.6];
-    const topFork=form==="forked"||(elder&&random()<.42);
+    const rootHeight=Math.min(older?.92:.32,h*.18,r*.98),baseY=[0,rootHeight*.12,rootHeight*.42,rootHeight,rootHeight*1.6];
+    const topFork=(older&&form==="forked")||(elder&&random()<.52);
     const forkAt=topFork?range(.47,.62):1;
     const levels=[...baseY.map(y=>y/h),.20,.33,.47,.62,.76,.88,1,Math.min(.92,1.65/h),forkAt].filter(t=>t<=1).sort((a,b)=>a-b)
       .filter((t,i,all)=>i===0||t-all[i-1]>.009);
-    const taper=t=>Math.max(.035,(1-t)**.78*(.91+.09*family.taper))*(topFork&&t>forkAt?.86:1);
+    const taper=t=>Math.max(.035,(1-t)**age.taper*(.91+.09*family.taper))*(topFork&&t>forkAt?.86:1);
     const rows=levels.map(t=>{
       const rootWeight=Math.max(0,1-t*h/(rootHeight*1.60||1))**1.25;
       const lower=1+.095*rootWeight;
@@ -206,20 +210,21 @@ export function woodGeometry(spec,detail=0){
       out.strip(sections);out.cap(sections.at(-1),broken?"cut":"bark");
     }
     function crown(p,width,a,ratio=1){
-      const center=add(p,[0,width*.10,0]),height=width*range(.53,.69)*ratio;
+      const center=add(p,[0,width*.085,0]),height=width*range(.40,.53)*ratio;
       out.crowns.push({center,width,depth:width*range(.80,1.22),height,yaw:a,
-        layers:age===treeAges.sapling?3:4});
+        layers:age.layers,foliage:(treeSpecies[spec.species]??treeSpecies.oak).foliage});
     }
     for(let i=0;i<branchCount;i++){
-      const t=(age===treeAges.sapling?.48:.44)+(branchCount===1?0:i*.36/(branchCount-1))+range(-.038,.038);
-      const a=branchPhase+i*2.40+range(-.37,.37),wide=form==="spreading"?1.20:form==="upright"?.75:1;
-      const reach=h*shape.spread*wide*range(.61,.98)*(1-.31*i/Math.max(1,branchCount-1));
-      const rise=h*range(.12,.23),base=center(t),mid=add(base,[Math.cos(a)*reach*.49,rise*.24,Math.sin(a)*reach*.49]);
-      const end=add(base,[Math.cos(a)*reach,rise,Math.sin(a)*reach]),radius=r*range(.25,.37)*(1-.30*i/Math.max(1,branchCount-1));
-      const width=h*age.crown*wide*range(.81,1.13)*(1-.14*i/Math.max(1,branchCount-1));
+      const low=older?Math.max(elder?.31:.36,1.77/h):.48;
+      const t=low+(branchCount===1?0:i*(.76-low)/(branchCount-1))+range(-.025,.025);
+      const a=branchPhase+i*2.40+range(-.32,.32),wide=form==="spreading"?1.12:form==="upright"?.86:1;
+      const reach=h*age.reach*wide*range(.74,1.04)*(1-.25*i/Math.max(1,branchCount-1));
+      const rise=h*range(.15,.26),base=center(t),mid=add(base,[Math.cos(a)*reach*.49,rise*.27,Math.sin(a)*reach*.49]);
+      const end=add(base,[Math.cos(a)*reach,rise,Math.sin(a)*reach]),radius=r*range(.38,.50)*(1-.27*i/Math.max(1,branchCount-1));
+      const width=h*age.crown*wide*range(.88,1.12)*(1-.12*i/Math.max(1,branchCount-1));
       const broken=elder&&i===0&&random()<.55;
       limb(base,mid,mid.map((v,k)=>v+(end[k]-v)*(broken?.25:.91)),radius,6,broken);
-      if(!broken)crown(end,width,a,form==="upright"?1.17:form==="spreading"?.84:1);
+      if(!broken)crown(end,width,a,form==="upright"?1.10:form==="spreading"?.87:1);
     }
     if(topFork){
       const base=center(forkAt),a=branchPhase+1.2,reach=h*range(.22,.32),rise=h*range(.31,.42);
@@ -235,8 +240,8 @@ export function woodGeometry(spec,detail=0){
       const end=add(base,[Math.cos(a)*len,len*.48,Math.sin(a)*len]),mid=add(base,scale(end.map((v,i)=>v-base[i]),.61));
       limb(base,mid,end,r*.27,6,true);
     }
-    const width=h*age.crown*(form==="upright"?.88:form==="spreading"?1.11:1);
-    crown(center(1),width,branchPhase,form==="upright"?1.19:1);
+    const width=h*age.crown*(form==="upright"?.94:form==="spreading"?1.12:1);
+    crown(center(1),width,branchPhase,form==="upright"?1.08:1);
   }else{
     const curve=(random()<.5?-1:1)*L*shape.curve,taper=.74+random()*.15;
     const rows=Array.from({length:5},(_,k)=>{

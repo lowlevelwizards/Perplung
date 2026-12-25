@@ -1,0 +1,33 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {generateLayout,generateCampLayout} from "../src/game/layout.js";
+import {oakGrowth,treeSpecies,woodGeometry} from "../src/environment/wood-geometry.js";
+const canopyAt=(crowns,x,z)=>crowns.some(p=>{
+  const c=Math.cos(p.yaw),s=Math.sin(p.yaw),dx=x-p.x,dz=z-p.z;
+  return ((dx*c-dz*s)/(p.width*.48))**2+((dx*s+dz*c)/(p.depth*.48))**2<=1;
+});
+test("oak growth profiles vary the trunk and crown, not just uniform scale",()=>{
+  const ages=Object.entries(oakGrowth),extent=[];
+  for(const [age,growth] of ages){
+    const h=(growth.height[0]+growth.height[1])/2,d=h*(growth.width[0]+growth.width[1])/2,
+      spec={species:"oak",age,form:"spreading",family:"honey",seed:37,height:h,diameter:d,length:h,x:0,z:0,yaw:0,roll:0};
+    const g=woodGeometry(spec);assert(g.crowns.every(c=>c.foliage==="oak"&&c.layers===growth.layers));
+    extent.push(Math.max(...g.crowns.map(c=>Math.hypot(c.center[0],c.center[2])+c.width*.48)));
+  }
+  for(let i=1;i<extent.length;i++)assert(extent[i]>extent[i-1],extent.join(","));
+  assert(oakGrowth.elder.width[0]>oakGrowth.adult.width[1]-.001);
+  assert(treeSpecies.oak.growth===oakGrowth);
+});
+test("forest canopy overlaps around camp while the fire clearing and trails stay usable",()=>{
+  const world=generateLayout(0),camp=generateCampLayout(0);assert(camp.trees.length>=55&&world.trees.length>=245);
+  const crowns=world.treeCrowns;let near=0,nearCover=0,far=0,farCover=0;
+  for(let x=-46;x<=46;x+=1)for(let z=-46;z<=46;z+=1){
+    const r=Math.hypot(x,z);if(r<5.5)continue;
+    const hit=canopyAt(crowns,x,z);
+    if(r<20){near++;nearCover+=+hit;}else{far++;farCover+=+hit;}
+  }
+  // This is an approximate geometric footprint, not a claim about lighting.
+  assert(nearCover/near>.53);assert(farCover/far>.32);
+  assert(world.trees.every(t=>t.species==="oak"));
+  assert(!world.treeHulls.some(h=>Math.hypot(h.x,h.z)<h.radius+3.5));
+});
