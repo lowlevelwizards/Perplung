@@ -4,7 +4,7 @@ import { createSpatialIndex,around } from "./spatial.js";
 // update only changed items; snapshot restores and network revision jumps
 // rebuild from plain state. Never serialize buckets or duplicate ownership.
 const caches=new WeakMap(),journals=new WeakMap();
-const keyOf=l=>l.type==="inventory"?JSON.stringify([l.playerId,l.slot]):l.type==="ground"&&l.containerId?l.containerId:null;
+const keyOf=l=>l.type==="inventory"?JSON.stringify([l.playerId,l.slot]):(l.type==="ground"||l.type==="basket")&&l.containerId?l.containerId:null;
 function create(state){
   const grid=createSpatialIndex(3),groups=new Map(),entries=new Map();let order=0;
   function update(item){

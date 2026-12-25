@@ -123,6 +123,7 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
       if(wet){
         const angle=random(0,Math.PI*2),r=random(.025,q.profile.radius);
         result.set(q.x+Math.cos(angle)*r,q.y+random(0,.015),q.z+Math.sin(angle)*r);
+      }else if(q.craft){const angle=random(0,Math.PI*2),r=random(0,.18);result.set(q.x+Math.cos(angle)*r,q.y+random(.035,.18),q.z+Math.sin(angle)*r);
       }else if(q.heavy){const angle=random(0,Math.PI*2),r=random(.32,.46);result.set(q.x+Math.cos(angle)*r,q.y,q.z+Math.sin(angle)*r);}
       else result.set(q.x+random(-.055,.055),q.y+random(0,.015),q.z+random(-.055,.055));
     };
@@ -133,6 +134,7 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
         result.set(x/length*speed+q.bx*.3,random(.53,1.38)*q.profile.lift,z/length*speed+q.bz*.3);
         let meta=splashParticles.get(particle);if(!meta)splashParticles.set(particle,meta={});
         meta.profile=q.profile;meta.applied=false;
+      }else if(q.craft){result.set(random(-.65,.65),random(.24,.53),random(-.65,.65));
       }else if(q.heavy){const x=particle.position.x-q.x,z=particle.position.z-q.z,length=Math.hypot(x,z)||1,speed=random(.22,.52);
         result.set(x/length*speed,random(.14,.46),z/length*speed);}
       else{const side=dirt?.24:.29;result.set(q.bx+random(-side,side),dirt?random(.17,.43):random(.50,.96),q.bz+random(-side,side));}
@@ -183,6 +185,7 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
   }
   return {
     update,waterImpact,
+    craftPoof(point,count=10){if(!active)return;dust??=make("dirt");dust.emit({x:point.x,y:point.y,z:point.z,craft:true},count);},
     setActive(on){
       if(active===on)return;active=on;
       if(!on){contacts=new WeakMap();recent.length=0;for(const e of [dust,grass,water])e?.clear();}

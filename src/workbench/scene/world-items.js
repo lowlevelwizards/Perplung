@@ -1,4 +1,5 @@
 import { createSpatialIndex,around } from "../../game/spatial.js";
+import { torchChar } from "../../game/crafting.js";
 import { waterSupport } from "../../game/item-surfaces.js";
 import { changedItemIdsSince } from "../../game/item-index.js";
 import { createItemSettling } from "../../environment/settle.js";
@@ -53,8 +54,9 @@ export function createWorldItemView(scene,terrain){
     for(const state of changedRows){
       const record=records.get(state.id);if(!record)continue;
       const onGround=state.location.type==="ground",spent=state.kind==="torch"&&state.fuelTicks===0,changedCook=!!record.cooked!==!!state.cooked||!!record.spent!==spent;
-      if(state.kind==="torch"){record.spent=spent;record.color=spent?new BABYLON.Color3(.40,.35,.32):null;}
+      if(state.kind==="torch"){record.spent=spent;const tint=1-.78*torchChar(state,world.tick);if(record.charTint!==tint){record.charTint=tint;record.tint(new BABYLON.Color3(tint,tint,tint));}}
       const pile=onGround?state.location.containerId??null:null,animate=onGround&&joining.has(pile);
+      const priorContainer=record.containerId;record.containerId=state.location.type==="basket"?state.location.containerId:null;
       const l=record.pendingLanding,wasFloating=record.active&&record.supportId===waterSupport,nowFloating=state.supportId===waterSupport;
       record.cooked=!!state.cooked;record.pileId=pile;
       if(!onGround){if(record.active)hideCollectible(record);if(state.location.type!=="transfer"){record.pendingLanding=null;record.pendingSplash=null;}continue;}
@@ -73,10 +75,11 @@ export function createWorldItemView(scene,terrain){
       }
       if(record.active&&(changed||initial))itemSpatial.set(record.id,record,around(record.x,record.z),record.spatialOrder);
       if(animate&&!nowFloating&&!wasFloating&&record.active)settling.start(record,from??record.matrix);
+      if(!initial&&priorContainer&&onGround&&record.active){const basket=world.items[priorContainer];if(basket){const pop=record.matrix.clone();pop.setTranslationFromFloats(basket.x,basket.surfaceY+.45,basket.z);settling.start(record,pop);}}
       record.pendingLanding=null;record.pendingSplash=null;
     }
     outdoor?.flushUpdates();shadow?.flushContacts();
   }
-  return {initialize,syncWorld,getCollectibles:()=>collectibles,
+  return {initialize,syncWorld,flushItems:()=>outdoor?.flushUpdates(),stopItemSettling:id=>settling.stop(id),getCollectibles:()=>collectibles,
     nearbyCollectibles:(x,z,r)=>itemSpatial.query(around(x,z,r)),getRecord:id=>records.get(id),setWaterSplash:fn=>{splash=fn;}};
 }

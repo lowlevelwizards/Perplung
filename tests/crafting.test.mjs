@@ -19,7 +19,7 @@ function groundAt(w,i,x,z){Object.assign(i,{x,z,supportId:"ground",surfaceY:surf
 function crafted(s,p){
   const {cloth}=opened(s,p),w=s.state,stick=w.items["stick-0"];
   groundAt(w,cloth,-2.4,-1.4);groundAt(w,stick,-2.5,-1.45);
-  craftGround(w,[stick.id],layout.solidHulls);
+  near(p,stick);assert(cmd(s,p,{type:"craft",ids:[stick.id,cloth.id]}).ok);
   const torch=Object.values(w.items).find(i=>i.kind==="torch");assert(torch);return torch;
 }
 test("basket generation is seeded, sparse and dry; opening works once even with occupied pockets",()=>{
@@ -32,15 +32,20 @@ test("basket generation is seeded, sparse and dry; opening works once even with 
   assert(!cmd(s,b,{type:"pickup",id:basket.id}).ok);assert(!cmd(s,b,{type:"pickup",id:basket.id+":open"}).ok);
   assert.deepEqual(restoreWorld(s.checkpoint()),s.snapshot());
 });
-test("physical drop consumes exactly one of each ingredient and creates one reusable torch",()=>{
+test("physical drop leaves ingredients intact until an explicit reachable craft",()=>{
   const {w,s,a,b}=fixture();const {cloth}=opened(s,a),stick=w.items["stick-0"];
   groundAt(w,cloth,-2.4,-1.4);groundAt(w,stick,-2.5,-1.45);
   near(a,stick);assert(cmd(s,a,{type:"pickup",id:stick.id}).ok);put(a,-1.8,-1.4);
   const res=cmd(s,a,{type:"drop",id:stick.id,slot:a.selected,point:{x:cloth.x,z:cloth.z,supportId:"ground"}});
   assert(res.ok,res.reason);assert(!groundRecipe(w,stick,{...cloth,x:cloth.x+1}));
   const replica=createSession(restoreWorld(s.checkpoint()));tick(s,90);tick(replica,90);
+  assert.equal(stick.location.type,"ground");assert.equal(cloth.location.type,"ground");assert(!Object.values(w.items).some(i=>i.kind==="torch"));
+  const pair=[stick.id,cloth.id];put(b,20,20);assert(!cmd(s,b,{type:"craft",ids:pair}).ok);near(a,stick);near(b,stick);
+  assert(cmd(s,a,{type:"craft",ids:pair}).ok);assert(!cmd(s,b,{type:"craft",ids:pair}).ok);
+  near(replica.state.players.a,replica.state.items[stick.id]);near(replica.state.players.b,replica.state.items[stick.id]);cmd(replica,replica.state.players.b,{type:"craft",ids:pair});cmd(replica,replica.state.players.a,{type:"craft",ids:pair});
+  // Restore after completion includes the newly crafted unique item.
   const torch=Object.values(w.items).find(i=>i.kind==="torch");assert(torch);assert.equal(stick.location.type,"consumed");assert.equal(cloth.location.type,"consumed");
-  assert.deepEqual(s.snapshot(),replica.snapshot());assert.equal(torch.fuelTicks,torchFuelTicks);
+  assert.deepEqual(restoreWorld(s.checkpoint()),s.snapshot());assert.equal(torch.fuelTicks,torchFuelTicks);
   near(a,torch);near(b,torch);assert(cmd(s,a,{type:"pickup",id:torch.id}).ok);assert(!cmd(s,b,{type:"pickup",id:torch.id}).ok);
 });
 test("torch ignition requires equipped item and flame, burns on ground, never stacks, and expires by ticks",()=>{
@@ -73,4 +78,19 @@ test("a burning torch is quenched on water without consuming remaining fuel or i
   // Use an authoritative water contact as produced by the existing transfer.
   const id=torch.id;torch.location={type:"ground"};torch.supportId="water";a.slots[a.selected]=null;a.equipped=false;itemsChanged(w,[id]);
   advanceWorld(w);assert.equal(w.items[id],torch);assert.equal(torch.burnUntil,0);assert.equal(torch.fuelTicks,torchFuelTicks-1);
+});
+
+test("basket accepts one stored identity, closes, and returns that exact item on reopening",()=>{
+ const {w,s,a,b}=fixture(),{basket,cloth}=opened(s,a);
+ near(a,cloth);assert(cmd(s,a,{type:"pickup",id:cloth.id}).ok);near(a,basket);near(b,basket);
+ const store={type:"storeBasket",basketId:basket.id+":open",id:cloth.id,slot:a.selected};
+ assert(cmd(s,a,store).ok);assert.equal(cloth.location.type,"basket");assert.equal(basket.location.type,"ground");assert.equal(a.slots[a.selected],null);
+ assert(!cmd(s,a,store).ok);assert.deepEqual(restoreWorld(s.checkpoint()),s.snapshot());
+ const reopen=cmd(s,b,{type:"pickup",id:basket.id});assert(reopen.ok);assert.equal(reopen.id,cloth.id);
+ assert.equal(w.items[cloth.id].location.type,"ground");assert(!cmd(s,a,{type:"pickup",id:basket.id}).ok);
+ assert.equal(Object.values(w.items).filter(i=>i.id===cloth.id).length,1);
+ const stick=w.items["stick-0"];near(a,stick);assert(cmd(s,a,{type:"pickup",id:stick.id}).ok);near(a,basket);
+ assert(cmd(s,a,{type:"storeBasket",basketId:basket.id+":open",id:stick.id,slot:a.selected}).ok);
+ const next=cmd(s,b,{type:"pickup",id:basket.id});assert(next.ok);assert.equal(next.id,stick.id);
+ assert.equal(stick.location.type,"ground");assert.deepEqual(restoreWorld(s.checkpoint()),s.snapshot());
 });

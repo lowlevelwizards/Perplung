@@ -1,4 +1,4 @@
-import { openBasket,craftGround,igniteTorch,extinguishTorch,advanceTorches } from "./crafting.js";
+import { openBasket,closeBasket,canStoreBasket,craftGround,igniteTorch,extinguishTorch,advanceTorches } from "./crafting.js";
 import { rememberSeededItems,compactWorld,applyWorldChanges,changedSeededItems } from "./world-checkpoint.js";
 import { itemsChanged } from "./item-index.js";
 import { indexHulls } from "./spatial.js";
@@ -18,7 +18,7 @@ import { tickRate } from "./day-clock.js";
 import { forgetWaterDrift,advanceFloatingItems } from "./floating-items.js";
 import { scheduleBerryGrowth,advanceBerryGrowth } from "./forage-growth.js";
 export { tickRate };
-export const tickSeconds=1/tickRate,protocolVersion=41;
+export const tickSeconds=1/tickRate,protocolVersion=42;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),origin={x:0,z:0};
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=terrainExtent&&Math.abs(p.z)<=terrainExtent;
@@ -164,7 +164,7 @@ function finishDrop(state,p){
   // support; the accepted incoming placements always remain a safe fallback.
   const plan=planGroundDrop(state,t.ids,t.requested,t.yaw,obstacles(state));
   commitGroundDrop(state,plan??t.fallback,obstacles(state));
-  craftGround(state,t.ids,obstacles(state));
+
 }
 // Authenticated player identity is provided by the host, never in a command.
 export function execute(state,id,sequence,cmd){
@@ -193,6 +193,19 @@ export function execute(state,id,sequence,cmd){
       if(!picked.length)return reject("Hotbar full");
       for(const {item:member,slot} of picked)receive(state,p,member,slot);
       return accept({id:item.id,slot:picked.at(-1).slot,ids:picked.map(a=>a.item.id)});
+    }
+    case "craft":{
+      if(p.slots[4])return reject("Set the pot down first");
+      const result=craftGround(state,cmd.ids,obstacles(state),pos);
+      return result?accept({id:result.id}):reject("Ingredients no longer within reach");
+    }
+    case "storeBasket":{
+      if(p.slots[4]||!slotNumber(cmd.slot)||cmd.slot===4)return reject("Hands occupied");
+      const basket=state.items[cmd.basketId],item=state.items[p.slots[cmd.slot]];
+      if(item?.id!==cmd.id||item.location.type!=="inventory"||item.location.playerId!==p.id||!canStoreBasket(basket,item)||!pickupReachable(pos,basket,obstacles(state)))return reject("Basket or item unavailable");
+      const remaining=slotItems(state,p,cmd.slot).filter(i=>i.id!==item.id);
+      if(!closeBasket(state,basket,item))return reject("Basket unavailable");
+      p.slots[cmd.slot]=remaining[0]?.id??null;if(p.selected===cmd.slot)p.equipped=!!p.slots[cmd.slot];return accept({id:item.id});
     }
     case "drop":return beginDrop(state,p,cmd);
     case "takeFuel":{

@@ -6,12 +6,14 @@ import { itemIndex,itemsChanged,changedItemIdsSince } from "./item-index.js";
 import { tickRate } from "./day-clock.js";
 
 export const torchFuelTicks=90*tickRate;
+export const craftHoldMs=850;
+export const torchChar=(item,tick)=>Math.max(0,Math.min(1,1-fuelRemaining(item,tick)/torchFuelTicks));
 export const isBurning=(i,tick)=>i?.kind==="torch"&&i.burnUntil>tick;
 export const fuelRemaining=(i,tick)=>Math.max(0,i.burnUntil?i.burnUntil-tick:i.fuelTicks??torchFuelTicks);
 export const canLightTorch=(i,camp)=>i?.kind==="torch"&&camp.lit&&!i.burnUntil&&i.fuelTicks>0;
 export const recipeBook=Object.freeze([{ingredients:["stick","cloth"],result:"torch",radius:.38,scale:[.56,.56,.56],initial:{fuelTicks:torchFuelTicks,burnUntil:0}}]);
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
-const ground=i=>i?.location.type==="ground";
+const ground=i=>i?.location?.type==="ground";
 const makeItem=(kind,id,point,scale,yaw,extra={})=>({id,kind,x:point.x,z:point.z,surfaceY:point.surfaceY,supportId:point.supportId,scale,rotation:[0,yaw,0],burial:.035,location:{type:"ground"},...extra});
 
 // Independent seeded pass: existing plants, landmarks and resource placements
@@ -24,10 +26,10 @@ export function addBaskets(layout){
     let found=null;
     for(const {hull} of ranked){
       for(let n=0;n<12;n++){
-        const a=rng()*Math.PI*2,[x,z]=anchorPoint(hull,a,.28,.22+n*.045);
-        if(Math.max(Math.abs(x),Math.abs(z))>playableExtent-1||!clearOfWater(x,z,.35)||!clearOfTrails(x,z,.25)||chosen.some(b=>dist(b,{x,z})<5)||!anchors.clear(x,z,.28)||layout.items.some(i=>dist(i,{x,z})<.32))continue;
+        const a=rng()*Math.PI*2,[x,z]=anchorPoint(hull,a,.52,.22+n*.045);
+        if(Math.max(Math.abs(x),Math.abs(z))>playableExtent-1||!clearOfWater(x,z,.55)||!clearOfTrails(x,z,.48)||chosen.some(b=>dist(b,{x,z})<5)||!anchors.clear(x,z,.52)||layout.items.some(i=>dist(i,{x,z})<.55))continue;
         const p=resolveItemSurface(layout.solidHulls,{x,z,supportId:groundSupport},"basket");
-        if(p&&p.supportId===groundSupport){found=makeItem("basket","basket-"+sector,p,[.48,.48,.48],rng()*Math.PI*2);break;}
+        if(p&&p.supportId===groundSupport){found=makeItem("basket","basket-"+sector,p,[.96,.96,.96],rng()*Math.PI*2);break;}
       }
       if(found)break;
     }
@@ -41,20 +43,34 @@ export function openBasket(state,basket,actor,hulls){
   // Pop the scrap toward the visitor, without placing it inside the
   // container or a nearby obstacle. Does not require a pocket slot.
   const a=Math.atan2(actor.z-basket.z,actor.x-basket.x);
+  const stored=itemIndex(state).members(basket.id).find(i=>i.location.type==="basket");
+  const kind=stored?.kind??"cloth";
   let point=null,fallback=null;
-  for(const r of [.43,.56,.7])for(const offset of [Math.PI/3,-Math.PI/3,Math.PI/2,-Math.PI/2,0,Math.PI*.75,-Math.PI*.75,Math.PI]){
+  for(const r of [.69,.82,.96])for(const offset of [Math.PI/3,-Math.PI/3,Math.PI/2,-Math.PI/2,0,Math.PI*.75,-Math.PI*.75,Math.PI]){
     if(point)break;
     const b=a+offset,x=basket.x+Math.cos(b)*r,z=basket.z+Math.sin(b)*r;
-    const q=resolveItemSurface(hulls,{x,z,supportId:groundSupport},"cloth");
+    const q=resolveItemSurface(hulls,{x,z,supportId:groundSupport},kind);
     if(q?.supportId!==groundSupport)continue;
     fallback??=q;
-    if(dist(actor,q)>.22&&pickupReachable(actor,{...q,kind:"cloth"},hulls))point=q;
+    if(dist(actor,q)>.22&&pickupReachable(actor,{...q,kind},hulls))point=q;
   }
   point??=fallback;if(!point)return null;
   basket.location={type:"consumed"};
-  const open=state.items[basket.id+":open"]=makeItem("openBasket",basket.id+":open",basket,basket.scale,basket.rotation[1]);
-  const cloth=state.items[basket.id+":cloth"]=makeItem("cloth",basket.id+":cloth",point,[.24,.24,.24],a,{popped:true,popFrom:{x:basket.x,z:basket.z,y:basket.surfaceY+.23}});
-  itemsChanged(state,[basket.id,open.id,cloth.id]);return cloth;
+  const open=state.items[basket.id+":open"]??=makeItem("openBasket",basket.id+":open",basket,basket.scale,basket.rotation[1]);
+  open.location={type:"ground"};
+  const outgoing=stored??makeItem("cloth",basket.id+":cloth",point,[.24,.24,.24],a,{popped:true,popFrom:{x:basket.x,z:basket.z,y:basket.surfaceY+.45}});
+  if(stored)Object.assign(outgoing,{x:point.x,z:point.z,surfaceY:point.surfaceY,supportId:point.supportId,rotation:[0,a,0],location:{type:"ground"},burial:.025});
+  state.items[outgoing.id]=outgoing;
+  itemsChanged(state,[basket.id,open.id,outgoing.id]);return outgoing;
+}
+export const canStoreBasket=(basket,item)=>ground(basket)&&basket.kind==="openBasket"&&!!item&&["stick","stone","mushroom","berry","cloth","torch"].includes(item.kind)&&!item.burnUntil;
+export function closeBasket(state,open,item){
+  if(!canStoreBasket(open,item))return false;
+  const basket=state.items[open.id.slice(0,-5)];
+  if(!basket||basket.kind!=="basket"||basket.location.type!=="consumed")return false;
+  item.location={type:"basket",containerId:basket.id};
+  open.location={type:"consumed"};basket.location={type:"ground"};
+  itemsChanged(state,[basket.id,open.id,item.id]);return true;
 }
 // Matching is a bounded local query. Check exact support and elevation;
 // rejected/overlapping/water recipes never consume their ingredients.
@@ -74,19 +90,22 @@ export function groundRecipe(state,item,point=item){
   }
   return null;
 }
-export function craftGround(state,ids,hulls){
-  for(const id of ids){
-    const item=state.items[id];if(!ground(item))continue;
-    const match=groundRecipe(state,item);if(!match)continue;
-    const {recipe,inputs}=match,n=inputs.length,anchor=inputs[0];
-    const p=resolveItemSurface(hulls,{x:inputs.reduce((s,i)=>s+i.x,0)/n,z:inputs.reduce((s,i)=>s+i.z,0)/n,supportId:itemSupport(item)},recipe.result);
-    if(!p||p.supportId!==itemSupport(item))continue;
-    const resultId="craft:"+inputs.map(i=>i.id).join(":");
-    if(state.items[resultId])continue;
-    for(const i of inputs)i.location={type:"consumed"};
-    state.items[resultId]=makeItem(recipe.result,resultId,p,recipe.scale,anchor.rotation[1],{...recipe.initial,popped:true});
-    itemsChanged(state,[...inputs.map(i=>i.id),resultId]);
-  }
+export function craftGround(state,ids,hulls,actor){
+  // The gesture submits exact IDs. A competing pickup or craft invalidates
+  // the whole recipe, rather than silently substituting a nearby item.
+  if(!Array.isArray(ids)||ids.length<2||ids.length>8||ids.some(id=>typeof id!=="string"||!Object.hasOwn(state.items,id))||new Set(ids).size!==ids.length)return null;
+  const inputs=ids.map(id=>state.items[id]),anchor=inputs[0];
+  if(!inputs.every(i=>ground(i)&&(!actor||pickupReachable(actor,i,hulls))))return null;
+  const recipe=recipeBook.find(r=>r.ingredients.length===inputs.length&&r.ingredients.slice().sort().join(",")===inputs.map(i=>i.kind).sort().join(","));
+  if(!recipe||itemSupport(anchor)===waterSupport||!inputs.every(i=>itemSupport(i)===itemSupport(anchor)&&Math.abs(itemSurfaceY(i)-itemSurfaceY(anchor))<.19&&dist(i,anchor)<=recipe.radius))return null;
+  const n=inputs.length;
+  const p=resolveItemSurface(hulls,{x:inputs.reduce((s,i)=>s+i.x,0)/n,z:inputs.reduce((s,i)=>s+i.z,0)/n,supportId:itemSupport(anchor)},recipe.result);
+  if(!p||p.supportId!==itemSupport(anchor))return null;
+  const resultId="craft:"+recipe.ingredients.map((kind,index)=>inputs.filter(i=>i.kind===kind).sort((a,b)=>a.id.localeCompare(b.id))[recipe.ingredients.slice(0,index).filter(k=>k===kind).length].id).join(":");
+  if(state.items[resultId])return null;
+  for(const i of inputs)i.location={type:"consumed"};
+  const result=state.items[resultId]=makeItem(recipe.result,resultId,p,recipe.scale,anchor.rotation[1],{...recipe.initial,popped:true,popFrom:{x:p.x,z:p.z,y:p.surfaceY+.28}});
+  itemsChanged(state,[...ids,resultId]);return result;
 }
 export function igniteTorch(state,item){
   if(!canLightTorch(item,state.campfire))return false;

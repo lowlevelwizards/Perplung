@@ -25,6 +25,15 @@ try{
   await wait(()=>b.state().items.get(cloth.id)?.spec);
   mirrorState(mirror,b.state(),b.id);
   assert.equal(mirror.items[cloth.id].kind,"cloth");assert.equal(mirror.items[basket.id+":open"].kind,"openBasket");
+  // Reusable basket preserves the original item identity across a second
+  // opening, including the container location on the other client.
+  move(winner,cloth.x,cloth.z);
+  assert((await winner.command({type:"pickup",id:cloth.id})).ok);
+  move(winner,basket.x,basket.z);
+  assert((await winner.command({type:"storeBasket",basketId:basket.id+":open",id:cloth.id,slot:w.players[winner.id].selected})).ok);
+  await wait(()=>b.state().items.get(cloth.id)?.location==="basket");
+  mirrorState(mirror,b.state(),b.id);assert.equal(mirror.items[cloth.id].location.containerId,basket.id);
+  const reopened=await winner.command({type:"pickup",id:basket.id});assert(reopened.ok);assert.equal(reopened.id,cloth.id);
   // Move materials into a clear test workspace; actual pickup, drop, craft,
   // ignition and ownership still use the authenticated room command path.
   const stick=w.items["stick-0"];
@@ -33,6 +42,10 @@ try{
   assert((await winner.command({type:"pickup",id:stick.id})).ok);
   move(winner,-1.8,-1.4);
   const drop=await winner.command({type:"drop",id:stick.id,slot:0,point:{x:cloth.x,z:cloth.z,supportId:"ground"}});assert(drop.ok,drop.reason);
+  await wait(()=>stick.location.type==="ground"&&!w.players[winner.id].transfer);
+  assert(!Object.values(w.items).some(i=>i.kind==="torch"));
+  move(winner,stick.x,stick.z);
+  assert((await winner.command({type:"craft",ids:[stick.id,cloth.id]})).ok);
   const torch=await wait(()=>Object.values(w.items).find(i=>i.kind==="torch"));
   await wait(()=>b.state().items.get(torch.id)?.spec);
   mirrorState(mirror,b.state(),b.id);

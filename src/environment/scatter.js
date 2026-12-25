@@ -193,6 +193,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
           mark(mesh,!!colors&&updateColor,true);
         },
         present(record,matrix){if(mesh){mesh.thinInstanceSetMatrixAt(record.index,matrix,false);mark(mesh);}},
+        tint(record){if(mesh&&colors){colors.set(color(record),record.index*4);mark(mesh,true);}},
         refreshBounds,
         update(eye,actors,dt){
           if(!bounds)return;
@@ -239,6 +240,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
       record.present=(matrix,settling=true)=>{
         if(!record.active)return null;record.displayMatrix=settling?matrix:null;record.pool.present(record,matrix);return true;
       };
+      record.tint=color=>{record.color=color;record.pool?.tint(record);};
       record.prepareDrop=(x,z,yaw,burial=.025,support=null)=>buildPlacement({x,z,supportId:support?.supportId??groundSupport,surfaceY:support?.surfaceY,scale:record.scale,
         rotation:[record.rotation[0],yaw,record.rotation[2]],lean:record.lean,burial},vertices,profile);
       function apply(placement,updateColor){

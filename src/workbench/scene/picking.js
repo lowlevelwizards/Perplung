@@ -1,27 +1,43 @@
+import { craftHoldMs } from "../../game/crafting.js";
 import { holdGestureMs } from "../../game/actions.js";
 import { rayItemSurface,rayWaterSurface,groundSupport } from "../../game/item-surfaces.js";
 
 // One owner for pointer gestures, projected coordinates and world picking.
 // No inventory or visual-placement mutation belongs to this layer.
 export function createScenePicking({canvas,scene,engine,camera,terrain,layout,cutaway,items}){
-  const tapHandlers=[];
+  const tapHandlers=[],holdHandlers=[];
   const contactsDown=new Set();
   let tap=null;
+  function abort(){if(!tap?.completed)tap?.hold?.cancel?.();tap=null;}
   canvas.addEventListener("pointerdown",e=>{
-    contactsDown.add(e.pointerId);
-    tap=contactsDown.size===1&&e.button===0?{id:e.pointerId,x:e.clientX,y:e.clientY,started:performance.now()}:null;
+    contactsDown.add(e.pointerId);abort();
+    if(contactsDown.size!==1||e.button!==0)return;
+    tap={id:e.pointerId,x:e.clientX,y:e.clientY,started:performance.now(),hold:null,completed:false};
+    for(const handler of holdHandlers){const hold=handler(e.clientX,e.clientY);if(hold){tap.hold=hold;hold.update(0);break;}}
   });
   canvas.addEventListener("pointermove",e=>{
-    if(tap?.id===e.pointerId&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>9)tap=null;
+    if(tap?.id===e.pointerId&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>9)abort();
+  });
+  scene.onBeforeRenderObservable.add(()=>{
+    if(!tap?.hold||tap.completed)return;
+    const progress=Math.min(1,(performance.now()-tap.started)/craftHoldMs);
+    if(tap.hold.update(progress)===false){tap.completed=true;tap.hold.cancel();return;}
+    if(progress>=1){tap.completed=true;tap.hold.complete();}
   });
   function endTap(e){
     contactsDown.delete(e.pointerId);
-    const ok=e.type==="pointerup"&&tap?.id===e.pointerId&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<=9;
-    const held=ok&&performance.now()-tap.started>=holdGestureMs;
-    tap=null;
-    if(ok)for(const handler of tapHandlers)if(handler(e.clientX,e.clientY,held))break;
+    if(tap?.id!==e.pointerId)return;
+    const t=tap;
+    const ok=e.type==="pointerup"&&Math.hypot(e.clientX-t.x,e.clientY-t.y)<=9;
+    const elapsed=performance.now()-t.started,held=ok&&elapsed>=holdGestureMs;
+    if(ok&&!t.completed&&t.hold&&elapsed>=craftHoldMs){t.completed=true;if(t.hold.update(1)!==false)t.hold.complete();else t.hold.cancel();}
+    abort();
+    // A quick tap remains pickup. Cancelling a crafting hold never
+    // accidentally collects or consumes one of its ingredients.
+    if(ok&&!t.completed&&(!t.hold||!held))for(const handler of tapHandlers)if(handler(e.clientX,e.clientY,held))break;
   }
   for(const name of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(name,endTap);
+  window.addEventListener("blur",()=>{contactsDown.clear();abort();});
   // A camera/viewport snapshot is shared by every point in the same query.
   const identity=BABYLON.Matrix.Identity();
   let projectionData=null,revision=0;
@@ -46,20 +62,20 @@ export function createScenePicking({canvas,scene,engine,camera,terrain,layout,cu
     const prop=rayItemSurface(layout.solidHulls,ray.origin,ray.direction,water?.distance??(hit?.hit?hit.distance:Infinity),cutaway.visible);
     return prop?{...prop,y:prop.surfaceY}:water?{...water,y:water.surfaceY}:hit?.hit?{x:hit.pickedPoint.x,y:hit.pickedPoint.y,z:hit.pickedPoint.z,surfaceY:hit.pickedPoint.y,supportId:groundSupport}:null;
   }
-  function pickCollectible(x,y){
+  function pickCollectible(x,y,includeOpen=false){
     const r=canvas.getBoundingClientRect();
     // Static solid batches are resolved by the shared hull ray below,
     // including the cutaway mask. Never let a hidden render mesh override it.
     const occluder=m=>terrain.isMesh(m)&&m.isEnabled();
     const pick=scene.pick(x-r.left,y-r.top,m=>m.isEnabled()&&(!!m.metadata?.collectibleAt||occluder(m)));
     const exact=pick?.hit?pick.pickedMesh.metadata?.collectibleAt?.(pick.thinInstanceIndex):null;
-    if(exact?.active&&exact.kind!=="openBasket"){
+    if(exact?.active&&(includeOpen||exact.kind!=="openBasket")){
       const ray=scene.createPickingRay(x-r.left,y-r.top,BABYLON.Matrix.Identity(),camera);
       if(!rayItemSurface(layout.solidHulls,ray.origin,ray.direction,Math.max(0,pick.distance-.025),cutaway.visible))return exact;
     }
     const candidates=[],{project}=projection(r),center=new BABYLON.Vector3();
     for(const item of items.getCollectibles()){
-      if(!item.active||item.kind==="openBasket"||!item.pool?.mesh?.isEnabled())continue;
+      if(!item.active||(!includeOpen&&item.kind==="openBasket")||!item.pool?.mesh?.isEnabled())continue;
       center.set(item.x,item.y,item.z);
       const p=project(center),d=(x-p.x)**2+(y-p.y)**2;
       if(p.z>=0&&p.z<=1&&d<15**2)candidates.push({item,d});
@@ -77,5 +93,5 @@ export function createScenePicking({canvas,scene,engine,camera,terrain,layout,cu
     }
     return null;
   }
-  return {projection,groundAt,pickCollectible,onTap:fn=>tapHandlers.push(fn)};
+  return {projection,groundAt,pickCollectible,onTap:fn=>tapHandlers.push(fn),onHold:fn=>holdHandlers.push(fn)};
 }

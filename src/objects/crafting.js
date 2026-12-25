@@ -1,6 +1,34 @@
 // Small shared, vertex-colored meshes. All ground props enter the same
 // regional thin-instance pools as stones and sticks.
 import { setGloss } from "../materials.js";
+// The red instance (or material) tint carries a single char factor. Undo
+// the general tint on the shaft; darkening is localized to the wrap.
+const charMaterials=new WeakSet();
+export function installTorchCharMaterial(material){
+  if(charMaterials.has(material))return;charMaterials.add(material);
+  const B=BABYLON;
+  if(material.pluginManager?.getPlugin("torch head char"))return;
+  class TorchChar extends B.MaterialPluginBase{
+    constructor(){super(material,"torch head char",220,{},true,true);}
+    getClassName(){return "TorchChar";}
+    getCustomCode(stage){
+      if(stage==="vertex")return {CUSTOM_VERTEX_DEFINITIONS:"varying vec2 torchCharData;",CUSTOM_VERTEX_MAIN_END:`
+        torchCharData=vec2(position.x,1.0);
+        #if defined(INSTANCES) && defined(INSTANCESCOLOR)
+        torchCharData.y=instanceColor.r;
+        #endif
+      `};
+      if(stage==="fragment")return {CUSTOM_FRAGMENT_DEFINITIONS:"varying vec2 torchCharData;",CUSTOM_FRAGMENT_UPDATE_DIFFUSE:`
+        float torchTint=max(.19,torchCharData.y*vDiffuseColor.r);
+        float head=smoothstep(.23,.50,torchCharData.x);
+        baseColor.rgb/=torchTint;
+        baseColor.rgb*=mix(vec3(1.),vec3(torchTint,torchTint*mix(1.,.85,1.-torchTint),torchTint*mix(1.,.74,1.-torchTint)),head);
+      `};
+      return null;
+    }
+  }
+  new TorchChar();
+}
 export function createCraftingAssets(scene){
   const B=BABYLON;
   const material=new B.StandardMaterial("crafted goods",scene);material.diffuseColor=B.Color3.White();setGloss(material,.12);
@@ -63,7 +91,7 @@ export function createCraftingAssets(scene){
       wrap.rotation.z=-Math.PI/2;wrap.position.x=.38+n*.145;wrap.rotation.y=(n-1)*.05;parts.push(color(wrap,n%2?"#C9AB8D":"#E4CEB2"));
     }
     const tie=B.MeshBuilder.CreateCylinder("cloth binding",{diameter:.46,height:.065,tessellation:9},scene);tie.rotation.z=-Math.PI/2;tie.position.x=.34;parts.push(color(tie,"#A58462"));
-    return finish(parts,"wrapped torch");
+    const asset=finish(parts,"wrapped torch");asset.material=material.clone("torch head finish");asset.mesh.material=asset.material;installTorchCharMaterial(asset.material);return asset;
   }
   return {basket:basket(false),openBasket:basket(true),cloth:cloth(),torch:torch()};
 }

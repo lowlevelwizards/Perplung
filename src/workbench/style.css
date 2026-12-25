@@ -122,3 +122,12 @@ input[type="range"] { width: 100%; margin: 0; accent-color: #c5c5c5; }
 #rest-button[aria-pressed="true"]{border-color:#ffe5a0;background:#6b6341d9}
 #rest-button:disabled{opacity:.4}
 #rest-button svg{width:100%;height:100%}
+
+/* World-projected, non-interactive hold feedback; no text or extra menu. */
+.craft-progress{
+  position:fixed;z-index:12;width:38px;height:38px;transform:translate(-50%,-50%);
+  pointer-events:none;border-radius:50%;background:conic-gradient(#ffdb6b var(--craft,0deg),#ffffff55 0);
+  -webkit-mask:radial-gradient(circle,transparent 57%,#000 60%);mask:radial-gradient(circle,transparent 57%,#000 60%);
+  filter:drop-shadow(0 1px 2px #53422d);
+}
+.craft-progress[hidden]{display:none}

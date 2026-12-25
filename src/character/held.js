@@ -1,5 +1,6 @@
 import { cookedMushroomTint } from "../game/catalog.js";
 import { traversalStow } from "../game/mantle.js";
+import { installTorchCharMaterial } from "../objects/crafting.js";
 import { stickSize } from "../objects/stick.js";
 
 // Stable presentation records shared by local and remote actors. Item
@@ -77,7 +78,7 @@ export function createHeldModel(character,assets,item,side,name){
     mesh.material.diffuseColor=item.cooked?new B.Color3(...cookedMushroomTint):B.Color3.FromHexString(item.color);
     mesh.metadata={privateMaterial:mesh.material};
   }
-  if(item.kind==="torch"){mesh.material=mesh.material.clone(name+" torch tint");mesh.metadata={privateMaterial:mesh.material,torchId:item.id};const models=visibleTorchModels(mesh.getScene());models.set(item.id,mesh);mesh.onDisposeObservable.addOnce(()=>{if(models.get(item.id)===mesh)models.delete(item.id);});}
+  if(item.kind==="torch"){mesh.material=mesh.material.clone(name+" torch tint");installTorchCharMaterial(mesh.material);mesh.metadata={privateMaterial:mesh.material,torchId:item.id};const models=visibleTorchModels(mesh.getScene());models.set(item.id,mesh);mesh.onDisposeObservable.addOnce(()=>{if(models.get(item.id)===mesh)models.delete(item.id);});}
   mesh.isPickable=false;mesh.setEnabled(true);
   return mesh;
 }
