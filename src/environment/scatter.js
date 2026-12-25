@@ -1,3 +1,4 @@
+import { smallBatchVisible } from "./lod.js";
 import { partitionRegions,renderRegionAt,regionMesh } from "./regions.js";
 import { countBufferUpload } from "../performance-metrics.js";
 import { setGloss } from "../materials.js";
@@ -41,7 +42,7 @@ function clone(asset, name) {
 // All natural rigid props share one placement, grounding, shadow and instance-buffer path.
 // Authoring a new family only requires its mesh and placement parameters.
 export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=[],colliders=[],wind,resources,lods){
-  const contacts=[],collectibles=[],mossTufts=[],meshes=[],dirty=new Map(),prunePools=[];let visible=false;
+  const contacts=[],collectibles=[],mossTufts=[],meshes=[],dirty=new Map(),prunePools=[];let visible=false,visibilityIn=0;
   // All instance edits in one world sync or presentation frame share a
   // single upload per changed buffer. Bounds need rebuilding only on relocation.
   function mark(mesh,color=false,bounds=false){
@@ -119,7 +120,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
         });
         mesh.thinInstanceSetBuffer("matrix",matrices,16,true);mesh.thinInstanceSetBuffer("color",colors,4,true);
         mesh.isPickable=false;mesh.freezeWorldMatrix();mesh.setEnabled(visible);meshes.push(mesh);
-        lods.register(mesh,level=>level===1?mesh:null,{size:.035,protect:6,max:2});
+        lods.register(mesh,()=>null,{size:.035,protect:6,max:1});
       }
       template.dispose(false,false);return;
     }
@@ -185,7 +186,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
       const data=placements[kind][i],base=data.color?BABYLON.Color3.FromHexString(data.color):null;
       const item={...data,color:kind==="pebble"?BABYLON.Color3.Lerp(base,dust,.65):base};
       const placement=buildPlacement(item,vertices,profile);contacts.push(placement.contact);
-      const record={id:kind+"-"+i,kind,index:0,x:placement.x,z:placement.z,y:placement.y,surface:placement.surface,surfaceY:placement.surfaceY,supportId:placement.supportId,
+      const record={id:data.id??kind+"-"+i,kind,index:0,x:placement.x,z:placement.z,y:placement.y,surface:placement.surface,surfaceY:placement.surfaceY,supportId:placement.supportId,
         scale:item.scale,color:item.color,rotation:item.rotation,lean:item.lean,burial:placement.burial,active:true,contact:placement.contact,matrix:placement.matrix};
       poolFor(renderRegionAt(item.x,item.z)).add(record,placement);
       if(!collectible)continue;
@@ -234,10 +235,12 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
     }
   }
   assets.mushroom.variants.forEach((variant,index)=>{
-    family(clone(variant,"scattered mushrooms "+index),"mushroom",all("mushroom").filter(i=>assets.mushroom.profileIndex("mushroom-"+i)===index));
+    family(clone(variant,"scattered mushrooms "+index),"mushroom",all("mushroom").filter(i=>assets.mushroom.profileIndex(placements.mushroom[i].id??"mushroom-"+i)===index));
   });
   family(clone(assets.pot,"scattered pot"),"pot",all("pot"));
   flushUpdates();
   return {contacts,collectibles,mossTufts,flushUpdates,meshes,
-    setEnabled(value){visible=value;for(const mesh of meshes)mesh.setEnabled(value&&(mesh.metadata?.staticEnvironment||mesh.thinInstanceCount>0));}};
+    updateVisibility(dt,eye,actors){visibilityIn-=dt;if(visibilityIn>0||!visible)return;visibilityIn=.12;
+      for(const mesh of meshes)if(mesh.metadata?.collectibleAt)mesh.setEnabled(mesh.thinInstanceCount>0&&smallBatchVisible(mesh,eye,actors,mesh.name.includes("pot")?28:14));},
+    setEnabled(value){visible=value;visibilityIn=0;for(const mesh of meshes)mesh.setEnabled(value&&(mesh.metadata?.staticEnvironment||mesh.thinInstanceCount>0));}};
 }

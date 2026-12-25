@@ -1,6 +1,9 @@
 import { Room } from "@colyseus/core";
-import { schema, t, StateView } from "@colyseus/schema";
+import { schema, t, StateView, Encoder } from "@colyseus/schema";
 import { createSession, createWorld, tickSeconds, protocolVersion, disconnectPlayer, retirePlayer } from "../src/game/world.js";
+
+// Larger initial snapshots fit a bounded buffer; interest-based replication comes in S6.
+Encoder.BUFFER_SIZE=64*1024;
 
 // Colyseus is only the transport/synchronization adapter. Stable IDs and
 // the underlying plain world remain authoritative; no second rule system.

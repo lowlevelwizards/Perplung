@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {terrainHeight,terrainNormal,terrainTileDescriptors,terrainTileData,terrainBackdropData,groundY,surfaceAt,trailSegments,dirtCoverage,clearOfTrails,tiltVector,seatTerrain} from "../src/environment/terrain.js";
+import {terrainHeight,terrainNormal,terrainTileDescriptors,terrainTileData,terrainBackdropData,groundY,terrainExtent,terrainCells,surfaceAt,trailSegments,dirtCoverage,clearOfTrails,tiltVector,seatTerrain} from "../src/environment/terrain.js";
 import {generateLayout} from "../src/game/layout.js";
 import {bushRadius} from "../src/environment/ecology.js";
 
@@ -15,8 +15,8 @@ test("gentle terrain has one render/placement height and a level camp",()=>{
   }}
   assert(high-low>1&&steep<.47);
   for(let x=-3;x<=3;x+=.3)for(let z=-3;z<=3;z+=.3)if(Math.hypot(x,z)<3.5)assert.equal(terrainHeight(x,z),groundY);
-  assert.equal(meshes.length,17);
-  assert.equal(meshes.slice(0,-1).reduce((n,m)=>n+m.indices.length/3,0),8192);
+  assert.equal(meshes.length,(terrainExtent*2/12)**2+1);
+  assert.equal(meshes.slice(0,-1).reduce((n,m)=>n+m.indices.length/3,0),terrainCells*terrainCells*2);
   for(const s of trailSegments){
     const x=(s.a[0]+s.b[0])/2,z=(s.a[1]+s.b[1])/2;assert(dirtCoverage(x,z)>.5&&surfaceAt(x,z).kind==="dirt");
   }
@@ -70,7 +70,7 @@ test("terrain tile boundaries retain identical vertices, normals and UVs at ever
   for(const tile of tiles){
     const detail=terrainTileData(tile);
     for(const [axis,coord,lo,hi] of [[0,tile.bounds.minX,tile.bounds.minZ,tile.bounds.maxZ],[0,tile.bounds.maxX,tile.bounds.minZ,tile.bounds.maxZ],[2,tile.bounds.minZ,tile.bounds.minX,tile.bounds.maxX],[2,tile.bounds.maxZ,tile.bounds.minX,tile.bounds.maxX]]){
-      if(Math.abs(coord)!==24)continue;
+      if(Math.abs(coord)!==terrainExtent)continue;
       assert.deepEqual(edge(backdrop,axis,coord).filter(p=>p[axis===0?2:0]>=lo&&p[axis===0?2:0]<=hi),edge(detail,axis,coord));
     }
   }

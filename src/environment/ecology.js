@@ -31,7 +31,7 @@ export function ecologyAnchors(rocks,bushes,rock=rockColliders(rocks),wood=[],tr
 // Habitat preferences are weights, not hard quotas. Choose once, try a
 // bounded number of safe locations, then fall back to another valid habitat.
 export function habitatSampler(random,anchors,terrain,occupied=[]){
-  const {kindAt,edgeAt,edgeRadius}=terrain,footprints=footprintIndex(occupied);
+  const {kindAt,edgeAt,edgeRadius,domain}=terrain,footprints=footprintIndex(occupied);
   function choose(options){
     let roll=random()*options.reduce((sum,[,weight])=>sum+weight,0);
     for(const [kind,weight] of options){roll-=weight;if(roll<=0)return kind;}
@@ -39,6 +39,11 @@ export function habitatSampler(random,anchors,terrain,occupied=[]){
   }
   function attempt(kind,radius,max,gap){
     if(kind==="rock"||kind==="bush"||kind==="wood"||kind==="tree")return anchors.near(random,kind,radius,gap);
+    if(domain){
+      if(kind==="edge")return domain.trail(random,true);
+      if(kind==="dirt"&&random()<.85)return domain.trail(random,false)??domain.point(random);
+      return domain.point(random);
+    }
     if(kind==="edge"){
       const a=random()*Math.PI*2,r=edgeAt(a)+radius*.35+.09+random()*.36;
       return [Math.cos(a)*r,Math.sin(a)*r];
@@ -59,7 +64,7 @@ export function habitatSampler(random,anchors,terrain,occupied=[]){
     for(const kind of order)for(let attemptIndex=0;attemptIndex<32;attemptIndex++){
       const p=attempt(kind,radius,max,gap);if(!p)break;
       const [x,z]=p,surface=kindAt(x,z);
-      if(Math.hypot(x,z)>max||!free(x,z,radius))continue;
+      if((domain?!domain.contains(x,z,radius):Math.hypot(x,z)>max)||!free(x,z,radius))continue;
       if(kind==="dirt"?surface!=="dirt":surface!=="grass")continue;
       if(kind==="meadow"&&!anchors.clear(x,z,radius+.55))continue;
       if(reserve)footprints.reserve([x,z,radius]);

@@ -4,7 +4,7 @@ import { planLowStep,sampleLowStep } from "./low-step.js";
 import { planHandTraversal,planAirGrab,planLower,handTraversalSample,isHandTraversal } from "./mantle.js";
 export { planMantle,planHandTraversal,isHandTraversal } from "./mantle.js";
 import { nearRock, resolveMove, supportOn, supportBelow, walkingObstacles, resolveAirMove, clearLanding, hullContains, bodyRadius, canCrossInFlight, sweepContact } from "./collision.js";
-import { surfaceAt } from "../environment/terrain.js";
+import { surfaceAt,playableExtent } from "../environment/terrain.js";
 import { clamp, lerp, smooth, angleDelta } from "../math.js";
 
 // One height-aware motor: planted strides and airborne traversal share the same state.
@@ -259,7 +259,7 @@ function advanceTraversal(m,dt,direction,strength,settings,view,obstacles,automa
   }
   const old={...m.position},vy=m.velocityY;
   m.velocityY-=jumpSettings.gravity*dt;
-  const end={x:clamp(old.x+a.velocityX*dt,-99,99),y:old.y+vy*dt-.5*jumpSettings.gravity*dt*dt,z:clamp(old.z+a.velocityZ*dt,-99,99)};
+  const end={x:clamp(old.x+a.velocityX*dt,-playableExtent,playableExtent),y:old.y+vy*dt-.5*jumpSettings.gravity*dt*dt,z:clamp(old.z+a.velocityZ*dt,-playableExtent,playableExtent)};
   // Only ignore the prop we actually launched from until leaving its hull.
   const solids=walkingObstacles(obstacles,a.fromSupport),blocked=[],crossings=[];
   if(a.crossingId&&!solids?.some(h=>h.id===a.crossingId&&hullContains(h,old.x,old.z,bodyRadius)))a.crossingId=null;

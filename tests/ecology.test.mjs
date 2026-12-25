@@ -13,8 +13,10 @@ test("seeded habitats favor their anchors without spawning props inside them",()
   for(let seed=0;seed<40;seed++){
     const layout=generateLayout(seed),{placements,bushes,grass,rockHulls}=layout;
     const anchors=ecologyAnchors(placements.boulder,bushes,rockHulls,layout.woodHulls,layout.treeHulls);
-    assert.equal(placements.stick.length,profiles.stick.count);
-    assert.equal(placements.stone.length,profiles.stone.count);
+    assert.equal(placements.stick.filter(p=>!p.id).length,profiles.stick.count);
+    assert(placements.stick.length>profiles.stick.count);
+    assert.equal(placements.stone.filter(p=>!p.id).length,profiles.stone.count);
+    assert(placements.stone.length>profiles.stone.count);
     for(const [kind,rows] of [...Object.entries(placements),["grass",grass.tufts]]){
       if(kind==="boulder")continue;
       const count=counts[kind]??={};
@@ -56,7 +58,7 @@ test("rock-top mushrooms have a reachable face and keep their ordinary item iden
   const reach=depth+bodyRadius+.035,x=p.x+face.nx*reach,z=p.z+face.nz*reach;
   assert(anchors.clear(x,z,bodyRadius));assert(reach<pickupReach);
   Object.assign(player.motion,createMotion(x,z,Math.atan2(x-p.x,z-p.z)));
-  const id="mushroom-"+i;assert(execute(w,player.id,1,{type:"pickup",id}).ok);
+  const id=p.id??"mushroom-"+i;assert(execute(w,player.id,1,{type:"pickup",id}).ok);
   assert.equal(w.items[id].location.playerId,player.id);assert.equal(player.slots[0],id);
 });
 
@@ -75,7 +77,7 @@ test("deadwood crowns grow reachable mushrooms on the real exterior mesh",()=>{
       assert(stance&&stance.reach<pickupReach);
       kinds.add(woodForms[wood.form].kind);count++;
       if(seed===0){
-        const w=createWorld(seed,l),player=joinPlayer(w,"forager"),id="mushroom-"+l.placements.mushroom.indexOf(p);
+        const w=createWorld(seed,l),player=joinPlayer(w,"forager"),id=p.id??"mushroom-"+l.placements.mushroom.indexOf(p);
         Object.assign(player.motion,createMotion(stance.x,stance.z,Math.atan2(stance.x-p.x,stance.z-p.z)));
         assert(execute(w,player.id,1,{type:"pickup",id}).ok);
       }

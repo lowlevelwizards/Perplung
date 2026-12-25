@@ -1,7 +1,7 @@
 import { nearbyHulls,hullById,around,sweptBounds } from "./spatial.js";
 // One support contract for collectible generation, drop previews and authority.
 // The renderer can decorate a contact, but never choose a different landing.
-import { surfaceAt,terrainNormal } from "../environment/terrain.js";
+import { surfaceAt,terrainNormal,terrainExtent } from "../environment/terrain.js";
 import { climbContact,hullContains } from "./collision.js";
 import { pickupReach,throwReach,throwArc } from "./actions.js";
 
@@ -42,7 +42,7 @@ function exactSurface(colliders,p,kind,id){
   return contact(p.x,p.z,id,q.y,q.normal);
 }
 export function resolveItemSurface(colliders,p,kind,snap=false){
-  if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.z)||Math.abs(p.x)>100||Math.abs(p.z)>100)return null;
+  if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.z)||Math.abs(p.x)>terrainExtent||Math.abs(p.z)>terrainExtent)return null;
   let id=p.supportId;
   if(id==null){
     // Legacy callers that supplied only XZ get the visible upper surface.

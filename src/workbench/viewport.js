@@ -263,7 +263,7 @@ export function createViewport(canvas,layout=generateLayout()) {
       wind.update(dt,tick);
       cutaway.focus(actors[0]??null,dt);
       const active=terrain.isEnabled();
-      if(active){lods.update(dt,actors);plants.react(dt,actors);}
+      if(active){lods.update(dt,actors);outdoor?.updateVisibility(dt,camera.globalPosition,actors);shadow?.updateVisibility(dt,camera.globalPosition,actors);plants.react(dt,actors);}
       windTrails.update(dt,actors[0],active);
     },
     createPlayerShadow(){

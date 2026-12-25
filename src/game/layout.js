@@ -1,3 +1,5 @@
+import { expandLandscape } from "../environment/landscape-ecology.js";
+import { indexHulls } from "./spatial.js";
 import { randomStream, sampleAnnulus, createAnchorSampler } from "../environment/generation.js";
 import { ecologyAnchors, habitatSampler, bushRadius, createCrownSampler, reachableCrown } from "../environment/ecology.js";
 import { rockWorldVertices, sampleRockTop } from "../environment/rock-geometry.js";
@@ -8,7 +10,7 @@ import { stickSize, potSize, stonePalette, rockShapes } from "./catalog.js";
 
 import { groundY,clearingSize,clearingEdge,surfaceAt,clearOfTrails,sampleTrail } from "../environment/terrain.js";
 export { groundY,clearingSize,clearingLift,clearingCoverage,surfaceAt } from "../environment/terrain.js";
-export const layoutVersion=8,defaultSeed=0;
+export const layoutVersion=9,defaultSeed=0;
 export const spawn={x:-1.55,z:-.2,yaw:0};
 export const firepitId="campfire-0",firepitScale=.66,firepitRadius=1.15*firepitScale;
 const terrain={kindAt:(x,z)=>surfaceAt(x,z).kind,edgeAt:a=>(clearingEdge(a)-.085)*clearingSize/2,edgeRadius:clearingSize/2,sampleTrail};
@@ -22,11 +24,11 @@ export const cells = [
 ];
 
 
-export function generateGrass(anchors,placements,seed=0){
+export function generateGrass(anchors,placements,seed=0,options=null){
   const tufts=[],contacts=[];
   const random=randomStream((1739^seed)>>>0),variety=randomStream((9137^seed)>>>0);
   const occupied=propFootprints(placements);
-  const sampler=habitatSampler(random,anchors,terrain,occupied);
+  const sampler=habitatSampler(random,anchors,options?{...terrain,domain:options.domain}:terrain,occupied);
   function tuft(x, z, height, cell,habitat,rootY=null) {
     const [left, top, right, bottom] = cell;
     // Independent width and height, both centered on the requested 18% increase.
@@ -35,7 +37,7 @@ export function generateGrass(anchors,placements,seed=0){
     const bend = height * (variety() - 0.5) * 0.28;
     const lean = width * (variety() - 0.5) * 0.20;
     const clearance=width*.50+Math.abs(bend)+Math.abs(lean);
-    if(rootY==null&&(surfaceAt(x,z).kind!=="grass"||!sampler.free(x,z,clearance)||
+    if(rootY==null&&(options&&!options.domain.contains(x,z,clearance)||surfaceAt(x,z).kind!=="grass"||!sampler.free(x,z,clearance)||
        tufts.some(p=>(p.x-x)**2+(p.z-z)**2<.14**2)))return false;
 
     const hue = variety() * 2 - 1;
@@ -46,7 +48,7 @@ export function generateGrass(anchors,placements,seed=0){
   }
   // A mixture of open meadow patches, prop skirts and smaller grass
   // at the actual painted dirt boundary. Individual tufts still clear props.
-  for(let patch=0;patch<24;patch++){
+  for(let patch=0;patch<(options?.grassPatches??24);patch++){
     const center=sampler.sample(grassHabitats,.15,11.4,[.14,.75],false);if(!center)continue;
     const count=3+Math.floor(random()*3),edge=center.habitat==="edge";
     let placed=0;
@@ -77,14 +79,15 @@ export const profiles = {
   boulder: {collectible:false,count:12,bury:[.12,.28],shadow:[.66,.62,.50],colors:true}
 };
 
-export function generateScatter(rocks,anchors,seed=0,wood=[]){
+export function generateScatter(rocks,anchors,seed=0,wood=[],options=null){
   let random,details;
   function family(salt){random=randomStream((6823^seed^salt)>>>0);details=randomStream((1597^seed^salt)>>>0);}
   const range = (min, max) => min + random() * (max - min);
   const vary = (min,max) => min + details() * (max-min);
   const turn = () => range(0, Math.PI * 2);
-  const occupied=[[0,0,1.28],[spawn.x,spawn.z,.36],[...potSpot,.62]];
-  const anchor=habitatSampler(()=>random(),anchors,terrain,occupied);
+  const occupied=options?[]:[[0,0,1.28],[spawn.x,spawn.z,.36],[...potSpot,.62]];
+  const anchor=habitatSampler(()=>random(),anchors,options?{...terrain,domain:options.domain}:terrain,occupied);
+  const count=kind=>options?.counts[kind]??profiles[kind].count;
   const placements=Object.fromEntries(Object.keys(profiles).map(kind=>[kind,[]]));
   placements.boulder=rocks;
   const minerals = Object.values(stonePalette);
@@ -93,14 +96,14 @@ export function generateScatter(rocks,anchors,seed=0,wood=[]){
     const profile = profiles[kind];
     const burial = vary(...profile.bury);
     const lean = kind === "mushroom" ? [vary(-0.16,0.16),vary(-0.16,0.16)] : null;
-    placements[kind].push({x,z,scale,rotation,color,burial,lean,habitat,...(surfaceY==null?{}:{surfaceY})});
+    placements[kind].push({x,z,scale,rotation,color,burial,lean,habitat,...(options?{id:options.id(kind,placements[kind].length)}:{}),...(surfaceY==null?{}:{surfaceY})});
   }
   const groundAnchor=(kind,index,radius,max=12)=>{
-    const options=kind==="stick"&&index<3?[["dirt",100],["bush",0],["meadow",0]]:profiles[kind].habitats;
-    return anchor.sample(options,radius,kind==="stick"&&index<3?clearingSize/2:max);
+    const habitat=!options&&kind==="stick"&&index<3?[["dirt",100],["bush",0],["meadow",0]]:options&&kind==="mushroom"?[["wood",75],["rock",10],["bush",8],["tree",6],["meadow",1]]:profiles[kind].habitats;
+    return anchor.sample(habitat,radius,!options&&kind==="stick"&&index<3?clearingSize/2:max);
   };
   family(17);
-  for (let i = 0; i < profiles.stick.count; i++) {
+  for (let i = 0; i < count("stick"); i++) {
     const length=range(stickSize.length-stickSize.variation,stickSize.length+stickSize.variation),yaw=turn();
     const p = groundAnchor("stick",i,length*0.9);
     if (!p) continue;
@@ -108,7 +111,7 @@ export function generateScatter(rocks,anchors,seed=0,wood=[]){
       [Math.PI/2 + range(-0.16,0.16),yaw,range(-0.05,0.05)],null,p.habitat);
   }
   family(31);
-  for (let i = 0; i < profiles.stone.count; i++) {
+  for (let i = 0; i < count("stone"); i++) {
     const size = range(0.26,0.53), width = size*range(0.8,1.25), depth = size*range(0.75,1.2);
     const p = groundAnchor("stone",i,size*0.75);
     if (!p) continue;
@@ -116,7 +119,7 @@ export function generateScatter(rocks,anchors,seed=0,wood=[]){
       [range(-0.16,0.16),turn(),range(-0.16,0.16)], mineral(),p.habitat);
   }
   family(53);
-  for (let i = 0; i < profiles.mushroom.count; i++) {
+  for (let i = 0; i < count("mushroom"); i++) {
     const center = groundAnchor("mushroom",i,.46,i<7?8.5:12);
     if (!center) continue;
     const count = random()<0.54 ? 2 : 1, direction = turn();
@@ -124,6 +127,7 @@ export function generateScatter(rocks,anchors,seed=0,wood=[]){
     for (let member=0; member<count; member++) {
       const offset = count===1 ? 0 : (member-0.5)*0.36;
       const size = member===0 ? range(0.28,0.43) : range(0.19,0.31);
+      if(options&&(!options.domain.contains(x+Math.cos(direction)*offset,z+Math.sin(direction)*offset,size*.5)||!anchors.clear(x+Math.cos(direction)*offset,z+Math.sin(direction)*offset,size*.5)))continue;
       // Yaw remains random; tilt sets the cap plane while lean varies the stem separately.
       place("mushroom", x+Math.cos(direction)*offset,z+Math.sin(direction)*offset,
         [size,size*range(0.87,1.15),size], [range(-0.18,0.18),turn(),range(-0.18,0.18)],null,habitat);
@@ -168,7 +172,7 @@ export function generateScatter(rocks,anchors,seed=0,wood=[]){
 
   family(71);
   // Sparse groups of tiny, slightly raised stones on both bare dirt and grass.
-  for (let patch = 0; patch < profiles.pebble.count; patch++) {
+  for (let patch = 0; patch < count("pebble"); patch++) {
     const center = groundAnchor("pebble",patch,0.38);
     if (!center) continue;
     const {x,z,habitat} = center, count = 3 + Math.floor(random()*4), phase = turn();
@@ -176,13 +180,14 @@ export function generateScatter(rocks,anchors,seed=0,wood=[]){
       const angle = phase + i/count*Math.PI*2 + range(-0.20,0.20);
       const radius = range(0.07,0.24);
       const width = range(0.055,0.145), depth = width*range(0.60,1.05);
+      if(options&&(!options.domain.contains(x+Math.cos(angle)*radius,z+Math.sin(angle)*radius,width*.5)||!anchors.clear(x+Math.cos(angle)*radius,z+Math.sin(angle)*radius,width*.5)))continue;
       place("pebble", x+Math.cos(angle)*radius, z+Math.sin(angle)*radius,
         [width,range(0.035,0.085),depth], [range(-0.13,0.13),turn(),range(-0.13,0.13)],
         mineral(),habitat);
     }
   }
   family(89);
-  place("pot",...potSpot,[potSize,potSize,potSize],[0,0,0],null,"camp");
+  if(!options)place("pot",...potSpot,[potSize,potSize,potSize],[0,0,0],null,"camp");
   return placements;
 }
 // Approximate ground footprints for later decorative placement, independent of item generation.
@@ -330,7 +335,7 @@ function generateTrees(rocks,wood,seed){
   return {specs,hulls,crowns};
 }
 
-export function generateLayout(seed=defaultSeed){
+export function generateCampLayout(seed=defaultSeed){
   const rocks=generateBoulders(clearingSize/2,seed);
   const rockHulls=rockColliders(rocks);
   // Reserve matched deadwood groves before filling their gaps with bushes.
@@ -346,4 +351,9 @@ export function generateLayout(seed=defaultSeed){
     return {...row,...support,id:kind+"-"+i,kind};
   }));
   return {seed,version:layoutVersion,grass,placements,items,bushes,rockHulls,deadwood:wood.specs,woodHulls:wood.hulls,trees:trees.specs,treeHulls:trees.hulls,treeCrowns:trees.crowns,solidHulls};
+}
+
+export function generateLayout(seed=defaultSeed){
+  const core=generateCampLayout(seed);
+  return expandLandscape(seed,core,{generateScatter,generateGrass,profiles});
 }

@@ -1,14 +1,16 @@
-import { chunkBounds,chunkKey,chunkSize } from "../game/spatial.js";
+import { outerHill } from "./landscape.js";
+import { chunkBounds,chunkKey,chunkSize,createSpatialIndex,around } from "../game/spatial.js";
 import { clamp,smooth,lerp } from "../math.js";
 
 // One renderer-independent height field. Keep the current camp level and
 // the distant backdrop flat; future chunks can use the same samples.
 export const groundY=-.225,clearingLift=.007,clearingSize=4.4*Math.sqrt(3);
-export const terrainExtent=24,terrainStep=.75,terrainCells=64;
+export const campExtent=24,terrainExtent=48,terrainStep=.75,terrainCells=terrainExtent*2/terrainStep;
+export const playableExtent=terrainExtent-.25;
 const stride=terrainCells+1,heights=new Float64Array(stride*stride);
 function hill(x,z){
   const r=Math.hypot(x,z),fade=smooth((r-4.35)/3.75)*(1-smooth((r-18)/5));
-  return groundY+.85*fade*(.22+.58*Math.sin(.29*x+.17*z)+.40*Math.cos(.34*z-.12*x)+.20*Math.sin(.47*z-.12*x));
+  return groundY+.85*fade*(.22+.58*Math.sin(.29*x+.17*z)+.40*Math.cos(.34*z-.12*x)+.20*Math.sin(.47*z-.12*x))+outerHill(x,z,terrainExtent);
 }
 for(let j=0;j<stride;j++)for(let i=0;i<stride;i++)heights[j*stride+i]=hill(i*terrainStep-terrainExtent,j*terrainStep-terrainExtent);
 
@@ -48,7 +50,11 @@ const routes=[
   [[0,-2],[.6,-4.6],[-1.9,-6.7],[-3.3,-9.3],[-2.7,-13],[-4.8,-17],[-7,-23]],
   [[2,1],[4.3,2.6],[6.6,1.8],[8.6,3.8],[10,6.3],[15,7.7],[23,10]],
   [[-2,1],[-4.2,2.7],[-6.2,4.7],[-7.6,8],[-6.5,12],[-10,18],[-12,23]],
-  [[-3.3,-9.3],[.4,-10.4],[4.9,-8.0],[7.8,-3.6],[6.6,1.8]]
+  [[-3.3,-9.3],[.4,-10.4],[4.9,-8.0],[7.8,-3.6],[6.6,1.8]],
+  // Continue the original routes into three connected outer woodland loops.
+  [[-7,-23],[-10,-31],[-17,-36],[-26,-33],[-34,-22],[-38,-10],[-32,0],[-31,12],[-21,27],[-12,23]],
+  [[23,10],[31,13],[37,22],[31,34],[19,39],[4,34],[-12,23]],
+  [[-7,-23],[2,-28],[14,-35],[28,-31],[35,-18],[31,-4],[23,10]]
 ];
 export const trailSegments=[];
 function curve(a,b,c,d,t){
@@ -74,10 +80,22 @@ export function sampleTrail(random,max){
   const dx=s.b[0]-s.a[0],dz=s.b[1]-s.a[1],length=Math.hypot(dx,dz)||1;
   return [lerp(s.a[0],s.b[0],t)+dz/length*d,lerp(s.a[1],s.b[1],t)-dx/length*d];
 }
-export function clearOfTrails(x,z,radius=0){
-  return trailSegments.every(s=>segmentDistance(x,z,s)>s.width+radius+.12);
+const trailIndex=createSpatialIndex(6);
+for(const s of trailSegments){
+  const r=s.width+.12;
+  trailIndex.set(s,s,{minX:Math.min(s.a[0],s.b[0])-r,maxX:Math.max(s.a[0],s.b[0])+r,minZ:Math.min(s.a[1],s.b[1])-r,maxZ:Math.max(s.a[1],s.b[1])+r});
 }
-export const dirtMaskSize=512;
+export function clearOfTrails(x,z,radius=0){
+  return trailIndex.query(around(x,z,radius)).every(s=>segmentDistance(x,z,s)>s.width+radius+.12);
+}
+export function trailsInBounds(bounds){return trailIndex.query(bounds);}
+export function sampleLocalTrail(random,segments,edge=false){
+  if(!segments.length)return null;
+  const s=segments[Math.floor(random()*segments.length)],t=random(),dx=s.b[0]-s.a[0],dz=s.b[1]-s.a[1],length=Math.hypot(dx,dz)||1;
+  const d=edge?(s.width+.04+random()*.34)*(random()<.5?-1:1):(random()-.5)*s.width;
+  return [lerp(s.a[0],s.b[0],t)+dz/length*d,lerp(s.a[1],s.b[1],t)-dx/length*d];
+}
+export const dirtMaskSize=terrainExtent/campExtent*512;
 const maskStep=terrainExtent*2/dirtMaskSize;
 // Rasterize just each segment's bounding rectangle. This is a startup-only
 // CPU mask that both the material and ecology/surface queries consume.
@@ -169,7 +187,7 @@ export function terrainTileData(tile,lod=1){
 // Flat horizon uses just four strips. Their inside edges share the exact
 // detailed tile boundary vertices and their corners share coordinates.
 export function terrainBackdropData(){
-  const mesh=meshBuilder(),e=terrainExtent,outer=100;
+  const mesh=meshBuilder(),e=terrainExtent,outer=Math.max(100,e+24);
   const axis=Array.from({length:terrainCells+1},(_,i)=>i*terrainStep-e);
   for(let i=0;i<axis.length-1;i++){
     mesh.quad(axis[i],-outer,axis[i+1],-e);

@@ -3,17 +3,17 @@ import { indexHulls } from "./spatial.js";
 import { dropProfile, consuming, pitReach } from "./actions.js";
 import { createMotion, advanceMotion, walkDefaults, isTraversing } from "./motor.js";
 import { generateLayout, layoutVersion, spawn, firepitId, firepitRadius } from "./layout.js";
-import { surfaceAt } from "../environment/terrain.js";
+import { surfaceAt,terrainExtent,playableExtent } from "../environment/terrain.js";
 import { angleDelta } from "../math.js";
 import { resolveItemSurface,pickupReachable,groundSupport } from "./item-surfaces.js";
 import { rockColliders } from "./collision.js";
 import * as fire from "./campfire-state.js";
 import { inventorySlots, slotItems, pocketSlot, planPickup, pileMembers, planItemDrop, planGroundDrop, commitGroundDrop } from "./items.js";
 
-export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=22;
+export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=23;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),origin={x:0,z:0};
-const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=100&&Math.abs(p.z)<=100;
+const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=terrainExtent&&Math.abs(p.z)<=terrainExtent;
 const slotNumber=i=>Number.isInteger(i)&&i>=0&&i<5;
 const reject=reason=>({ok:false,reason});
 const accept=(extra={})=>({ok:true,...extra});
@@ -229,7 +229,7 @@ export function movementMode(state,p,tick=state.tick){
 export function advancePlayerMotion(motion,dt,input,mode,settings=walkDefaults,view=null){
   const changed=advanceMotion(motion,dt,mode.locked?{x:0,z:0}:input,mode.locked?false:input.faceOnly,mode.kind,settings,view,mode.obstacles,input.jumpId??0,mode.jumpAllowed!==false&&!mode.locked,mode.lowStepAllowed!==false,true);
   const {x,z}=motion.position;
-  if(Math.abs(x)>99||Math.abs(z)>99)Object.assign(motion,createMotion(Math.max(-99,Math.min(99,x)),Math.max(-99,Math.min(99,z)),motion.yaw));
+  if(Math.abs(x)>playableExtent||Math.abs(z)>playableExtent)Object.assign(motion,createMotion(Math.max(-playableExtent,Math.min(playableExtent,x)),Math.max(-playableExtent,Math.min(playableExtent,z)),motion.yaw));
   return changed;
 }
 export function movePlayer(state,p,view=null){

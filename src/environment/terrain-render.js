@@ -1,4 +1,4 @@
-import { groundY,terrainExtent,dirtMask,dirtMaskSize,terrainTileDescriptors,terrainTileData,terrainBackdropData } from "./terrain.js";
+import { groundY,campExtent,terrainExtent,dirtMask,dirtMaskSize,terrainTileDescriptors,terrainTileData,terrainBackdropData } from "./terrain.js";
 import { createGrassGroundTexture } from "./grass.js";
 
 // One opaque StandardMaterial and one mask. World-space UVs preserve the
@@ -15,9 +15,14 @@ export function createTerrainRenderer(scene,lods){
   grass.uScale=grass.vScale=12.5;grass.anisotropicFilteringLevel=4;
   const dirt=new B.Texture(asset("dirt"),scene,false,true,B.Texture.TRILINEAR_SAMPLINGMODE);
   dirt.wrapU=dirt.wrapV=B.Texture.WRAP_ADDRESSMODE;dirt.anisotropicFilteringLevel=4;
-  const pixels=new Uint8Array(dirtMaskSize*dirtMaskSize*4);
-  for(let i=0;i<dirtMask.length;i++){pixels[i*4]=pixels[i*4+1]=pixels[i*4+2]=255;pixels[i*4+3]=dirtMask[i];}
-  const mask=B.RawTexture.CreateRGBATexture(pixels,dirtMaskSize,dirtMaskSize,scene,true,false,B.Texture.BILINEAR_SAMPLINGMODE);
+  const engine=scene.getEngine();
+  let mask;
+  if(engine.webGLVersion>=2&&B.RawTexture.CreateRTexture)mask=B.RawTexture.CreateRTexture(dirtMask,dirtMaskSize,dirtMaskSize,scene,true,false,B.Texture.BILINEAR_SAMPLINGMODE,B.Constants.TEXTURETYPE_UNSIGNED_BYTE);
+  else{
+    const pixels=new Uint8Array(dirtMaskSize*dirtMaskSize*4);
+    for(let i=0;i<dirtMask.length;i++){pixels[i*4]=pixels[i*4+1]=pixels[i*4+2]=dirtMask[i];pixels[i*4+3]=255;}
+    mask=B.RawTexture.CreateRGBATexture(pixels,dirtMaskSize,dirtMaskSize,scene,true,false,B.Texture.BILINEAR_SAMPLINGMODE);
+  }
   mask.wrapU=mask.wrapV=B.Texture.CLAMP_ADDRESSMODE;
   const material=new B.StandardMaterial("shared terrain surface",scene);
   material.diffuseTexture=grass;material.specularColor=B.Color3.Black();material.backFaceCulling=false;
@@ -42,11 +47,11 @@ export function createTerrainRenderer(scene,lods){
         vec2 terrainUV=(vPositionW.xz+vec2(${terrainExtent.toFixed(1)}))/${(terrainExtent*2).toFixed(1)};
         float cover=0.0;
         if(all(greaterThanEqual(terrainUV,vec2(0.0))) && all(lessThan(terrainUV,vec2(1.0)))){
-          cover=TEXRD(terrainMask,terrainUV).a;
+          cover=TEXRD(terrainMask,terrainUV).r;
         }
         // The same continuous coverage rendered and sampled by gameplay.
         if(cover>0.0){
-          vec3 earth=TEXRD(terrainDirt,(vPositionW.xz+vec2(${terrainExtent.toFixed(1)}))*(0.25/4.4)).rgb;
+          vec3 earth=TEXRD(terrainDirt,(vPositionW.xz+vec2(${campExtent.toFixed(1)}))*(0.25/4.4)).rgb;
           baseColor.rgb=mix(baseColor.rgb*terrainGrassTint,earth*terrainDirtTint,cover);
         }else{
           baseColor.rgb*=terrainGrassTint;

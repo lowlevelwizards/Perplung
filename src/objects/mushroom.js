@@ -10,7 +10,9 @@ const capProfiles = [
   { height: .98, color: "#C58B96" }
 ];
 const profileIndex = id => {
-  const n=Number(String(id??"").split("-").at(-1));
+  const key=String(id??"");
+  let n=Number(key.split("-").at(-1));
+  if(key.includes(":")){n=0;for(const c of key)n=(Math.imul(n,31)+c.charCodeAt(0))>>>0;}
   return Number.isInteger(n)&&n>=0 ? n%capProfiles.length : 0;
 };
 

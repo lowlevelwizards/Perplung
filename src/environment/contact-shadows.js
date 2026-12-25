@@ -1,3 +1,4 @@
+import { smallBatchVisible } from "./lod.js";
 import { partitionRegions,renderRegionAt,regionMesh } from "./regions.js";
 import { countBufferUpload } from "../performance-metrics.js";
 // A static batch of soft ground contacts, shared by vegetation and placed props.
@@ -98,7 +99,7 @@ export function createContactMaterial(scene){
 // and material survive a local geometry replacement.
 export function createRegionalContactShadows(scene,surfaceY,contacts,material=createContactMaterial(scene)){
   const regions=new Map(),owners=new Map(),dirty=new Set(),empty=new Set();
-  let visible=false;
+  let visible=false,visibilityIn=0;
   function create(key,rows,capacity){
     const mesh=regionMesh(createContactShadows(scene,surfaceY,rows,material,capacity),key);
     mesh.setEnabled(visible);const region={key,mesh,capacity,rows:new Set(rows)};
@@ -124,7 +125,9 @@ export function createRegionalContactShadows(scene,surfaceY,contacts,material=cr
     }
   }
   return {material,regions,hideContact:remove,moveContact:move,
-    setEnabled(value){visible=value;for(const r of regions.values())r.mesh.setEnabled(value&&r.rows.size>0);},
+    setEnabled(value){visible=value;visibilityIn=0;for(const r of regions.values())r.mesh.setEnabled(value&&r.rows.size>0);},
+    updateVisibility(dt,eye,actors){visibilityIn-=dt;if(visibilityIn>0||!visible)return;visibilityIn=.12;
+      for(const r of regions.values())r.mesh.setEnabled(r.rows.size>0&&smallBatchVisible(r.mesh,eye,actors,14));},
     flushContacts(){
       if(!dirty.size)return;
       for(const r of dirty)r.mesh.flushContacts();dirty.clear();

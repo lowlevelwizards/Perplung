@@ -129,3 +129,12 @@ export function createDetailManager(scene,camera){
   }
   return {register,setEnabled,update,metrics};
 }
+
+
+// Tiny interactive props keep exact meshes inside interaction range. Far
+// batches become invisible only in presentation; all item IDs still exist.
+export function smallBatchVisible(mesh,eye,actors,viewDistance=15,interactionDistance=8){
+  const bounds=mesh.getBoundingInfo().boundingBox;
+  if(actors.some(p=>distanceToBounds(p,bounds,true)<=interactionDistance))return true;
+  return distanceToBounds(eye,bounds)<=viewDistance*(mesh.isEnabled()?1.14:.90);
+}
