@@ -73,8 +73,9 @@ function woodAtlas(scene){
 
 export function createWoodBatch(scene,specs,surfaceAt,contacts,tufts,mushrooms,wind){
   if(!specs.length)return null;
-  const B=BABYLON,positions=[],indices=[],normals=[],uvs=[],colors=[],mossAttributes=[],windData=[];
+  const B=BABYLON,positions=[],indices=[],normals=[],uvs=[],colors=[],mossAttributes=[],windData=[],cutawayRanges=[];
   for(const spec of specs){
+    const first=indices.length;
     const surface=surfaceAt(spec.x,spec.z).y,geo=placedWood(spec,surface),family=woodFamilies[spec.family];
     const local=geo.points.flatMap(p=>[p.x,p.y,p.z]),n=[];B.VertexData.ComputeNormals(local,geo.indices,n);
     // Smooth UV seams without softening the hard cuts between bark and end grain.
@@ -97,7 +98,7 @@ export function createWoodBatch(scene,specs,surfaceAt,contacts,tufts,mushrooms,w
       const tint=kind==="bark"?(youthful?[1.055,1.08,1.015]:ancient?[.96,1.00,1.015]:[1,1,1]):[1,1,1];
       colors.push(Math.min(1,c.r*shade*tint[0]*(.92+.11*t)),Math.min(1,c.g*shade*tint[1]*(.96+.05*t)),Math.min(1,c.b*shade*tint[2]*(1.12-.12*t)),1);
     }
-    positions.push(...local);normals.push(...n);uvs.push(...geo.uvs);indices.push(...geo.indices.map(i=>i+offset));
+    positions.push(...local);normals.push(...n);uvs.push(...geo.uvs);indices.push(...geo.indices.map(i=>i+offset));cutawayRanges.push([first,indices.length]);
     contacts.push([spec.x,spec.z,spec.diameter*(tree||stump?.86:.68),tree||stump?spec.diameter*.86:spec.length*.61,.48,spec.yaw]);
     if(tree){
       // Soft canopy shade and root contact share the existing terrain batch.
@@ -110,6 +111,6 @@ export function createWoodBatch(scene,specs,surfaceAt,contacts,tufts,mushrooms,w
   const material=setGloss(new B.StandardMaterial("shared woodland bark",scene));
   material.diffuseTexture=woodAtlas(scene);material.diffuseColor=B.Color3.White();
   applySurfaceMoss(mesh,material,mossAttributes);
-  mesh.material=material;attachWind(mesh,material,wind,windData);mesh.isPickable=false;mesh.metadata={staticEnvironment:true,solidOccluder:true};mesh.freezeWorldMatrix();
+  mesh.material=material;attachWind(mesh,material,wind,windData);mesh.isPickable=false;mesh.metadata={staticEnvironment:true,solidOccluder:true,cutawayRanges};mesh.freezeWorldMatrix();
   return mesh;
 }

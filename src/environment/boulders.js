@@ -138,8 +138,9 @@ function plantMossTufts(rock,geo,world,normals,placement,visibleHeight,mossAt,tu
 
 export function createBoulderBatch(scene,rocks,place,contacts,tufts){
   if(!rocks.length)return null;
-  const positions=[],normals=[],uvs=[],colors=[],indices=[],used=new Set(),point=new BABYLON.Vector3();
+  const positions=[],normals=[],uvs=[],colors=[],indices=[],used=new Set(),cutawayRanges=[],point=new BABYLON.Vector3();
   for(const rock of rocks){
+    const first=indices.length;
     const geo=rockGeometry[rock.shape]||rockGeometry.round,{sides,rings}=geo;
     const placement=place(rock,geo.positions);
     contacts.push(placement.contact);
@@ -180,11 +181,12 @@ export function createBoulderBatch(scene,rocks,place,contacts,tufts){
       }
       indices.push(vertex);
     }
+    cutawayRanges.push([first,indices.length]);
   }
   const mesh=new BABYLON.Mesh("scattered boulders",scene),data=new BABYLON.VertexData();
   Object.assign(data,{positions,normals,uvs,colors,indices});data.applyToMesh(mesh);
   const material=setGloss(new BABYLON.StandardMaterial("shared rock surfaces",scene));
   material.diffuseTexture=mineralAtlas(scene,used);mesh.material=material;
-  mesh.metadata={staticEnvironment:true,solidOccluder:true};mesh.isPickable=false;mesh.freezeWorldMatrix();
+  mesh.metadata={staticEnvironment:true,solidOccluder:true,cutawayRanges};mesh.isPickable=false;mesh.freezeWorldMatrix();
   return mesh;
 }

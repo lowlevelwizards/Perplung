@@ -155,7 +155,7 @@ export function createViewport(canvas,layout=generateLayout()) {
   }
   let grassPatches,grassReaction,tuftColor;
   const bushes=createBushPatches(scene,ground.position.y,contacts,layout.bushes,layout.treeCrowns,wind),bushPatches=bushes.mesh;
-  cutaway.attach(bushPatches.material);
+  cutaway.attach(bushPatches);
   // One continuous dirt mask follows exactly the same terrain triangles.
   const clearing=terrainMesh("bare earth clearing and paths",false);
   clearing.unfreezeWorldMatrix();clearing.position.y=groundY+clearingLift;clearing.freezeWorldMatrix();
@@ -178,11 +178,11 @@ export function createViewport(canvas,layout=generateLayout()) {
   function buildOutdoorDetails(assets, propContacts, referenceFootprint) {
     const outdoor = createOutdoorScatter(scene, assets, layout.placements, surfaceAt,[...layout.deadwood,...layout.trees],layout.solidHulls,wind);
     scatter = outdoor.meshes;
-    for(const mesh of scatter)if(mesh.metadata?.solidOccluder)cutaway.attach(mesh.material);
+    for(const mesh of scatter)if(mesh.metadata?.solidOccluder)cutaway.attach(mesh);
     collectibles=outdoor.collectibles;flushScatter=outdoor.flushUpdates;
     const grass=createGrassPatches(scene,ground.position.y,contacts,{...layout.grass,tufts:[...layout.grass.tufts,...outdoor.mossTufts]},wind);
     grassPatches=grass.mesh;grassReaction=grass.react;
-    cutaway.attach(grassPatches.material);
+    cutaway.attach(grassPatches,false);
     tuftColor=grassPatches.material.diffuseColor.clone();
     grassPatches.setEnabled(ground.isEnabled());
     records=new Map(collectibles.map(record=>[record.id,record]));lastItemRevision=-1;
@@ -275,7 +275,7 @@ export function createViewport(canvas,layout=generateLayout()) {
     getCollectibles:()=>collectibles,getRecord:id=>records.get(id),syncWorld,
     reactVegetation(dt,actors,tick){
       wind.update(dt,tick);
-      cutaway.focus(actors[0]??null);
+      cutaway.focus(actors[0]??null,dt);
       const active=ground.isEnabled();
       if(active){grassReaction?.(dt,actors);bushes.react(dt,actors);}
       windTrails.update(dt,actors[0],active);

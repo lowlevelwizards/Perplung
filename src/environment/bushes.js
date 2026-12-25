@@ -38,12 +38,13 @@ function leafTexture(scene){
   const tex=BABYLON.RawTexture.CreateRGBATexture(new Uint8Array(pixels),size,size,scene,true,false,
     BABYLON.Texture.TRILINEAR_SAMPLINGMODE);
   tex.hasAlpha=true;tex.wrapU=tex.wrapV=BABYLON.Texture.CLAMP_ADDRESSMODE;
-  return tex;
+  return {texture:tex,alpha:{pixels,size}};
 }
 
 export function createBushPatches(scene,groundY,contacts,bushes,crowns=[],wind){
-  const positions=[],normals=[],uvs=[],indices=[],colors=[],plants=[],plantShape=[],windData=[];
+  const positions=[],normals=[],uvs=[],indices=[],colors=[],plants=[],plantShape=[],windData=[],cutawayRanges=[];
   for(const bush of [...bushes,...crowns]){
+    const first=indices.length;
     const crown=bush.y!=null;
     const random=randomStream(bush.seed);
     const {x,z,width,depth,height,layers,color,yaw}=bush;
@@ -82,13 +83,15 @@ export function createBushPatches(scene,groundY,contacts,bushes,crowns=[],wind){
         if(row<segments&&col<segments){const n=start+row*stride+col;indices.push(n,n+stride,n+stride+1,n,n+stride+1,n+1);}
       }
     }
+    cutawayRanges.push([first,indices.length]);
     plants.push(plant);
     if(!crown)contacts.push([x,z,width*.56,depth*.56,.53,yaw]);
   }
   const mesh=new BABYLON.Mesh("layered woodland foliage",scene),data=new BABYLON.VertexData();
   Object.assign(data,{positions,normals,uvs,indices,colors});data.applyToMesh(mesh);
   const material=new BABYLON.StandardMaterial("leaf cards",scene);
-  material.diffuseTexture=leafTexture(scene);
+  const leaf=leafTexture(scene);material.diffuseTexture=leaf.texture;
+  mesh.metadata={cutawayRanges,cutawayAlpha:leaf.alpha};
   material.useAlphaFromDiffuseTexture=true;
   material.transparencyMode=BABYLON.Material.MATERIAL_ALPHATEST;
   material.alphaCutOff=.5;
