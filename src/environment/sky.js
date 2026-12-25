@@ -48,24 +48,25 @@ export function createSky(scene,seed){
   `,fragmentSource:`
     precision highp float;
     varying vec3 skyDirection;
-    uniform vec3 horizon,zenith,sunDirection,moonDirection,cloudTop,cloudBottom;
+    uniform vec3 horizon,middle,zenith,sunDirection,moonDirection,cloudTop,cloudBottom,sunGlow;
     uniform float stars,sunOpacity,moonOpacity,twilight,cloudOffset;
     uniform sampler2D skyMotifs;
     void main(){
       vec3 d=normalize(skyDirection);
       float h=max(0.,d.y);
-      vec3 color=mix(horizon,zenith,pow(h,.52));
+      // Broad pigment bands, continuously blended by the same color script.
+      vec3 color=mix(mix(horizon,middle,smoothstep(0.,.26,h)),zenith,smoothstep(.26,1.,h));
       float sunDot=dot(d,sunDirection),moonDot=dot(d,moonDirection);
       // Broad, warm twilight only around the actual sunset/sunrise.
       float band=exp(-h*5.8)*pow(max(0.,sunDot),3.0)*twilight;
-      color=mix(color,vec3(1.,.57,.34),band*.27);
+      color=mix(color,sunGlow,band*.50);
       vec2 uv=vec2(atan(d.z,d.x)/6.2831853+.5,asin(clamp(d.y,-1.,1.))/3.14159265+.5);
       float star=smoothstep(.14,.60,texture2D(skyMotifs,uv).r)*stars*smoothstep(.02,.17,d.y);
       color=mix(color,vec3(.88,.92,1.),star*.82);
       float sun=smoothstep(.99905,.99945,sunDot)*sunOpacity;
       float halo=smoothstep(.973,.9991,sunDot)*sunOpacity;
-      color=mix(color,vec3(1.,.83,.52),halo*.28);
-      color=mix(color,vec3(1.,.965,.79),sun);
+      color=mix(color,sunGlow,halo*.42);
+      color=mix(color,mix(sunGlow,vec3(1.,.99,.90),.68),sun);
       float moon=smoothstep(.99928,.99965,moonDot)*moonOpacity;
       color=mix(color,vec3(.82,.89,1.),smoothstep(.987,.9995,moonDot)*moonOpacity*.13);
       color=mix(color,vec3(.92,.94,.88),moon);
@@ -74,12 +75,12 @@ export function createSky(scene,seed){
       color=mix(color,pigment,smoothstep(.30,.70,cloud.g)*smoothstep(.025,.09,d.y)*.94);
       gl_FragColor=vec4(color,1.0);
     }
-  `},{attributes:["position"],uniforms:["worldViewProjection","horizon","zenith","sunDirection","moonDirection","cloudTop","cloudBottom","stars","sunOpacity","moonOpacity","twilight","cloudOffset"],samplers:["skyMotifs"]});
+  `},{attributes:["position"],uniforms:["worldViewProjection","horizon","middle","zenith","sunDirection","moonDirection","cloudTop","cloudBottom","sunGlow","stars","sunOpacity","moonOpacity","twilight","cloudOffset"],samplers:["skyMotifs"]});
   material.backFaceCulling=false;material.disableDepthWrite=true;material.setTexture("skyMotifs",texture);mesh.material=material;mesh.setEnabled(false);
   const vectors=new Map();
   function vector(name,value){let v=vectors.get(name);if(!v){v=new B.Vector3();vectors.set(name,v);}v.set(...value);material.setVector3(name,v);}
   return {mesh,setEnabled:on=>mesh.setEnabled(on),update(frame,seconds){
-    vector("horizon",frame.horizon);vector("zenith",frame.zenith);vector("sunDirection",frame.sun);vector("moonDirection",frame.moon);vector("cloudTop",frame.cloudTop);vector("cloudBottom",frame.cloudBottom);
+    vector("horizon",frame.horizon);vector("middle",frame.middle);vector("zenith",frame.zenith);vector("sunGlow",frame.sunGlow);vector("sunDirection",frame.sun);vector("moonDirection",frame.moon);vector("cloudTop",frame.cloudTop);vector("cloudBottom",frame.cloudBottom);
     for(const key of ["stars","sunOpacity","moonOpacity","twilight"])material.setFloat(key,frame[key]);
     // Stable drift along the prevailing seeded breeze; no mutation of the sky geometry.
     const sign=Math.cos(((seed^0x7f31b)>>>0)%360*Math.PI/180)>=0?1:-1;

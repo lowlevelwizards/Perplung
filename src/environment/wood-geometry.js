@@ -362,14 +362,19 @@ export function woodGeometry(spec,detail=0){
     }
     // One chunky branch, and a smaller snapped nub on the hollow variant.
     function branch(t,sign,length,width){
-      const c=average(rows[Math.round(t*4)]),axis=unit([sign*.68,.74,.24]),u=unit(cross([0,1,0],axis)),v=cross(u,axis);
+      const c=average(rows[Math.round(t*4)]);
+      // Keep the crown clear in the final rolled frame, not just model space.
+      const roll=spec.roll??0,cr=Math.cos(roll),sr=Math.sin(roll);
+      const unroll=([x,y,z])=>[x*cr+y*sr,-x*sr+y*cr,z];
+      const axis=unroll(unit([sign*.96,-.07,.24]));
+      const u=unit(cross(unroll([0,1,0]),axis)),v=cross(u,axis);
       const base=add(c,scale(axis,r*.72)),radius=r*width;
       const sections=[[0,1],[length*.55,.81],[length,.53]].map(([along,factor])=>
         ring(add(base,scale(axis,along)),u,v,Array(6).fill(radius*factor),phase));
       out.strip(sections);out.cap(sections.at(-1));
     }
     if(!spec.bridge)branch(.43,curve<0?1:-1,r*(1.0+random()*.45),.45);
-    if(shape.hollow)branch(.75,curve<0?-1:1,r*.31,.35);
+    if(!spec.bridge&&shape.hollow)branch(.75,curve<0?-1:1,r*.31,.35);
   }
   return out;
 }

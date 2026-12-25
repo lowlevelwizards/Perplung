@@ -290,7 +290,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
       }
     }
   }
-  const view={step:renderStep,idle,traverse:renderTraversal,footfall:(point,heading,speed,supportId)=>onFootfall?.(vec(point),vec(heading),speed,supportId),
+  const view={step:renderStep,idle,traverse:renderTraversal,footfall:(point,heading,speed,supportId,landing)=>onFootfall?.(vec(point),vec(heading),speed,supportId,landing),
     settled(){handEntry=null;handEntryId=null;}};
   function updateCarry(dt){
     restBlend=lerp(restBlend,vitality?.resting?1:0,response(dt,.16));

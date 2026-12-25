@@ -15,27 +15,28 @@ const fragment=`
 precision highp float;
 varying vec3 vWorld;varying vec2 vData;varying vec4 vColor;
 uniform float time;uniform vec3 eye;uniform vec3 daylight;uniform vec3 fog;
-uniform vec2 fogRange;uniform vec3 sky;uniform vec4 wakes[4];
+uniform vec2 fogRange;uniform vec3 sky;uniform vec4 wakes[4];uniform vec2 wakeDirections[4];
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
 return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
 // A wake is a short-lived world-space wave, not a ring glued to an actor.
 // Uneven arcs stretch down-current, spread, thin and lose pigment.
-float wake(vec4 event,vec2 flow){
+// Each contact makes one long crescent with narrow, disappearing tips,
+// not a stack of short dashes. Its orientation is part of the event.
+float wake(vec4 event,vec2 flow,vec2 direction){
   float age=time-event.z;
-  if(event.w<=0.||age<0.||age>1.65)return 0.;
-  vec2 delta=vWorld.xz-event.xy-flow*age*.055;
+  if(event.w<=0.||age<0.||age>1.95)return 0.;
+  vec2 delta=vWorld.xz-event.xy-flow*age*.035;
   if(dot(delta,delta)>1.9)return 0.;
-  vec2 axis=vec2(dot(delta,flow),dot(delta,vec2(-flow.y,flow.x)));
-  float r=length(axis*vec2(.84,1.13)),seed=event.x*.91+event.y*.64;
-  vec2 n=axis/max(.035,r);
-  float warp=.020*sin(n.x*5.+n.y*3.+seed)+.016*cos(n.y*6.-seed);
-  float radius=.09+age*.66;
-  float width=mix(.035,.019,age/1.65);
-  float arc=smoothstep(-.72,-.12,sin(n.x*5.5+n.y*4.+seed));
-  float ring=1.-smoothstep(width,width+.018,abs(r+warp-radius));
-  float trailing=(1.-smoothstep(.009,.026,abs(r-warp-radius*.64)))*smoothstep(.20,.48,age)*.38;
-  return (ring+trailing)*arc*smoothstep(0.,.10,age)*(1.-smoothstep(.35,1.65,age))*event.w;
+  vec2 axis=vec2(dot(delta,direction),dot(delta,vec2(-direction.y,direction.x)));
+  float r=length(axis*vec2(.91,1.07));
+  float along=axis.x*.91/max(.035,r);
+  float taper=smoothstep(-.36,.78,along);
+  float warp=.012*sin(axis.y/max(.035,r)*4.+event.x*.91+event.y*.64);
+  float radius=.09+.46*age;
+  float width=mix(.028,.015,age/1.95)*taper;
+  float ring=1.-smoothstep(width,width+.012,abs(r+warp-radius));
+  return ring*taper*smoothstep(0.,.19,age)*(1.-smoothstep(.60,1.95,age))*event.w;
 }
 void main(){
   float depth=max(0.,vData.x),speed=vData.y;
@@ -78,7 +79,7 @@ void main(){
     smoothstep(.015,.045,depth)*(1.-smoothstep(.10,.22,depth))*
     smoothstep(.34,.64,shoreNoise)*mix(.62,.19,smoothstep(.15,.65,speed));
   float ripple=0.;
-  for(int i=0;i<4;i++)ripple=max(ripple,wake(wakes[i],flow));
+  for(int i=0;i<4;i++)ripple=max(ripple,wake(wakes[i],flow,wakeDirections[i]));
   float white=max(max(streak*.29,foam),max(bank*.48,max(fan,ripple*.86)));
   float crest=(1.-smoothstep(.022,.070,abs(bankPhase-.5)))*
     smoothstep(.60,.81,shoreNoise)*smoothstep(.025,.05,depth)*(1.-smoothstep(.10,.18,depth));
@@ -97,10 +98,10 @@ void main(){
 export function createWaterRenderer(scene,lighting,layout){
   const B=BABYLON;
   const material=new B.ShaderMaterial("woodland water",scene,{vertexSource:vertex,fragmentSource:fragment},{
-    attributes:["position","uv","color"],uniforms:["worldViewProjection","time","eye","daylight","fog","fogRange","sky","wakes"],needAlphaBlending:true
+    attributes:["position","uv","color"],uniforms:["worldViewProjection","time","eye","daylight","fog","fogRange","sky","wakes","wakeDirections"],needAlphaBlending:true
   });
   material.backFaceCulling=false;material.alphaMode=B.Engine.ALPHA_COMBINE;material.disableDepthWrite=true;
-  const vegetation=vegetationForLayout(layout),meshes=[],eye=B.Vector3.Zero(),tint=B.Vector3.One(),sky=B.Vector3.Zero(),fog=B.Vector3.Zero(),fogRange=new B.Vector2(30,94),wakeData=new Float32Array(16);
+  const vegetation=vegetationForLayout(layout),meshes=[],eye=B.Vector3.Zero(),tint=B.Vector3.One(),sky=B.Vector3.Zero(),fog=B.Vector3.Zero(),fogRange=new B.Vector2(30,94),wakeData=new Float32Array(16),wakeDirections=new Float32Array(8);
   for(const tile of terrainTileDescriptors()){
     const data=waterTileData(tile);if(!data)continue;
     // An inexpensive baked canopy tint gives pools pockets of shade and
@@ -149,22 +150,30 @@ export function createWaterRenderer(scene,lighting,layout){
     const frame=lighting.frame;
     eye.copyFrom(scene.activeCamera.globalPosition);
     const light=.22+.78*frame.effectBrightness;
-    tint.set(light*(.87+.13*frame.fill[0]),light*(.85+.15*frame.fill[1]),light*(.88+.12*frame.fill[2]));
+    // Preserve the cheerful morning water while carrying more of the
+    // actual purple/peach/blue ambient as the shared day palette changes.
+    const r=228/255,g=240/255;
+    tint.set(light*(.87+.13*r)*(.56+.44*frame.fill[0]/r),light*(.85+.15*g)*(.56+.44*frame.fill[1]/g),light*(.56+.44*frame.fill[2]));
     sky.set(...frame.horizon);fog.set(...frame.horizon);fogRange.set(frame.fogStart,frame.fogEnd);
     const w=actor&&waterAt(actor.x,actor.z),wet=!!(w&&actor.y<w.y+.045);
     if(wet&&last){
       const distance=Math.hypot(actor.x-last.x,actor.z-last.z);
       if(distance<1.2)travel+=distance;else travel=0;
-      if(travel>.16&&elapsed-lastEmission>.16&&distance>.001){
-        const i=nextWake++%4*4,side=nextWake%2?1:-1;
-        wakeData[i]=actor.x+(actor.z-last.z)/distance*.065*side;
-        wakeData[i+1]=actor.z-(actor.x-last.x)/distance*.065*side;
-        wakeData[i+2]=elapsed;wakeData[i+3]=Math.min(.85,.42+distance/Math.max(.01,dt)*.24);
+      // Leave space between waves instead of regenerating a busy halo at
+      // each little render step. The arcs expand behind the actual stroke.
+      if(travel>.30&&elapsed-lastEmission>.34&&distance>.001){
+        const slot=nextWake++%4,i=slot*4,side=nextWake%2?1:-1;
+        const dx=(actor.x-last.x)/distance,dz=(actor.z-last.z)/distance;
+        wakeData[i]=actor.x-dx*.06+dz*.055*side;
+        wakeData[i+1]=actor.z-dz*.06-dx*.055*side;
+        wakeData[i+2]=elapsed;wakeData[i+3]=Math.min(.86,.50+distance/Math.max(.01,dt)*.20);
+        const angle=side*.24,c=Math.cos(angle),s=Math.sin(angle);
+        wakeDirections[slot*2]=-dx*c+dz*s;wakeDirections[slot*2+1]=-dz*c-dx*s;
         lastEmission=elapsed;travel=0;
       }
     }else travel=0;
     if(actor){last??={x:0,z:0};last.x=actor.x;last.z=actor.z;}else last=null;
-    material.setFloat("time",elapsed);material.setVector3("eye",eye);material.setVector3("daylight",tint);material.setVector3("sky",sky);material.setVector3("fog",fog);material.setVector2("fogRange",fogRange);material.setArray4("wakes",wakeData);
+    material.setFloat("time",elapsed);material.setVector3("eye",eye);material.setVector3("daylight",tint);material.setVector3("sky",sky);material.setVector3("fog",fog);material.setVector2("fogRange",fogRange);material.setArray4("wakes",wakeData);material.setArray2("wakeDirections",wakeDirections);
 
   }
   return {meshes,setEnabled(on){for(const m of meshes)m.setEnabled(on);},update};

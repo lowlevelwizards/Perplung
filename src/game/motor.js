@@ -389,7 +389,7 @@ function advanceTraversal(m,dt,direction,strength,settings,view,obstacles,automa
         if(foot)Object.assign(f,{point:{...point,y:foot.y},supportId:h.id});
         const impact=-vy+jumpSettings.gravity*step;
         m.traversal={kind:"landing",id:a.id,elapsed:0,impact,velocityX:a.velocityX,velocityZ:a.velocityZ,launchSpeed:a.launchSpeed,baseY:contact.y,jump:false,hop:true,lead:h.lead,...landingProfile(a.baseY-contact.y,impact,true)};
-        view?.footfall?.(m.position,forward(m.yaw),Math.max(1.5,impact),h.id);
+        view?.footfall?.(m.position,forward(m.yaw),impact,h.id,{drop:Math.max(0,a.baseY-contact.y)});
       }else{a.hop=null;a.jump=false;}
     }
     view?.traverse?.(dt,m,m.traversal,obstacles);return true;
@@ -472,7 +472,7 @@ function advanceTraversal(m,dt,direction,strength,settings,view,obstacles,automa
       m.position.y=support.y;m.supportId=support.id;m.velocityY=0;settleFeet(m,obstacles);
       m.traversal={kind:"landing",id:a.id,elapsed:0,impact,velocityX:a.velocityX,velocityZ:a.velocityZ,
         launchSpeed:a.launchSpeed,baseY:support.y,jump:a.jump,...landingProfile(Math.max(0,a.baseY-support.y),impact)};
-      view?.footfall?.(m.position,forward(m.yaw),Math.max(1.5,Math.min(3,impact)),support.id);
+      view?.footfall?.(m.position,forward(m.yaw),impact,support.id,{drop:Math.max(0,a.baseY-support.y)});
       view?.traverse?.(dt,m,m.traversal,obstacles);return true;
     }
   }

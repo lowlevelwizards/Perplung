@@ -129,7 +129,7 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
       }
       if(frame.plan.traversal?.kind==="landing"&&a.landingId!==frame.plan.traversal.id){
         a.landingId=frame.plan.traversal.id;
-        surfaceEffects?.footfall(frame.motion.position,{x:-Math.sin(frame.motion.yaw),z:-Math.cos(frame.motion.yaw)},Math.max(1.5,frame.plan.traversal.impact),frame.plan.supportId);
+        surfaceEffects?.footfall(frame.motion.position,{x:-Math.sin(frame.motion.yaw),z:-Math.cos(frame.motion.yaw)},frame.plan.traversal.impact,frame.plan.supportId,{drop:Math.max(0,(a.plan?.traversal?.baseY??frame.motion.position.y)-frame.motion.position.y)});
       }
       a.walk.setVitality(p.vitality);a.eating.restore();a.plan=frame.plan;a.walk.present(frame.motion,dt,frame.lookYaw);
       if(a.pickup&&isTraversing(frame.motion)){a.heldId=null;a.pickup=null;setHeld(a,heldId,false);}

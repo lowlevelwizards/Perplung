@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { daySettings,worldHour,formatHour } from "../src/game/day-clock.js";
-import { sampleDay } from "../src/environment/day-palette.js";
+import { sampleDay,dayLooks } from "../src/environment/day-palette.js";
 import { skyPixels } from "../src/environment/sky.js";
 import { createWorld,restoreWorld,persistentCheckpoint,tickRate } from "../src/game/world.js";
 
@@ -29,4 +29,22 @@ test("one deterministic sky atlas contains independent sparse stars and clouds",
   const a=skyPixels(17),b=skyPixels(17),c=skyPixels(18);assert.deepEqual(a,b);assert.notDeepEqual(a,c);
   let stars=0,clouds=0;for(let i=0;i<a.length;i+=4){if(a[i])stars++;if(a[i+1])clouds++;}
   assert(stars>100&&stars<3000);assert(clouds>1000&&clouds<30000);
+});
+
+test("ten distinct authored looks color sky, ambient, direct light and effects continuously",()=>{
+  assert.deepEqual(dayLooks.map(l=>l.name),["Midnight","Dawn","Sunrise","Morning","Noon","Afternoon","Sunset","Twilight","Dusk","Night"]);
+  const names=["horizon","middle","zenith","fill","bounce","key","contact","cloudTop","cloudBottom","sunGlow"];
+  const frames=dayLooks.map(l=>sampleDay(l.hour));
+  for(let i=0;i<frames.length;i++){
+    const a=frames[i],b=frames[(i+1)%frames.length];
+    assert.equal(a.look,dayLooks[i].name);
+    for(const name of ["horizon","middle","zenith","fill","bounce","key"])assert(a[name].some((v,j)=>Math.abs(v-b[name][j])>.012),name+" "+a.look);
+    const left=sampleDay(a.hour-.0001),right=sampleDay(a.hour+.0001);
+    for(const name of names)assert(left[name].every((v,j)=>Math.abs(v-right[name][j])<.001),name+" "+a.look);
+  }
+  const dawn=frames[1],sunrise=frames[2],noon=frames[4],sunset=frames[6],twilight=frames[7];
+  assert(dawn.zenith[2]>dawn.zenith[0]&&sunrise.key[0]>sunrise.key[2]);
+  assert(noon.zenith[2]>noon.zenith[0]&&sunset.key[0]>sunset.key[2]);
+  assert(twilight.horizon[0]>twilight.horizon[1]&&twilight.zenith[2]>twilight.zenith[0]);
+  assert(noon.effectBrightness>twilight.effectBrightness&&twilight.effectBrightness>frames[0].effectBrightness);
 });

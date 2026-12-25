@@ -108,7 +108,7 @@ export function bindControls(viewport, models) {
   let timeRefresh=0,lastTimeText="";
   function refreshTime(force=false){
     if(!force&&(tray.hidden||timeControl.hidden))return;
-    const hour=lighting.hour(),label=formatHour(hour);
+    const hour=lighting.hour(),label=formatHour(hour)+" · "+lighting.frame.look;
     if(label!==lastTimeText||force){lastTimeText=label;timeLabel.textContent=label;if(!lighting.previewing()||force)timeSlider.value=Math.min(1439,Math.floor(hour*60+1e-7));}
     if(force){timeCycle.setAttribute("aria-pressed",String(lighting.previewing()));timeCycle.textContent=lighting.previewing()?"Resume cycle":"Pause cycle";}
   }

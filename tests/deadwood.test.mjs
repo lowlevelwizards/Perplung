@@ -4,7 +4,7 @@ import { terrainHeight } from "../src/environment/terrain.js";
 import { generateLayout,surfaceAt } from "../src/game/layout.js";
 import { placedWood,woodForms } from "../src/environment/wood-geometry.js";
 import { ecologyAnchors } from "../src/environment/ecology.js";
-import { bodyRadius } from "../src/game/collision.js";
+import { bodyRadius,solidHull,supportOn } from "../src/game/collision.js";
 import { createMotion,advanceMotion } from "../src/game/motor.js";
 
 test("wood forms share one deterministic grounded loft and reserve ecology footprints",()=>{
@@ -56,4 +56,32 @@ test("stumps and logs vary independently and favor matching tree families nearby
   }
   assert(matched/logs>.80);
   for(const values of [diameters,heights,lengths])assert(Math.max(...values)/Math.min(...values)>2);
+});
+
+test("rolled side stubs do not change the actual walking crown",()=>{
+  let traversed=0;const witnessed=new Set();
+  for(const form of ["fallen","hollow"])for(const roll of [-.20,.20])for(let seed=2;seed<=24;seed++){
+    const spec={form,seed,x:0,z:0,yaw:0,roll,diameter:1.05,height:1.05,length:3.4};
+    const geo=placedWood(spec,.2);
+    // A six-sided stub is three seven-vertex rings and a seven-vertex cap.
+    const trunk=geo.points.slice(0,-28*(form==="hollow"?2:1));
+    const surface={id:"regular-log",indices:geo.indices};
+    const h=solidHull(geo.points,0,0,surface), bare=solidHull(trunk,0,0,{...surface,indices:geo.indices.slice(0,-90*(form==="hollow"?2:1))});
+    h.kind="log";h.yaw=spec.yaw;
+    const path=Array.from({length:27},(_,i)=>.8-i*.05);
+    const x=Array.from({length:41},(_,i)=>(i-20)*.01).find(x=>path.every(z=>supportOn([bare],bare.id,x,z,true)));
+    if(x===undefined)continue;
+    for(const z of path)assert.deepEqual(supportOn([h],h.id,x,z,true),supportOn([bare],bare.id,x,z,true));
+    const m=createMotion(x,.8,0),support=supportOn([h],h.id,x,.8);
+    assert(support);m.position.y=support.y;m.supportId=h.id;
+    for(const f of Object.values(m.feet)){f.point.y=support.y;f.supportId=h.id;}
+    for(let i=0;i<120;i++){
+      advanceMotion(m,1/60,{x:0,z:-1},false,null,undefined,null,[h]);
+      assert.equal(m.supportId,h.id,JSON.stringify({form,roll,i,p:m.position}));assert(!m.traversal);
+      if(m.position.z<-.50)break;
+    }
+    assert(m.position.z<-.50,"walked past the side nub");
+    traversed++;witnessed.add(form+roll);
+  }
+  assert(traversed>=4);assert.equal(witnessed.size,4);
 });

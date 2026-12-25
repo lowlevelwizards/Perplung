@@ -1,24 +1,54 @@
 import { fireColor } from "./particles.js";
 import { clamp } from "../math.js";
-import { waterAt } from "../environment/terrain.js";
+import { waterAt,terrainHeight } from "../environment/terrain.js";
+import { throwArc } from "../game/actions.js";
+
+// One bounded authored response: visible size, number, arc height and
+// lifetime all follow the contact strength, including unusually large falls.
+export function splashProfile(strength){
+  const force=clamp(strength,.15,4.8),root=Math.sqrt(force);
+  return {count:Math.round(2+force*5.6),radius:.045+.045*root,
+    lift:.26+.78*root,spread:.34+.65*root,
+    size:clamp(.47+.43*root+.09*force,.65,1.85),life:.58+.46*root};
+}
+export function actorSplashStrength(verticalSpeed,drop=0){
+  return clamp(.55+Math.max(0,verticalSpeed)*.36+.45*Math.sqrt(Math.max(0,drop)),.55,4.8);
+}
+// Match the accepted throw's authored hand elevation and arc; the visual
+// impact derives from the actual landing rather than a fixed per-item kick.
+const splashWeight={pot:2.1,stone:1.18,stick:.72,mushroom:.58,berry:.38};
+const splashScale={pot:.73,stone:.38,stick:.49,mushroom:.32,berry:.27};
+export function itemSplashStrength(item,style,originY,waterY){
+  const ref=splashScale[item.kind]??.35;
+  const volume=(item.scale??[ref,ref,ref]).reduce((a,b)=>a*b,1);
+  const size=clamp((volume/ref**3)**.38,.55,1.75);
+  const hand=style==="place"?.40:style==="underhand"?.76:1.02;
+  const height=Math.max(.04,originY+hand-waterY)+(throwArc[style]??.30)*1.65;
+  return clamp((splashWeight[item.kind]??.6)*size*(.62+.50*Math.sqrt(height/.6)),.15,4.8);
+}
 
 // Detect water contact against the actual surface, not just the terrain below.
 // Distances and vertical velocity are per actor and survive interpolation;
-// teleports/reappearing players can never produce a bogus burst.
+// teleports/reappearing players never produce a bogus burst.
 export function waterContact(previous,point,water,dt,out={}){
   const wet=!!water&&point.y<=water.y+.065;
-  if(!previous)return Object.assign(out,{x:point.x,y:point.y,z:point.z,wet,travel:0,cooldown:0,impact:0});
+  if(!previous)return Object.assign(out,{x:point.x,y:point.y,z:point.z,wet,travel:0,cooldown:0,impact:0,fallStart:point.y,falling:false});
   const dx=point.x-previous.x,dz=point.z-previous.z,dy=point.y-previous.y,d=Math.hypot(dx,dz),speed=d/Math.max(dt,.001);
-  let travel=previous.travel,cooldown=Math.max(0,previous.cooldown-dt),impact=0,exit=false;
-  if(d>1.2||Math.abs(dy)>.65){travel=0;cooldown=0;}
-  else if(wet&&!previous.wet){impact=clamp(.75+Math.max(0,-dy/Math.max(dt,.001))*.24,.75,2.2);travel=0;}
-  else if(!wet&&previous.wet&&dy>.008&&water){impact=.6;exit=true;travel=0;}
+  const downward=-dy/Math.max(dt,.001),falling=!wet&&downward>.9;
+  let fallStart=falling?(previous.falling?previous.fallStart:previous.y):point.y;
+  let travel=previous.travel,cooldown=Math.max(0,previous.cooldown-dt),impact=0,exit=false,kind=null;
+  if(d>1.2||Math.abs(dy)>Math.max(.65,13*dt)){travel=0;cooldown=0;fallStart=point.y;}
+  else if(wet&&!previous.wet){
+    const drop=Math.max(0,(previous.falling?previous.fallStart:previous.y)-water.y);
+    impact=actorSplashStrength(downward,drop);kind="entry";travel=0;
+  }else if(!wet&&previous.wet&&dy>.008&&water){impact=.6;kind="takeoff";exit=true;travel=0;}
   else if(wet){
     travel+=d;
-    if(travel>.145&&cooldown<=0&&speed>.12){impact=clamp(.28+speed*.32,.3,.95);travel=0;}
+    if(travel>.145&&cooldown<=0&&speed>.12){impact=clamp(.28+speed*.32,.3,.95);kind="step";travel=0;}
   }else travel=0;
   if(impact>0)cooldown=.12;
-  return Object.assign(out,{x:point.x,y:point.y,z:point.z,wet,travel,cooldown,impact,impactX:exit?previous.x:point.x,impactZ:exit?previous.z:point.z,dx,dz});
+  return Object.assign(out,{x:point.x,y:point.y,z:point.z,wet,travel,cooldown,impact,kind,fallStart,falling,
+    impactX:exit?previous.x:point.x,impactZ:exit?previous.z:point.z,dx,dz});
 }
 
 // Three lazy, bounded emitters shared by running foot contacts and heavy drops.
@@ -48,6 +78,7 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
     const dirt=kind==="dirt",wet=kind==="water",system=fireParticles(wet?"wading droplets":dirt?"dirt contact poofs":"kicked grass blades",wet?96:dirt?72:64,0,.06,0,
       wet?[.25,.47]:dirt?[.32,.58]:[.27,.51],[[-.25,.20,-.25],[.25,.5,.25]]);
     system.renderingGroupId=1;
+    const splashParticles=wet?new WeakMap():null;
     if(wet){
       system.particleTexture=flameCircle??system.particleTexture;
       system.minScaleY=1.10;system.maxScaleY=1.65;
@@ -61,7 +92,13 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
       const old=system.updateFunction;
       system.updateFunction=function(particles){
         old.call(system,particles);
-        for(const p of particles)if(p.direction.y<0&&p.position.y<(waterAt(p.position.x,p.position.z)?.y??-Infinity)){p.age=p.lifeTime;p.color.a=0;}
+        for(const p of particles){
+          const meta=splashParticles.get(p);
+          if(meta&&!meta.applied){
+            p.lifeTime*=meta.profile.life;p.scale.x*=meta.profile.size;p.scale.y*=meta.profile.size;meta.applied=true;
+          }
+          if(p.direction.y<0&&p.position.y<(waterAt(p.position.x,p.position.z)?.y??terrainHeight(p.position.x,p.position.z))){p.age=p.lifeTime;p.color.a=0;}
+        }
       };
     }else if(dirt){
       system.addSizeGradient(0,.065,.12);system.addSizeGradient(.45,.14,.23);system.addSizeGradient(1,.20,.29);
@@ -87,7 +124,7 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
       current=queue[0];if(!current){result.setAll(0);return;}
       const q=current;
       if(wet){
-        const angle=random(0,Math.PI*2),r=random(.025,.075+q.strength*.035);
+        const angle=random(0,Math.PI*2),r=random(.025,q.profile.radius);
         result.set(q.x+Math.cos(angle)*r,q.y+random(0,.015),q.z+Math.sin(angle)*r);
       }else if(q.heavy){const angle=random(0,Math.PI*2),r=random(.32,.46);result.set(q.x+Math.cos(angle)*r,q.y,q.z+Math.sin(angle)*r);}
       else result.set(q.x+random(-.055,.055),q.y+random(0,.015),q.z+random(-.055,.055));
@@ -97,8 +134,10 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
       const q=current;if(!q){result.setAll(0);return;}
       if(wet){
         const x=particle.position.x-q.x,z=particle.position.z-q.z,length=Math.hypot(x,z)||1;
-        const lift=Math.sqrt(q.strength),speed=random(.30,.80)*lift;
-        result.set(x/length*speed+q.bx*.3,random(.53,1.38)*lift,z/length*speed+q.bz*.3);
+        const speed=random(.30,.80)*q.profile.spread;
+        result.set(x/length*speed+q.bx*.3,random(.53,1.38)*q.profile.lift,z/length*speed+q.bz*.3);
+        let meta=splashParticles.get(particle);if(!meta)splashParticles.set(particle,meta={});
+        meta.profile=q.profile;meta.applied=false;
       }else if(q.heavy){const x=particle.position.x-q.x,z=particle.position.z-q.z,length=Math.hypot(x,z)||1,speed=random(.22,.52);
         result.set(x/length*speed,random(.14,.46),z/length*speed);}
       else{const side=dirt?.24:.29;result.set(q.bx+random(-side,side),dirt?random(.17,.43):random(.50,.96),q.bz+random(-side,side));}
@@ -107,7 +146,7 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
     scene.onAfterRenderObservable.add(()=>{if(system.manualEmitCount<=0){queue.length=0;current=null;}});
     return {system,started:false,queue};
   }
-  function burst(point,heading,count,heavy=false,supportId="ground",strength=1){
+  function burst(point,heading,count,heavy=false,supportId="ground",profile=null){
     if(!active)return;
     const surface=surfaceAt(point.x,point.z),kind=supportId==="ground"?surface.kind:"dirt";
     if(heavy&&kind!=="dirt")return;
@@ -115,20 +154,24 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
     if(!emitter){emitter=make(kind);if(kind==="water")water=emitter;else if(kind==="dirt")dust=emitter;else grass=emitter;}
     const s=emitter.system,dirt=kind==="dirt";
     count=Math.min(count,s.getCapacity()-s.getActiveCount()-Math.max(0,s.manualEmitCount));if(count<=0)return;
-    emitter.queue.push({x:point.x,y:(supportId==="ground"?surface.waterY??surface.y:point.y)+.035,z:point.z,heavy,strength,remaining:count,bx:heading?-heading.x*(dirt?.25:.56):0,bz:heading?-heading.z*(dirt?.25:.56):0});
+    emitter.queue.push({x:point.x,y:(supportId==="ground"?surface.waterY??surface.y:point.y)+.035,z:point.z,heavy,profile,remaining:count,bx:heading?-heading.x*(dirt?.25:.56):0,bz:heading?-heading.z*(dirt?.25:.56):0});
     if(!emitter.started){s.start();emitter.started=true;}
     s.manualEmitCount=Math.max(0,s.manualEmitCount)+count;
   }
   function waterImpact(x,z,strength=1,heading=null){
     if(!active||!waterAt(x,z))return false;
-    strength=clamp(strength,.25,2.2);
-    burst({x,z},heading,Math.round(3+strength*6),false,"ground",strength);return true;
+    const profile=splashProfile(strength);
+    burst({x,z},heading,profile.count,false,"ground",profile);return true;
   }
-  function actorImpact(x,z,strength,heading){
-    // Landing notification and interpolated visual contact can arrive in
-    // the same frame. Only deduplicate actor (not item) impacts.
-    if(recent.some(r=>elapsed-r.t<.09&&Math.hypot(x-r.x,z-r.z)<.24))return;
-    if(waterImpact(x,z,strength,heading)){recent.push({x,z,t:elapsed});if(recent.length>12)recent.shift();}
+  function actorImpact(x,z,strength,heading,kind="step"){
+    // A fall into knee-deep water strikes its surface, then its bed.
+    // Merge that landing notification with the surface entry (even when
+    // they are several fixed ticks apart); item impacts remain independent.
+    if(recent.some(r=>{
+      const landingPair=(r.kind==="entry"&&kind==="landing")||(r.kind==="landing"&&kind==="entry");
+      return elapsed-r.t<(landingPair?.30:.085)&&Math.hypot(x-r.x,z-r.z)<(landingPair?.42:.24);
+    }))return;
+    if(waterImpact(x,z,strength,heading)){recent.push({x,z,t:elapsed,kind});if(recent.length>12)recent.shift();}
   }
   function update(dt,actors){
     if(!active)return;
@@ -139,7 +182,7 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
       if(!state.impact)continue;
       const mag=Math.hypot(state.dx,state.dz)||1;
       const heading={x:state.dx/mag,z:state.dz/mag};
-      actorImpact(state.impactX,state.impactZ,state.impact,heading);
+      actorImpact(state.impactX,state.impactZ,state.impact,heading,state.kind);
     }
   }
   return {
@@ -148,10 +191,10 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
       if(active===on)return;active=on;
       if(!on){contacts=new WeakMap();recent.length=0;for(const e of [dust,grass,water])if(e){e.system.stop();e.system.reset();e.system.manualEmitCount=0;e.queue.length=0;e.started=false;}}
     },
-    footfall(point,heading,speed,supportId="ground"){
+    footfall(point,heading,speed,supportId="ground",landing=null){
       if(!active)return;
       if(supportId==="ground"&&waterAt(point.x,point.z)){
-        actorImpact(point.x,point.z,clamp(speed*.62,.45,2.2),heading);return;
+        actorImpact(point.x,point.z,landing?actorSplashStrength(speed,landing.drop):clamp(speed*.45,.35,1.1),heading,landing?"landing":"step");return;
       }
       burst(point,heading,supportId==="ground"?(speed>2.1?6:4):3,false,supportId);
     },

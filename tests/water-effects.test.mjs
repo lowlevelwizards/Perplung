@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { waterContact } from "../src/effects/surface.js";
+import { waterContact,actorSplashStrength,itemSplashStrength,splashProfile } from "../src/effects/surface.js";
 import { leafShedRate,driftSurfaceLeaf } from "../src/effects/leaves.js";
 import { waterAt,waterProfile } from "../src/environment/terrain.js";
 
@@ -19,9 +19,29 @@ test("wading splashes follow traveled distance, jump crossings and impact speed"
   prev=waterContact(prev,a,w,dt,prev);
   assert.equal(prev.impact,.6);
   a.y=.5;prev=waterContact(prev,a,w,dt,prev);assert.equal(prev.impact,0);
-  a.y=.03;prev=waterContact(prev,a,w,dt,prev);assert(prev.impact>1.5&&prev.impact<=2.2);
+  a.y=.03;prev=waterContact(prev,a,w,dt,prev);assert(prev.impact>3.5&&prev.impact<=4.8);
   a.x+=20;a.y=0;prev=waterContact(prev,a,w,dt,prev);assert.equal(prev.impact,0);
   for(let i=0;i<15;i++){a.x+=.1;prev=waterContact(prev,a,null,dt,prev);assert(!prev.impact);}
+});
+
+test("high falls and larger dropped objects grow splash count, scale and flight without unbounded bursts",()=>{
+  const cases=[.3,.7,actorSplashStrength(3,.35),actorSplashStrength(7,1.6)];
+  for(let i=1;i<cases.length;i++){
+    const a=splashProfile(cases[i-1]),b=splashProfile(cases[i]);
+    for(const key of ["count","radius","lift","spread","size","life"])assert(b[key]>a[key],key);
+  }
+  assert(splashProfile(100).count<=30&&splashProfile(100).size<=1.85);
+  const pot={kind:"pot",scale:[.73,.73,.73]},stone={kind:"stone",scale:[.38,.38,.38]},largeStone={kind:"stone",scale:[.55,.46,.46]},berry={kind:"berry",scale:[.27,.27,.27]};
+  const drop=(item,style="place",height=.15)=>itemSplashStrength(item,style,height,0);
+  assert(drop(pot)>drop(largeStone)&&drop(largeStone)>drop(stone)&&drop(stone)>drop(berry));
+  assert(drop(stone,"underhand")>drop(stone)&&drop(stone,"overhand",1.8)>drop(stone,"overhand"));
+  assert(drop(berry,"place",1.8)>drop(berry));
+  // A measured descent starts above the creek, and carries real height
+  // into the entry rather than depending on the last tiny render delta.
+  const w={y:0},dt=.05,p={x:0,y:1.7,z:0};
+  let prev=waterContact(null,p,w,dt);
+  for(let i=0;i<8;i++){p.y-=.21;prev=waterContact(prev,p,w,dt,prev);}
+  assert.equal(prev.kind,"entry");assert(prev.impact>2.4&&prev.impact<=4.8);
 });
 
 test("leaf shedding grows with existing gusts; waterborne leaves follow the creek and expire at banks",()=>{

@@ -35,14 +35,17 @@ export function createLighting(scene,seed){
     sampleDay(override??worldHour(tick),frame);
     // Existing sky-color control is a gentle relative tint, not a separate
     // background that can diverge from atmospheric fog.
-    for(const name of ["horizon","zenith"]){const v=frame[name];v[0]=Math.min(1,v[0]*tint.r);v[1]=Math.min(1,v[1]*tint.g);v[2]=Math.min(1,v[2]*tint.b);}
+    for(const name of ["horizon","middle","zenith"]){const v=frame[name];v[0]=Math.min(1,v[0]*tint.r);v[1]=Math.min(1,v[1]*tint.g);v[2]=Math.min(1,v[2]*tint.b);}
     color(fill.diffuse,frame.fill);fill.specular.copyFrom(fill.diffuse);color(fill.groundColor,frame.bounce);fill.intensity=frame.fillStrength;
     key.direction.set(-frame.direction[0],-frame.direction[1],-frame.direction[2]);key.intensity=frame.keyStrength;
     color(key.diffuse,frame.key);key.specular.copyFrom(key.diffuse);
     scene.fogColor.set(...frame.horizon);scene.fogStart=frame.fogStart;scene.fogEnd=frame.fogEnd;
     scene.clearColor.set(...frame.horizon,1);
     for(const m of contact)styleContact(m);
-    effectTint.set(frame.effectBrightness*(.92+.08*frame.fill[0]),frame.effectBrightness*(.92+.08*frame.fill[1]),frame.effectBrightness);
+    // Match the ambient pigment of the world on unlit leaves and particles.
+    // Normalized to the original morning, so daytime effects keep their identity.
+    const ambient=frame.fill,brightness=frame.effectBrightness;
+    effectTint.set(brightness*(.44+.56*ambient[0]/(228/255)),brightness*(.44+.56*ambient[1]/(240/255)),brightness*(.44+.56*ambient[2]));
     sky.update(frame,tick/daySettings.tickRate);
   }
   function setEnvironment(outdoors,characterStudy,skyColor){

@@ -4,6 +4,7 @@ import { createDetailManager,descriptorBounds } from "../environment/lod.js";
 import { partitionRegions,sceneResources,regionMesh } from "../environment/regions.js";
 import { createPlantMotionSystem,plantBatchLimit,grassBatchLimit } from "../environment/plant-render.js";
 import { createWaterRenderer } from "../environment/water-render.js";
+import { itemSplashStrength } from "../effects/surface.js";
 import { createTerrainRenderer } from "../environment/terrain-render.js";
 import { indexHulls,createSpatialIndex,around,chunkAt } from "../game/spatial.js";
 import { holdGestureMs } from "../game/actions.js";
@@ -213,7 +214,9 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     // Keep the pre-confirmed endpoint for incoming props. A late-joining
     // client starts at the already-confirmed pile, not the old world scatter.
     for(const p of Object.values(world.players))for(const l of p.transfer?.landings??[]){
-      const r=records.get(l.id);if(r)r.pendingLanding=l;
+      const r=records.get(l.id);if(!r)continue;
+      r.pendingLanding=l;
+      if(r.pendingSplash?.startTick!==p.transfer.startTick)r.pendingSplash={startTick:p.transfer.startTick,style:p.transfer.style,originY:p.motion.position.y};
     }
     const joining=new Set();
     if(!initial)for(const state of changedRows){
@@ -226,7 +229,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
       const pile=onGround?state.location.containerId??null:null,animate=onGround&&joining.has(pile);
       const l=record.pendingLanding,wasFloating=record.active&&record.supportId===waterSupport,nowFloating=state.supportId===waterSupport;
       record.cooked=!!state.cooked;record.pileId=pile;
-      if(!onGround){if(record.active)hideCollectible(record);if(state.location.type!=="transfer")record.pendingLanding=null;continue;}
+      if(!onGround){if(record.active)hideCollectible(record);if(state.location.type!=="transfer"){record.pendingLanding=null;record.pendingSplash=null;}continue;}
       const changed=changedCook||!record.active||record.x!==state.x||record.z!==state.z||record.rotation[1]!==state.rotation[1]||record.burial!==state.burial||record.supportId!==state.supportId||Math.abs(record.surfaceY-state.surfaceY)>1e-5;
       let from=null;
       if((nowFloating||wasFloating)&&record.active)from=(record.displayMatrix??record.matrix).clone();
@@ -235,11 +238,14 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
         showCollectible(record,record.prepareDrop(state.x,state.z,state.rotation[1],state.burial,state),changedCook);
         record.rotation=[...state.rotation];
         if(nowFloating||wasFloating)settling.float(record,from,!nowFloating);
-        if(!initial&&nowFloating&&l&&terrain.isEnabled())splash?.(l.x,l.z,state.kind==="pot"?1.85:state.kind==="stone"?1.25:.68);
+        if(!initial&&nowFloating&&l&&terrain.isEnabled()){
+          const from=record.pendingSplash;
+          splash?.(l.x,l.z,itemSplashStrength(state,from?.style??"place",from?.originY??l.surfaceY,l.surfaceY));
+        }
       }
       if(record.active&&(changed||initial))itemSpatial.set(record.id,record,around(record.x,record.z),record.spatialOrder);
       if(animate&&!nowFloating&&!wasFloating&&record.active)settling.start(record,from??record.matrix);
-      record.pendingLanding=null;
+      record.pendingLanding=null;record.pendingSplash=null;
     }
     flushScatter();shadow?.flushContacts();
   }
