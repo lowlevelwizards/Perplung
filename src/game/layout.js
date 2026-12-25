@@ -1,14 +1,14 @@
 import { randomStream, sampleAnnulus, createAnchorSampler } from "../environment/generation.js";
 import { ecologyAnchors, habitatSampler, bushRadius, createCrownSampler, reachableCrown } from "../environment/ecology.js";
 import { rockWorldVertices, sampleRockTop } from "../environment/rock-geometry.js";
-import { placedWood, woodForms, woodFamilies } from "../environment/wood-geometry.js";
+import { placedWood, woodGeometry, woodForms, woodFamilies, treeAges } from "../environment/wood-geometry.js";
 import { seededItemSurface } from "./item-surfaces.js";
 import { bodyRadius, rockColliders, solidHull } from "./collision.js";
 import { stickSize, potSize, stonePalette, rockShapes } from "./catalog.js";
 
 import { groundY,clearingSize,clearingEdge,surfaceAt,clearOfTrails,sampleTrail } from "../environment/terrain.js";
 export { groundY,clearingSize,clearingLift,clearingCoverage,surfaceAt } from "../environment/terrain.js";
-export const layoutVersion=7,defaultSeed=0;
+export const layoutVersion=8,defaultSeed=0;
 export const spawn={x:-1.55,z:-.2,yaw:0};
 export const firepitId="campfire-0",firepitScale=.66,firepitRadius=1.15*firepitScale;
 const terrain={kindAt:(x,z)=>surfaceAt(x,z).kind,edgeAt:a=>(clearingEdge(a)-.085)*clearingSize/2,edgeRadius:clearingSize/2,sampleTrail};
@@ -288,13 +288,19 @@ function generateTrees(rocks,wood,seed){
   const anchor=createAnchorSampler(random,occupied,(x,z,radius)=>clearOfTrails(x,z,radius)&&
     (sector===null||Math.cos(Math.atan2(z,x)-sector)>.66)),specs=[],hulls=[],crowns=[],groves=[];
   const forms=Object.keys(woodForms).filter(f=>woodForms[f].kind==="tree"),families=Object.keys(woodFamilies);
-  for(let i=0;i<29;i++){
-    const form=forms[i%forms.length],group=groves.at(-1),neighbor=i>=4&&i%4!==0?group:null;
+  const ages=["adult","adolescent","adult","elder","young","sapling","adult","adolescent","young","elder",
+    "adult","sapling","young","adolescent","elder","adult","adolescent","sapling","young","adult",
+    "adolescent","elder","young","sapling","adolescent","adult","young","adolescent","sapling"];
+  for(let i=0;i<ages.length;i++){
+    const age=ages[i],growth=treeAges[age],small=age==="sapling"||age==="young";
+    const form=small?["upright","leaning","spreading"][i%3]:forms[(i+seed%forms.length)%forms.length];
+    const group=groves.at(-1),neighbor=i>=4&&i%4!==0?group:null;
     const family=neighbor?.family??families[Math.floor(random()*families.length)];
-    const height=range(3.7,5.7)*(form==="upright"?1.08:form==="crooked"?.91:1);
-    const diameter=height*range(.135,.195),spec={form,family,seed:Math.floor(random()*2**32),
+    const height=range(...growth.height)*(form==="upright"?1.06:form==="crooked"?.94:1);
+    const diameter=height*range(...growth.width),spec={age,form,family,seed:Math.floor(random()*2**32),
       x:0,z:0,diameter,height,length:height,yaw:range(0,Math.PI*2),roll:0};
-    const radius=Math.max(1.12,diameter*1.20),min=i<14?4.9:10,max=i<7?9.6:i<14?13.2:21.3;
+    const local=woodGeometry(spec),rootRadius=Math.max(...local.collisionPositions.map(p=>Math.hypot(p[0],p[2])));
+    const radius=Math.max(small?.47:1.05,rootRadius*1.12+.20),min=i<14?4.9:10,max=i<7?9.6:i<14?13.2:21.3;
     // The first few landmarks spread around the clearing; later ones
     // gather into irregular groves instead of forming a uniform ring.
     sector=i<4?Math.PI*.25+i*Math.PI*.5:null;
@@ -307,15 +313,18 @@ function generateTrees(rocks,wood,seed){
     const stump=wood.specs.filter(w=>woodForms[w.form].kind==="stump"&&Math.hypot(w.x-spec.x,w.z-spec.z)<4.8)
       .sort((a,b)=>Math.hypot(a.x-spec.x,a.z-spec.z)-Math.hypot(b.x-spec.x,b.z-spec.z))[0];
     if(stump)spec.family=stump.family;
-    const geo=placedWood(spec,surfaceAt(spec.x,spec.z).y),hull=solidHull(geo.points.slice(0,geo.trunkVertices),spec.x,spec.z,
-      {id:"tree-"+specs.length,indices:geo.indices.slice(0,geo.trunkIndices)});
-    hull.traversable=false;
+    const geo=placedWood(spec,surfaceAt(spec.x,spec.z).y,spec.family===family?local:woodGeometry(spec));
+    // Store the real central trunk mesh for visual ray/support queries,
+    // while movement uses only its lower, body-height cross sections.
+    const hull=solidHull(geo.collisionPoints,spec.x,spec.z,{id:"tree-"+specs.length,indices:[]});
+    hull.surface={points:geo.points.slice(0,geo.trunkVertices),indices:geo.indices.slice(0,geo.trunkIndices)};
+    hull.maxY=Math.max(...hull.surface.points.map(p=>p.y));hull.traversable=false;
     specs.push(spec);hulls.push(hull);
     if(!neighbor)groves.push({x:spec.x,z:spec.z,radius,family:spec.family});
-    const hue=range(-.095,.095),tone=range(.91,1.06);
+    const hue=range(-.095,.095)+(age==="sapling"?.065:age==="elder"?-.065:0),tone=range(.91,1.06)*(age==="sapling"?1.08:age==="elder"?.94:1);
     for(const [j,c] of geo.crowns.entries()){
       const variation=range(.95,1.07);
-      crowns.push({...c,seed:(spec.seed+j*1397)>>>0,layers:4,color:[tone*variation*(1+hue),tone*variation,tone*variation*(1-hue)]});
+      crowns.push({...c,seed:(spec.seed+j*1397)>>>0,color:[tone*variation*(1+hue),tone*variation,tone*variation*(1-hue)]});
     }
   }
   return {specs,hulls,crowns};

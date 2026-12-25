@@ -1,4 +1,4 @@
-import { seatTerrain,terrainNormal,tiltVector } from "./terrain.js";
+import { seatTerrain,terrainNormal,terrainHeight,tiltVector } from "./terrain.js";
 import { randomStream } from "./generation.js";
 
 // Profile data is the tree-family seam: silhouettes, root flare, bark color
@@ -15,24 +15,38 @@ export const woodForms={
   fallen:{kind:"log",sides:10,hollow:false,curve:.07,irregular:.08},
   spreading:{kind:"tree",sides:10,roots:4,irregular:.10,branches:5,spread:.34},
   upright:{kind:"tree",sides:10,roots:3,irregular:.075,branches:4,spread:.25},
-  crooked:{kind:"tree",sides:10,roots:4,irregular:.16,branches:4,spread:.32}
+  crooked:{kind:"tree",sides:10,roots:4,irregular:.16,branches:4,spread:.32},
+  forked:{kind:"tree",sides:10,roots:4,irregular:.10,branches:4,spread:.32},
+  leaning:{kind:"tree",sides:10,roots:3,irregular:.12,branches:4,spread:.29}
 };
+// Growth profiles are design data, not separately authored meshes. Trunk
+// proportions and branch counts change with age, rather than scaling clones.
+export const treeAges={
+  sapling:{height:[1.05,1.65],width:[.065,.095],roots:[0,1],flare:.16,branches:[1,2],bark:0,crown:.49,bend:.045,sides:8},
+  young:{height:[2.0,2.9],width:[.095,.135],roots:[1,2],flare:.30,branches:[2,3],bark:0,crown:.46,bend:.065,sides:10},
+  adolescent:{height:[3.1,4.3],width:[.12,.16],roots:[2,3],flare:.48,branches:[3,4],bark:1,crown:.44,bend:.09,sides:12},
+  adult:{height:[4.5,5.9],width:[.15,.21],roots:[3,4],flare:.77,branches:[4,5],bark:1,crown:.43,bend:.10,sides:16},
+  elder:{height:[5.4,7.1],width:[.21,.28],roots:[4,5],flare:1.05,branches:[4,6],bark:2,crown:.43,bend:.14,sides:18}
+};
+const treeAge=spec=>treeAges[spec.age]??treeAges.adult;
 const add=(a,b)=>a.map((x,i)=>x+b[i]),scale=(a,s)=>a.map(x=>x*s);
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const unit=a=>scale(a,1/(Math.hypot(...a)||1));
 const average=points=>scale(points.reduce(add,[0,0,0]),1/points.length);
-const barkUV=(u,v)=>[(2+u*123)/256,(2+v*123)/128];
-const cutUV=(u,v)=>[(130+u*123)/256,(2+v*123)/128];
+// Four guarded atlas panels: youthful, mature, ancient bark and end grain.
+const atlasUV=(panel,u,v)=>[(panel*256+4+u*247)/1024,(4+v*247)/256];
+const cutUV=(u,v)=>atlasUV(3,u,v);
 
 // One low-sided loft and cap builder, used for trunk, hollow lining, rims
 // and branch stubs. Only surface seams duplicate vertices.
-function meshBuilder(){
+function meshBuilder(barkPanel=1){
+  const barkUV=(u,v)=>atlasUV(barkPanel,u,v);
   const positions=[],indices=[],uvs=[],surfaces=[],seams=[];
   function vertex(point,uv,surface){
     const i=positions.length/3;positions.push(...point);uvs.push(...uv);surfaces.push(surface);return i;
   }
   function tri(a,b,c,reverse){indices.push(a,reverse?c:b,reverse?b:c);}
-  function strip(rows,surface="bark",reverse=false,uv=null){
+  function strip(rows,surface="bark",reverse=false,uv=null,recess=null){
     const n=rows[0].length,base=positions.length/3;
     for(let k=0;k<rows.length;k++){
       for(let j=0;j<=n;j++)vertex(rows[k][j%n],uv?uv(k,j%n):barkUV(j/n,k/(rows.length-1)),surface);
@@ -40,7 +54,29 @@ function meshBuilder(){
     }
     for(let k=0;k<rows.length-1;k++)for(let j=0;j<n;j++){
       const a=base+k*(n+1)+j,b=a+1,c=b+n+1,d=a+n+1;
-      tri(a,b,c,reverse);tri(a,c,d,reverse);
+      if(recess?.row===k&&recess.col===j){
+        // An actual inset hollow in the trunk panel: a thick irregular rim
+        // around a dark recessed interior. No overlay or transparent decal.
+        const corners=[a,b,c,d].map(i=>positions.slice(i*3,i*3+3));
+        const at=(u,v)=>add(scale(add(scale(corners[0],1-u),scale(corners[1],u)),1-v),scale(add(scale(corners[3],1-u),scale(corners[2],u)),v));
+        const center=at(.5,.5),inward=unit([recess.center[0]-center[0],0,recess.center[2]-center[2]]);
+        const perimeter=[[0,0],[.5,0],[1,0],[1,.5],[1,1],[.5,1],[0,1],[0,.5]],outside=[],lip=[],inside=[];
+        const UV=(u,v)=>barkUV((j+u)/n,(recess.t0+(recess.t1-recess.t0)*v));
+        for(let m=0;m<8;m++){
+          const [u,v]=perimeter[m],angle=Math.atan2(v-.5,u-.5),x=.5+.38*Math.cos(angle),y=.5+.40*Math.sin(angle);
+          outside.push(vertex(at(u,v),UV(u,v),surface));
+          const p=at(x,y);
+          lip.push(vertex(add(p,scale(inward,recess.depth*.13)),UV(x,y),surface));
+          inside.push(vertex(add(p,scale(inward,recess.depth)),UV(x,y),"inner"));
+        }
+        const back=vertex(add(center,scale(inward,recess.depth*1.10)),UV(.5,.5),"inner");
+        for(let m=0;m<8;m++){
+          const q=(m+1)%8;
+          tri(outside[m],outside[q],lip[q],reverse);tri(outside[m],lip[q],lip[m],reverse);
+          tri(lip[m],lip[q],inside[q],reverse);tri(lip[m],inside[q],inside[m],reverse);
+          tri(inside[m],inside[q],back,reverse);
+        }
+      }else{tri(a,b,c,reverse);tri(a,c,d,reverse);}
     }
   }
   function cap(ring,surface="cut",reverse=false){
@@ -55,7 +91,7 @@ function meshBuilder(){
       return cutUV(.5+r*Math.cos(a),.5+r*Math.sin(a));
     });
   }
-  return {positions,indices,uvs,surfaces,seams,strip,cap,rim};
+  return {positions,indices,uvs,surfaces,seams,strip,cap,rim,barkUV};
 }
 function ring(center,u,v,radii,phase,axis=null,edge=null){
   const n=radii.length;
@@ -73,7 +109,8 @@ const smaller=(row,amount,offset=[0,0,0])=>{
 
 export function woodGeometry(spec){
   const shape=woodForms[spec.form],family=woodFamilies[spec.family],random=randomStream(spec.seed);
-  const out=meshBuilder(),n=shape.sides,r=spec.diameter/2,h=spec.height,L=spec.length,
+  const age=shape.kind==="tree"?treeAge(spec):null;
+  const out=meshBuilder(age?.bark??1),n=age?.sides??shape.sides,r=spec.diameter/2,h=spec.height,L=spec.length,
     phase=random()*Math.PI*2,radial=Array.from({length:n},()=>1+(random()-.5)*shape.irregular*2),
     rough=Array.from({length:n},()=>((random()-.5)*.17+(random()<.20?.08:0))*r*(shape.hollow?2:1));
   const radii=(factor=1)=>radial.map(a=>a*r*factor);
@@ -101,34 +138,91 @@ export function woodGeometry(spec){
     // skirt. The high root shoulder overlaps the flared trunk naturally.
     roots(h);
   }else if(shape.kind==="tree"){
-    // The same loft, bark and buttress roots as the stump, growing upward.
-    // Keep roots and the trunk's lower silhouette separate from branches:
-    // overhead foliage must never become an invisible ground collision.
-    const bend=(shape===woodForms.crooked?.34:.17)*r*(random()<.5?-1:1);
-    const center=t=>[bend*Math.sin(t*Math.PI*.75),h*t,bend*.58*Math.sin(t*Math.PI*1.4)];
-    const rows=[[0,1.15],[.07,1.04],[.22,.91],[.46,.76],[.68,.59],[.85,.38],[1,.12]].map(([t,f])=>
-      ring(center(t),[1,0,0],[0,0,1],radii(f),phase));
-    out.strip(rows);out.cap(rows[0],"bark",true);out.cap(rows.at(-1),"bark");
-    roots(Math.min(r*1.3,.55));
+    const range=(a,b)=>a+random()*(b-a),integer=([a,b])=>Math.floor(range(a,b+1));
+    const older=age.bark>0,elder=age.bark===2,form=spec.form;
+    const bendFactor=form==="crooked"?2.35:form==="leaning"?2.15:form==="forked"?1.18:.62;
+    const amount=h*age.bend*bendFactor,heading=range(0,Math.PI*2),dx=Math.cos(heading),dz=Math.sin(heading);
+    // The lower stem is nearly upright. S-curves, leans and forks develop
+    // above it, keeping the ground footprint honest.
+    const center=t=>{
+      const bend=form==="crooked"?Math.sin(t*Math.PI*1.24)*t:form==="leaning"?t*t:Math.sin(t*Math.PI*.63)*t;
+      const across=form==="crooked"?.36*Math.sin(t*Math.PI*2.15)*t:.12*Math.sin(t*Math.PI)*t;
+      return [amount*(dx*bend-dz*across),h*t,amount*(dz*bend+dx*across)];
+    };
+    const count=integer(age.roots),rootPhase=range(0,Math.PI*2);
+    const buttresses=Array.from({length:count},(_,i)=>({angle:rootPhase+i/count*Math.PI*2+range(-.26,.26),length:age.flare*family.roots*range(.63,1.28),width:range(.57,.83)}));
+    const swellAngle=range(0,Math.PI*2),swellAt=range(.24,.49);
+    const rootBlend=(angle)=>buttresses.reduce((sum,b)=>{
+      const d=Math.abs(Math.atan2(Math.sin(angle-b.angle),Math.cos(angle-b.angle)))/b.width;
+      // A broader rounded toe, not a sharp spike: blend from the flat
+      // middle of the buttress into the neighboring trunk wall.
+      const weight=Math.max(0,Math.min(1,1-(d-.17)/.83));
+      return sum+b.length*weight*weight*(3-2*weight);
+    },0);
+    const rootHeight=Math.min(.32,h*.16,r*1.05),baseY=[0,rootHeight*.12,rootHeight*.42,rootHeight,rootHeight*1.6];
+    const topFork=form==="forked"||(elder&&random()<.42);
+    const forkAt=topFork?range(.47,.62):1;
+    const levels=[...baseY.map(y=>y/h),.20,.33,.47,.62,.76,.88,1,Math.min(.92,1.65/h),forkAt].filter(t=>t<=1).sort((a,b)=>a-b)
+      .filter((t,i,all)=>i===0||t-all[i-1]>.009);
+    const taper=t=>Math.max(.035,(1-t)**.78*(.91+.09*family.taper))*(topFork&&t>forkAt?.86:1);
+    const rows=levels.map(t=>{
+      const rootWeight=Math.max(0,1-t*h/(rootHeight*1.60||1))**1.25;
+      const lower=1+.095*rootWeight;
+      const rr=radial.map((v,j)=>{
+        const angle=j/n*Math.PI*2+phase;
+        const lobe=rootBlend(angle)*rootWeight;
+        const knot=older&&Math.abs(t-swellAt)<.11?.14*Math.exp(-((Math.atan2(Math.sin(angle-swellAngle),Math.cos(angle-swellAngle))/.55)**2))*(1-Math.abs(t-swellAt)/.11):0;
+        return r*v*(taper(t)*lower+lobe+knot);
+      });
+      return ring(center(t),[1,0,0],[0,0,1],rr,phase);
+    });
+    const hollow=elder&&random()<.62,cutRow=levels.findIndex((t,i)=>t*h>.43&&levels[i+1]!==undefined&&levels[i+1]*h>t*h+.25);
+    const hole=hollow&&cutRow>=0?{row:cutRow,col:Math.floor(random()*n),center:center(levels[cutRow]),depth:r*.40,t0:levels[cutRow],t1:levels[cutRow+1]}:null;
+    out.strip(rows,"bark",false,(k,j)=>out.barkUV(j/n,levels[k]),hole);
+    out.cap(rows[0],"bark",true);out.cap(rows.at(-1),"bark");
+    // Bound movement using only the trunk/root cross sections at body
+    // height, not the projected canopy or dramatic upper bend.
+    out.collisionPositions=rows.filter((_,i)=>levels[i]*h<=1.66+1e-7).flat();
     out.trunkVertices=out.positions.length/3;out.trunkIndices=out.indices.length;
-    out.crowns=[];
-    // Distinct tiers and angled, tapered limbs rather than a pole with a ball.
-    // Foliage starts above head height and covers the natural branch tips.
-    const branchPhase=random()*Math.PI*2;
-    for(let i=0;i<shape.branches;i++){
-      const t=.48+i*.31/(shape.branches-1),a=branchPhase+i*2.40+(random()-.5)*.30;
-      const reach=h*shape.spread*(.68+random()*.25)*(1-.30*i/(shape.branches-1));
-      const rise=h*(.16+random()*.06),axis=unit([Math.cos(a)*reach,rise,Math.sin(a)*reach]);
-      const base=center(t),mid=add(base,[Math.cos(a)*reach*.58,rise*.33,Math.sin(a)*reach*.58]);
-      const end=add(base,[Math.cos(a)*reach,rise,Math.sin(a)*reach]);
-      const u=unit(cross([0,1,0],axis)),v=cross(u,axis),radius=r*(.33-.12*i/(shape.branches-1));
-      const sections=[[base,1],[mid,.66],[end,.18]].map(([p,f])=>ring(p,u,v,Array(6).fill(radius*f),phase));
-      out.strip(sections);out.cap(sections.at(-1),"bark");
-      const width=h*(.40+random()*.09)*(1-.14*i/(shape.branches-1));
-      out.crowns.push({center:end,width,depth:width*(.83+random()*.23),height:width*(.52+random()*.11),yaw:a});
+    out.crowns=[];out.forked=topFork;out.hollow=!!hole;
+    const branchPhase=range(0,Math.PI*2),branchCount=integer(age.branches);
+    function limb(base,mid,end,radius,sides=6,broken=false){
+      const axis=unit(end.map((v,i)=>v-base[i])),u=unit(cross([0,1,0],axis)),v=cross(u,axis);
+      const sections=[[base,1],[mid,.65],[end,broken?.50:.075]].map(([p,f])=>ring(p,u,v,Array(sides).fill(radius*f),phase));
+      out.strip(sections);out.cap(sections.at(-1),broken?"cut":"bark");
     }
-    const width=h*(shape===woodForms.upright?.46:.48);
-    out.crowns.push({center:center(.93),width,depth:width*.92,height:width*.68,yaw:branchPhase});
+    function crown(p,width,a,ratio=1){
+      const center=add(p,[0,width*.10,0]),height=width*range(.53,.69)*ratio;
+      out.crowns.push({center,width,depth:width*range(.80,1.22),height,yaw:a,
+        layers:age===treeAges.sapling?3:4});
+    }
+    for(let i=0;i<branchCount;i++){
+      const t=(age===treeAges.sapling?.48:.44)+(branchCount===1?0:i*.36/(branchCount-1))+range(-.038,.038);
+      const a=branchPhase+i*2.40+range(-.37,.37),wide=form==="spreading"?1.20:form==="upright"?.75:1;
+      const reach=h*shape.spread*wide*range(.61,.98)*(1-.31*i/Math.max(1,branchCount-1));
+      const rise=h*range(.12,.23),base=center(t),mid=add(base,[Math.cos(a)*reach*.49,rise*.24,Math.sin(a)*reach*.49]);
+      const end=add(base,[Math.cos(a)*reach,rise,Math.sin(a)*reach]),radius=r*range(.25,.37)*(1-.30*i/Math.max(1,branchCount-1));
+      const width=h*age.crown*wide*range(.81,1.13)*(1-.14*i/Math.max(1,branchCount-1));
+      const broken=elder&&i===0&&random()<.55;
+      limb(base,mid,mid.map((v,k)=>v+(end[k]-v)*(broken?.25:.91)),radius,6,broken);
+      if(!broken)crown(end,width,a,form==="upright"?1.17:form==="spreading"?.84:1);
+    }
+    if(topFork){
+      const base=center(forkAt),a=branchPhase+1.2,reach=h*range(.22,.32),rise=h*range(.31,.42);
+      const mid=add(base,[Math.cos(a)*reach*.52,rise*.46,Math.sin(a)*reach*.52]),end=add(base,[Math.cos(a)*reach,rise,Math.sin(a)*reach]);
+      limb(base,mid,end,r*.63,8);
+      crown(end,h*age.crown*1.04,a);
+      // A second small, off-axis bunch helps forked crowns read as two
+      // distinct leaders instead of a uniformly round canopy.
+      crown(mid,h*age.crown*.69,a+.6);
+    }
+    if(older&&random()<.55){
+      const a=branchPhase+range(0,6.28),base=center(range(.22,.46)),len=r*range(.44,.98);
+      const end=add(base,[Math.cos(a)*len,len*.48,Math.sin(a)*len]),mid=add(base,scale(end.map((v,i)=>v-base[i]),.61));
+      limb(base,mid,end,r*.27,6,true);
+    }
+    const width=h*age.crown*(form==="upright"?.88:form==="spreading"?1.11:1);
+    crown(center(1),width,branchPhase,form==="upright"?1.19:1);
   }else{
     const curve=(random()<.5?-1:1)*L*shape.curve,taper=.74+random()*.15;
     const rows=Array.from({length:5},(_,k)=>{
@@ -164,13 +258,18 @@ export function woodGeometry(spec){
 
 // Grounding is derived from the actual lowest vertex. The renderer and the
 // motor's projected footprint both consume these same posed vertices.
-export function placedWood(spec,surface=0){
-  const geo=woodGeometry(spec),c=Math.cos(spec.yaw),s=Math.sin(spec.yaw),cr=Math.cos(spec.roll??0),sr=Math.sin(spec.roll??0);
+export function placedWood(spec,surface=0,geo=woodGeometry(spec)){
+  const c=Math.cos(spec.yaw),s=Math.sin(spec.yaw),cr=Math.cos(spec.roll??0),sr=Math.sin(spec.roll??0);
   const points=[];let min=Infinity,max=-Infinity;
-  const log=woodForms[spec.form].kind==="log",normal=log?terrainNormal(spec.x,spec.z):[0,1,0];
+  const log=woodForms[spec.form].kind==="log",tree=woodForms[spec.form].kind==="tree",normal=log?terrainNormal(spec.x,spec.z):[0,1,0];
+  const baseTerrain=tree?terrainHeight(spec.x,spec.z):0;
   const transform=([x,y,z])=>{
     const a=x*cr-y*sr,b=x*sr+y*cr,[tx,ty,tz]=tiltVector(a*c+z*s,b,-a*s+z*c,normal);
-    return {x:spec.x+tx,y:ty,z:spec.z+tz};
+    const wx=spec.x+tx,wz=spec.z+tz;
+    // Let the continuous root base conform to local ground while leaving
+    // the upper trunk upright. No hovering toes on a sloping hillside.
+    const rootWeight=tree?Math.max(0,1-y/Math.max(.16,spec.diameter*.72))**2:0;
+    return {x:wx,y:ty+(rootWeight>0?rootWeight*(terrainHeight(wx,wz)-baseTerrain):0),z:wz};
   };
   for(let i=0;i<geo.positions.length;i+=3){
     const p=transform(geo.positions.slice(i,i+3));points.push(p);min=Math.min(min,p.y);max=Math.max(max,p.y);
@@ -181,5 +280,6 @@ export function placedWood(spec,surface=0){
   const crowns=geo.crowns?.map(({center,...crown})=>{
     const p=transform(center);return {...crown,x:p.x,y:p.y+lift,z:p.z,yaw:crown.yaw+spec.yaw};
   });
-  return {...geo,points,height:max-min,...(crowns?{crowns}:{})};
+  const collisionPoints=geo.collisionPositions?.map(p=>{const q=transform(p);q.y+=lift;return q;});
+  return {...geo,points,height:max-min,...(crowns?{crowns,collisionPoints}:{})};
 }

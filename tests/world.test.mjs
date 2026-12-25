@@ -108,7 +108,11 @@ test("four matching items stack; one or all can be tossed and a pile is recovere
   const {w,a,b,s}=fixture(),sticks=Object.values(w.items).filter(i=>i.kind==="stick").slice(0,5);
   for(const i of sticks)assert(take(w,a,i).ok);
   assert.equal(slotItems(w,a,0).length,4);assert.equal(slotItems(w,a,1).length,1);
-  put(a,2.5,2.5);const point={x:2.9,z:2.5};
+  // The woodland layout may legitimately scatter other sticks here.
+  // Isolate this four-item pile from naturally occurring items.
+  const point=[{x:2.9,z:2.5},{x:2.9,z:-2.5},{x:-2.9,z:2.5},{x:-2.9,z:-2.5}]
+    .find(p=>Object.values(w.items).every(i=>i.kind!=="stick"||i.location.type!=="ground"||Math.hypot(i.x-p.x,i.z-p.z)>.85));
+  assert(point);put(a,point.x-.4,point.z);
   const single=cmd(w,a,{type:"drop",slot:0,id:a.slots[0],point});
   assert(single.ok);assert.equal(single.transfer.ids.length,1);assert.equal(slotItems(w,a,0).length,3);
   ticks(s,90);

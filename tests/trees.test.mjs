@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateLayout,surfaceAt } from "../src/game/layout.js";
-import { woodFamilies,woodForms,placedWood } from "../src/environment/wood-geometry.js";
+import { woodFamilies,woodForms,treeAges,placedWood } from "../src/environment/wood-geometry.js";
 import { clearOfTrails } from "../src/environment/terrain.js";
 import { bodyRadius,hullContains,supportOn,resolveMove } from "../src/game/collision.js";
 import { createMotion,advanceMotion } from "../src/game/motor.js";
 
 test("seeded tree groves share wood profiles, real roots, foliage anchors and clear routes",()=>{
-  const forms=new Set(),families=new Set();
+  const forms=new Set(),families=new Set(),ages=new Set();let forks=0,hollows=0;
   for(let seed=0;seed<20;seed++){
     const l=generateLayout(seed);
     assert(l.trees.length>=24);
@@ -15,22 +15,25 @@ test("seeded tree groves share wood profiles, real roots, foliage anchors and cl
     assert(l.trees.some(t=>Math.hypot(t.x,t.z)>15));
     for(const [i,t] of l.trees.entries()){
       const h=l.treeHulls[i],surface=surfaceAt(t.x,t.z).y,g=placedWood(t,surface);
-      forms.add(t.form);families.add(t.family);
+      forms.add(t.form);families.add(t.family);ages.add(t.age);forks+=+g.forked;hollows+=+g.hollow;
       assert.equal(woodForms[t.form].kind,"tree");assert(woodFamilies[t.family]);
       assert(g.points.every(p=>Number.isFinite(p.x+p.y+p.z)));
       assert(g.indices.every(i=>i>=0&&i<g.points.length));
-      assert.equal(g.crowns.length,woodForms[t.form].branches+1);
-      assert(g.crowns.every(c=>c.y-c.height*.65>surfaceAt(c.x,c.z).y+1.5));
-      assert(h.traversable===false&&h.radius<t.height*.30);
+      assert(treeAges[t.age]);
+      assert(g.crowns.length>=2&&g.crowns.length<=9);
+      assert(g.crowns.every(c=>c.y-c.height*.65>surfaceAt(c.x,c.z).y+.25));
+      assert(h.traversable===false&&h.radius<t.height*.44);
+      assert(g.uvs.every(v=>Number.isFinite(v)&&v>=0&&v<=1));
+      if(g.hollow)assert(g.surfaces.includes("inner"));
       assert(clearOfTrails(t.x,t.z,h.radius));
       assert([...l.rockHulls,...l.woodHulls,...l.treeHulls.filter(o=>o!==h)].every(o=>Math.hypot(o.x-t.x,o.z-t.z)>=o.radius+h.radius-1e-6));
-      assert(g.points.slice(0,g.trunkVertices).every(p=>h.edges.every(e=>p.x*e.nx+p.z*e.nz<=e.offset+1e-7)));
-      assert(g.points.slice(g.trunkVertices).some(p=>!hullContains(h,p.x,p.z)));
+      assert(g.collisionPoints.every(p=>h.edges.every(e=>p.x*e.nx+p.z*e.nz<=e.offset+1e-7)));
+      assert(g.crowns.some(c=>c.width>h.radius*.5));
       assert.equal(supportOn([h],h.id,t.x,t.z,true),null);
       assert(l.items.filter(p=>p.supportId==="ground").every(p=>!hullContains(h,p.x,p.z)));
     }
   }
-  assert.equal(forms.size,3);assert.equal(families.size,3);
+  assert.equal(forms.size,5);assert.equal(families.size,3);assert.equal(ages.size,5);assert(forks>20&&hollows>15);
 });
 test("automatic traversal cannot climb a standing trunk, but doesn't block nearby open space",()=>{
   const l=generateLayout(0),h=l.treeHulls[0],actor=createMotion(h.x,h.maxZ+.75,0);
