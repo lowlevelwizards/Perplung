@@ -7,7 +7,7 @@ import { stickSize, potSize, stonePalette, rockShapes } from "./catalog.js";
 
 import { groundY,clearingSize,clearingEdge,surfaceAt,clearOfTrails,sampleTrail } from "../environment/terrain.js";
 export { groundY,clearingSize,clearingLift,clearingCoverage,surfaceAt } from "../environment/terrain.js";
-export const layoutVersion=5,defaultSeed=0;
+export const layoutVersion=6,defaultSeed=0;
 export const spawn={x:-1.55,z:-.2,yaw:0};
 export const firepitId="campfire-0",firepitScale=.66,firepitRadius=1.15*firepitScale;
 const terrain={kindAt:(x,z)=>surfaceAt(x,z).kind,edgeAt:a=>(clearingEdge(a)-.085)*clearingSize/2,edgeRadius:clearingSize/2,sampleTrail};
@@ -267,7 +267,11 @@ function generateDeadwood(rocks,seed){
     }
     if(!spot)continue;
     [spec.x,spec.z]=spot;specs.push(spec);
-    const hull=solidHull(placedWood(spec,surfaceAt(spec.x,spec.z).y).points,spec.x,spec.z);
+    const geo=placedWood(spec,surfaceAt(spec.x,spec.z).y),indices=geo.indices.filter((_,i)=>{
+      const a=i-i%3;
+      return !geo.indices.slice(a,a+3).some(j=>geo.surfaces[j]==="inner");
+    });
+    const hull=solidHull(geo.points,spec.x,spec.z,{id:"wood-"+hulls.length,indices});
     hulls.push(hull);
     if(stump)stumps.push({spec,hull});
   }

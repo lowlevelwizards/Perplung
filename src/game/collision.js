@@ -1,4 +1,6 @@
-import { rockWorldVertices } from "../environment/rock-geometry.js";
+import { rockWorldVertices,rockGeometry } from "../environment/rock-geometry.js";
+import { surfaceAt,terrainNormal } from "../environment/terrain.js";
+import { createCrownSampler } from "../environment/surface-query.js";
 
 // The motor uses the same authored solid envelopes as the renderer. Project
 // the rotated loft once, then expand its convex edges by the actor radius.
@@ -12,16 +14,16 @@ function hull(points){
   }out.pop();return out;};
   return [...chain(points),...chain(points.slice().reverse())];
 }
-export function solidHull(points,x,z){
+export function solidHull(points,x,z,surface=null){
   const radius=Math.max(...points.map(p=>Math.hypot(p.x-x,p.z-z)));
   const polygon=hull(points.slice()),edges=polygon.map((p,i)=>{
     const q=polygon[(i+1)%polygon.length],dx=q.x-p.x,dz=q.z-p.z,l=Math.hypot(dx,dz);
     const nx=dz/l,nz=-dx/l;return {nx,nz,offset:p.x*nx+p.z*nz};
   });
-  return {edges,x,z,radius,minX:Math.min(...points.map(p=>p.x)),maxX:Math.max(...points.map(p=>p.x)),minZ:Math.min(...points.map(p=>p.z)),maxZ:Math.max(...points.map(p=>p.z))};
+  return {edges,x,z,radius,...(surface?{id:surface.id,minY:Math.min(...points.map(p=>p.y)),maxY:Math.max(...points.map(p=>p.y)),surface:{points,indices:surface.indices}}:{}),minX:Math.min(...points.map(p=>p.x)),maxX:Math.max(...points.map(p=>p.x)),minZ:Math.min(...points.map(p=>p.z)),maxZ:Math.max(...points.map(p=>p.z))};
 }
 export function rockColliders(rocks){
-  return rocks.map(rock=>solidHull(rockWorldVertices(rock),rock.x,rock.z));
+  return rocks.map((rock,i)=>solidHull(rockWorldVertices(rock,surfaceAt(rock.x,rock.z).y),rock.x,rock.z,{id:"rock-"+i,indices:(rockGeometry[rock.shape]??rockGeometry.round).indices}));
 }
 function hit(colliders,start,end,radius){
   const dx=end.x-start.x,dz=end.z-start.z;
@@ -62,4 +64,79 @@ export function resolveMove(colliders,start,end,radius=bodyRadius,slide=true){
   const target={x:point.x+dx*(1-t)-contact.nx*inward,y:0,z:point.z+dz*(1-t)-contact.nz*inward};
   // The straight chord to the sliding endpoint must also clear other rocks.
   return resolveMove(colliders,start,target,radius,false);
+}
+
+// The same authored, posed surfaces support walking, jumps and later ledges.
+// A cached triangle sampler is only built for props actually queried.
+const crowns=new WeakMap();
+function crownAt(h,x,z){
+  if(!h?.surface||x<h.minX||x>h.maxX||z<h.minZ||z>h.maxZ)return null;
+  let sample=crowns.get(h);if(!sample){sample=createCrownSampler(h.surface);crowns.set(h,sample);}
+  return sample(x,z);
+}
+export function hullContains(h,x,z,margin=0){
+  return h.edges.every(e=>x*e.nx+z*e.nz<e.offset+margin);
+}
+export function supportOn(colliders,id,x,z,stable=false){
+  if(id==="ground"||!id)return {id:"ground",y:surfaceAt(x,z).y,normal:terrainNormal(x,z)};
+  const h=colliders?.find(row=>row.id===id),p=crownAt(h,x,z);
+  if(!p||p.slope<.74)return null;
+  if(stable){
+    for(const [dx,dz] of [[.11,0],[-.11,0],[0,.11],[0,-.11]]){
+      const q=crownAt(h,x+dx,z+dz);
+      if(!q||Math.abs(q.y-p.y)>.14)return null;
+    }
+  }
+  return {id,y:p.y,normal:p.normal};
+}
+// Highest real standable support below a height. Ground and elevated
+// contacts share the same result and are independent of the renderer.
+export function supportBelow(colliders,x,z,maxY=Infinity,stable=true){
+  let best=supportOn(colliders,"ground",x,z);
+  if(best.y>maxY)best=null;
+  for(const h of colliders??[]){
+    if(!h.id||h.minY>maxY||!hullContains(h,x,z))continue;
+    const p=supportOn(colliders,h.id,x,z,stable);
+    if(p&&p.y<=maxY&&(!best||p.y>best.y))best=p;
+  }
+  return best;
+}
+export function walkingObstacles(colliders,supportId){
+  return supportId&&supportId!=="ground"?colliders?.filter(h=>h.id!==supportId):colliders;
+}
+// Conservative vertical sweep: a jump can clear a prop only after its
+// soles are above the actual highest point. Otherwise it slides against
+// the existing full-body hull, just like an ordinary stride.
+export function resolveAirMove(colliders,start,end,ignoreId=null,blockedIds=[]){
+  const bottom=Math.min(start.y,end.y),blockers=(colliders??[]).filter(h=>h.id!==ignoreId&&(!h.surface||bottom<h.maxY+.014||blockedIds.includes(h.id)));
+  const p=resolveMove(blockers,start,end);
+  return {x:p.x,y:end.y,z:p.z};
+}
+// If a narrow crown cannot support a landing, steer the body out of its
+// expanded envelope rather than leaving the actor inside solid geometry.
+export function clearLanding(colliders,point,supportId){
+  let x=point.x,z=point.z;
+  for(const h of colliders??[]){
+    if(h.id===supportId||point.y>h.maxY+.015||!hullContains(h,x,z,bodyRadius))continue;
+    let nearest=null,depth=Infinity;
+    for(const e of h.edges){const d=e.offset+bodyRadius-x*e.nx-z*e.nz;if(d<depth){depth=d;nearest=e;}}
+    if(nearest){x+=nearest.nx*(depth+.002);z+=nearest.nz*(depth+.002);}
+  }
+  return {x,z};
+}
+
+// Before crossing a low obstacle, reserve a stable touchdown or prove
+// there is enough flight time to clear its far side. Use the same actual
+// crown query as landing; impossible jumps meet the hull instead of
+// requiring a corrective teleport at the end of the arc.
+export function canCrossInFlight(h,colliders,position,vx,vz,vy,gravity){
+  const timeTo=y=>(vy+Math.sqrt(Math.max(0,vy*vy+2*gravity*(position.y-y))))/gravity;
+  const predicted=y=>{const t=timeTo(y);return {x:position.x+vx*t,z:position.z+vz*t};};
+  let p=predicted(h.maxY);
+  const freeOther=q=>(colliders??[]).every(o=>o===h||!hullContains(o,q.x,q.z,bodyRadius+.02)||o.maxY<h.minY);
+  if(!hullContains(h,p.x,p.z,bodyRadius+.02))return freeOther(p);
+  let support=supportOn(colliders,h.id,p.x,p.z,true);
+  if(!support)return false;
+  p=predicted(support.y);support=supportOn(colliders,h.id,p.x,p.z,true);
+  return !!support&&freeOther(p);
 }

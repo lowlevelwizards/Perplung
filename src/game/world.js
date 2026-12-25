@@ -6,7 +6,7 @@ import { rockColliders } from "./collision.js";
 import * as fire from "./campfire-state.js";
 import { inventorySlots, slotItems, pocketSlot, planPickup, pileMembers, pileTarget, planGroundDrop, commitGroundDrop } from "./items.js";
 
-export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=11;
+export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=12;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),origin={x:0,z:0};
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=100&&Math.abs(p.z)<=100;
@@ -29,7 +29,7 @@ export function joinPlayer(state,id){
   if(Object.hasOwn(state.players,id))return state.players[id];
   const n=Object.keys(state.players).length;
   return state.players[id]={id,motion:createMotion(spawn.x,spawn.z+n*.55,spawn.yaw),slots:Array(5).fill(null),settings:{...walkDefaults},selected:0,equipped:false,lastPocket:0,
-    transfer:null,foodAction:null,lastSequence:0,input:{x:0,z:0,faceOnly:false,tick:state.tick},connected:true};
+    transfer:null,foodAction:null,lastSequence:0,input:{x:0,z:0,faceOnly:false,jumpId:0,tick:state.tick},connected:true};
 }
 function receive(state,p,item,slot){
   p.slots[slot]??=item.id;if(slot===4&&p.selected<4)p.lastPocket=p.selected;
@@ -98,6 +98,7 @@ export function execute(state,id,sequence,cmd){
   if(!cmd||typeof cmd!=="object")return reject("Invalid command");
   if(p.transfer)return reject("Item transfer in progress");
   if(consuming(p.foodAction,state.tick))return reject("Finish eating first");
+  if(p.motion.traversal)return reject("Land first");
   const pos=p.motion.position;
   switch(cmd.type){
     case "select":return setSelection(p,cmd.slot);
@@ -155,18 +156,19 @@ export function execute(state,id,sequence,cmd){
 export function setInput(state,id,input){
   const p=Object.hasOwn(state.players,id)?state.players[id]:null;if(!p?.connected||!input||!Number.isFinite(input.x)||!Number.isFinite(input.z))return false;
   const norm=Math.max(1,Math.hypot(input.x,input.z));
-  p.input={x:input.x/norm,z:input.z/norm,faceOnly:input.faceOnly===true,tick:state.tick};return true;
+  p.input={x:input.x/norm,z:input.z/norm,faceOnly:input.faceOnly===true,
+    jumpId:Number.isSafeInteger(input.jumpId)&&input.jumpId>=0&&input.jumpId<=0xffffffff?input.jumpId:0,tick:state.tick};return true;
 }
 export function disconnectPlayer(state,id){
   const p=Object.hasOwn(state.players,id)?state.players[id]:null;if(!p)return;
-  p.connected=false;p.input={x:0,z:0,faceOnly:false,tick:state.tick};
+  p.connected=false;p.input={x:0,z:0,faceOnly:false,jumpId:0,tick:state.tick};
 }
 export function movementMode(state,p,tick=state.tick){
   const kind=p.slots[4]?"pot":p.transfer&&tick<p.transfer.releaseTick?state.items[p.transfer.id].kind:null;
-  return {kind,obstacles:obstacles(state),locked:!!p.transfer?.pitId&&kind==="pot"};
+  return {kind,obstacles:obstacles(state),locked:!!p.transfer?.pitId&&kind==="pot",jumpAllowed:!p.transfer&&!consuming(p.foodAction,tick)&&kind!=="pot"};
 }
 export function advancePlayerMotion(motion,dt,input,mode,settings=walkDefaults,view=null){
-  const changed=advanceMotion(motion,dt,mode.locked?{x:0,z:0}:input,mode.locked?false:input.faceOnly,mode.kind,settings,view,mode.obstacles);
+  const changed=advanceMotion(motion,dt,mode.locked?{x:0,z:0}:input,mode.locked?false:input.faceOnly,mode.kind,settings,view,mode.obstacles,input.jumpId??0,mode.jumpAllowed!==false&&!mode.locked);
   const {x,z}=motion.position;
   if(Math.abs(x)>99||Math.abs(z)>99)Object.assign(motion,createMotion(Math.max(-99,Math.min(99,x)),Math.max(-99,Math.min(99,z)),motion.yaw));
   return changed;

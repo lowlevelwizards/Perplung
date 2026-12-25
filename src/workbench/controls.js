@@ -109,7 +109,7 @@ export function bindControls(viewport, models) {
     document.getElementById("dirt-control").hidden = !active;
     viewport.setEnvironment(active, groundColor.value, skyColor.value, dirtColor.value, person);
     if(resetCamera){
-      if(reference){character.root.position.copyFrom(viewport.referenceSpot);character.root.position.x=client.motion().position.x;character.root.position.z=client.motion().position.z;character.root.position.y=viewport.surfaceAt(character.root.position.x,character.root.position.z).y;}
+      if(reference){character.root.position.copyFrom(viewport.referenceSpot);character.root.position.x=client.motion().position.x;character.root.position.z=client.motion().position.z;character.root.position.y=client.motion().position.y;}
       else character.root.position.set(0,-characterHeight/2,0);
       character.root.rotation.setAll(0);if(reference)character.root.rotation.y=client.motion().yaw;
       viewport.moveReferenceShadow(character.root.position);

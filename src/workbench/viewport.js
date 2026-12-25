@@ -1,6 +1,7 @@
 import { holdGestureMs } from "../game/actions.js";
 import { generateLayout,spawn } from "../game/layout.js";
 import { groundY,clearingLift,surfaceAt,terrainMeshData,terrainExtent,dirtMask,dirtMaskSize,terrainNormal } from "../environment/terrain.js";
+import { supportBelow } from "../game/collision.js";
 import { createOutlines } from "./outline.js";
 import { createGrassPatches, createGrassGroundTexture } from "../environment/grass.js";
 import { createBushPatches } from "../environment/bushes.js";
@@ -239,14 +240,15 @@ export function createViewport(canvas,layout=generateLayout()) {
   }
   function movePlayerShadow(mesh,point){
     if(!mesh)return;
-    const {x,z}=point,y=surfaceAt(x,z).y+.013;
+    const {x,z}=point,support=supportBelow(layout.solidHulls,x,z,(point.y??surfaceAt(x,z).y)+.045,false),
+      y=(support?.y??surfaceAt(x,z).y)+.013;
     if(mesh.position.x===x&&mesh.position.y===y&&mesh.position.z===z)return;
-    const normal=terrainNormal(x,z),axis=new BABYLON.Vector3(normal[2],0,-normal[0]);
+    const normal=support?.normal??terrainNormal(x,z),axis=new BABYLON.Vector3(normal[2],0,-normal[0]);
     mesh.position.set(x,y,z);
     mesh.rotationQuaternion=axis.lengthSquared()>1e-8?BABYLON.Quaternion.RotationAxis(axis,Math.acos(normal[1])):BABYLON.Quaternion.Identity();
   }
   setEnvironment(false, "#AAED71", "#7FD4E9");
-  return { engine, scene, camera, projection,surfaceAt,groundAt,outlines,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,
+  return { engine, scene, camera, colliders:layout.solidHulls, projection,surfaceAt,groundAt,outlines,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,
     getCollectibles:()=>collectibles,getRecord:id=>records.get(id),syncWorld,
     reactVegetation(dt,actors){if(ground.isEnabled()){grassReaction?.(dt,actors);bushes.react(dt,actors);}},
     createPlayerShadow(){

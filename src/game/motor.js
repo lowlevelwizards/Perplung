@@ -1,7 +1,8 @@
-import { nearRock, resolveMove } from "./collision.js";
+import { nearRock, resolveMove, supportOn, supportBelow, walkingObstacles, resolveAirMove, clearLanding, hullContains, bodyRadius, canCrossInFlight } from "./collision.js";
+import { surfaceAt } from "../environment/terrain.js";
 import { clamp, lerp, smooth, angleDelta } from "../math.js";
 
-// Planar motion, the same planted contacts and step planner on host and client.
+// One height-aware motor: planted strides and airborne traversal share the same state.
 // All state is JSON data, including an in-progress step.
 const v=(x=0,z=0)=>({x,y:0,z}),add=(a,b)=>v(a.x+b.x,a.z+b.z),sub=(a,b)=>v(a.x-b.x,a.z-b.z);
 const scale=(a,n)=>v(a.x*n,a.z*n),length=a=>Math.hypot(a.x,a.z),distance=(a,b)=>length(sub(a,b)),dot=(a,b)=>a.x*b.x+a.z*b.z;
@@ -34,11 +35,16 @@ function footPivot(anchor,a,pitch){
   return {point:add(anchor,v(dz*Math.sin(a),dz*Math.cos(a))),lift,pitch,yaw:a};
 }
 export function createMotion(x=0,z=0,yaw=0){
-  const position=v(x,z),feet={};
-  for(const side of ["L","R"])feet[side]={point:absoluteFoot(position,yaw,side),yaw,lift:0,pitch:0,heel:0,grounded:true};
-  return {position,yaw,feet,step:null,next:"L",walking:false,pace:0,lastSpeed:0,lastFlight:0,lastEnergy:0,lastTurn:0,lastVelocity:v(),idleTime:0,idleShift:0};
+  const position={x,y:surfaceAt(x,z).y,z},feet={};
+  for(const side of ["L","R"]){
+    const point=absoluteFoot(position,yaw,side);point.y=surfaceAt(point.x,point.z).y;
+    feet[side]={point,supportId:"ground",yaw,lift:0,pitch:0,heel:0,grounded:true};
+  }
+  return {position,yaw,feet,supportId:"ground",velocityY:0,traversal:null,traversalSerial:0,lastJumpId:0,jumpBuffer:0,
+    step:null,next:"L",walking:false,pace:0,lastSpeed:0,lastFlight:0,lastEnergy:0,lastTurn:0,lastVelocity:v(),idleTime:0,idleShift:0};
 }
 function begin(m,direction,strength,faceOnly,settings,obstacles){
+  obstacles=walkingObstacles(obstacles,m.supportId);
   const {yaw,feet,lastSpeed,lastVelocity,lastTurn,lastFlight,lastEnergy,idleShift}=m;
   const targetYaw=strength===0?yaw:Math.atan2(-direction.x,-direction.z);
   const stopping=strength===0||(faceOnly&&Math.abs(angleDelta(yaw,targetYaw))<.075),first=!m.walking,start={...m.position};
@@ -92,9 +98,11 @@ function begin(m,direction,strength,faceOnly,settings,obstacles){
   m.walking=true;m.idleTime=0;
 }
 // Sample the actual root and contacts. The renderer merely layers body pose.
-function sample(m,t,settings){
-  const s=m.step,travel=clamp(cubic(t,s.startSlope,s.endSlope),0,1);
+function sample(m,t,settings,obstacles){
+  const s=m.step,travel=clamp(cubic(t,s.startSlope,s.endSlope),0,1),oldY=m.position.y;
   m.position=add(mix(s.start,s.end,travel),scale(s.curve,t*(1-t)**2));
+  const support=supportOn(obstacles,m.supportId,m.position.x,m.position.z,true);
+  m.position.y=support?.y??oldY;m.supportLost=!support;
   const yaw=m.yaw=s.yawStart+s.turnAngle*cubic(t,s.turnStart,s.turnEnd);
   const flight=s.flight,style=lerp(s.fromFlight,flight,smooth(t)),delay=.08*(1-flight),land=.90+.10*Math.sqrt(flight);
   const swingT=clamp((t-delay)/(land-delay),0,1),swingBlend=smooth(swingT),arc=Math.sin(Math.PI*swingT)**2;
@@ -108,13 +116,133 @@ function sample(m,t,settings){
   const supportPitch=heelPitch-(.12+.08*flight)*toeRoll,supportPose=footPivot(foot.point,foot.yaw,supportPitch);
   const release=s.settling?0:smooth(clamp((t-(.88-.18*flight))/(.12+.18*flight),0,1))*flight;
   const supportLift=supportPose.lift+.025*release,supportPoint=add(supportPose.point,scale(forward(foot.yaw),.038*release*release));
+  const groundPoint=(p,id)=>{const contact=supportOn(obstacles,id,p.x,p.z);p.y=contact?.y??m.position.y;return contact?.id??id;};
+  const swingSupport=groundPoint(swingPoint,m.supportId),supportId=groundPoint(supportPoint,foot.supportId??m.supportId);
   Object.assign(s,{supportPoint,supportLift,supportPitch,swingPoint,swingLift:lift});
-  return {[s.swing]:{point:swingPoint,lift,pitch,yaw:swingYaw,grounded:swingT===1},[s.support]:{point:supportPoint,lift:supportLift,pitch:supportPitch,yaw:foot.yaw,grounded:release<1e-5}};
+  return {[s.swing]:{point:swingPoint,supportId:swingSupport,lift,pitch,yaw:swingYaw,grounded:swingT===1},[s.support]:{point:supportPoint,supportId,lift:supportLift,pitch:supportPitch,yaw:foot.yaw,grounded:release<1e-5}};
 }
-export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settings=walkDefaults,view=null,obstacles=null){
+export const jumpSettings={velocity:3.15,gravity:10.5,landingTime:.15,buffer:.13,airSteer:3.4};
+export const isTraversing=m=>!!m.traversal;
+function settleFeet(m,obstacles){
+  for(const side of ["L","R"]){
+    let point=absoluteFoot(m.position,m.yaw,side),contact=supportOn(obstacles,m.supportId,point.x,point.z);
+    if(!contact){point=add(m.position,scale(lateral(m.yaw,side),.50));contact=supportOn(obstacles,m.supportId,point.x,point.z);}
+    point.y=contact?.y??m.position.y;
+    m.feet[side]={point,supportId:m.supportId,yaw:m.yaw,lift:0,pitch:0,heel:0,grounded:true};
+  }
+}
+function takeoffFeet(m){
+  const s=m.step,out={},c=Math.cos(m.yaw),sn=Math.sin(m.yaw);
+  for(const side of ["L","R"]){
+    const f=m.feet[side],swing=s?.swing===side;
+    const p=(swing?s?.swingPoint:s?.supportPoint)??f.point,lift=(swing?s?.swingLift:s?.supportLift)??f.lift??0;
+    const dx=p.x-m.position.x,dz=p.z-m.position.z;
+    out[side]={x:dx*c-dz*sn,y:(p.y??m.position.y)-m.position.y+lift,z:dx*sn+dz*c};
+  }
+  return out;
+}
+function beginAir(m,direction,strength,settings,jump=true){
+  const from=m.supportId??"ground",startFeet=takeoffFeet(m),s=m.step;
+  const desired=strength>.06?scale(direction,gaitAt(strength,settings).speed/Math.max(strength,.001)):v();
+  const current=s?scale(s.heading,s.average):m.lastVelocity;
+  const velocity=jump?mix(current,desired,strength>.06?.56:.18):current;
+  m.velocityY=jump?jumpSettings.velocity:0;
+  m.traversal={kind:"air",id:++m.traversalSerial,elapsed:0,baseY:m.position.y,fromSupport:from,
+    velocityX:velocity.x,velocityZ:velocity.z,launchSpeed:Math.hypot(velocity.x,velocity.z),jump,startFeet};
+  m.supportId=null;m.supportLost=false;m.step=null;m.walking=false;m.idleTime=0;
+}
+function advanceTraversal(m,dt,direction,strength,settings,view,obstacles){
+  const a=m.traversal;
+  if(a.kind==="landing"){
+    a.elapsed+=dt;
+    view?.traverse?.(dt,m,a,obstacles);
+    if(a.elapsed>=jumpSettings.landingTime){
+      m.traversal=null;m.idleTime=0;m.walking=false;m.lastFlight=m.lastTurn=0;
+      m.lastVelocity=v(a.velocityX*.65,a.velocityZ*.65);m.lastSpeed=length(m.lastVelocity);
+    }
+    return true;
+  }
+  a.elapsed+=dt;
+  const desired=strength>.06?scale(direction,gaitAt(strength,settings).speed/Math.max(strength,.001)):v(a.velocityX*.76,a.velocityZ*.76);
+  // Commit briefly while above a solid footprint. Changing directions
+  // here could make the reserved physical touchdown impossible.
+  const blend=a.crossingId||a.sliding?0:1-Math.exp(-dt*jumpSettings.airSteer);
+  a.velocityX=lerp(a.velocityX,desired.x,blend);a.velocityZ=lerp(a.velocityZ,desired.z,blend);
+  if(strength>.06){
+    const wanted=Math.atan2(-direction.x,-direction.z);
+    m.yaw+=clamp(angleDelta(m.yaw,wanted),-dt*6,dt*6);
+  }
+  const old={...m.position},vy=m.velocityY;
+  m.velocityY-=jumpSettings.gravity*dt;
+  const end={x:clamp(old.x+a.velocityX*dt,-99,99),y:old.y+vy*dt-.5*jumpSettings.gravity*dt*dt,z:clamp(old.z+a.velocityZ*dt,-99,99)};
+  // Only ignore the prop we actually launched from until leaving its hull.
+  const solids=walkingObstacles(obstacles,a.fromSupport),blocked=[],crossings=[];
+  if(a.crossingId&&!solids?.some(h=>h.id===a.crossingId&&hullContains(h,old.x,old.z,bodyRadius)))a.crossingId=null;
+  for(const h of solids??[]){
+    if(!h.surface||h.id===a.crossingId||Math.min(old.y,end.y)<h.maxY+.014||
+      hullContains(h,old.x,old.z,bodyRadius)||!hullContains(h,end.x,end.z,bodyRadius))continue;
+    if(canCrossInFlight(h,solids,old,a.velocityX,a.velocityZ,vy,jumpSettings.gravity))crossings.push(h);
+    else blocked.push(h.id);
+  }
+  m.position=resolveAirMove(solids,old,end,a.crossingId,blocked);
+  for(const h of crossings)if(hullContains(h,m.position.x,m.position.z,bodyRadius)){a.crossingId=h.id;break;}
+  if(Math.hypot(m.position.x-end.x,m.position.z-end.z)>1e-5){
+    a.velocityX=(m.position.x-old.x)/dt;a.velocityZ=(m.position.z-old.z)/dt;
+  }
+  if(m.velocityY<=0){
+    // If a curved crown loses its stable landing area at the very edge,
+    // slide away at a bounded rate while still airborne. Never snap the
+    // actor sideways to the outer envelope on the touchdown frame.
+    const obstructing=(obstacles??[]).filter(h=>h.id&&hullContains(h,m.position.x,m.position.z,bodyRadius)&&
+      m.position.y<=h.maxY+.035&&!supportOn(obstacles,h.id,m.position.x,m.position.z,true));
+    if(obstructing.length){
+      const clear=clearLanding(obstructing,{...m.position,y:m.position.y-.04},"ground"),dx=clear.x-m.position.x,dz=clear.z-m.position.z,
+        distance=Math.hypot(dx,dz),maxStep=dt*3.2;
+      if(distance>1e-5){
+        const step=Math.min(distance,maxStep);
+        m.position.x+=dx/distance*step;m.position.z+=dz/distance*step;
+        m.position.y=Math.max(m.position.y,old.y);
+        a.velocityX=dx/distance*3.2;a.velocityZ=dz/distance*3.2;
+        m.velocityY=Math.max(m.velocityY,-1.1);a.crossingId=null;a.sliding=true;
+        view?.traverse?.(dt,m,a,obstacles);return true;
+      }
+    }
+    a.sliding=false;
+    let support=supportBelow(obstacles,m.position.x,m.position.z,old.y+.045,true);
+    const ground=supportOn(obstacles,"ground",m.position.x,m.position.z);
+    if(!support&&m.position.y<=ground.y)support=ground;
+    if(support&&m.position.y<=support.y){
+      const impact=-m.velocityY,clear=clearLanding(obstacles,{...m.position,y:support.y},support.id);
+      const correction=Math.hypot(clear.x-m.position.x,clear.z-m.position.z);
+      if(correction>dt*3.2){
+        a.velocityX=(clear.x-m.position.x)/correction*3.2;a.velocityZ=(clear.z-m.position.z)/correction*3.2;
+        m.position.x+=a.velocityX*dt;m.position.z+=a.velocityZ*dt;m.position.y=old.y;
+        m.velocityY=Math.max(m.velocityY,-1.1);a.sliding=true;a.crossingId=null;
+        view?.traverse?.(dt,m,a,obstacles);return true;
+      }
+      if(correction>1e-6){m.position.x=clear.x;m.position.z=clear.z;support=supportOn(obstacles,"ground",clear.x,clear.z);}
+
+      m.position.y=support.y;m.supportId=support.id;m.velocityY=0;settleFeet(m,obstacles);
+      m.traversal={kind:"landing",id:a.id,elapsed:0,impact,velocityX:a.velocityX,velocityZ:a.velocityZ,
+        launchSpeed:a.launchSpeed,baseY:support.y,jump:a.jump};
+      if(support.id==="ground")view?.footfall?.(m.position,forward(m.yaw),Math.max(1.5,Math.min(3,impact)));
+      view?.traverse?.(dt,m,m.traversal,obstacles);return true;
+    }
+  }
+  view?.traverse?.(dt,m,a,obstacles);return true;
+}
+export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settings=walkDefaults,view=null,obstacles=null,jumpId=0,jumpAllowed=true){
   const strength=clamp(Math.hypot(direction.x,direction.z),0,carrying==="pot"?.48:1);
   m.pace=lerp(m.pace,strength,1-Math.exp(-dt/.16));
   const lookYaw=strength>.06?Math.atan2(-direction.x,-direction.z):null;
+  if(jumpId>(m.lastJumpId??0)){m.lastJumpId=jumpId;m.jumpBuffer=jumpAllowed&&carrying!=="pot"?jumpSettings.buffer:0;}
+  if(!jumpAllowed||carrying==="pot")m.jumpBuffer=0;
+  if(m.jumpBuffer>0&&(!m.traversal||m.traversal.kind==="air"&&!m.traversal.jump&&m.traversal.elapsed<.085)){
+    if(m.traversal)m.supportId=m.traversal.fromSupport;
+    m.jumpBuffer=0;beginAir(m,direction,strength,settings);
+  }
+  if(m.traversal?.kind!=="landing")m.jumpBuffer=Math.max(0,(m.jumpBuffer??0)-dt);
+  if(m.traversal)return advanceTraversal(m,dt,direction,strength,settings,view,obstacles);
   let remaining=dt,changed=false;
   while(remaining>1e-7){
     if(!m.step)begin(m,direction,strength>.06?Math.max(.06,m.pace,!m.walking?Math.min(strength,.44):0):0,faceOnly,settings,obstacles);
@@ -122,17 +250,21 @@ export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settin
     if(!s){
       m.idleTime+=remaining;const fade=smooth(clamp(m.idleTime/.8,0,1));
       m.idleShift=.017*Math.sin(m.idleTime*2*Math.PI/5.8)*fade;
-      view?.idle?.(remaining,m);changed=true;break;
+      const support=supportOn(obstacles,m.supportId,m.position.x,m.position.z,true);
+      if(!support){beginAir(m,direction,strength,settings,false);return advanceTraversal(m,remaining,direction,strength,settings,view,obstacles);}
+      m.position.y=support.y;view?.idle?.(remaining,m);changed=true;break;
     }
     const elapsed=Math.min(remaining,Math.max(0,s.duration-s.elapsed));
     s.elapsed+=elapsed;remaining-=elapsed;
-    const done=s.duration-s.elapsed<1e-7,t=done?1:s.elapsed/s.duration,targets=sample(m,t,settings);
+    const done=s.duration-s.elapsed<1e-7,t=done?1:s.elapsed/s.duration,targets=sample(m,t,settings,obstacles);
+    if(m.supportLost){beginAir(m,direction,strength,settings,false);view?.traverse?.(elapsed,m,m.traversal,obstacles);return true;}
     view?.step?.(t,elapsed,lookYaw,m,targets);changed=true;
     if(!done)break;
-    if(!s.turnOnly&&!s.settling&&!s.braking&&s.flight>.25&&s.average>1.45)view?.footfall?.(s.goal,s.heading,s.average);
-    m.feet[s.swing]={point:s.goal,yaw:s.yawEnd,lift:0,pitch:0,heel:s.heelPitch};
+    if(m.supportId==="ground"&&!s.turnOnly&&!s.settling&&!s.braking&&s.flight>.25&&s.average>1.45)view?.footfall?.(s.goal,s.heading,s.average);
+    s.goal.y=supportOn(obstacles,m.supportId,s.goal.x,s.goal.z)?.y??m.position.y;
+    m.feet[s.swing]={point:s.goal,supportId:m.supportId,yaw:s.yawEnd,lift:0,pitch:0,heel:s.heelPitch};
     const old=m.feet[s.support];
-    m.feet[s.support]={point:s.supportPoint,yaw:old.yaw,lift:s.supportLift,pitch:s.supportPitch,heel:0};
+    m.feet[s.support]={point:s.supportPoint,supportId:old.supportId??m.supportId,yaw:old.yaw,lift:s.supportLift,pitch:s.supportPitch,heel:0};
     m.next=other(s.swing);m.lastSpeed=s.average*s.endSlope;m.lastVelocity=scale(s.heading,m.lastSpeed);
     m.lastTurn=s.angularSpeed*s.turnEnd;m.lastFlight=s.flight;m.lastEnergy=s.energy;m.step=null;
     if(s.settling){
@@ -143,17 +275,19 @@ export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settin
   return changed;
 }
 export function paceName(m,settings=walkDefaults){
+  if(m.traversal)return m.traversal.kind==="air"?"Airborne":"Landing";
   const s=m.step;return s?(s.settling||s.braking?"Stopping":s.turnOnly?"Turning":s.gait.name):m.walking?gaitAt(m.pace,settings).name:"Idle";
 }
 
 // Presentation samples an authoritative plan at a fractional elapsed time.
 // It cannot change the room or a predicted state.
-export function presentMotion(motion,dt,view,lookYaw=null,settings=walkDefaults){
+export function presentMotion(motion,dt,view,lookYaw=null,settings=walkDefaults,obstacles=null){
+  if(motion.traversal){view.traverse?.(dt,motion,motion.traversal,obstacles);return;}
   if(!motion.step){
     const fade=smooth(clamp(motion.idleTime/.8,0,1));
     motion.idleShift=.017*Math.sin(motion.idleTime*2*Math.PI/5.8)*fade;
     view.idle(dt,motion);return;
   }
   const t=clamp(motion.step.elapsed/motion.step.duration,0,1);
-  view.step(t,dt,lookYaw,motion,sample(motion,t,settings));
+  view.step(t,dt,lookYaw,motion,sample(motion,t,settings,obstacles));
 }

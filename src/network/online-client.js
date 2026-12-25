@@ -51,7 +51,7 @@ export async function createOnlineClient(connection,Predict,onStatus=()=>{}){
       const mode=ctx.memo(()=>movementMode(world,player,world.tick+Math.max(0,inputHandle.sentCount-inputHandle.lastProcessed)));
       advancePlayerMotion(w.motion,ctx.dt,input,mode,walkDefaults,ctx.isReplay?null:liveView);
     },
-    pose:w=>({x:w.motion.position.x,z:w.motion.position.z,yaw:w.motion.yaw}),
+    pose:w=>({x:w.motion.position.x,y:w.motion.position.y,z:w.motion.position.z,yaw:w.motion.yaw}),
     smoothMs:90,snap:1.2
   });
   function update(state){mirrorState(world,state,id);}
@@ -81,12 +81,12 @@ export async function createOnlineClient(connection,Predict,onStatus=()=>{}){
   }
   return {
     online:true,id,room,player:()=>player,world:()=>world,motion:()=>player.motion,settings:()=>walkDefaults,command,
-    connected:()=>connected,confirmedPose:()=>{const row=room.state.players.get(id);return row?{x:row.x,z:row.z,yaw:row.yaw}:null;},
+    connected:()=>connected,confirmedPose:()=>{const row=room.state.players.get(id);return row?{x:row.x,y:row.y,z:row.z,yaw:row.yaw}:null;},
     frame:now=>Math.min(3,predictor.tick(now)),
-    move(dt,direction,faceOnly,view){
+    move(dt,direction,faceOnly,view,jumpId=0){
       if(!connected||sent)return false;
       liveView=view;sent=true;lastMoving=Math.hypot(direction.x,direction.z)>.001;
-      try{return !!connection.input({x:direction.x,z:direction.z,faceOnly});}
+      try{return !!connection.input({x:direction.x,z:direction.z,faceOnly,jumpId});}
       finally{liveView=null;}
     },
     stop(){if(connected&&lastMoving){lastMoving=false;connection.input({x:0,z:0,faceOnly:false});}},

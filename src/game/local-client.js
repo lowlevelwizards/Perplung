@@ -7,8 +7,8 @@ export function createLocalClient(session,id="local"){
     stop:()=>session.input(id,{x:0,z:0}),
     // Studio tuning is explicitly local; no equivalent network command.
     configure:values=>Object.assign(player.settings,values),settings:()=>player.settings,
-    move(dt,direction,faceOnly,view){
-      session.input(id,{x:direction.x,z:direction.z,faceOnly});
+    move(dt,direction,faceOnly,view,jumpId=0){
+      session.input(id,{x:direction.x,z:direction.z,faceOnly,jumpId});
       return session.move(id,view);
     },
     tick:()=>session.tick(),snapshot:()=>session.snapshot()

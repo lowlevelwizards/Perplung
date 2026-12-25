@@ -1,16 +1,18 @@
 import { createWalkController, walkDefaults } from "../character/walk.js";
+import { consuming } from "../game/actions.js";
 import { bindPickups } from "./pickups.js";
 
 // Touch/keyboard only describe a camera-relative desired direction.
 // The locomotion controller alone owns step placement and the character root.
 export function bindMovement(viewport,character,poseWorkbench,assets,firepit,surfaceEffects,client,foodEffects){
-  const B=BABYLON,{camera}=viewport,walk=createWalkController(character,(point,heading,speed)=>surfaceEffects?.footfall(point,heading,speed));
+  const B=BABYLON,{camera}=viewport,walk=createWalkController(character,(point,heading,speed)=>surfaceEffects?.footfall(point,heading,speed),null,viewport.colliders);
   const byId=id=>document.getElementById(id);
   const stick=byId("move-stick"),knob=byId("move-knob"),panel=byId("walk-controls"),preview=byId("walk-preview");
   const inputs=[...panel.querySelectorAll("input")],keys=new Set();
   const previewPace=byId("preview-pace"),paceLabel=byId("walk-pace");
   let lastPace="Idle",shift=false;
-  let pointer=null,x=0,y=0,active=false,outdoors=false,previewing=false;
+  let pointer=null,x=0,y=0,active=false,outdoors=false,previewing=false,jumpId=0,cameraHeight=0;
+  const jumpButton=byId("jump-button");
   const options={...walkDefaults};
   const zero=B.Vector3.Zero();
   function setStick(nx,ny){
@@ -24,6 +26,13 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
   }
   function release(){pointer=null;setStick(0,0);keys.clear();shift=false;client.stop();}
   const pickups=bindPickups(viewport,character,walk,release,assets,firepit,surfaceEffects,client,foodEffects);
+  function requestJump(){
+    if(!active||!outdoors||client.player().slots[4]||client.player().transfer||consuming(client.player().foodAction,client.world().tick))return;
+    pickups.interruptApproach();if(pickups.busy())return;
+    jumpId=Math.max(jumpId,client.motion().lastJumpId??0)+1;
+  }
+  jumpButton.addEventListener("pointerdown",e=>{e.preventDefault();requestJump();});
+  jumpButton.addEventListener("click",e=>{if(e.detail===0)requestJump();});
   stick.addEventListener("pointerdown",e=>{
     if(pointer!==null||!active||!outdoors)return;
     pickups.interruptApproach();
@@ -35,6 +44,9 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
   const mapping={KeyW:[0,-1],ArrowUp:[0,-1],KeyS:[0,1],ArrowDown:[0,1],KeyA:[-1,0],ArrowLeft:[-1,0],KeyD:[1,0],ArrowRight:[1,0]};
   window.addEventListener("keydown",e=>{
     shift=e.shiftKey;
+    if(e.code==="Space"&&active&&outdoors&&!["INPUT","SELECT","TEXTAREA","BUTTON"].includes(e.target.tagName)){
+      e.preventDefault();if(!e.repeat)requestJump();return;
+    }
     if(!active||!outdoors||!mapping[e.code]||["INPUT","SELECT","BUTTON"].includes(e.target.tagName))return;
     e.preventDefault();pickups.interruptApproach();keys.add(e.code);
   });
@@ -58,8 +70,10 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
       if(enabled)walk.reset();
     }
     active=enabled;outdoors=external;
-    if(active&&outdoors){character.root.position.x=client.motion().position.x;character.root.position.z=client.motion().position.z;character.root.position.y=viewport.surfaceAt(character.root.position.x,character.root.position.z).y;character.root.rotation.y=client.motion().yaw;}
+    if(active&&outdoors){character.root.position.x=client.motion().position.x;character.root.position.z=client.motion().position.z;character.root.position.y=client.motion().position.y;character.root.rotation.y=client.motion().yaw;}
     pickups.setActive(active&&outdoors);surfaceEffects?.setActive(active&&outdoors);if(!active||!outdoors)foodEffects?.clear();
+    cameraHeight=character.root.position.y; jumpId=client.motion().lastJumpId??0;
+    jumpButton.hidden=!(active&&outdoors);
     stick.hidden=!(active&&outdoors);panel.hidden=!active||(client.online&&outdoors);preview.hidden=outdoors;byId("preview-pace-control").hidden=outdoors;
   }
   function reset(){
@@ -85,23 +99,27 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
     if(!outdoors)client.stop();
     pickups.beforePose();
     const beforeX=character.root.position.x,beforeY=character.root.position.y,beforeZ=character.root.position.z;
-    if(pickups.busy()?pickups.advance(dt,direction):walk.update(dt,direction)){
+    if(pickups.busy()?pickups.advance(dt,direction):walk.update(dt,direction,false,jumpId)){
       const dx=character.root.position.x-beforeX,dy=character.root.position.y-beforeY,dz=character.root.position.z-beforeZ;
-      if(dx||dy||dz){
-        camera.target.x+=dx;camera.target.y+=dy;camera.target.z+=dz;
-        viewport.moveReferenceShadow(character.root.position);
-      }
+      camera.target.x+=dx;camera.target.z+=dz;
+      if(outdoors){
+        const m=client.motion(),target=m.traversal?.kind==="air"?Math.max(viewport.surfaceAt(m.position.x,m.position.z).y,m.traversal.fromSupport!=="ground"?m.traversal.baseY:-Infinity):m.position.y;
+        const next=cameraHeight+(target-cameraHeight)*(1-Math.exp(-dt*10));camera.target.y+=next-cameraHeight;cameraHeight=next;
+      }else camera.target.y+=dy;
+      if(dx||dy||dz)viewport.moveReferenceShadow(character.root.position);
       poseWorkbench.updateWalkOverlay();
     }
     pickups.update(dt);
+    const blocked=!!client.player().slots[4]||!!client.player().transfer||consuming(client.player().foodAction,client.world().tick);
+    if(jumpButton.disabled!==blocked)jumpButton.disabled=blocked;
     const gait=pickups.busy()?"Picking up":walk.paceName();if(gait!==lastPace){lastPace=gait;paceLabel.textContent=gait;}
   }
   function present(){
     if(!active||!outdoors||!client.presentation)return;
     const pose=client.presentation();if(!pose)return;
-    const r=character.root,dx=pose.x-r.position.x,dz=pose.z-r.position.z,newY=viewport.surfaceAt(pose.x,pose.z).y,dy=newY-r.position.y;
+    const r=character.root,dx=pose.x-r.position.x,dz=pose.z-r.position.z,newY=pose.y??client.motion().position.y,dy=newY-r.position.y;
     r.position.x=pose.x;r.position.z=pose.z;r.position.y=newY;r.rotation.y=pose.yaw;
-    if(dx||dy||dz){camera.target.x+=dx;camera.target.y+=dy;camera.target.z+=dz;viewport.moveReferenceShadow(r.position);}
+    if(dx||dy||dz){camera.target.x+=dx;camera.target.z+=dz;viewport.moveReferenceShadow(r.position);}
   }
   return {setActive,update,reset,present};
 }

@@ -29,6 +29,6 @@ async function bindRoom(room){
     sequence=Math.max(sequence,room.state?.players?.get(room.sessionId)?.sequence??0)+1;
     return room.request("command",{sequence,command});
   }
-  return {room,id:room.sessionId,command,checkpoint,inputHandle:input,input:direction=>{input.data.x=direction.x;input.data.z=direction.z;input.data.faceOnly=!!direction.faceOnly;return input.send();},
+  return {room,id:room.sessionId,command,checkpoint,inputHandle:input,input:direction=>{input.data.x=direction.x;input.data.z=direction.z;input.data.faceOnly=!!direction.faceOnly;input.data.jumpId=direction.jumpId??0;return input.send();},
     state:()=>room.state,onState:callback=>room.onStateChange(callback),leave:()=>room.leave()};
 }

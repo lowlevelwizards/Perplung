@@ -4,7 +4,7 @@ import { createWalkController } from "../character/walk.js";
 import { itemViewLookup, createHeldModel, disposeHeldModel, posePotCarry } from "../character/held.js";
 import { createPickupAction } from "../character/pickup.js";
 import { createTransferView, createTransferAction, releaseTransferGroup, poseTransferGroup, disposeTransferGroup } from "../character/transfer-view.js";
-import { clamp } from "../math.js";
+import { clamp,lerp,angleDelta } from "../math.js";
 import { consuming } from "../game/actions.js";
 import { tickRate } from "../game/world.js";
 
@@ -18,7 +18,7 @@ export function motionTrack(){
     push(tick,row,now){
       if(!row.plan||frames.at(-1)?.tick>=tick)return;
       if(planText!==row.plan){planText=row.plan;plan=JSON.parse(planText);}
-      frames.push({tick,plan,elapsed:row.elapsed,idleTime:row.idleTime,lookYaw:row.lookYaw});
+      frames.push({tick,plan,elapsed:row.elapsed,idleTime:row.idleTime,lookYaw:row.lookYaw,x:row.x,y:row.y,z:row.z,yaw:row.yaw});
       latestAt=now;
       while(frames.length>12)frames.shift();
     },
@@ -29,11 +29,20 @@ export function motionTrack(){
       // when that step began, even between patch times.
       let f=frames[0];
       for(const x of frames){
-        const start=x.tick-(x.plan.step?x.elapsed:x.idleTime)*tickRate;
+        const start=x.tick-(x.plan.step||x.plan.traversal?x.elapsed:x.idleTime)*tickRate;
         if(x.tick<=t||x.plan!==f.plan&&start<=t)f=x;else break;
       }
       const age=(t-f.tick)/tickRate,motion={...f.plan,position:{...f.plan.position}};
-      if(f.plan.step)motion.step={...f.plan.step,elapsed:clamp(f.elapsed+age,0,f.plan.step.duration)};
+      if(f.plan.traversal){
+        // Steering can change while airborne; interpolate the authoritative
+        // positions at patch cadence and sample the same procedural pose.
+        let lo=frames[0],hi=last;
+        for(const frame of frames){if(frame.tick<=t)lo=frame;else{hi=frame;break;}}
+        const alpha=clamp((t-lo.tick)/Math.max(1,hi.tick-lo.tick),0,1);
+        motion.position={x:lerp(lo.x,hi.x,alpha),y:lerp(lo.y,hi.y,alpha),z:lerp(lo.z,hi.z,alpha)};
+        motion.yaw=lo.yaw+angleDelta(lo.yaw,hi.yaw)*alpha;
+        motion.traversal={...f.plan.traversal,elapsed:Math.max(0,f.elapsed+age)};
+      }else if(f.plan.step)motion.step={...f.plan.step,elapsed:clamp(f.elapsed+age,0,f.plan.step.duration)};
       else motion.idleTime=Math.max(0,f.idleTime+age);
       return {motion,plan:f.plan,tick:t,lookYaw:f.lookYaw};
     }
@@ -44,7 +53,7 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
   function make(id){
     const character=createCharacter(scene);character.root.name="remote-player:"+id;
     character.root.position.y=viewport.referenceSpot.y;
-    const walk=createWalkController(character,null,viewport.surfaceAt),shadow=viewport.createPlayerShadow();
+    const walk=createWalkController(character,null,viewport.surfaceAt,viewport.colliders),shadow=viewport.createPlayerShadow();
     const actor={id,character,walk,shadow,eating:createEatingPresenter(character,assets,itemView,foodEffects),track:motionTrack(),held:null,heldId:null,transfer:null,plan:null,slots:[],pickup:null};
     return actor;
   }
@@ -116,7 +125,10 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
         if(!old.turnOnly&&!old.settling&&!old.braking&&old.flight>.25&&old.average>1.45)
           surfaceEffects?.footfall(old.goal,old.heading,old.average);
       }
+      if(a.plan!==frame.plan&&frame.plan.traversal?.kind==="landing"&&frame.plan.supportId==="ground")
+        surfaceEffects?.footfall(frame.motion.position,{x:-Math.sin(frame.motion.yaw),z:-Math.cos(frame.motion.yaw)},Math.max(1.5,frame.plan.traversal.impact));
       a.eating.restore();a.plan=frame.plan;a.walk.present(frame.motion,dt,frame.lookYaw);
+      if(a.pickup&&frame.motion.traversal){a.heldId=null;a.pickup=null;setHeld(a,heldId,false);}
       if(a.pickup&&a.pickup.update(dt,a.walk))a.pickup=null;
       if(s){
         if(!s.released&&s.item.kind==="pot")posePotCarry(a.character,s.mesh,a.walk);
