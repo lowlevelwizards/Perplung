@@ -28,8 +28,9 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     for(const name of ["spine","chest","head"])visual[name].setAll(0);
   }
   const response=(dt,tau)=>1-Math.exp(-dt/tau);
-  function updateBalance(target,dt){
-    balanceBlend=lerp(balanceBlend,carrying==="pot"||restBlend>.12?0:target,response(dt,target>balanceBlend?.085:.15));return balanceBlend;
+  function updateBalance(target,dt,log=false){
+    const desired=carrying==="pot"||restBlend>.12?0:target,rising=desired>balanceBlend;
+    balanceBlend=lerp(balanceBlend,desired,response(dt,log?(rising?.085:.15):(rising?.20:.28)));return balanceBlend;
   }
   function armRotation(name,target,dt,tau=.045){
     const bone=bones[name],q=B.Quaternion.RotationYawPitchRoll(target.y,target.x,target.z);
@@ -105,7 +106,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
   function renderStep(t,dt,lookYaw,m,targets){
     if(m.step.lowStep){renderLowStep(t,dt,m,targets);return;}
     handEntry=null;motion=m;const s=m.step,yaw=m.yaw,center=vec(m.position);
-    const balance=updateBalance(s.balance??0,dt),log=!!s.logBalance;
+    const log=!!s.logBalance,balance=updateBalance(s.balance??0,dt,log);
     root.position.x=center.x;root.position.z=center.z;root.rotation.y=yaw;setRootHeight(center.x,center.z);
     const style=lerp(s.fromFlight,s.flight,smooth(t)),swingSign=s.swing==="L"?1:-1;
     const blend=s.settling?1-smooth(t):s.first?smooth(t):1;
@@ -194,7 +195,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     smoothRotation("spine",new V(.007*breath*fade-.19*restBlend-.06*fatigue,.018*sway*fade,.028*sway*fade),dt,.12,1);
     smoothRotation("chest",new V(.012*breath*fade+.055*restBlend,glance*.18,0),dt,.14,1);
     smoothRotation("head",new V(.008*breath*fade,glance,-.016*sway*fade),dt,.14,1);
-    carryRest(dt,updateBalance(logSupport(m,obstacles)?1:0,dt));
+    const log=logSupport(m,obstacles);carryRest(dt,updateBalance(log?1:0,dt,log));
     if(restBlend>.01)for(const side of ["L","R"]){
       const sign=side==="L"?1:-1;
       ik.blendHand(side,new V(sign*.16,.29,-.15),restBlend,new V(sign*.75,-.55,.15));

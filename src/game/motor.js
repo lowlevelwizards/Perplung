@@ -36,6 +36,13 @@ const absoluteFoot=(center,a,side,stance=1)=>add(center,lateral(a,side,stance));
 // Balance depends on authoritative support, never nearby scenery.
 export const logSupport=(m,obstacles)=>m.supportId!=="ground"&&hullById(obstacles,m.supportId)?.kind==="log";
 export const slopeRun={downhill:.30,uphill:.16,build:.60,release:.38};
+// A gentle downhill calls for only a small change in arm swing. The
+// slope and accumulated speed contribute separately; the full pose is
+// reserved for a fast run on a genuinely steep descent.
+export function downhillArmBalance(grade,momentum,strength){
+  const demand=.62*clamp(momentum/slopeRun.downhill,0,1)+.38*clamp(-grade/.23,0,1);
+  return smooth((demand-.055)/.945)*smooth((strength-.67)/.31);
+}
 // A bounded, continuously accumulating speed bonus only while actively
 // running with the actual grade. Turns, stops, carries and traversal shed it.
 export function updateSlopeMomentum(m,dt,direction,strength,faceOnly,carrying){
@@ -90,7 +97,7 @@ function begin(m,direction,strength,faceOnly,settings,obstacles,carrying,lowStep
   const momentum=log||stopping||faceOnly||Math.abs(change)>.55?0:(m.slopeMomentum??0);
   if(log){gait.speed=Math.min(gait.speed,1.18);gait.stride=Math.min(gait.stride,.24);gait.flight=0;gait.height=Math.min(gait.height,.047);gait.energy=Math.min(gait.energy,.78);}
   else{gait.speed*=1+momentum;gait.stride*=1+Math.max(0,momentum)*.12;}
-  const balance=log?1:momentum>0?smooth((momentum-.015)/.10)*smooth((strength-.66)/.21):0;
+  const balance=log?1:momentum>0?downhillArmBalance(m.runGrade??0,momentum,strength):0;
   let end,yawEnd=yaw,goal,stepDistance=0,turnOnly=false,flight=gait.flight,energy=gait.energy;
   if(settling){
     yawEnd=feet[support].yaw;end=sub(feet[support].point,lateral(yawEnd,support,stance));goal=absoluteFoot(end,yawEnd,swing,stance);flight=0;energy=0;

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {createMotion,advanceMotion,jumpSettings,presentMotion,logSupport} from "../src/game/motor.js";
+import {createMotion,advanceMotion,jumpSettings,presentMotion,logSupport,downhillArmBalance} from "../src/game/motor.js";
 import {sampleLowStep} from "../src/game/low-step.js";
 import {solidHull,hullContains,bodyRadius,supportOn} from "../src/game/collision.js";
 import {surfaceAt} from "../src/environment/terrain.js";
@@ -306,7 +306,7 @@ test("running builds downhill momentum, slows uphill, and releases the gain on s
     return {m,d,dist:Math.abs(m.position.x+4),bonus,arms};
   };
   const down=run(-1),up=run(1);assert(down.dist>up.dist*1.15);
-  assert(down.bonus>.10&&down.bonus<=.30&&down.arms>.70);assert(up.m.slopeMomentum<0&&up.arms===0);
+  assert(down.bonus>.10&&down.bonus<=.30&&down.arms>.35&&down.arms<.85);assert(up.m.slopeMomentum<0&&up.arms===0);
   for(let i=0;i<90;i++)tick(down.m,{x:0,z:0});
   assert(!down.m.walking&&Math.abs(down.m.slopeMomentum)<.001);
   const copy=structuredClone(up.m);for(let i=0;i<90;i++){tick(up.m,up.d);tick(copy,up.d);}assert.deepEqual(up.m,copy);
@@ -323,4 +323,14 @@ test("a fallen log uses actual support, a narrower planted gait and free-arm bal
   }
   assert(plans>20&&goalWidth<.06);assert(m.position.z<.1&&m.supportId===h.id);
   const beside=createMotion(.85,0,0);tick(beside,{x:0,z:-1},0,[h]);assert(!logSupport(beside,[h])&&beside.step?.balance===0);
+});
+
+test("downhill arm balance scales continuously with grade, momentum and running pace",()=>{
+  const demand=grade=>downhillArmBalance(-grade,Math.min(.30,grade*1.65),1);
+  const gentle=demand(.05),moderate=demand(.10),steep=demand(.20);
+  assert(gentle>0&&gentle<.20);assert(moderate>.30&&moderate<.70);assert(steep>.90&&steep<=1);
+  assert(downhillArmBalance(-.10,.03,1)<moderate);
+  assert(downhillArmBalance(-.20,.30,.70)<.05);
+  assert.equal(downhillArmBalance(0,0,1),0);
+  for(let i=1;i<=200;i++)assert(demand(i/1000)>=demand((i-1)/1000)-1e-9);
 });

@@ -76,3 +76,16 @@ test("elder has five distinct crooked silhouettes, its own canopy and stable dec
   }
   assert(widths[4]>widths[0]*2.1);assert.deepEqual(phases,new Set(["flowers","elderberries"]));
 });
+
+test("elder branches fork lower and the thick low limbs belong to the collision envelope",()=>{
+  for(const age of ["adult","elder"]){
+    const {height,diameter}=treeDimensions("elder",age,"crooked",()=>.5);
+    const spec={species:"elder",family:"elder",age,form:"crooked",seed:37,height,diameter,length:height,x:0,z:0,yaw:0,roll:0};
+    const g=woodGeometry(spec);
+    assert(g.crowns[0].center[1]<height*.67);
+    assert(g.trunkVertices===g.positions.length/3);
+    assert(g.trunkIndices===g.indices.length);
+    assert(g.collisionPositions.every(p=>p[1]<=1.67));
+    assert.deepEqual(woodGeometry(spec,3).collisionPositions,g.collisionPositions);
+  }
+});

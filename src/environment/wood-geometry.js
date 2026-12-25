@@ -243,7 +243,7 @@ export function woodGeometry(spec,detail=0){
     },0);
     const rootHeight=Math.min(older?.92:.32,h*.18,r*.98),baseY=[0,rootHeight*.12,rootHeight*.42,rootHeight,rootHeight*1.6];
     const topFork=elderSpecies?older&&form==="forked":(older&&form==="forked")||(elder&&random()<.52);
-    const forkAt=topFork?range(.47,.62):1;
+    const forkAt=topFork?(elderSpecies?range(.30,.45):range(.47,.62)):1;
     const levels=[...baseY.map(y=>y/h),.20,.33,.47,.62,.76,.88,1,Math.min(.92,1.65/h),forkAt].filter(t=>t<=1).sort((a,b)=>a-b)
       .filter((t,i,all)=>i===0||t-all[i-1]>.009);
     const taper=t=>Math.max(.035,(1-t)**age.taper*(.91+.09*family.taper))*(topFork&&t>forkAt?.86:1);
@@ -269,9 +269,16 @@ export function woodGeometry(spec,detail=0){
     out.crowns=[];out.forked=topFork;out.hollow=!!hole;
     const branchPhase=range(0,Math.PI*2),branchCount=integer(age.branches);
     function limb(base,mid,end,radius,sides=6,broken=false){
-      if(detail>=3&&broken)return;
       const axis=unit(end.map((v,i)=>v-base[i])),u=unit(cross([0,1,0],axis)),v=cross(u,axis);
-      const sections=(elderSpecies?[[base,1],[mid,.81],[add(mid,scale(end.map((q,i)=>q-mid[i]),.60)),.49],[end,broken?.50:.10]]:[[base,1],[mid,.65],[end,broken?.50:.075]]).map(([p,f])=>ring(p,u,v,Array(sides).fill(radius*f),phase));
+      const profile=elderSpecies?[[base,1],[mid,.81],[add(mid,scale(end.map((q,i)=>q-mid[i]),.60)),.49],[end,broken?.50:.10]]:[[base,1],[mid,.65],[end,broken?.50:.075]];
+      const sections=profile.map(([p,f])=>ring(p,u,v,Array(sides).fill(radius*f),phase));
+      // Lower solid elder limbs participate in the same trunk envelope.
+      // Thin twig tips and high branches do not create invisible blockers.
+      // Compute from the full profile before LOD removes a cut stub.
+      if(elderSpecies)for(let i=0;i<sections.length;i++){
+        if(radius*profile[i][1]>=.075)out.collisionPositions.push(...sections[i].filter(p=>p[1]<=1.50));
+      }
+      if(detail>=3&&broken)return;
       out.strip(sections);out.cap(sections.at(-1),broken?"cut":"bark");
     }
     function crown(p,width,a,ratio=1){
@@ -280,11 +287,15 @@ export function woodGeometry(spec,detail=0){
         layers:age.layers,foliage:(treeSpecies[spec.species]??treeSpecies.oak).foliage});
     }
     for(let i=0;i<branchCount;i++){
-      const low=elderSpecies?older?Math.min(.64,Math.max(.40,1.65/h)):.48:older?Math.max(elder?.31:.36,1.77/h):.48;
-      const t=low+(branchCount===1?0:i*(.76-low)/(branchCount-1))+range(-.025,.025);
+      // Elder forks and branches originate much lower than oak. Older
+      // trees show a broad low Y; the outer limbs arc upwards to maintain
+      // a walkable opening beneath their outer crowns.
+      const low=elderSpecies?older?Math.min(.39,Math.max(.25,.96/h)):.33:older?Math.max(elder?.31:.36,1.77/h):.48;
+      const t=low+(branchCount===1?0:i*((elderSpecies?.69:.76)-low)/(branchCount-1))+range(-.025,.025);
       const a=branchPhase+i*2.40+range(-.32,.32),wide=form==="spreading"?1.12:form==="upright"?.86:1;
       const reach=h*age.reach*wide*range(.74,1.04)*(1-.25*i/Math.max(1,branchCount-1));
-      const rise=h*(elderSpecies?range(.10,.22):range(.15,.26)),base=center(t),mid=add(base,[Math.cos(a)*reach*(elderSpecies?.66:.49),rise*.27,Math.sin(a)*reach*(elderSpecies?.66:.49)]);
+      const base=center(t),rise=elderSpecies?Math.max(h*range(.17,.25),older?1.66-base[1]:h*.17):h*range(.15,.26),
+        mid=add(base,[Math.cos(a)*reach*(elderSpecies?.44:.49),rise*(elderSpecies?.55:.27),Math.sin(a)*reach*(elderSpecies?.44:.49)]);
       const end=add(base,[Math.cos(a)*reach,rise,Math.sin(a)*reach]),radius=r*(elderSpecies?range(.49,.65):range(.38,.50))*(1-.27*i/Math.max(1,branchCount-1));
       const width=h*age.crown*wide*range(.88,1.12)*(1-.12*i/Math.max(1,branchCount-1));
       const broken=elder&&!elderSpecies&&i===0&&random()<.55;
@@ -313,6 +324,7 @@ export function woodGeometry(spec,detail=0){
           mid=add(base,scale(end.map((v,i)=>v-base[i]),.51));
         limb(base,mid,end,r*.18,5);crown(end,h*.24,a,.95);
       }
+      out.trunkVertices=out.positions.length/3;out.trunkIndices=out.indices.length;
       // Display only: one seeded reproductive phase per tree. A few
       // selected crowns bear flowers OR a small berry umbel, not both.
       // No harvesting or simulation identities for these decorations.
