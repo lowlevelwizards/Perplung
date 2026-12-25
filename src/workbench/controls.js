@@ -22,7 +22,7 @@ export function bindControls(viewport, models) {
   qualitySelect.addEventListener("change",()=>viewport.quality.set(qualitySelect.value));
   const poseWorkbench = bindPoseWorkbench(viewport,character);
   const firepit=bindFirepit(viewport,campfire,character);
-  const movement=bindMovement(viewport,character,poseWorkbench,{stick,stone,mushroom,pot,berry},firepit,surfaceEffects,client,foodEffects);
+  const movement=bindMovement(viewport,character,poseWorkbench,{stick,stone,mushroom,pot,berry,basket:models.basket,openBasket:models.openBasket,cloth:models.cloth,torch:models.torch},firepit,surfaceEffects,client,foodEffects);
   const pose=document.getElementById("character-pose");
   document.getElementById("pose-reset").addEventListener("click",()=>movement.reset());
   const outfitToggle = document.getElementById("character-outfit");

@@ -35,6 +35,7 @@ export function createWorldItemView(scene,terrain){
       if(state.location.type==="ground"){
         itemSpatial.set(record.id,record,around(record.x,record.z),record.spatialOrder);
         if(record.supportId!==waterSupport)shadow?.moveContact(record.contact,[...record.contact]);
+        if(!initial&&state.popped){const from=record.matrix.clone();if(state.popFrom)from.setTranslationFromFloats(state.popFrom.x,state.popFrom.y,state.popFrom.z);settling.start(record,from);}
       }
     }
     // Keep the pre-confirmed endpoint for incoming props. A late-joining
@@ -51,7 +52,8 @@ export function createWorldItemView(scene,terrain){
     }
     for(const state of changedRows){
       const record=records.get(state.id);if(!record)continue;
-      const onGround=state.location.type==="ground",changedCook=!!record.cooked!==!!state.cooked;
+      const onGround=state.location.type==="ground",spent=state.kind==="torch"&&state.fuelTicks===0,changedCook=!!record.cooked!==!!state.cooked||!!record.spent!==spent;
+      if(state.kind==="torch"){record.spent=spent;record.color=spent?new BABYLON.Color3(.40,.35,.32):null;}
       const pile=onGround?state.location.containerId??null:null,animate=onGround&&joining.has(pile);
       const l=record.pendingLanding,wasFloating=record.active&&record.supportId===waterSupport,nowFloating=state.supportId===waterSupport;
       record.cooked=!!state.cooked;record.pileId=pile;

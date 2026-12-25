@@ -28,6 +28,7 @@ export function mirrorState(world,state,localId){
         const seed=world.items[berrySource(id)];
         if(seed)item=world.items[id]={...seed,id,scale:[...seed.scale],rotation:[...seed.rotation]};
       }
+      if(!item&&row.spec&&["openBasket","cloth","torch"].includes(row.kind)){const spec=JSON.parse(row.spec);item=world.items[id]={id,kind:row.kind,...spec};}
       if(!item)continue;
       const loc={type:row.location};
       if(row.playerId)loc.playerId=row.playerId;
@@ -37,7 +38,7 @@ export function mirrorState(world,state,localId){
       // replication only introduces a rounding difference.
       for(const key of ["x","z","burial","surfaceY"])if(!Number.isFinite(item[key])||Math.abs(item[key]-row[key])>1e-5)item[key]=row[key];
       if(Math.abs(item.rotation[1]-row.yaw)>1e-5)item.rotation[1]=row.yaw;
-      item.location=loc;item.supportId=row.supportId||"ground";item.cooked=row.cooked;
+      item.location=loc;item.supportId=row.supportId||"ground";item.cooked=row.cooked;if(item.kind==="torch"){item.fuelTicks=row.fuelTicks;item.burnUntil=row.burnUntil;}
     }
     world.itemRevision=state.itemRevision;
   }

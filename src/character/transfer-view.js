@@ -4,7 +4,7 @@ import { tickRate } from "../game/day-clock.js";
 import { createHeldModel, disposeHeldModel, posePotCarry } from "./held.js";
 import { createPickupAction } from "./pickup.js";
 import { createThrowAction } from "./throw.js";
-const tumbleByItem={berry:.22,stick:.42,mushroom:.24,stone:.14,pot:0};
+const tumbleByItem={berry:.22,stick:.42,mushroom:.24,stone:.14,pot:0,cloth:.28,torch:.22};
 // The same authored flight, tumble and short-path rotation for all clients.
 export function poseTransferFlight(s,time){
   const B=BABYLON;
@@ -16,7 +16,7 @@ export function poseTransferFlight(s,time){
   B.Vector3.LerpToRef(s.startScale,s.endScale,t,s.mesh.scaling);
   // One brief wobble, scaled by throw distance and mass; the shortest
   // quaternion path restores the real ground orientation without full spins.
-  const amount=s.style==="place"?0:tumbleByItem[s.item.kind]*Math.min(1,s.reach/2);
+  const amount=s.style==="place"?0:(tumbleByItem[s.item.kind]??.2)*Math.min(1,s.reach/2);
   B.Quaternion.RotationAxisToRef(B.Axis.Z,Math.sin(Math.PI*t)*amount,s.tumble);
   B.Quaternion.SlerpToRef(s.startQ,s.endQ,s.style==="place"?t:Math.min(1,t*.8+t*t*.2),s.rotation);
   s.rotation.multiplyToRef(s.tumble,s.mesh.rotationQuaternion);

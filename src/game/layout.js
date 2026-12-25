@@ -1,3 +1,4 @@
+import { addBaskets } from "./crafting.js";
 import { addForage } from "../environment/forage.js";
 import { expandLandscape } from "../environment/landscape-ecology.js";
 import { indexHulls } from "./spatial.js";
@@ -11,7 +12,7 @@ import { stickSize, potSize, stonePalette, rockShapes, blackberryBushScale } fro
 
 import { groundY,clearingSize,clearingEdge,surfaceAt,campExtent,playableExtent,clearOfTrails,sampleTrail,sampleLocalTrail,trailsInBounds,waterAt,waterProfile,clearOfWater } from "../environment/terrain.js";
 export { groundY,clearingSize,clearingLift,clearingCoverage,surfaceAt } from "../environment/terrain.js";
-export const layoutVersion=24,defaultSeed=0;
+export const layoutVersion=25,defaultSeed=0;
 export const spawn={x:-1.55,z:-.2,yaw:0};
 export const firepitId="campfire-0",firepitScale=.66,firepitRadius=1.15*firepitScale;
 const terrain={kindAt:(x,z)=>surfaceAt(x,z).kind,edgeAt:a=>(clearingEdge(a)-.085)*clearingSize/2,edgeRadius:clearingSize/2,sampleTrail,sampleEdge:(r,max)=>sampleLocalTrail(r,trailsInBounds({minX:-max,maxX:max,minZ:-max,maxZ:max}),true)};
@@ -123,6 +124,7 @@ export function generateGrass(anchors,placements,seed=0,options=null){
 // Per-family authored settings. Depth is a fraction of actual rotated height.
 // Habitat weights are authored per family; other fields describe grounding and appearance.
 export const profiles = {
+  basket:{align:.35,shadow:[.85,.85,.37]},openBasket:{align:.35,shadow:[.85,.85,.37]},cloth:{align:1,shadow:[.63,.55,.22]},torch:{align:.9,shadow:[.85,.38,.32],colors:true},
   berry:{align:.4,shadow:[.85,.8,.27],bury:[.04,.04]},
   unripeBerry:{align:0,collectible:false,shadow:[0,0,0],bury:[0,0]},
   brambles:{align:.16,collectible:false,shadow:[.72,.66,.30],bury:[.015,.015]},
@@ -514,5 +516,5 @@ export function generateCampLayout(seed=defaultSeed){
 
 export function generateLayout(seed=defaultSeed){
   const core=generateCampLayout(seed);
-  return addForage(inheritLooseColors(expandLandscape(seed,core,{generateScatter,generateGrass,profiles})));
+  return addBaskets(addForage(inheritLooseColors(expandLandscape(seed,core,{generateScatter,generateGrass,profiles}))));
 }

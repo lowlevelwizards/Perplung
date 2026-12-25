@@ -1,7 +1,7 @@
 // A compact checkpoint stores only authoritative changes from a versioned
 // seed. The runtime still uses the same item table and rules in every mode.
 const baselineCache=new WeakMap();
-const changeKeys=["x","z","rotation","burial","supportId","surfaceY","cooked","location"];
+const changeKeys=["x","z","rotation","burial","supportId","surfaceY","cooked","fuelTicks","burnUntil","location"];
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 export function rememberSeededItems(state,layout){
   baselineCache.set(state,new Map(layout.items.map(i=>[i.id,{...i,location:{type:"ground"}}])));

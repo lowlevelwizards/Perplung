@@ -6,7 +6,7 @@ import { climbContact,hullContains } from "./collision.js";
 import { pickupReach,throwReach,throwArc } from "./actions.js";
 
 export const groundSupport="ground",waterSupport="water";
-const rules={berry:{slope:.64,radius:.035},stick:{slope:.62,radius:.06},stone:{slope:.64,radius:.055},mushroom:{slope:.64,radius:.04},pot:{slope:.92,radius:.22}};
+const rules={basket:{slope:.83,radius:.24},cloth:{slope:.65,radius:.05},torch:{slope:.65,radius:.07},berry:{slope:.64,radius:.035},stick:{slope:.62,radius:.06},stone:{slope:.64,radius:.055},mushroom:{slope:.64,radius:.04},pot:{slope:.92,radius:.22}};
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 export const itemSupport=item=>item.supportId??groundSupport;
 export const itemSurfaceY=item=>itemSupport(item)===groundSupport?surfaceAt(item.x,item.z).y:

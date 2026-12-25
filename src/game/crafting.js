@@ -1,0 +1,115 @@
+import { ecologyAnchors,anchorPoint } from "../environment/ecology.js";
+import { randomStream } from "../environment/generation.js";
+import { clearOfTrails,clearOfWater,playableExtent } from "../environment/terrain.js";
+import { resolveItemSurface,pickupReachable,itemSupport,itemSurfaceY,waterSupport,groundSupport } from "./item-surfaces.js";
+import { itemIndex,itemsChanged,changedItemIdsSince } from "./item-index.js";
+import { tickRate } from "./day-clock.js";
+
+export const torchFuelTicks=90*tickRate;
+export const isBurning=(i,tick)=>i?.kind==="torch"&&i.burnUntil>tick;
+export const fuelRemaining=(i,tick)=>Math.max(0,i.burnUntil?i.burnUntil-tick:i.fuelTicks??torchFuelTicks);
+export const canLightTorch=(i,camp)=>i?.kind==="torch"&&camp.lit&&!i.burnUntil&&i.fuelTicks>0;
+export const recipeBook=Object.freeze([{ingredients:["stick","cloth"],result:"torch",radius:.38,scale:[.56,.56,.56],initial:{fuelTicks:torchFuelTicks,burnUntil:0}}]);
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+const ground=i=>i?.location.type==="ground";
+const makeItem=(kind,id,point,scale,yaw,extra={})=>({id,kind,x:point.x,z:point.z,surfaceY:point.surfaceY,supportId:point.supportId,scale,rotation:[0,yaw,0],burial:.035,location:{type:"ground"},...extra});
+
+// Independent seeded pass: existing plants, landmarks and resource placements
+// do not reroll. Each cache is close to a tree, but has a dry accessible base.
+export function addBaskets(layout){
+  const rng=randomStream((layout.seed^0xb450a7)>>>0),chosen=[],trees=layout.trees,anchors=ecologyAnchors(layout.placements.boulder,layout.bushes,layout.rockHulls,layout.woodHulls,layout.treeHulls);
+  for(let sector=0;sector<12;sector++){
+    const angle=sector*Math.PI/6,ranked=trees.filter(t=>Math.hypot(t.x,t.z)>5&&Math.hypot(t.x,t.z)<(sector%3===0?13:playableExtent-3)&&Math.cos(Math.atan2(t.z,t.x)-angle)>.75)
+      .map(t=>({t,rank:rng(),hull:layout.treeHulls[trees.indexOf(t)]})).sort((a,b)=>a.rank-b.rank);
+    let found=null;
+    for(const {hull} of ranked){
+      for(let n=0;n<12;n++){
+        const a=rng()*Math.PI*2,[x,z]=anchorPoint(hull,a,.28,.22+n*.045);
+        if(Math.max(Math.abs(x),Math.abs(z))>playableExtent-1||!clearOfWater(x,z,.35)||!clearOfTrails(x,z,.25)||chosen.some(b=>dist(b,{x,z})<5)||!anchors.clear(x,z,.28)||layout.items.some(i=>dist(i,{x,z})<.32))continue;
+        const p=resolveItemSurface(layout.solidHulls,{x,z,supportId:groundSupport},"basket");
+        if(p&&p.supportId===groundSupport){found=makeItem("basket","basket-"+sector,p,[.48,.48,.48],rng()*Math.PI*2);break;}
+      }
+      if(found)break;
+    }
+    if(found)chosen.push(found);
+  }
+  layout.placements.basket=chosen;layout.items.push(...chosen);
+  return layout;
+}
+export function openBasket(state,basket,actor,hulls){
+  if(!ground(basket)||basket.kind!=="basket")return null;
+  // Pop the scrap toward the visitor, without placing it inside the
+  // container or a nearby obstacle. Does not require a pocket slot.
+  const a=Math.atan2(actor.z-basket.z,actor.x-basket.x);
+  let point=null,fallback=null;
+  for(const r of [.43,.56,.7])for(const offset of [Math.PI/3,-Math.PI/3,Math.PI/2,-Math.PI/2,0,Math.PI*.75,-Math.PI*.75,Math.PI]){
+    if(point)break;
+    const b=a+offset,x=basket.x+Math.cos(b)*r,z=basket.z+Math.sin(b)*r;
+    const q=resolveItemSurface(hulls,{x,z,supportId:groundSupport},"cloth");
+    if(q?.supportId!==groundSupport)continue;
+    fallback??=q;
+    if(dist(actor,q)>.22&&pickupReachable(actor,{...q,kind:"cloth"},hulls))point=q;
+  }
+  point??=fallback;if(!point)return null;
+  basket.location={type:"consumed"};
+  const open=state.items[basket.id+":open"]=makeItem("openBasket",basket.id+":open",basket,basket.scale,basket.rotation[1]);
+  const cloth=state.items[basket.id+":cloth"]=makeItem("cloth",basket.id+":cloth",point,[.24,.24,.24],a,{popped:true,popFrom:{x:basket.x,z:basket.z,y:basket.surfaceY+.23}});
+  itemsChanged(state,[basket.id,open.id,cloth.id]);return cloth;
+}
+// Matching is a bounded local query. Check exact support and elevation;
+// rejected/overlapping/water recipes never consume their ingredients.
+export function groundRecipe(state,item,point=item){
+  if(!item||itemSupport(point)===waterSupport)return null;
+  for(const recipe of recipeBook){
+    if(!recipe.ingredients.includes(item.kind))continue;
+    const candidates=itemIndex(state).near(point.x,point.z,recipe.radius).filter(i=>i.id!==item.id&&ground(i)&&itemSupport(i)===itemSupport(point)&&Math.abs(itemSurfaceY(i)-itemSurfaceY(point))<.19&&dist(i,point)<=recipe.radius);
+    candidates.sort((a,b)=>dist(a,point)-dist(b,point)||a.id.localeCompare(b.id));
+    const inputs=[],used=new Set();
+    for(const kind of recipe.ingredients){
+      const choice=kind===item.kind&&!used.has(item.id)?item:candidates.find(i=>i.kind===kind&&!used.has(i.id));
+      if(!choice)break;
+      inputs.push(choice);used.add(choice.id);
+    }
+    if(inputs.length===recipe.ingredients.length)return {recipe,inputs};
+  }
+  return null;
+}
+export function craftGround(state,ids,hulls){
+  for(const id of ids){
+    const item=state.items[id];if(!ground(item))continue;
+    const match=groundRecipe(state,item);if(!match)continue;
+    const {recipe,inputs}=match,n=inputs.length,anchor=inputs[0];
+    const p=resolveItemSurface(hulls,{x:inputs.reduce((s,i)=>s+i.x,0)/n,z:inputs.reduce((s,i)=>s+i.z,0)/n,supportId:itemSupport(item)},recipe.result);
+    if(!p||p.supportId!==itemSupport(item))continue;
+    const resultId="craft:"+inputs.map(i=>i.id).join(":");
+    if(state.items[resultId])continue;
+    for(const i of inputs)i.location={type:"consumed"};
+    state.items[resultId]=makeItem(recipe.result,resultId,p,recipe.scale,anchor.rotation[1],{...recipe.initial,popped:true});
+    itemsChanged(state,[...inputs.map(i=>i.id),resultId]);
+  }
+}
+export function igniteTorch(state,item){
+  if(!canLightTorch(item,state.campfire))return false;
+  item.burnUntil=state.tick+item.fuelTicks;itemsChanged(state,[item.id]);return true;
+}
+export function extinguishTorch(state,item){
+  if(!item?.burnUntil)return;
+  item.fuelTicks=fuelRemaining(item,state.tick);item.burnUntil=0;itemsChanged(state,[item.id]);
+}
+const activeCache=new WeakMap();
+export function activeTorches(state){
+  let cache=activeCache.get(state);
+  if(cache?.revision!==state.itemRevision){
+    const ids=cache?changedItemIdsSince(state,cache.revision):null;
+    if(!ids){const items=Object.values(state.items).filter(i=>i.kind==="torch"&&i.burnUntil>0);cache={revision:state.itemRevision,items};activeCache.set(state,cache);}
+    else{
+      for(const id of ids){const item=state.items[id],i=cache.items.findIndex(t=>t.id===id),active=item?.kind==="torch"&&item.burnUntil>0;
+        if(active&&i<0)cache.items.push(item);else if(!active&&i>=0)cache.items.splice(i,1);else if(active)cache.items[i]=item;}
+      cache.revision=state.itemRevision;
+    }
+  }
+  return cache.items;
+}
+export function advanceTorches(state){
+  for(const item of activeTorches(state))if(item.burnUntil<=state.tick||ground(item)&&itemSupport(item)===waterSupport)extinguishTorch(state,item);
+}

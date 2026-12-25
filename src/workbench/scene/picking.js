@@ -53,13 +53,13 @@ export function createScenePicking({canvas,scene,engine,camera,terrain,layout,cu
     const occluder=m=>terrain.isMesh(m)&&m.isEnabled();
     const pick=scene.pick(x-r.left,y-r.top,m=>m.isEnabled()&&(!!m.metadata?.collectibleAt||occluder(m)));
     const exact=pick?.hit?pick.pickedMesh.metadata?.collectibleAt?.(pick.thinInstanceIndex):null;
-    if(exact?.active){
+    if(exact?.active&&exact.kind!=="openBasket"){
       const ray=scene.createPickingRay(x-r.left,y-r.top,BABYLON.Matrix.Identity(),camera);
       if(!rayItemSurface(layout.solidHulls,ray.origin,ray.direction,Math.max(0,pick.distance-.025),cutaway.visible))return exact;
     }
     const candidates=[],{project}=projection(r),center=new BABYLON.Vector3();
     for(const item of items.getCollectibles()){
-      if(!item.active||!item.pool?.mesh?.isEnabled())continue;
+      if(!item.active||item.kind==="openBasket"||!item.pool?.mesh?.isEnabled())continue;
       center.set(item.x,item.y,item.z);
       const p=project(center),d=(x-p.x)**2+(y-p.y)**2;
       if(p.z>=0&&p.z<=1&&d<15**2)candidates.push({item,d});

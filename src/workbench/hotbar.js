@@ -1,15 +1,18 @@
 import { holdGestureMs } from "../game/actions.js";
 import { foodKind } from "../game/vitality.js";
 const icons={
+  basket:'<svg viewBox="0 0 40 40"><ellipse cx="20" cy="21" rx="15" ry="9" fill="#CB985E"/><path d="M6 20l3 12h22l3-12" fill="#B88349"/><ellipse cx="20" cy="19" rx="15" ry="6" fill="#DEB67C"/><path d="M16 16q4-9 8 0" fill="none" stroke="#A86C3D" stroke-width="3"/></svg>',
+  cloth:'<svg viewBox="0 0 40 40"><path d="M7 12l23-4 5 8-5 5 5 9-24 4-6-8 4-6z" fill="#CCB29D"/><path d="M6 8l24-4 5 8-5 5 5 9-24 4-6-8 4-6z" fill="#F1DFC5"/><path d="m9 23 21-4" stroke="#C8A89D" stroke-width="2"/></svg>',
+  torch:'<svg viewBox="0 0 40 40"><path d="M9 34 26 12" stroke="#BE7847" stroke-width="7" stroke-linecap="round"/><path d="M20 18 29 7" stroke="#E4CEB2" stroke-width="11" stroke-linecap="round"/><path d="m19 14 9 7m-4-14 9 7" stroke="#A58462" stroke-width="2.5"/></svg>',
   berry:'<svg viewBox="0 0 40 40"><path d="M20 14V4" fill="none" stroke="#87a84e" stroke-width="4" stroke-linecap="round"/><g fill="#69466F" stroke="#865883" stroke-width="1"><circle cx="15" cy="17" r="6"/><circle cx="25" cy="17" r="6"/><circle cx="12" cy="24" r="6"/><circle cx="20" cy="24" r="6"/><circle cx="28" cy="24" r="6"/><circle cx="16" cy="31" r="6"/><circle cx="24" cy="31" r="6"/></g><g fill="#a4c65e"><ellipse cx="14" cy="12" rx="7" ry="2.8" transform="rotate(20 14 12)"/><ellipse cx="25" cy="12" rx="7" ry="2.8" transform="rotate(-20 25 12)"/><ellipse cx="20" cy="13" rx="3" ry="4"/></g></svg>',
   pot:'<svg viewBox="0 0 40 40"><path d="M7 15Q1 7 12 12M33 15Q39 7 28 12" stroke="#B1B2B5" stroke-width="3.5" fill="none"/><path d="M8 12h24l2 10-4 9H10L6 22z" fill="#71767C"/><ellipse cx="20" cy="12" rx="13" ry="5" fill="#45494D" stroke="#A4A7AA" stroke-width="2.5"/><path d="M11 26l3 3h12" stroke="#909399" stroke-width="2" fill="none"/></svg>',
   stick:'<svg viewBox="0 0 40 40"><path d="M9 33 30 9M17 24 10 13M25 15 34 17" fill="none" stroke="#C17B4A" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="M11 30 28 11" stroke="#E8B17D" stroke-width="2.6" stroke-linecap="round"/></svg>',
   stone:'<svg viewBox="0 0 40 40"><path d="m5 26 5-14 15-5 11 11-4 13-18 4z" fill="currentColor"/><path d="m10 12 15-5 11 11-22 4z" fill="#ffffff" opacity=".24"/><path d="m5 26 9-4 18 9-18 4z" fill="#000000" opacity=".16"/></svg>',
   mushroom:'<svg viewBox="0 0 40 40"><path d="M17 19h7l3 14-7 3-7-3z" fill="#EBD8BE"/><path d="M5 19C5 4 35 3 35 19l-5 5H10z" fill="#D98B7D"/><path d="M9 16c2-6 9-8 14-7" fill="none" stroke="#ECA59A" stroke-width="3" stroke-linecap="round"/></svg>'
 };
-export const itemTitle=(kind,cooked=false)=>cooked?"Cooked mushroom":kind[0].toUpperCase()+kind.slice(1);
-const appearance=item=>item?JSON.stringify([item.kind,!!item.cooked,item.color??null]):"";
-const itemIcon=item=>item.cooked?icons.mushroom.replace("#D98B7D","#B67548").replace("#ECA59A","#E9A76B").replace("#EBD8BE","#DBBA88"):item.kind==="mushroom"?icons.mushroom.replace("#D98B7D",item.color||"#D98B7D"):item.kind==="stick"&&item.color?icons.stick.replace("#C17B4A",item.color):icons[item.kind];
+export const itemTitle=(kind,cooked=false)=>cooked?"Cooked mushroom":kind==="cloth"?"Cloth scrap":kind==="basket"?"Wicker basket":kind[0].toUpperCase()+kind.slice(1);
+const appearance=item=>item?JSON.stringify([item.kind,!!item.cooked,item.color??null,item.burnUntil??0,item.fuelTicks??null]):"";
+const itemIcon=item=>item.kind==="torch"?(item.fuelTicks===0?icons.torch.replace("#E4CEB2","#54463C").replace("#BE7847","#745749"):item.burnUntil?icons.torch.replace("</svg>",'<path d="M26 15Q18 8 29 1q-1 7 5 7 5 8-8 7" fill="#FFB94F"/><path d="M27 13q-3-4 1-7 6 6-1 7" fill="#FFF1AC"/></svg>'):icons.torch):item.cooked?icons.mushroom.replace("#D98B7D","#B67548").replace("#ECA59A","#E9A76B").replace("#EBD8BE","#DBBA88"):item.kind==="mushroom"?icons.mushroom.replace("#D98B7D",item.color||"#D98B7D"):item.kind==="stick"&&item.color?icons.stick.replace("#C17B4A",item.color):icons[item.kind];
 // DOM and gestures only. The controller owns the inventory and all world actions.
 export function bindHotbar({state,onSelect,onDrop,onHover,onPickup,onEat}){
   const bar=document.getElementById("hotbar"),button=document.getElementById("pickup-button"),feedback=document.getElementById("pickup-feedback"),ghost=document.getElementById("drop-ghost");
@@ -86,12 +89,12 @@ export function bindHotbar({state,onSelect,onDrop,onHover,onPickup,onEat}){
     const hidden=!enabled||!item&&!eat,disabled=!!busy||!!full&&!eat;
     if(button.hidden!==hidden)button.hidden=hidden;
     if(button.disabled!==disabled)button.disabled=disabled;
-    const label=eat?"Eat food":toss?"Dropping…":busy?"Picking up…":full?"Hotbar full":item?`Pick up ${itemTitle(item.kind,item.cooked).toLowerCase()}`:"Pick up";
+    const label=eat?"Eat food":toss?"Dropping…":busy?"Picking up…":full?"Hotbar full":item?.kind==="basket"?"Open basket":item?`Pick up ${itemTitle(item.kind,item.cooked).toLowerCase()}`:"Pick up";
     if(button.getAttribute("aria-label")!==label)button.setAttribute("aria-label",label);
     const visual=eat?"eat":appearance(item);
     if(buttonVisual!==visual){
       buttonVisual=visual;
-      button.innerHTML=eat?'<svg viewBox="0 0 40 40"><path d="M10 8v12m5-12v12m5-12v14M28 8c-5 5-5 13 0 15v11" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" fill="none"/></svg>':item?itemIcon(item)+'<span class="pickup-plus" aria-hidden="true">+</span>':"";
+      button.innerHTML=eat?'<svg viewBox="0 0 40 40"><path d="M10 8v12m5-12v12m5-12v14M28 8c-5 5-5 13 0 15v11" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" fill="none"/></svg>':item?itemIcon(item)+(item.kind==="basket"?"":'<span class="pickup-plus" aria-hidden="true">+</span>'):"";
       button.classList.toggle("eat-action",eat);
       button.style.color=!eat&&item?.kind==="stone"?item.color||"#99948b":"#fff";
     }

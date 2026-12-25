@@ -9,6 +9,7 @@ A small Babylon.js game prototype. The static GitHub Pages build defaults to off
 | `src/game/layout.js` | Versioned, seeded world generation and terrain queries; identical in browser and server. |
 | `src/game/motor.js` | Fixed-step movement, turning and planted contacts, using plain data. |
 | `src/game/world.js` | Players, item locations and inventory, command validation, transfer timing, and campfire progression. One authority. |
+| `src/game/crafting.js` | Seeded baskets, ground recipes, torch ignition and burn deadlines. |
 | `src/game/actions.js`, `campfire-state.js` | Shared timings and rules. No renderer dependency. |
 | `src/game/local-client.js` | In-process transport for the current game. |
 | `src/character/` | Shared rig, IK, held objects and animation presentation for local and remote characters. |
@@ -23,6 +24,8 @@ Authoritative simulation runs at 60 ticks/sec; the room publishes schema changes
 World time derives from the shared tick (18-minute day, starting at 09:00). The outdoor lighting controller owns a single sky, fill/key lights, fog, and shared contact/effect pigments. The campfire uses bounded nearby mesh receivers. Workbench scrubbing and pause are local visual previews only; cooking and movement always use the original simulation tick.
 
 Cooking uses the same authoritative transfers: raw mushrooms roast for three seconds and pop back onto the ground as the original cooked item. With a pot in place, add three raw mushrooms to fill the broth, light the fire and tap to stir; the resulting soup has four shared servings. Tap the pot to consume one, or equip a roasted mushroom and eat it. The pot stays seated until its contents are finished. Vitality is a single authoritative exertion and recovery budget, not a hunger timer. Walking recovers current vitality; running currently has no drain. Jumps cost 7, and committed mantles/climbs cost 8/14. Exhaustion reduces the recoverable cap once per episode; recover to re-arm. Raw berries/mushrooms restore 12/20 current, roasted mushrooms repair 12 cap and restore 12 current, soup restores 25 current and 6 cap plus up to 15 golden prepared reserve. Reserve is spent first and expires at the next actual dawn. Rest anywhere with free hands; within warmth of a lit fire or coals, rest also repairs the cap after current is full. Bramble entry, hard landings and sustained contact with flame use the same budget. Full nourishment rejects wasteful consumption. A small overhead arc fades after changes settle. All food, injury, and exertion rules live in the simulation; clients display confirmed results.
+
+Physical crafting starts with woodland baskets: open once to pop out cloth, drop cloth and a stick together on the same dry support, then equip the resulting torch and tap a lit campfire. A torch has 90 seconds of fuel, burns in hand or on the ground, extinguishes in water or if put away, and remains as a spent item at zero fuel. Nearby torches share bounded flame/smoke pools and a single portable light. The recipe consumes exact item IDs; creation, fuel and basket discovery replicate through the same authoritative world and checkpoints.
 
 ## Local multiplayer development
 

@@ -14,7 +14,7 @@ const PlayerView=schema({x:t.float32(),y:t.float32(),z:t.float32(),yaw:t.float32
   vitalCurrent:t.float32(),vitalCap:t.float32(),vitalReserve:t.float32(),vitalExhausted:t.boolean(),resting:t.boolean(),
   selected:t.uint8(),equipped:t.boolean(),connected:t.boolean(),sequence:t.number(),slots:t.array("string"),
   transferId:t.string(),transferPlan:t.string(),transferImpacted:t.boolean(),transferYaw:t.float32(),transferReach:t.float32(),transferFlight:t.float32(),transferStartTick:t.number(),transferStyle:t.string(),transferX:t.float32(),transferZ:t.float32(),releaseTick:t.number(),finishTick:t.number(),pitId:t.string(),destination:t.string(),foodKind:t.string(),foodId:t.string(),foodTick:t.number()});
-const ItemView=schema({kind:t.string(),location:t.string(),playerId:t.string(),containerId:t.string(),slot:t.int8(),x:t.float32(),z:t.float32(),supportId:t.string(),surfaceY:t.float32(),yaw:t.float32(),burial:t.float32(),cooked:t.boolean()});
+const ItemView=schema({kind:t.string(),location:t.string(),playerId:t.string(),containerId:t.string(),slot:t.int8(),x:t.float32(),z:t.float32(),supportId:t.string(),surfaceY:t.float32(),yaw:t.float32(),burial:t.float32(),cooked:t.boolean(),fuelTicks:t.number(),burnUntil:t.number(),spec:t.string()});
 const FuelView=schema({id:t.string(),remaining:t.float32(),exposure:t.float32()});
 const RoastView=schema({id:t.string(),slot:t.uint8(),startTick:t.number(),ejectTick:t.number(),landTick:t.number(),x:t.float32(),z:t.float32(),cooked:t.boolean()});
 const RoomView=schema({version:t.uint8(),layoutVersion:t.uint8(),seed:t.uint32(),tick:t.number(),itemRevision:t.number(),
@@ -100,9 +100,9 @@ export class PerplungRoom extends Room {
       const ids=changedItemIdsSince(s,this.projectedItemRevision)??[...new Set([...view.items.keys(),...Object.keys(persistentItemChanges(s))])];
       for(const id of ids){
         const item=s.items[id];if(!item)continue;
-        let row=view.items.get(item.id);if(!row){row=new ItemView();view.items.set(item.id,row);}
+        let row=view.items.get(item.id);if(!row){row=new ItemView();if(["openBasket","cloth","torch"].includes(item.kind))row.spec=JSON.stringify({scale:item.scale,rotation:item.rotation,popped:!!item.popped,popFrom:item.popFrom});view.items.set(item.id,row);}
         const loc=item.location;
-        Object.assign(row,{kind:item.kind,location:loc.type,playerId:loc.playerId??"",containerId:loc.containerId??"",slot:loc.slot??-1,x:item.x,z:item.z,supportId:item.supportId??"ground",surfaceY:item.surfaceY??0,yaw:item.rotation[1],burial:item.burial,cooked:!!item.cooked});
+        Object.assign(row,{kind:item.kind,location:loc.type,playerId:loc.playerId??"",containerId:loc.containerId??"",slot:loc.slot??-1,x:item.x,z:item.z,supportId:item.supportId??"ground",surfaceY:item.surfaceY??0,yaw:item.rotation[1],burial:item.burial,cooked:!!item.cooked,fuelTicks:item.fuelTicks??0,burnUntil:item.burnUntil??0});
       }
       view.itemRevision=s.itemRevision;this.projectedItemRevision=s.itemRevision;
     }

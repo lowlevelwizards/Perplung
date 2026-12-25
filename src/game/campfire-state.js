@@ -1,3 +1,4 @@
+import { canLightTorch } from "./crafting.js";
 import { randomStream } from "../environment/generation.js";
 // Serializable campfire rules: no scene, meshes, UI, or wall-clock dependence.
 // Local play calls these directly; a future host can execute the same rules.
@@ -158,6 +159,7 @@ export function advanceCooking(state,tick){
 const dropModes={fuel:"feed",pot:"placePot",roast:"food",soup:"food"};
 export function interactionFor(camp,item,pending,canStoreFuel,potTarget=false){
   if(item){
+    if(canLightTorch(item,camp))return {mode:"lightTorch",ready:true};
     const a=dropAvailability(camp,item,pending);
     return a.ok?{mode:dropModes[a.destination],ready:false}:null;
   }

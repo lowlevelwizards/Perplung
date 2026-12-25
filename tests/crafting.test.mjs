@@ -1,0 +1,76 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createWorld,createSession,restoreWorld,layoutForWorld,advanceWorld} from "../src/game/world.js";
+import {createMotion} from "../src/game/motor.js";
+import {itemsChanged} from "../src/game/item-index.js";
+import {torchFuelTicks,groundRecipe,craftGround,isBurning,fuelRemaining} from "../src/game/crafting.js";
+import {generateLayout,firepitId} from "../src/game/layout.js";
+import {surfaceAt,waterAt} from "../src/environment/terrain.js";
+import {interactionFor} from "../src/game/campfire-state.js";
+import {resolveItemSurface} from "../src/game/item-surfaces.js";
+const layout=generateLayout(0);
+const fixture=()=>{const w=createWorld(0,layout),s=createSession(w),a=s.join("a"),b=s.join("b");return {w,s,a,b};};
+const put=(p,x,z)=>Object.assign(p.motion,createMotion(x,z,0));
+const cmd=(s,p,c)=>s.command(p.id,p.lastSequence+1,c);
+const tick=(s,n)=>{for(let i=0;i<n;i++)s.tick();};
+const near=(p,i)=>put(p,i.x,i.z);
+function opened(s,p){const basket=Object.values(s.state.items).find(i=>i.kind==="basket");near(p,basket);const r=cmd(s,p,{type:"pickup",id:basket.id});assert(r.ok,r.reason);return {basket,cloth:s.state.items[r.id]};}
+function groundAt(w,i,x,z){Object.assign(i,{x,z,supportId:"ground",surfaceY:surfaceAt(x,z).y,location:{type:"ground"}});itemsChanged(w,[i.id]);}
+function crafted(s,p){
+  const {cloth}=opened(s,p),w=s.state,stick=w.items["stick-0"];
+  groundAt(w,cloth,-2.4,-1.4);groundAt(w,stick,-2.5,-1.45);
+  craftGround(w,[stick.id],layout.solidHulls);
+  const torch=Object.values(w.items).find(i=>i.kind==="torch");assert(torch);return torch;
+}
+test("basket generation is seeded, sparse and dry; opening works once even with occupied pockets",()=>{
+  const {w,s,a,b}=fixture();const baskets=layout.items.filter(i=>i.kind==="basket");
+  assert(baskets.length>=6&&baskets.length<=12);
+  for(const i of baskets){assert(!waterAt(i.x,i.z));assert(resolveItemSurface(layout.solidHulls,i,"basket"));}
+  a.slots[0]="stick-0";a.slots[1]="stick-1";a.slots[2]="stick-2";a.slots[3]="stick-3";
+  const {basket,cloth}=opened(s,a);assert.equal(cloth.kind,"cloth");assert.equal(cloth.location.type,"ground");
+  assert.equal(w.items[basket.id+":open"].kind,"openBasket");near(b,basket);
+  assert(!cmd(s,b,{type:"pickup",id:basket.id}).ok);assert(!cmd(s,b,{type:"pickup",id:basket.id+":open"}).ok);
+  assert.deepEqual(restoreWorld(s.checkpoint()),s.snapshot());
+});
+test("physical drop consumes exactly one of each ingredient and creates one reusable torch",()=>{
+  const {w,s,a,b}=fixture();const {cloth}=opened(s,a),stick=w.items["stick-0"];
+  groundAt(w,cloth,-2.4,-1.4);groundAt(w,stick,-2.5,-1.45);
+  near(a,stick);assert(cmd(s,a,{type:"pickup",id:stick.id}).ok);put(a,-1.8,-1.4);
+  const res=cmd(s,a,{type:"drop",id:stick.id,slot:a.selected,point:{x:cloth.x,z:cloth.z,supportId:"ground"}});
+  assert(res.ok,res.reason);assert(!groundRecipe(w,stick,{...cloth,x:cloth.x+1}));
+  const replica=createSession(restoreWorld(s.checkpoint()));tick(s,90);tick(replica,90);
+  const torch=Object.values(w.items).find(i=>i.kind==="torch");assert(torch);assert.equal(stick.location.type,"consumed");assert.equal(cloth.location.type,"consumed");
+  assert.deepEqual(s.snapshot(),replica.snapshot());assert.equal(torch.fuelTicks,torchFuelTicks);
+  near(a,torch);near(b,torch);assert(cmd(s,a,{type:"pickup",id:torch.id}).ok);assert(!cmd(s,b,{type:"pickup",id:torch.id}).ok);
+});
+test("torch ignition requires equipped item and flame, burns on ground, never stacks, and expires by ticks",()=>{
+  const {w,s,a}=fixture(),torch=crafted(s,a);
+  near(a,torch);assert(cmd(s,a,{type:"pickup",id:torch.id}).ok);
+  const light={type:"lightTorch",id:torch.id,pitId:firepitId};
+  assert(!cmd(s,a,light).ok);put(a,1,0);assert(!cmd(s,a,light).ok);
+  w.campfire.lit=true;w.campfire.fuel=[{id:"stick-1",remaining:100,exposure:0}];
+  assert.equal(interactionFor(w.campfire,torch,[],false).mode,"lightTorch");
+  assert(cmd(s,a,light).ok);assert(isBurning(torch,w.tick));assert(!cmd(s,a,light).ok);
+  tick(s,60);const remaining=fuelRemaining(torch,w.tick);assert.equal(remaining,torchFuelTicks-60);
+  assert(cmd(s,a,{type:"select",slot:a.selected}).ok);assert.equal(torch.burnUntil,0);assert.equal(torch.fuelTicks,remaining);
+  assert(cmd(s,a,{type:"select",slot:a.selected}).ok);assert(cmd(s,a,light).ok);
+  const res=cmd(s,a,{type:"drop",id:torch.id,slot:a.selected,point:{x:2.2,z:0,supportId:"ground"}});assert(res.ok,res.reason);
+  tick(s,90);assert.equal(torch.location.type,"ground");assert(isBurning(torch,w.tick));
+  const copy=restoreWorld(s.checkpoint());assert.deepEqual(copy,s.snapshot());
+  w.tick=torch.burnUntil-1;advanceWorld(w);assert.equal(torch.fuelTicks,0);assert.equal(torch.burnUntil,0);assert(!isBurning(torch,w.tick));
+});
+test("recipes never combine through water, other supports, or out of reach",()=>{
+  const {w,s,a}=fixture(),{cloth}=opened(s,a),stick=w.items["stick-0"];
+  groundAt(w,cloth,-2.4,-1.4);groundAt(w,stick,-2.5,-1.45);
+  stick.supportId="water";assert(!groundRecipe(w,stick));stick.supportId="rock-0";assert(!groundRecipe(w,stick));
+  stick.supportId="ground";stick.x+=1;itemsChanged(w,[stick.id]);assert(!groundRecipe(w,stick));
+});
+test("a burning torch is quenched on water without consuming remaining fuel or identity",()=>{
+  const {w,s,a}=fixture(),torch=crafted(s,a);
+  near(a,torch);assert(cmd(s,a,{type:"pickup",id:torch.id}).ok);put(a,1,0);
+  w.campfire.lit=true;w.campfire.fuel=[{id:"stick-1",remaining:100,exposure:0}];
+  assert(cmd(s,a,{type:"lightTorch",id:torch.id,pitId:firepitId}).ok);
+  // Use an authoritative water contact as produced by the existing transfer.
+  const id=torch.id;torch.location={type:"ground"};torch.supportId="water";a.slots[a.selected]=null;a.equipped=false;itemsChanged(w,[id]);
+  advanceWorld(w);assert.equal(w.items[id],torch);assert.equal(torch.burnUntil,0);assert.equal(torch.fuelTicks,torchFuelTicks-1);
+});

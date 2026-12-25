@@ -5,7 +5,7 @@ import { beginWaterDrift,floatBurial } from "./floating-items.js";
 // IDs stay individual: a pocket slot points to its leading item, while all
 // stack members share the same authoritative inventory location.
 export const stackLimit=4;
-export const sameItem=(a,b)=>!!a&&!!b&&a.kind===b.kind&&!!a.cooked===!!b.cooked;
+export const sameItem=(a,b)=>!!a&&!!b&&a.kind===b.kind&&a.kind!=="torch"&&!!a.cooked===!!b.cooked;
 const ground=i=>i?.location.type==="ground";
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 // Derive from the shared item index, keeping the representative first.
@@ -42,7 +42,7 @@ export function pileMembers(state,item){
   return [item,...itemIndex(state).members(id).filter(i=>i.id!==item.id&&ground(i)&&i.location.containerId===id&&sameItem(i,item))];
 }
 export function pileTarget(state,item,point){
-  if(item.kind==="pot"||itemSupport(point)===waterSupport)return {point,existing:[]};
+  if(item.kind==="pot"||item.kind==="torch"||itemSupport(point)===waterSupport)return {point,existing:[]};
   const radius=item.kind==="stick"?.56:.43;
   let near=null,best=radius;
   for(const i of itemIndex(state).near(point.x,point.z,radius)){

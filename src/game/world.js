@@ -1,3 +1,4 @@
+import { openBasket,craftGround,igniteTorch,extinguishTorch,advanceTorches } from "./crafting.js";
 import { rememberSeededItems,compactWorld,applyWorldChanges,changedSeededItems } from "./world-checkpoint.js";
 import { itemsChanged } from "./item-index.js";
 import { indexHulls } from "./spatial.js";
@@ -17,7 +18,7 @@ import { tickRate } from "./day-clock.js";
 import { forgetWaterDrift,advanceFloatingItems } from "./floating-items.js";
 import { scheduleBerryGrowth,advanceBerryGrowth } from "./forage-growth.js";
 export { tickRate };
-export const tickSeconds=1/tickRate,protocolVersion=40;
+export const tickSeconds=1/tickRate,protocolVersion=41;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),origin={x:0,z:0};
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=terrainExtent&&Math.abs(p.z)<=terrainExtent;
@@ -48,14 +49,16 @@ export function joinPlayer(state,id){
     vitality:createVitality(),resting:false,transfer:null,foodAction:null,lastSequence:0,input:{x:0,z:0,faceOnly:false,jumpId:0,tick:state.tick},connected:true};
 }
 function receive(state,p,item,slot){
+  const old=state.items[p.slots[p.selected]];if(old!==item)extinguishTorch(state,old);
   scheduleBerryGrowth(state,item);forgetWaterDrift(state,item.id);
   p.slots[slot]??=item.id;if(slot===4&&p.selected<4)p.lastPocket=p.selected;
   p.selected=slot;p.equipped=true;item.location={type:"inventory",playerId:p.id,slot};itemsChanged(state,[item.id]);
   return accept({id:item.id,slot});
 }
-function setSelection(p,i){
+function setSelection(state,p,i){
   if(i===4||p.slots[4]||p.transfer)return reject("Set the pot down first");
   if(!slotNumber(i))return reject("Invalid slot");
+  extinguishTorch(state,state.items[p.slots[p.selected]]);
   p.equipped=i===p.selected&&p.equipped?false:!!p.slots[i];p.selected=i;p.lastPocket=i;
   return accept();
 }
@@ -161,6 +164,7 @@ function finishDrop(state,p){
   // support; the accepted incoming placements always remain a safe fallback.
   const plan=planGroundDrop(state,t.ids,t.requested,t.yaw,obstacles(state));
   commitGroundDrop(state,plan??t.fallback,obstacles(state));
+  craftGround(state,t.ids,obstacles(state));
 }
 // Authenticated player identity is provided by the host, never in a command.
 export function execute(state,id,sequence,cmd){
@@ -178,12 +182,13 @@ export function execute(state,id,sequence,cmd){
       if(p.equipped||p.slots[4])return reject("Free your hands first");
       p.resting=!p.resting;return accept({resting:p.resting});
     }
-    case "select":return setSelection(p,cmd.slot);
+    case "select":return setSelection(state,p,cmd.slot);
     case "pickup":{
       const item=typeof cmd.id==="string"&&Object.hasOwn(state.items,cmd.id)?state.items[cmd.id]:null;
-      if(!ground(item))return reject("Item no longer available");
+      if(!ground(item)||item.kind==="openBasket")return reject("Item no longer available");
       if(p.slots[4])return reject("Set the pot down first");
       if(!pickupReachable(pos,item,obstacles(state)))return reject("Move a little closer");
+      if(item.kind==="basket"){const cloth=openBasket(state,item,pos,obstacles(state));return cloth?accept({opened:true,id:cloth.id}):reject("No clear spot");}
       const picked=planPickup(state,p,cmd.all===true?pileMembers(state,item).filter(i=>pickupReachable(pos,i,obstacles(state))):[item]);
       if(!picked.length)return reject("Hotbar full");
       for(const {item:member,slot} of picked)receive(state,p,member,slot);
@@ -224,6 +229,11 @@ export function execute(state,id,sequence,cmd){
       if(!canNourish(p.vitality,food))return reject("Already nourished");
       p.resting=false;nourish(p.vitality,food,state.tick);
       const remaining=slotItems(state,p,p.selected).filter(i=>i.id!==item.id);item.location={type:"consumed"};p.slots[p.selected]=remaining[0]?.id??null;p.equipped=!!p.slots[p.selected];p.foodAction={kind:item.kind,id:item.id,startTick:state.tick};itemsChanged(state,[item.id]);return accept();
+    }
+    case "lightTorch":{
+      if(cmd.pitId!==firepitId||distance(pos,origin)>pitReach)return reject("Move closer to the firepit");
+      const item=state.items[p.slots[p.selected]];
+      return p.equipped&&item?.id===cmd.id&&igniteTorch(state,item)?accept():reject("Equip an unlit torch beside a flame");
     }
     case "light":case "toggleFire":{
       if(cmd.pitId!==firepitId)return reject("Unknown firepit");
@@ -284,6 +294,7 @@ export function movePlayer(state,p,view=null){
 }
 export function advanceWorld(state){
   state.tick++;
+  advanceTorches(state);
   if(state.tick%6===0&&Object.keys(state.floatingItems??{}).length)advanceFloatingItems(state,obstacles(state));
   if(state.tick%tickRate===0&&Object.keys(state.berryGrowth).length)advanceBerryGrowth(state,layoutForWorld(state));
   for(const p of Object.values(state.players)){
