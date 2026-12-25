@@ -46,10 +46,11 @@ try {
   viewport.buildOutdoorDetails({stick, stone, mushroom, pot,berry}, campfire.groundContacts, [.44,.32,.34]);
   const water = createWater(scene);
   const particles = createParticleFactory(scene, campfire.root.position.y,viewport.lighting);
-  const leaves=createLeafEffects(scene,particles,layout,viewport.wind);
+  const leaves=createLeafEffects(scene,particles,layout,viewport.wind,viewport.lighting);
   const fire = createFire(scene, campfire, particles,viewport.wind,viewport.lighting);
   const heat = createHeat(scene, particles.fireParticles, water.mesh,particles.registerAmbient);
   const surfaceEffects=createSurfaceEffects(scene,particles,viewport.surfaceAt),foodEffects=createFoodEffects(scene,particles);
+  viewport.setWaterSplash?.(surfaceEffects.waterImpact);
   viewport.syncWorld(client.world());
   const remotes=online?createRemotePlayers(viewport,client,{stick,stone,mushroom,pot,berry},campfire,surfaceEffects,foodEffects):null;
   const controls = bindControls(viewport, { stick, stone, mushroom, pot, berry, campfire, fire, water, heat, character, surfaceEffects,foodEffects,client });
@@ -76,7 +77,7 @@ try {
     const presentEnd=perf?performance.now():0;
     vegetationActors.length=0;
     if(controls.gameVisible()){vegetationActors.push(character.root.position);remotes?.appendPositions(vegetationActors);}
-    viewport.reactVegetation(dt,vegetationActors,client.world().tick);leaves.update(dt,vegetationActors);
+    viewport.reactVegetation(dt,vegetationActors,client.world().tick);leaves.update(dt,vegetationActors);surfaceEffects.update(dt,vegetationActors);
     controls.updateTime(dt);particles.updateAmbient();
     controls.updateFireState();
     fire.update(dt);

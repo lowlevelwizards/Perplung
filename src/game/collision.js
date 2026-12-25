@@ -24,7 +24,11 @@ export function solidHull(points,x,z,surface=null){
   return {edges,x,z,radius,...(surface?{id:surface.id,minY:Math.min(...points.map(p=>p.y)),maxY:Math.max(...points.map(p=>p.y)),surface:{points,indices:surface.indices}}:{}),minX:Math.min(...points.map(p=>p.x)),maxX:Math.max(...points.map(p=>p.x)),minZ:Math.min(...points.map(p=>p.z)),maxZ:Math.max(...points.map(p=>p.z))};
 }
 export function rockColliders(rocks){
-  return rocks.map((rock,i)=>solidHull(rockWorldVertices(rock,surfaceAt(rock.x,rock.z).y),rock.x,rock.z,{id:rock.id??"rock-"+i,indices:(rockGeometry[rock.shape]??rockGeometry.round).indices}));
+  return rocks.map((rock,i)=>{
+    const h=solidHull(rockWorldVertices(rock,surfaceAt(rock.x,rock.z).y),rock.x,rock.z,{id:rock.id??"rock-"+i,indices:(rockGeometry[rock.shape]??rockGeometry.round).indices});
+    if(rock.shape==="stepping")h.kind="stepping";
+    return h;
+  });
 }
 function hit(colliders,start,end,radius){
   const dx=end.x-start.x,dz=end.z-start.z;

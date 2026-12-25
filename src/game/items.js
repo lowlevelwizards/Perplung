@@ -1,6 +1,7 @@
 import { itemIndex,inventoryMembers,itemsChanged } from "./item-index.js";
-import { resolveItemSurface,itemSupport,itemSurfaceY,dropReachable } from "./item-surfaces.js";
+import { resolveItemSurface,itemSupport,itemSurfaceY,dropReachable,waterSupport } from "./item-surfaces.js";
 import { dropProfile } from "./actions.js";
+import { beginWaterDrift,floatBurial } from "./floating-items.js";
 // IDs stay individual: a pocket slot points to its leading item, while all
 // stack members share the same authoritative inventory location.
 export const stackLimit=4;
@@ -40,7 +41,7 @@ export function pileMembers(state,item){
   return [item,...itemIndex(state).members(id).filter(i=>i.id!==item.id&&ground(i)&&i.location.containerId===id&&sameItem(i,item))];
 }
 export function pileTarget(state,item,point){
-  if(item.kind==="pot")return {point,existing:[]};
+  if(item.kind==="pot"||itemSupport(point)===waterSupport)return {point,existing:[]};
   const radius=item.kind==="stick"?.56:.43;
   let near=null,best=radius;
   for(const i of itemIndex(state).near(point.x,point.z,radius)){
@@ -55,11 +56,11 @@ export function pileTarget(state,item,point){
 // No serializing a separate pile object, no lost item IDs, no physics loop.
 export function planGroundDrop(state,ids,requested,yaw,colliders=[],target=pileTarget(state,state.items[ids[0]],requested)){
   const resolved=resolveItemSurface(colliders,target.point,state.items[ids[0]].kind,false);
-  if(!resolved)return target.existing.length?planGroundDrop(state,ids,requested,yaw,colliders,{point:requested,existing:[]}):null;
+  if(!resolved||target.existing.length&&resolved.supportId!==itemSupport(target.point))return target.existing.length?planGroundDrop(state,ids,requested,yaw,colliders,{point:requested,existing:[]}):null;
   target={...target,point:resolved};
   const item=state.items[ids[0]],{point,existing}=target;
   const grouped=item.kind!=="pot"&&(ids.length>1||existing.length>0);
-  const pileId=grouped?(existing[0]?.location.containerId??"pile:"+(existing[0]?.id??ids[0])+":"+state.tick):null;
+  const pileId=grouped&&point.supportId!==waterSupport?(existing[0]?.location.containerId??"pile:"+(existing[0]?.id??ids[0])+":"+state.tick):null;
   // Repack existing members as well as incoming ones. Keep the center
   // fixed and the sticks' long axes aligned to the existing bundle.
   const members=[...existing.map(i=>i.id),...ids],axis=item.kind==="stick"?(existing[0]?.rotation[1]??yaw):yaw;
@@ -80,16 +81,17 @@ export function planGroundDrop(state,ids,requested,yaw,colliders=[],target=pileT
   for(const compact of [1,.78,.55]){
     const landings=offsets.map(({id,dx,dz,yaw,burial})=>{
       const q=resolveItemSurface(colliders,{x:point.x+(dx-cx)*compact,z:point.z+(dz-cz)*compact,supportId:point.supportId},item.kind);
-      return q?{id,x:q.x,z:q.z,supportId:q.supportId,surfaceY:q.surfaceY,yaw,burial}:null;
+      return q&&q.supportId===point.supportId?{id,x:q.x,z:q.z,supportId:q.supportId,surfaceY:q.surfaceY,yaw,burial:q.supportId===waterSupport?floatBurial(item.kind):burial}:null;
     });
     if(landings.every(Boolean)&&landings.every(l=>Math.abs(l.surfaceY-point.surfaceY)<.19))
       return {point,existing:existing.map(i=>i.id),pileId,landings};
   }
   return existing.length?planGroundDrop(state,ids,requested,yaw,colliders,{point:requested,existing:[]}):null;
 }
-export function commitGroundDrop(state,plan){
+export function commitGroundDrop(state,plan,colliders=[]){
   for(const l of plan.landings){
     const item=state.items[l.id];Object.assign(item,{x:l.x,z:l.z,supportId:l.supportId,surfaceY:l.surfaceY,rotation:[item.rotation[0],l.yaw,item.rotation[2]],burial:l.burial,location:plan.pileId?{type:"ground",containerId:plan.pileId}:{type:"ground"}});
+    if(l.supportId===waterSupport)beginWaterDrift(state,item,colliders);
   }
   itemsChanged(state,plan.landings.map(l=>l.id));
 }

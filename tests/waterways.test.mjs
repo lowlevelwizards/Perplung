@@ -83,3 +83,20 @@ test("stepping stone crowns accommodate real jumps and the log bridge walks smoo
     assert((m.position.x-log.x)*dx+(m.position.z-log.z)*dz>2.05&&m.supportId==="ground");
   }
 });
+
+test("holding the thumbstick across stepping stones reserves alternating momentum-carrying hops",()=>{
+  const l=generateLayout(0),obstacles=l.solidHulls,vegetation=vegetationForLayout(l),stones=l.placements.boulder.filter(r=>r.shape==="stepping");
+  for(const dir of [-1,1]){
+    const first=dir===1?stones[0]:stones.at(-1),last=dir===1?stones.at(-1):stones[0];
+    const m=createMotion(first.x-dir*.9,first.z,dir===1?-Math.PI/2:Math.PI/2),hops=[],landed=new Set();
+    for(let i=0;i<400;i++){
+      const before={...m.position};advancePlayerMotion(m,1/60,{x:dir*.84,z:0},{obstacles,vegetation});
+      assert(Math.hypot(m.position.x-before.x,m.position.z-before.z)<.13);
+      if(m.traversal?.kind==="air"&&m.traversal.hop&&!hops.some(h=>h.id===m.traversal.id))hops.push({id:m.traversal.id,lead:m.traversal.hop.lead});
+      if(m.traversal?.kind==="landing"&&m.traversal.hop)landed.add(m.supportId);
+      if((m.position.x-last.x)*dir>.8)break;
+    }
+    assert.equal(hops.length,2);assert.notEqual(hops[0].lead,hops[1].lead);
+    assert.equal(landed.size,2);assert.equal(m.supportId,"ground");
+  }
+});

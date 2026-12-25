@@ -14,9 +14,10 @@ import { inventorySlots, slotItems, pocketSlot, planPickup, pileMembers, planIte
 
 import { createVitality,foodKind,canNourish,nourish,updateVitality } from "./vitality.js";
 import { tickRate } from "./day-clock.js";
+import { forgetWaterDrift,advanceFloatingItems } from "./floating-items.js";
 import { scheduleBerryGrowth,advanceBerryGrowth } from "./forage-growth.js";
 export { tickRate };
-export const tickSeconds=1/tickRate,protocolVersion=38;
+export const tickSeconds=1/tickRate,protocolVersion=39;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),origin={x:0,z:0};
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=terrainExtent&&Math.abs(p.z)<=terrainExtent;
@@ -36,7 +37,7 @@ function obstacles(state){
   return collisionCache.get(state);
 }
 export function createWorld(seed=0,layout=generateLayout(seed)){
-  const state={version:protocolVersion,layoutVersion,seed,tick:0,itemRevision:0,berryGrowth:{},players:{},items:Object.fromEntries(layout.items.map(item=>[item.id,{...clone(item),location:{type:"ground"}}])),campfire:{...fire.createCampfireState(),id:firepitId,x:0,z:0}};
+  const state={version:protocolVersion,layoutVersion,seed,tick:0,itemRevision:0,berryGrowth:{},floatingItems:{},players:{},items:Object.fromEntries(layout.items.map(item=>[item.id,{...clone(item),location:{type:"ground"}}])),campfire:{...fire.createCampfireState(),id:firepitId,x:0,z:0}};
   layoutCache.set(state,layout);rememberSeededItems(state,layout);collisionCache.set(state,indexHulls(layout.solidHulls??layout.rockHulls??rockColliders(layout.placements.boulder)));return state;
 }
 export function joinPlayer(state,id){
@@ -47,7 +48,7 @@ export function joinPlayer(state,id){
     vitality:createVitality(),resting:false,transfer:null,foodAction:null,lastSequence:0,input:{x:0,z:0,faceOnly:false,jumpId:0,tick:state.tick},connected:true};
 }
 function receive(state,p,item,slot){
-  scheduleBerryGrowth(state,item);
+  scheduleBerryGrowth(state,item);forgetWaterDrift(state,item.id);
   p.slots[slot]??=item.id;if(slot===4&&p.selected<4)p.lastPocket=p.selected;
   p.selected=slot;p.equipped=true;item.location={type:"inventory",playerId:p.id,slot};itemsChanged(state,[item.id]);
   return accept({id:item.id,slot});
@@ -153,13 +154,13 @@ function finishDrop(state,p){
   if(t.pitId){
     const bounced=new Set(t.pitItems.filter(e=>e.destination==="bounce").map(e=>e.id));
     const landings=t.landings.filter(l=>bounced.has(l.id));
-    if(landings.length)commitGroundDrop(state,{pileId:null,landings});
+    if(landings.length)commitGroundDrop(state,{pileId:null,landings},obstacles(state));
     return;
   }
   // A nearby pile may have changed in flight. Repick only on the same
   // support; the accepted incoming placements always remain a safe fallback.
   const plan=planGroundDrop(state,t.ids,t.requested,t.yaw,obstacles(state));
-  commitGroundDrop(state,plan??t.fallback);
+  commitGroundDrop(state,plan??t.fallback,obstacles(state));
 }
 // Authenticated player identity is provided by the host, never in a command.
 export function execute(state,id,sequence,cmd){
@@ -283,6 +284,7 @@ export function movePlayer(state,p,view=null){
 }
 export function advanceWorld(state){
   state.tick++;
+  if(state.tick%6===0&&Object.keys(state.floatingItems??{}).length)advanceFloatingItems(state,obstacles(state));
   if(state.tick%tickRate===0&&Object.keys(state.berryGrowth).length)advanceBerryGrowth(state,layoutForWorld(state));
   for(const p of Object.values(state.players)){
     if(p.transfer?.pitId&&!p.transfer.impacted&&state.tick>=p.transfer.impactTick)impactPit(state,p);
@@ -303,7 +305,7 @@ export function restoreWorld(data){
   if(data.format==="seed+changes"){
     const state=createWorld(data.seed);
     applyWorldChanges(state,data.changes);
-    Object.assign(state,{tick:data.tick,itemRevision:data.itemRevision,berryGrowth:clone(data.berryGrowth??{}),players:clone(data.players),campfire:clone(data.campfire)});
+    Object.assign(state,{tick:data.tick,itemRevision:data.itemRevision,berryGrowth:clone(data.berryGrowth??{}),floatingItems:clone(data.floatingItems??{}),players:clone(data.players),campfire:clone(data.campfire)});
     return state;
   }
   return clone(data);
@@ -348,7 +350,7 @@ export function retirePlayer(state,id){
       if(point&&(plan=planGroundDrop(state,ids,point,angle,hulls)))break;
     }
     if(!plan)throw Error("No safe inventory release location");
-    commitGroundDrop(state,plan);
+    commitGroundDrop(state,plan,hulls);
     p.slots[i]=null;
   }
   if(!p.transfer)delete state.players[id];

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {createMotion,advanceMotion,jumpSettings,presentMotion,logSupport,logArmBalance,downhillArmBalance} from "../src/game/motor.js";
+import {createMotion,advanceMotion,jumpSettings,presentMotion,logSupport,logArmBalance,downhillArmBalance,landingProfile} from "../src/game/motor.js";
 import {sampleLowStep} from "../src/game/low-step.js";
 import {solidHull,hullContains,bodyRadius,supportOn} from "../src/game/collision.js";
 import {surfaceAt} from "../src/environment/terrain.js";
@@ -318,7 +318,7 @@ test("a fallen log uses actual support, a narrower planted gait and free-arm bal
   let plans=0,goalWidth=Infinity;
   for(let i=0;i<85;i++){
     tick(m,{x:0,z:-1},0,[h],null,true,false);
-    if(m.step&&!m.step.lowStep&&m.supportId===h.id){assert(logSupport(m,[h]));assert.equal(m.step.balance,logArmBalance(m.step.average));assert(m.step.flight===0);assert(m.step.stance<.5);goalWidth=Math.min(goalWidth,Math.abs(m.step.goal.x-m.step.end.x));plans++;}
+    if(m.step&&!m.step.lowStep&&m.supportId===h.id){assert(logSupport(m,[h]));assert.equal(m.step.balance,logArmBalance(m.step.average,(m.logTravel??0)+Math.hypot(m.step.end.x-m.step.start.x,m.step.end.z-m.step.start.z)));assert(m.step.flight===0);assert(m.step.stance<.5);goalWidth=Math.min(goalWidth,Math.abs(m.step.goal.x-m.step.end.x));plans++;}
     assert(!m.traversal);
   }
   assert(plans>20&&goalWidth<.06);assert(m.position.z<.1&&m.supportId===h.id);
@@ -337,4 +337,34 @@ test("downhill arm balance scales continuously with grade, momentum and running 
   assert(downhillArmBalance(-.20,.30,.70)<.05);
   assert.equal(downhillArmBalance(0,0,1),0);
   for(let i=1;i<=200;i++)assert(demand(i/1000)>=demand((i-1)/1000)-1e-9);
+});
+
+test("a running jump carries momentum through a soft touchdown; harder drops absorb it",()=>{
+  const gentle=landingProfile(0,jumpSettings.velocity),middle=landingProfile(.4,4.3),hard=landingProfile(1.2,6);
+  assert(gentle.retained>.9&&gentle.duration<.12);
+  assert(hard.retained<.15&&hard.duration>.35&&middle.retained<gentle.retained&&middle.retained>hard.retained);
+  const m=createMotion(0,0,0),d={x:0,z:-1};for(let i=0;i<45;i++)tick(m,d);
+  const launch=m.lastSpeed;let moved=0,landed=false;
+  for(let i=0;i<65;i++){
+    const before={...m.position};tick(m,d,1);
+    if(m.traversal?.kind==="landing"){landed=true;moved+=Math.hypot(m.position.x-before.x,m.position.z-before.z);}
+    else if(landed)break;
+  }
+  assert(landed&&moved>.10&&m.lastSpeed>launch*.70);
+});
+test("weak input and a brief nudge do not walk off a crown; sustained intent does",()=>{
+  const h=platform(0,0,.52,.52,.35),m=createMotion(0,-.18,0);m.supportId=h.id;m.position.y=h.maxY;
+  for(const f of Object.values(m.feet)){f.supportId=h.id;f.point.y=h.maxY;}
+  for(let i=0;i<120;i++)advanceMotion(m,dt,{x:0,z:-.25},false,null,undefined,null,[h],0,true,true,true);
+  assert.equal(m.supportId,h.id);assert(!m.traversal);
+  for(let i=0;i<4;i++)advanceMotion(m,dt,{x:0,z:-1},false,null,undefined,null,[h],0,true,true,true);
+  for(let i=0;i<40;i++)advanceMotion(m,dt,{x:0,z:0},false,null,undefined,null,[h],0,true,true,true);
+  assert.equal(m.supportId,h.id);assert(!m.traversal);
+  for(let i=0;i<160;i++)advanceMotion(m,dt,{x:0,z:-.8},false,null,undefined,null,[h],0,true,true,true);
+  assert.equal(m.supportId,"ground");assert(m.position.z<h.minZ-.25);
+});
+test("log arms reach full extension over several strides, not the first one",()=>{
+  assert(logArmBalance(1.18,0)<.2);
+  assert(logArmBalance(1.18,.45)<.6);
+  assert(logArmBalance(1.18,1.1)>.98);
 });

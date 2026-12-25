@@ -1,15 +1,16 @@
 import { nearbyHulls,hullById,around,sweptBounds } from "./spatial.js";
 // One support contract for collectible generation, drop previews and authority.
 // The renderer can decorate a contact, but never choose a different landing.
-import { surfaceAt,terrainNormal,terrainExtent } from "../environment/terrain.js";
+import { surfaceAt,terrainNormal,terrainExtent,waterAt } from "../environment/terrain.js";
 import { climbContact,hullContains } from "./collision.js";
 import { pickupReach,throwReach,throwArc } from "./actions.js";
 
-export const groundSupport="ground";
+export const groundSupport="ground",waterSupport="water";
 const rules={berry:{slope:.64,radius:.035},stick:{slope:.62,radius:.06},stone:{slope:.64,radius:.055},mushroom:{slope:.64,radius:.04},pot:{slope:.92,radius:.22}};
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 export const itemSupport=item=>item.supportId??groundSupport;
-export const itemSurfaceY=item=>itemSupport(item)===groundSupport?surfaceAt(item.x,item.z).y:item.surfaceY;
+export const itemSurfaceY=item=>itemSupport(item)===groundSupport?surfaceAt(item.x,item.z).y:
+  itemSupport(item)===waterSupport?(waterAt(item.x,item.z)?.y??item.surfaceY):item.surfaceY;
 const contact=(x,z,supportId,y,normal)=>({x,z,supportId,surfaceY:y,normal});
 
 export function seededItemSurface(colliders,p){
@@ -22,12 +23,20 @@ export function seededItemSurface(colliders,p){
 }
 export function itemSurfaceNormal(colliders,p){
   if(itemSupport(p)===groundSupport)return terrainNormal(p.x,p.z);
+  if(itemSupport(p)===waterSupport)return [0,1,0];
   return climbContact(hullById(colliders,p.supportId),p.x,p.z,.01)?.normal??[0,1,0];
 }
 function exactSurface(colliders,p,kind,id){
   const r=rules[kind]??rules.stone;
-  if(id===groundSupport){
-    if(colliders.some(h=>hullContains(h,p.x,p.z,r.radius*.6)))return null;
+  if(id===groundSupport||id===waterSupport){
+    const water=waterAt(p.x,p.z);
+    if(water){
+      // Water is an item landing surface, never a walking surface. An
+      // overhead bridge is allowed only when its actual underside clears.
+      if(nearbyHulls(colliders,around(p.x,p.z,r.radius*2)).some(h=>h.minY<=water.y+.08&&h.maxY>=water.y-.09&&hullContains(h,p.x,p.z,r.radius*.6)))return null;
+      return contact(p.x,p.z,waterSupport,water.y,[0,1,0]);
+    }
+    if(id===waterSupport||nearbyHulls(colliders,around(p.x,p.z,r.radius*2)).some(h=>hullContains(h,p.x,p.z,r.radius*.6)))return null;
     const n=terrainNormal(p.x,p.z);if(n[1]<r.slope)return null;
     return contact(p.x,p.z,id,surfaceAt(p.x,p.z).y,n);
   }
@@ -52,12 +61,33 @@ export function resolveItemSurface(colliders,p,kind,snap=false){
   }
   const attempt=q=>{
     const found=exactSurface(colliders,q,kind,id);
-    return found&&(!Number.isFinite(p.surfaceY)||Math.abs(found.surfaceY-p.surfaceY)<=.32)?found:null;
+    const match=!Number.isFinite(p.surfaceY)||Math.abs((found?.surfaceY??Infinity)-p.surfaceY)<=.32||
+      (id===groundSupport&&found?.supportId===waterSupport&&Math.abs(surfaceAt(q.x,q.z).y-p.surfaceY)<=.32);
+    return found&&match?found:null;
   };
   const exact=attempt(p);if(exact||!snap)return exact;
   for(const r of [.065,.13,.23])for(let i=0;i<8;i++){
     const a=i*Math.PI/4,q=attempt({x:p.x+Math.cos(a)*r,z:p.z+Math.sin(a)*r});
     if(q)return q;
+  }
+  return null;
+}
+
+// Ray from the touch point to the visible water rather than the bed.
+// Bounded refinement is only used on explicit pointer picks, never per frame.
+export function rayWaterSurface(o,d,max){
+  if(!Number.isFinite(max)||d.y>=-.001)return null;
+  const first=Math.max(0,max-1.15/-d.y),count=Math.min(64,Math.max(8,Math.ceil((max-first)/.14)));
+  const sample=t=>{const x=o.x+d.x*t,z=o.z+d.z*t,w=waterAt(x,z);return w&&o.y+d.y*t<=w.y+.002?{x,z,surfaceY:w.y,supportId:waterSupport,distance:t}:null;};
+  let before=first;
+  for(let i=0;i<=count;i++){
+    const t=first+(max-first)*i/count,hit=sample(t);
+    if(hit){
+      let lo=before,hi=t;
+      for(let n=0;n<10;n++){const mid=(lo+hi)/2;if(sample(mid))hi=mid;else lo=mid;}
+      return sample(hi);
+    }
+    before=t;
   }
   return null;
 }
@@ -95,7 +125,7 @@ export function rayItemSurface(colliders,o,d,max=Infinity,visible=null){
 
 export function pickupReachable(position,item,colliders=[]){
   const y=itemSurfaceY(item),dy=y-position.y,d=dist(position,item),pot=item.kind==="pot";
-  if(!Number.isFinite(dy)||dy<(pot?-.23:-.36)||dy>(pot?.36:.83))return false;
+  if(!Number.isFinite(dy)||dy<(pot?-.23:-.36)||dy>(pot?(itemSupport(item)===waterSupport?.60:.36):.83))return false;
   const range=pot?.62:pickupReach;
   if(d>range-Math.max(0,Math.abs(dy-.18)-.38)*.30)return false;
   // Reject reaching through an intervening solid. The target's own upper
@@ -109,7 +139,7 @@ export function pickupReachable(position,item,colliders=[]){
 }
 export function dropReachable(position,point,kind,profile,colliders){
   const dy=point.surfaceY-position.y,pot=kind==="pot",d=dist(position,point);
-  if(pot){if(d>.70||dy>.27||dy<-.32)return false;}
+  if(pot){if(d>.70||dy>(itemSupport(point)===waterSupport?.60:.27)||dy<-.32)return false;}
   else if(d>throwReach-Math.max(0,dy)*.65||dy>1.03||dy<-2.3)return false;
   // Check the same short flight arc that the presentation will play. The
   // hand starts above the feet, and the endpoint rests on its real support.

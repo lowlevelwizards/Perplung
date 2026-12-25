@@ -3,9 +3,9 @@ import { partitionRegions,renderRegionAt,regionMesh } from "./regions.js";
 import { countBufferUpload } from "../performance-metrics.js";
 import { setGloss } from "../materials.js";
 import { berryShape,cookedMushroomTint } from "../game/catalog.js";
-import { itemSurfaceNormal,groundSupport,itemSupport } from "../game/item-surfaces.js";
+import { itemSurfaceNormal,groundSupport,itemSupport,waterSupport } from "../game/item-surfaces.js";
 import { profiles } from "../game/layout.js";
-import { seatTerrain,terrainNormal,terrainHeight,tiltVector } from "./terrain.js";
+import { seatTerrain,terrainNormal,terrainHeight,tiltVector,waterAt } from "./terrain.js";
 import { bushWindWeights,fruitWind } from "./wind.js";
 import { createWoodBatch,createWoodMaterial } from "./deadwood.js";
 import { createBoulderBatch,createRockMaterial } from "./boulders.js";
@@ -95,12 +95,13 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
       BABYLON.Vector3.TransformCoordinatesFromFloatsToRef(vertices[i],vertices[i+1],vertices[i+2],matrix,vertex);
       points.push({x:vertex.x,y:vertex.y,z:vertex.z});min=Math.min(min,vertex.y);max=Math.max(max,vertex.y);
     }
-    const height=max-min,sink=.002+height*item.burial;
+    const height=max-min,buried=.002+height*item.burial;
+    const sink=supportId===waterSupport?Math.min(buried,(waterAt(item.x,item.z)?.depth??0)+.018):buried;
     const lift=elevated?surface-min-sink:seatTerrain(points,item.x,item.z,surface,sink).lift;
     matrix.setTranslationFromFloats(item.x,lift,item.z);
     const [rx,rz,strength]=profile.shadow,offset=height*(1-item.burial)*.16;
     return {matrix:matrix.clone(),x:item.x,z:item.z,y:lift+min+height*.76,surface,surfaceY:surface,supportId,burial:item.burial,
-      contact:[item.x-offset,item.z-offset,scale.x*rx,scale.z*rz,supportId.startsWith("bush:")?0:strength,item.rotation[1],supportId,surface]};
+      contact:[item.x-offset,item.z-offset,scale.x*rx,scale.z*rz,supportId.startsWith("bush:")||supportId===waterSupport?0:strength,item.rotation[1],supportId,surface]};
   }
   // Each family has one immutable source geometry/material and sparse
   // regional instance pools. Meshes own their instance buffers, never IDs

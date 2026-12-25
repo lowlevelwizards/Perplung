@@ -63,8 +63,13 @@ void main(){
   f-=vec2((shapeSeed-.5)*.29,(seed-.5)*.25);
   f.y+=f.x*f.x*(.55+shapeSeed*.8)+f.x*(shapeSeed-.5)*.60;
   float stroke=length(f*vec2(1.15+shapeSeed*1.05,6.5+shapeSeed*4.5));
-  float foam=(1.-smoothstep(.27,.39,stroke))*step(.83-.11*speed,seed)*smoothstep(.035,.12,depth);
+  float foamMask=step(.83-.11*speed,seed)*smoothstep(.035,.12,depth);
+  float foam=(1.-smoothstep(.27,.39,stroke))*foamMask;
   foam*=mix(.27,.73,smoothstep(.12,.63,speed))*(.65+.35*shapeSeed);
+  // Keep the translucent wash, with a crisp, almost-white core on only
+  // a subset of the strokes. Their natural colour still follows daylight.
+  float foamCore=(1.-smoothstep(.18,.29,stroke))*foamMask*step(.51,shapeSeed);
+
   // Contours follow local depth rather than a tiled circle. Let wavelets
   // fan inward from the shoreline, breaking into softly tapered arcs.
   float shoreNoise=noise(vWorld.xz*vec2(1.4,1.5));
@@ -75,11 +80,18 @@ void main(){
   float ripple=0.;
   for(int i=0;i<4;i++)ripple=max(ripple,wake(wakes[i],flow));
   float white=max(max(streak*.29,foam),max(bank*.48,max(fan,ripple*.86)));
-  if(vColor.b>.5)white=.52+.12*sin(time*1.8+vWorld.x*3.);
+  float crest=(1.-smoothstep(.022,.070,abs(bankPhase-.5)))*
+    smoothstep(.60,.81,shoreNoise)*smoothstep(.025,.05,depth)*(1.-smoothstep(.10,.18,depth));
+  float bright=max(foamCore,max(crest,smoothstep(.48,.77,ripple)))*.94;
+  if(vColor.b>.5){
+    white=.52+.12*sin(time*1.8+vWorld.x*3.);
+    bright=.87*smoothstep(-.23,.72,sin(time*.75+vWorld.x*2.1+vWorld.z*1.2));
+  }
   float alpha=mix(.46,.87,smoothstep(0.,.55,depth))+.075*fr;
-  vec3 lit=mix(tint,vec3(.91,1.,.96),white)*daylight;
+  vec3 lit=mix(mix(tint,vec3(.91,1.,.96),white),vec3(1.),bright)*daylight;
   float distanceFog=smoothstep(fogRange.x,fogRange.y,length(eye-vWorld));
-  gl_FragColor=vec4(mix(lit,fog,distanceFog),vColor.b>.5?.76:clamp(alpha+white*.16,0.,.96));
+  float softAlpha=vColor.b>.5?.76:clamp(alpha+white*.16,0.,.96);
+  gl_FragColor=vec4(mix(lit,fog,distanceFog),mix(softAlpha,.99,bright));
 }`;
 
 export function createWaterRenderer(scene,lighting,layout){

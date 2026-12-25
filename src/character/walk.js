@@ -30,7 +30,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
   const response=(dt,tau)=>1-Math.exp(-dt/tau);
   function updateBalance(target,dt,log=false){
     const desired=carrying==="pot"||restBlend>.12?0:target,rising=desired>balanceBlend;
-    balanceBlend=lerp(balanceBlend,desired,response(dt,log?(rising?.085:.15):(rising?.20:.28)));return balanceBlend;
+    balanceBlend=lerp(balanceBlend,desired,response(dt,log?(rising?.20:.22):(rising?.20:.28)));return balanceBlend;
   }
   function armRotation(name,target,dt,tau=.045){
     const bone=bones[name],q=B.Quaternion.RotationYawPitchRoll(target.y,target.x,target.z);
@@ -106,7 +106,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
   function renderStep(t,dt,lookYaw,m,targets){
     if(m.step.lowStep){renderLowStep(t,dt,m,targets);return;}
     handEntry=null;motion=m;const s=m.step,yaw=m.yaw,center=vec(m.position);
-    const log=!!s.logBalance,balance=updateBalance(s.balance??0,dt,log);
+    const log=!!s.logBalance,balance=updateBalance(log?lerp(s.balanceStart??0,s.balance??0,smooth(t)):s.balance??0,dt,log);
     root.position.x=center.x;root.position.z=center.z;root.rotation.y=yaw;setRootHeight(center.x,center.z);
     const style=lerp(s.fromFlight,s.flight,smooth(t)),swingSign=s.swing==="L"?1:-1;
     const blend=s.settling?1-smooth(t):s.first?smooth(t):1;
@@ -253,10 +253,10 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     if(isHandTraversal(a)){renderMantle(dt,m,a);return;}
     handEntry=null;motion=m;updateBalance(0,dt);root.position.set(m.position.x,m.position.y,m.position.z);root.rotation.y=m.yaw;
     const air=a.kind==="air",sample=air?airbornePose(m,a):null,
-      t=air?sample.t:clamp(a.elapsed/jumpSettings.landingTime,0,1),
+      t=air?sample.t:clamp(a.elapsed/(a.duration??jumpSettings.landingTime),0,1),
       take=sample?.take??1,reach=sample?.reach??0,arc=sample?.arc??Math.sin(Math.PI*t),
       tuck=sample?.tuck??0,impact=air?0:clamp(a.impact/4,.25,1),
-      crouch=air?0:.080*Math.sin(Math.PI*t)**.85*impact;
+      crouch=air?0:(a.hop?.032:.045+.095*(a.severity??0))*Math.sin(Math.PI*t)**.85*impact;
     const speed=clamp(a.launchSpeed/2.6,0,1);
     const pelvis=new V(0,hipY+(air?.022*arc-.024*(1-take):-crouch),air?-.028*speed*arc:-.035*speed*Math.sin(Math.PI*t));
     if(air){
@@ -267,7 +267,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
       }
     }else{
       const targets={};
-      for(const side of ["L","R"])targets[side]={point:m.feet[side].point,supportId:m.supportId,lift:0,pitch:0,yaw:m.yaw,grounded:true};
+      for(const side of ["L","R"])targets[side]={point:m.feet[side].point,supportId:m.supportId,lift:a.hop&&side!==a.lead?.075*(1-smooth(t)):0,pitch:0,yaw:m.yaw,grounded:!a.hop||side===a.lead};
       solveContacts(horizontal(root.position),pelvis,targets,1);
     }
     visual.pelvisY=pelvis.y;
@@ -279,7 +279,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     smoothVolume("head",1+(air?.009*arc:-.018*Math.sin(Math.PI*t)*impact),dt,.085,1);
     for(const side of ["L","R"]){
       const sign=side==="L"?1:-1,held=side==="R"?carry:0;
-      const swing=air?-.85*arc-.17*speed*tuck:.24*Math.sin(Math.PI*t);
+      const swing=air?(a.hop?(side===a.hop.lead?.48:-.55)*arc:-.85*arc-.17*speed*tuck):.24*Math.sin(Math.PI*t);
       for(const [name,target] of [
         ["shoulder",new V(lerp(swing,carryPose.pitch+swing*.23,held),0,-sign*lerp(.98-.20*tuck,carryPose.shoulder,held))],
         ["elbow",new V(0,sign*lerp(.16+.48*tuck+.18*crouch,carryPose.elbow,held),0)],

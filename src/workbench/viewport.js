@@ -9,7 +9,7 @@ import { indexHulls,createSpatialIndex,around,chunkAt } from "../game/spatial.js
 import { holdGestureMs } from "../game/actions.js";
 import { generateLayout,spawn } from "../game/layout.js";
 import { groundY,surfaceAt,terrainNormal } from "../environment/terrain.js";
-import { rayItemSurface,groundSupport } from "../game/item-surfaces.js";
+import { rayItemSurface,rayWaterSurface,groundSupport,waterSupport } from "../game/item-surfaces.js";
 import { supportBelow,climbContact } from "../game/collision.js";
 import { createOutlines } from "./outline.js";
 import { createGrassPatches } from "../environment/grass.js";
@@ -19,6 +19,7 @@ import { createOutdoorScatter } from "../environment/scatter.js";
 import { createWind } from "../environment/wind.js";
 import { createWindTrails } from "../effects/wind-trails.js";
 import { createCutaway } from "../environment/cutaway.js";
+import { changedItemIdsSince } from "../game/item-index.js";
 import { createItemSettling } from "../environment/settle.js";
 
 export function createViewport(canvas,layout=generateLayout(),start=spawn,startTick=0) {
@@ -90,8 +91,9 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     const ray=scene.createPickingRay(x-r.left,y-r.top,BABYLON.Matrix.Identity(),camera);
     if(ray.direction.y>=-.001)return null;
     const hit=scene.pickWithRay(ray,m=>terrain.isMesh(m));
-    const prop=rayItemSurface(layout.solidHulls,ray.origin,ray.direction,hit?.hit?hit.distance:Infinity,cutaway.visible);
-    return prop?{...prop,y:prop.surfaceY}:hit?.hit?{x:hit.pickedPoint.x,y:hit.pickedPoint.y,z:hit.pickedPoint.z,surfaceY:hit.pickedPoint.y,supportId:groundSupport}:null;
+    const water=hit?.hit?rayWaterSurface(ray.origin,ray.direction,hit.distance):null;
+    const prop=rayItemSurface(layout.solidHulls,ray.origin,ray.direction,water?.distance??(hit?.hit?hit.distance:Infinity),cutaway.visible);
+    return prop?{...prop,y:prop.surfaceY}:water?{...water,y:water.surfaceY}:hit?.hit?{x:hit.pickedPoint.x,y:hit.pickedPoint.y,z:hit.pickedPoint.z,surfaceY:hit.pickedPoint.y,supportId:groundSupport}:null;
   }
   function pickCollectible(x,y){
     const r=canvas.getBoundingClientRect();
@@ -184,26 +186,28 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     camera.upperBetaLimit = active ? Math.PI / 2 - 0.025 : null;
     if (active) camera.beta = Math.min(camera.beta, camera.upperBetaLimit);
   }
-  const settling=createItemSettling(scene,()=>flushScatter());
+  const settling=createItemSettling(scene,()=>flushScatter());let splash=null;
   function hideCollectible(item){itemSpatial.remove(item.id);settling.stop(item.id);if(!item.take())return false;shadow?.hideContact(item.contact);return true;}
   function showCollectible(item,placement,changedCook){
-    settling.stop(item.id);
+    if(placement.supportId!==waterSupport&&item.supportId!==waterSupport)settling.stop(item.id);
     const placed=item.active?item.relocate(placement,changedCook):item.restore(placement,terrain.isEnabled());
-    if(placed)shadow?.moveContact(item.contact,placement.contact);
+    if(placed){if(placement.supportId===waterSupport){if(item.contact[6]!==waterSupport)shadow?.hideContact(item.contact);item.contact.splice(0,item.contact.length,...placement.contact);}else shadow?.moveContact(item.contact,placement.contact);}
     return placed;
   }
   function syncWorld(world){
     if(lastItemRevision===world.itemRevision)return;
-    const initial=lastItemRevision<0;lastItemRevision=world.itemRevision;
+    const initial=lastItemRevision<0,ids=initial?null:changedItemIdsSince(world,lastItemRevision);
+    const changedRows=ids?ids.map(id=>world.items[id]).filter(Boolean):Object.values(world.items);
+    lastItemRevision=world.itemRevision;
     // Renewable fruit may receive a new identity while its previous item
     // remains in inventory. Register it through the same regional pool.
-    for(const state of Object.values(world.items)){
+    for(const state of changedRows){
       if(records.has(state.id))continue;
       const record=outdoor?.addItem(state);if(!record)continue;
       record.spatialOrder=collectibles.length-1;records.set(record.id,record);
       if(state.location.type==="ground"){
         itemSpatial.set(record.id,record,around(record.x,record.z),record.spatialOrder);
-        shadow?.moveContact(record.contact,[...record.contact]);
+        if(record.supportId!==waterSupport)shadow?.moveContact(record.contact,[...record.contact]);
       }
     }
     // Keep the pre-confirmed endpoint for incoming props. A late-joining
@@ -212,26 +216,29 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
       const r=records.get(l.id);if(r)r.pendingLanding=l;
     }
     const joining=new Set();
-    if(!initial)for(const state of Object.values(world.items)){
+    if(!initial)for(const state of changedRows){
       const r=records.get(state.id),pile=state.location.type==="ground"?state.location.containerId:null;
       if(r&&pile?.startsWith("pile:")&&(!r.active||r.pileId!==pile))joining.add(pile);
     }
-    for(const state of Object.values(world.items)){
+    for(const state of changedRows){
       const record=records.get(state.id);if(!record)continue;
       const onGround=state.location.type==="ground",changedCook=!!record.cooked!==!!state.cooked;
       const pile=onGround?state.location.containerId??null:null,animate=onGround&&joining.has(pile);
-      const l=record.pendingLanding;
+      const l=record.pendingLanding,wasFloating=record.active&&record.supportId===waterSupport,nowFloating=state.supportId===waterSupport;
       record.cooked=!!state.cooked;record.pileId=pile;
       if(!onGround){if(record.active)hideCollectible(record);if(state.location.type!=="transfer")record.pendingLanding=null;continue;}
       const changed=changedCook||!record.active||record.x!==state.x||record.z!==state.z||record.rotation[1]!==state.rotation[1]||record.burial!==state.burial||record.supportId!==state.supportId||Math.abs(record.surfaceY-state.surfaceY)>1e-5;
       let from=null;
-      if(animate)from=record.active?(record.displayMatrix??record.matrix).clone():l?record.prepareDrop(l.x,l.z,l.yaw,l.burial,l).matrix:null;
+      if((nowFloating||wasFloating)&&record.active)from=(record.displayMatrix??record.matrix).clone();
+      else if(animate)from=record.active?(record.displayMatrix??record.matrix).clone():l?record.prepareDrop(l.x,l.z,l.yaw,l.burial,l).matrix:null;
       if(changed){
         showCollectible(record,record.prepareDrop(state.x,state.z,state.rotation[1],state.burial,state),changedCook);
         record.rotation=[...state.rotation];
+        if(nowFloating||wasFloating)settling.float(record,from,!nowFloating);
+        if(!initial&&nowFloating&&l&&terrain.isEnabled())splash?.(l.x,l.z,state.kind==="pot"?1.85:state.kind==="stone"?1.25:.68);
       }
       if(record.active&&(changed||initial))itemSpatial.set(record.id,record,around(record.x,record.z),record.spatialOrder);
-      if(animate&&record.active)settling.start(record,from??record.matrix);
+      if(animate&&!nowFloating&&!wasFloating&&record.active)settling.start(record,from??record.matrix);
       record.pendingLanding=null;
     }
     flushScatter();shadow?.flushContacts();
@@ -253,7 +260,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
   }
   setEnvironment(false, "#AAED71", "#7FD4E9");
   return { engine, scene, camera, quality, wind, lighting,terrain,sceneryMetrics, colliders:layout.solidHulls, projection,surfaceAt,groundAt,outlines,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,
-    getCollectibles:()=>collectibles,nearbyCollectibles:(x,z,r)=>itemSpatial.query(around(x,z,r)),getRecord:id=>records.get(id),syncWorld,
+    getCollectibles:()=>collectibles,nearbyCollectibles:(x,z,r)=>itemSpatial.query(around(x,z,r)),getRecord:id=>records.get(id),syncWorld,setWaterSplash:fn=>{splash=fn;},
     reactVegetation(dt,actors,tick){
       wind.update(dt,tick);lighting.update(dt,tick);waterways.update(dt,actors[0],terrain.isEnabled());
       cutaway.focus(actors[0]??null,dt);

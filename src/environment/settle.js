@@ -1,7 +1,7 @@
 // A short visual impulse on confirmed item placements; only active motions
 // update, using the scatter batch's common upload boundary.
 export function createItemSettling(scene,flush){
-  const settling=new Map(),B=BABYLON;
+  const settling=new Map(),floating=new Map(),B=BABYLON;
   function start(record,from){
     const start=new B.Vector3(),end=new B.Vector3(),s0=new B.Vector3(),s1=new B.Vector3(),q0=new B.Quaternion(),q1=new B.Quaternion();
     from.decompose(s0,q0,start);record.matrix.decompose(s1,q1,end);
@@ -9,10 +9,27 @@ export function createItemSettling(scene,flush){
       duration:.49+Math.min(.13,B.Vector3.Distance(start,end)*.21),
       position:new B.Vector3(),scale:new B.Vector3(),rotation:new B.Quaternion(),wiggle:new B.Quaternion(),turned:new B.Quaternion(),matrix:new B.Matrix()});
   }
+  function float(record,from,beach=false){
+    settling.delete(record.id);
+    let f=floating.get(record.id);
+    if(!f){
+      const position=new B.Vector3(),scale=new B.Vector3(),base=new B.Quaternion();
+      (from??record.matrix).decompose(scale,base,position);
+      const phase=(record.x*.93+record.z*.76)%7;
+      f={record,position,scale,base,phase,target:new B.Vector3(),targetScale:new B.Vector3(),targetQ:new B.Quaternion(),
+        display:new B.Vector3(),wiggle:new B.Quaternion(),turned:new B.Quaternion(),matrix:new B.Matrix(),age:0,beach:0};
+      floating.set(record.id,f);
+    }
+    record.matrix.decompose(f.targetScale,f.targetQ,f.target);
+    f.beach=beach?Math.max(f.beach,.001):0;
+    // apply() replaces display matrices at authoritative relocation. Keep
+    // the already shown transform until the next presentation sample.
+    if(from)record.present(from);
+  }
   // A short presentation-only impulse. Existing thin instances share their
   // original batches; no rigid bodies, clones, or idle animation scans.
   scene.onBeforeRenderObservable.add(()=>{
-    if(!settling.size)return;
+    if(!settling.size&&!floating.size)return;
     const dt=Math.min(.06,scene.getEngine().getDeltaTime()/1000);
     for(const [id,s] of settling){
       const r=s.record;
@@ -32,7 +49,26 @@ export function createItemSettling(scene,flush){
       B.Matrix.ComposeToRef(s.scale,s.turned,s.position,s.matrix);
       r.present(s.matrix);
     }
+    for(const [id,f] of floating){
+      const r=f.record;
+      if(!r.active){floating.delete(id);continue;}
+      f.age+=dt;
+      if(f.beach)f.beach+=dt;
+      const amount=1-Math.exp(-dt/(f.beach?.085:.064)),bob=f.beach?Math.max(0,1-f.beach/.34):1;
+      B.Vector3.LerpToRef(f.position,f.target,amount,f.position);
+      B.Quaternion.SlerpToRef(f.base,f.targetQ,amount,f.base);
+      f.display.copyFrom(f.position);
+      const t=f.age*3.8+f.phase;
+      f.display.y+=bob*(.016*Math.sin(t)+.007*Math.sin(t*1.61+.8));
+      B.Quaternion.RotationYawPitchRollToRef(.035*Math.sin(t*.81)*bob,.065*Math.sin(t*.73+.5)*bob,.085*Math.sin(t)*bob,f.wiggle);
+      f.base.multiplyToRef(f.wiggle,f.turned);
+      B.Matrix.ComposeToRef(f.targetScale,f.turned,f.display,f.matrix);
+      if(f.beach>.45){r.present(r.matrix,false);floating.delete(id);}
+      else if(r.pool?.mesh?.isEnabled())r.present(f.matrix);
+      // Preserve the current display for regions that unload mid-drift.
+      else r.displayMatrix=f.matrix;
+    }
     flush();
   });
-  return {start,stop:id=>settling.delete(id)};
+  return {start,float,stop:id=>{settling.delete(id);floating.delete(id);}};
 }
