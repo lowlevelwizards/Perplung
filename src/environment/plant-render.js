@@ -1,7 +1,8 @@
 import { plantContacts } from "./plant-contact.js";
 
 export const plantBatchLimit=64;
-const pairs=plantBatchLimit/2,uploaded=new WeakMap(),materials=new WeakSet(),batches=new WeakMap();
+export const grassBatchLimit=engine=>engine.getCaps().maxVertexUniformVectors>=256?128:plantBatchLimit;
+const uploaded=new WeakMap(),materials=new WeakSet(),batches=new WeakMap();
 
 // One contact solver and one shader per plant family. Draw-local buffers
 // use a bounded uniform array; crowns have no contact slot.
@@ -17,10 +18,11 @@ export function createPlantMotionSystem(){
       for(const batch of dirty)batch.revision++;
     }};
 }
-export function plantRenderer(mesh,material,plants,attributes,code,billboard=false,system=createPlantMotionSystem()){
+export function plantRenderer(mesh,material,plants,attributes,code,billboard=false,system=createPlantMotionSystem(),limit=plantBatchLimit){
   const B=BABYLON,moving=[];
   for(const plant of plants){plant.renderIndex=plant.contactRadius>0?moving.length:-1;if(plant.renderIndex>=0)moving.push(plant);}
-  if(moving.length>plantBatchLimit)throw RangeError("Regional plant batch exceeded contact budget");
+  const pairs=limit/2;
+  if(moving.length>limit)throw RangeError("Regional plant batch exceeded contact budget");
   const batch={motion:new Float32Array(pairs*4),revision:0};
   batches.set(mesh,batch);for(const p of moving)p.renderBatch=batch;
   system.register(moving);mesh.onDisposeObservable.addOnce(()=>system.unregister(moving));

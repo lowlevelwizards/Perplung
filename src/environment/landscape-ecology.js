@@ -26,7 +26,7 @@ export function landscapeChunks(extent=terrainExtent){
 function makeDomain(bounds){
   const segments=trailsInBounds(bounds);
   return {
-    contains(x,z,r=0){return x-r>=bounds.minX&&x+r<bounds.maxX&&z-r>=bounds.minZ&&z+r<bounds.maxZ&&Math.max(Math.abs(x),Math.abs(z))+r<playableExtent;},
+    bounds,contains(x,z,r=0){return x-r>=bounds.minX&&x+r<bounds.maxX&&z-r>=bounds.minZ&&z+r<bounds.maxZ&&Math.max(Math.abs(x),Math.abs(z))+r<playableExtent;},
     point(random){return [bounds.minX+random()*chunkSize,bounds.minZ+random()*chunkSize];},
     trail(random,edge){return sampleLocalTrail(random,segments,edge);}
   };
@@ -178,6 +178,14 @@ export function expandLandscape(seed,core,{generateScatter,generateGrass,profile
   core.placements.boulder.push(...rocks.map(r=>r.spec));core.rockHulls.push(...rocks.map(r=>r.hull));core.woodHulls.push(...wood.map(r=>r.hull));core.treeHulls.push(...trees.map(r=>r.hull));
   core.deadwood.push(...wood.map(r=>r.spec));core.trees.push(...trees.map(r=>r.spec));core.treeCrowns.push(...trees.flatMap(r=>r.crowns));core.bushes.push(...bushes.map(r=>r.spec));
   core.solidHulls=[...core.rockHulls,...core.woodHulls,...core.treeHulls];indexHulls(core.solidHulls);
+  // Primary outer props can extend across the campsite boundary. The camp
+  // was generated first, so reject only its grass that meets those hulls.
+  const outside=ecologyAnchors(rocks.map(r=>r.spec),bushes.map(r=>r.spec),rocks.map(r=>r.hull),wood.map(r=>r.hull),trees.map(r=>r.hull)),removed=new Set();
+  core.grass.tufts=core.grass.tufts.filter(t=>{
+    if(t.rootY!=null||outside.clear(t.x,t.z,t.width*.5+Math.abs(t.bend)+Math.abs(t.lean)))return true;
+    removed.add(t.x+":"+t.z);return false;
+  });
+  if(removed.size)core.grass.contacts=core.grass.contacts.filter(c=>!removed.has(c[0]+":"+c[1]));
   const regions=[];
   for(const c of chunks){
     const {chunk,habitat,density}=c,{bounds}=chunk,domain=makeDomain(bounds);
@@ -187,7 +195,8 @@ export function expandLandscape(seed,core,{generateScatter,generateGrass,profile
     const localRocks=group("rock"),localWood=group("wood"),localTrees=group("tree");
     const anchors=ecologyAnchors(localRocks.map(r=>r.spec),group("bush").map(r=>r.spec),localRocks.map(r=>r.hull),localWood.map(r=>r.hull),localTrees.map(r=>r.hull));
     const r=chunkRandom(seed,chunk.x,chunk.z,0x51ba),options={domain,id:(kind,i)=>chunkEntityId(kind,chunk.x,chunk.z,i),
-      counts:{stick:Math.floor(1+r()*3),stone:Math.floor(1+r()*2),mushroom:Math.floor(r()*3),pebble:Math.floor(1+r()*2)},
+      ownsAnchor:new Set(local.filter(row=>row.chunk===chunk.key).map(row=>row.id)),
+      counts:{stick:Math.floor(r()*2.2),stone:Math.floor(r()*1.8),mushroom:+(r()<.55),pebble:Math.floor(1+r()*2)},
       grassPatches:habitat==="meadow"?Math.floor(3+r()*4):Math.floor(2+r()*3)};
     const localSeed=coordinateSeed(seed,chunk.x,chunk.z,0x9315);
     const placements=generateScatter(ownedHere("rock").map(r=>r.spec),anchors,localSeed,ownedHere("wood").map(r=>r.spec),options);
@@ -197,7 +206,7 @@ export function expandLandscape(seed,core,{generateScatter,generateGrass,profile
       core.placements[kind].push(...rows);
       if(profiles[kind].collectible===false)continue;
       for(const p of rows){
-        const support=seededItemSurface(core.solidHulls,p);p.supportId=support.supportId;const {habitat,...row}=p;
+        const support=seededItemSurface(core.solidHulls,p);p.supportId=support.supportId;const {habitat,anchorId,...row}=p;
         core.items.push({...row,...support,kind});
       }
     }

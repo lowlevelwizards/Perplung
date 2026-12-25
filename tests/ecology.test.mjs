@@ -46,11 +46,11 @@ test("seeded habitats favor their anchors without spawning props inside them",()
       }
     }
   }
-  for(const kind of ["stone","pebble"])assert(counts[kind].rock+counts[kind].dirt>counts[kind].meadow*4);
-  assert(counts.stick.bush+counts.stick.wood+counts.stick.tree>counts.stick.dirt+counts.stick.meadow);
-  assert(counts.stick.wood>counts.stick.meadow*3);
-  assert(["wood","rock","tree","bush"].every(k=>counts.mushroom[k]>100));
-  assert(counts.mushroom.wood+counts.mushroom.rock+counts.mushroom.tree+counts.mushroom.bush>counts.mushroom.meadow*8);
+  for(const kind of ["stone","pebble"])assert(counts[kind].rock+counts[kind].dirt>(counts[kind].meadow??0)*4);
+  assert(counts.stick.bush+counts.stick.wood+counts.stick.tree>counts.stick.dirt+(counts.stick.meadow??0));
+  assert(counts.stick.wood>(counts.stick.meadow??0)*3);
+  assert(["wood","rock","tree"].every(k=>counts.mushroom[k]>60));
+  assert.equal(counts.mushroom.bush??0,0);assert.equal(counts.mushroom.meadow??0,0);
   assert(topped>10&&grassTop>10&&edge>100&&meadow>100);
 });
 test("rock-top mushrooms have a reachable face and keep their ordinary item identity",()=>{
@@ -106,6 +106,27 @@ test("natural large prop clusters retain shared minerals and accessible gatherin
       const reachable=[.30,.55,pickupReach-.02].some(d=>Array.from({length:16},(_,i)=>i*Math.PI/8).some(a=>
         l.solidHulls.every(h=>h.edges.some(e=>(item.x+Math.cos(a)*d)*e.nx+(item.z+Math.sin(a)*d)*e.nz>=e.offset+bodyRadius))));
       assert(reachable,`seed ${seed}: ${item.id} has no reachable stance`);
+    }
+  }
+});
+
+test("scarce resources have one colony per anchor while open grass spans the world",()=>{
+  for(const seed of [0,1,9,17]){
+    const l=generateLayout(seed);
+    for(const kind of ["stone","stick","mushroom"]){
+      const counts=new Map();
+      for(const p of l.placements[kind]){
+        if(kind==="mushroom"){assert.notEqual(p.habitat,"bush");assert(p.anchorId);}
+        if(p.anchorId)counts.set(p.anchorId,(counts.get(p.anchorId)??0)+1);
+      }
+      assert([...counts.values()].every(n=>n<=(kind==="mushroom"?2:1)));
+    }
+    assert(l.items.length<220&&l.items.length>65);
+    assert(l.grass.tufts.length>4000&&l.grass.tufts.length<7500);
+    assert(l.grass.contacts.length<l.grass.tufts.length*.42);
+    for(const [x,z] of [[-17,-17],[-17,17],[17,-17],[17,17],[30,30],[-30,-30]]){
+      const count=l.grass.tufts.filter(p=>p.rootY==null&&Math.abs(p.x-x)<4&&Math.abs(p.z-z)<4).length;
+      assert(count>13,"Open hillside should have persistent ground cover");
     }
   }
 });

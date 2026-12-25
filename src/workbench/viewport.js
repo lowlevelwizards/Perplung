@@ -2,9 +2,9 @@ import { createQuality } from "../environment/render-quality.js";
 import { createLighting } from "../environment/lighting.js";
 import { createDetailManager,descriptorBounds } from "../environment/lod.js";
 import { partitionRegions,sceneResources,regionMesh } from "../environment/regions.js";
-import { createPlantMotionSystem,plantBatchLimit } from "../environment/plant-render.js";
+import { createPlantMotionSystem,plantBatchLimit,grassBatchLimit } from "../environment/plant-render.js";
 import { createTerrainRenderer } from "../environment/terrain-render.js";
-import { indexHulls,createSpatialIndex,around } from "../game/spatial.js";
+import { indexHulls,createSpatialIndex,around,chunkAt } from "../game/spatial.js";
 import { holdGestureMs } from "../game/actions.js";
 import { generateLayout,spawn } from "../game/layout.js";
 import { groundY,surfaceAt,terrainNormal } from "../environment/terrain.js";
@@ -121,10 +121,15 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
   const resources=sceneResources(),plants=createPlantMotionSystem();
   let grassMaterial,tuftColor,desiredGrassTint=BABYLON.Color3.White(),outdoor,shadow,referenceShadow,collectibles=[],records=new Map(),lastItemRevision=-1,flushScatter=()=>{};
   const referenceSpot=new BABYLON.Vector3(spawn.x,surfaceAt(spawn.x,spawn.z).y,spawn.z);
-  function batches(rows,create,size,extent){
-    for(const [key,list] of partitionRegions(rows))for(let i=0;i<list.length;i+=plantBatchLimit){
-      const batch=list.slice(i,i+plantBatchLimit),make=detail=>regionMesh(create(batch,detail),key);
-      lods.registerDescriptor(descriptorBounds(batch,extent),make,{size,key,onBuild:(mesh,detail)=>cutaway.attach(mesh,detail===0&&!!mesh.metadata?.cutawayRanges)});
+  function batches(rows,create,size,extent,cellBatches=false){
+    const limit=cellBatches?grassBatchLimit(engine):plantBatchLimit;
+    for(const [key,list] of partitionRegions(rows)){
+      const groups=new Map();
+      for(const row of list){const cell=cellBatches?chunkAt(row.x,row.z):key;let batch=groups.get(cell);if(!batch)groups.set(cell,batch=[]);batch.push(row);}
+      for(const group of groups.values())for(let i=0;i<group.length;i+=limit){
+        const batch=group.slice(i,i+limit),make=detail=>regionMesh(create(batch,detail),key);
+        lods.registerDescriptor(descriptorBounds(batch,extent),make,{size,key,onBuild:(mesh,detail)=>cutaway.attach(mesh,detail===0&&!!mesh.metadata?.cutawayRanges)});
+      }
     }
   }
   function buildOutdoorDetails(assets, propContacts, referenceFootprint) {
@@ -137,7 +142,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     batches([...layout.grass.tufts,...outdoor.mossTufts],(rows,detail)=>{
       const {mesh}=createGrassPatches(scene,groundY,[],{tufts:rows,contacts:[]},wind,resources,plants,detail);
       if(mesh){grassMaterial=mesh.material;tuftColor??=grassMaterial.diffuseColor.clone();grassMaterial.diffuseColor=tuftColor.multiply(desiredGrassTint);}return mesh;
-    },.055,t=>({x:t.x,z:t.z,y:t.rootY??surfaceAt(t.x,t.z).y,rx:t.width+t.height,rz:t.width+t.height,ry:t.height+.2}));
+    },.055,t=>({x:t.x,z:t.z,y:t.rootY??surfaceAt(t.x,t.z).y,rx:t.width+t.height,rz:t.width+t.height,ry:t.height+.2}),true);
     records=new Map(collectibles.map((record,order)=>{record.spatialOrder=order;return [record.id,record];}));lastItemRevision=-1;
     const receivers=new Map(layout.solidHulls.map(h=>[h.id,h]));
     const receiver=(x,z,c)=>c[6]&&c[6]!==groundSupport?climbContact(receivers.get(c[6]),x,z,.15):surfaceAt(x,z);

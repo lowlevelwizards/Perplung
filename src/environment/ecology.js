@@ -7,8 +7,8 @@ export const bushRadius=b=>Math.max(b.width,b.depth)*.72;
 // Gaps are measured from the actual projected silhouette, after reserving
 // the small object's footprint. These are shared by camp and outer chunks.
 export const habitatRules=Object.freeze({
-  grass:{weights:[["rock",22],["bush",7],["wood",22],["tree",25],["meadow",12],["edge",12]],gap:[.015,.12]},
-  mushroom:{weights:[["rock",20],["bush",21],["wood",34],["tree",23],["meadow",2]],gap:[.015,.13]},
+  grass:{weights:[["rock",22],["bush",7],["wood",22],["tree",25],["meadow",12],["edge",12]],gap:[.015,.12],coverSpacing:1.2,coverChance:.87,coverShadowChance:.20},
+  mushroom:{weights:[["rock",27],["wood",43],["tree",30]],gap:[.015,.13]},
   stick:{weights:[["bush",28],["wood",38],["tree",30],["dirt",3],["meadow",1]],gap:[.02,.18]},
   stone:{weights:[["rock",68],["dirt",20],["edge",10],["meadow",2]],gap:[.015,.14]},
   pebble:{weights:[["rock",65],["dirt",22],["edge",11],["meadow",2]],gap:[.005,.12]},
@@ -33,13 +33,14 @@ export function anchorPoint(a,angle,radius,gap){
   }
   return [a.x+dx*(edge+gap),a.z+dz*(edge+gap)];
 }
+export const resourceAnchorId=a=>a?.id??(a?"bush:"+a.x+":"+a.z:null);
 export function ecologyAnchors(rocks,bushes,rock=rockColliders(rocks),wood=[],tree=[]){
-  const bush=bushes.map(b=>({x:b.x,z:b.z,radius:bushRadius(b)}));
+  const bush=bushes.map(b=>({id:b.id,x:b.x,z:b.z,radius:bushRadius(b)}));
   const groups={rock,bush,wood,tree},solid=[...rock,...wood,...tree],rockColor=new Map(rock.map((h,i)=>[h,rocks[i]?.color]));
   const clear=(x,z,radius=0)=>solid.every(r=>r.edges.some(e=>x*e.nx+z*e.nz>e.offset+radius))&&
     bush.every(b=>(x-b.x)**2+(z-b.z)**2>(b.radius+radius)**2);
-  function near(random,kind,radius,gap,usage){
-    const group=groups[kind];let a=group[Math.floor(random()*group.length)];if(!a)return null;
+  function near(random,kind,radius,gap,usage,allowed){
+    const group=allowed?groups[kind].filter(allowed):groups[kind];let a=group[Math.floor(random()*group.length)];if(!a)return null;
     if(usage)for(let i=0;i<2;i++){const candidate=group[Math.floor(random()*group.length)];if((usage.get(candidate)??0)<(usage.get(a)??0))a=candidate;}
     const angle=random()*Math.PI*2,p=anchorPoint(a,angle,radius,gap[0]+random()*(gap[1]-gap[0]));
     return {point:p,anchor:a,angle,color:rockColor.get(a)};
@@ -51,8 +52,8 @@ export function ecologyAnchors(rocks,bushes,rock=rockColliders(rocks),wood=[],tr
 // bounded number of safe locations, then fall back to another valid habitat.
 export function habitatSampler(random,anchors,terrain,occupied=[]){
   const {kindAt,edgeAt,edgeRadius,domain}=terrain,footprints=footprintIndex(occupied);
-  function attempt(kind,radius,max,gap,usage){
-    if(kind==="rock"||kind==="bush"||kind==="wood"||kind==="tree")return anchors.near(random,kind,radius,gap,usage);
+  function attempt(kind,radius,max,gap,usage,allowed){
+    if(kind==="rock"||kind==="bush"||kind==="wood"||kind==="tree")return anchors.near(random,kind,radius,gap,usage,allowed);
     if(domain){
       if(kind==="edge")return domain.trail(random,true);
       if(kind==="dirt"&&random()<.85)return domain.trail(random,false)??domain.point(random);
@@ -74,10 +75,10 @@ export function habitatSampler(random,anchors,terrain,occupied=[]){
   function free(x,z,radius){
     return anchors.clear(x,z,radius)&&footprints.near(x,z,radius).every(([px,pz,r])=>(x-px)**2+(z-pz)**2>(r+radius)**2);
   }
-  function sample(options,radius,max=12,gap=[.07,.72],reserve=true,usage=null){
+  function sample(options,radius,max=12,gap=[.07,.72],reserve=true,usage=null,allowed=null){
     const first=weightedHabitat(random,options),order=[first,...options.map(([kind])=>kind).filter(k=>k!==first)];
     for(const kind of order)for(let attemptIndex=0;attemptIndex<32;attemptIndex++){
-      const p=attempt(kind,radius,max,gap,usage);if(!p)break;
+      const p=attempt(kind,radius,max,gap,usage,allowed);if(!p)break;
       const [x,z]=p.point??p,surface=kindAt(x,z);
       if((domain?!domain.contains(x,z,radius):Math.hypot(x,z)>max)||!free(x,z,radius))continue;
       if(kind==="dirt"?surface!=="dirt":surface!=="grass")continue;

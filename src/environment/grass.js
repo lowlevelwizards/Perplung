@@ -1,6 +1,6 @@
 import { densityKeep } from "./lod.js";
 import { surfaceAt,terrainNormal } from "./terrain.js";
-import { plantRenderer } from "./plant-render.js";
+import { plantRenderer,grassBatchLimit } from "./plant-render.js";
 import { randomStream } from "./generation.js";
 import { attachWind } from "./wind.js";
 
@@ -90,7 +90,7 @@ export function createGrassPatches(scene,groundY,contacts,grass,wind,resources,s
     positionUpdated.xz=plantRoot.xy+tangent*plantRoot.w+
       (facing*plantShape.z+tangent*plantShape.w+push.xy*plantRoot.z*${contact.bend.toFixed(2)})*plantShape.y;
     positionUpdated.y-=plantRoot.z*${contact.drop.toFixed(2)}*push.z*plantShape.y;
-  `,true,system);
+  `,true,system,grassBatchLimit(scene.getEngine()));
   attachWind(mesh,material,wind,windData);
   return {mesh,react};
 }

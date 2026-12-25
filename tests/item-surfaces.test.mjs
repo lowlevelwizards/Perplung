@@ -38,7 +38,7 @@ test("piles never merge between ground and an elevated surface, and all pile mem
   const w=createWorld(0,l),h=hulls.find(h=>h.id==="rock-1"),q=stablePoint(h),a=joinPlayer(w,"a"),s=createSession(w);
   const sticks=Object.values(w.items).filter(i=>i.kind==="stick").slice(0,4);
   for(const i of sticks){put(a,i.x,i.z);assert(exec(w,a,{type:"pickup",id:i.id}).ok);}
-  const other=w.items["stick-16"];Object.assign(other,{x:q.x+.03,z:q.z,supportId:"ground",surfaceY:surfaceAt(q.x,q.z).y,location:{type:"ground"}});
+  const other=Object.values(w.items).find(i=>i.kind==="stick"&&!sticks.includes(i));assert(other);Object.assign(other,{x:q.x+.03,z:q.z,supportId:"ground",surfaceY:surfaceAt(q.x,q.z).y,location:{type:"ground"}});
   assert(!pileTarget(w,sticks[0],q).existing.some(i=>i.id===other.id));
   // Pick a broad crown where a compact bunch fits.
   let plan=null;for(let x=h.minX+.15;x<h.maxX-.15&&!plan;x+=.05)for(let z=h.minZ+.15;z<h.maxZ-.15&&!plan;z+=.05){
