@@ -101,3 +101,10 @@ input[type="range"] { width: 100%; margin: 0; accent-color: #c5c5c5; }
 #room-button::before {content:"";display:block;width:24px;height:24px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='9' cy='7' r='3'/%3E%3Ccircle cx='17' cy='9' r='2.5'/%3E%3Cpath d='M2 20v-3a7 7 0 0 1 14 0v3zm15 0v-3.5c0-1.4-.4-2.6-1.2-3.7A5.5 5.5 0 0 1 23 18v2z'/%3E%3C/svg%3E") center/contain no-repeat}
 #room-button[hidden]{display:none}
 #controls-toggle>span:first-child {display:none}
+
+/* Failure-only recovery, never shown in a successfully loaded game. */
+#startup-error:not([hidden]) {
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:min(260px,80%);padding:18px;text-align:center;
+  background:#25332a;border:1px solid #b7c99f;border-radius:16px;
+}

@@ -1,6 +1,6 @@
 # Development
 
-Work one approved step at a time. Add only intentional, authored work. Keep scope and documentation minimal. Do not assume creative or technical decisions, introduce speculative systems, or expand scope without approval.
+Work one approved step at a time. Add only intentional, authored work. Keep scope and documentation minimal. Run `npm run sync:modules` when adding or removing client JavaScript files; the test command verifies the cache-busting map. Do not assume creative or technical decisions, introduce speculative systems, or expand scope without approval.
 
 Each addition must justify its existence by making something more itself.
 

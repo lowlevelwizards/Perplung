@@ -76,5 +76,5 @@ try {
   window.addEventListener("resize", () => engine.resize());
 } catch (error) {
   console.error(error);
-  canvas.replaceWith("Unable to start the 3D viewport. Reload to try again.");
+  document.getElementById("startup-error").hidden=false;
 }
