@@ -45,10 +45,11 @@ function hit(colliders,start,end,radius){
     // A legacy checkpoint or externally placed actor inside a rock may
     // move out along its nearest face, never further in.
     if(inside){if(dx*nearest.nx+dz*nearest.nz>=0)continue;entry=0;normal=nearest;exit=1;}
-    if(normal&&entry<=exit&&entry<=1&&exit>=0&&(!best||entry<best.t))best={t:entry,nx:normal.nx,nz:normal.nz};
+    if(normal&&entry<=exit&&entry<=1&&exit>=0&&(!best||entry<best.t))best={t:entry,nx:normal.nx,nz:normal.nz,hull:c};
   }
   return best;
 }
+export const sweepContact=(colliders,start,end,radius=bodyRadius)=>hit(colliders??[],start,end,radius);
 export function nearRock(colliders,start,end,margin=bodyRadius+.12){
   return colliders.some(c=>Math.max(start.x,end.x)>=c.minX-margin&&Math.min(start.x,end.x)<=c.maxX+margin&&
     Math.max(start.z,end.z)>=c.minZ-margin&&Math.min(start.z,end.z)<=c.maxZ+margin);

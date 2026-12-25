@@ -1,3 +1,4 @@
+import { isTraversing } from "../game/motor.js";
 import { terrainNormal } from "../environment/terrain.js";
 import { createTransferView, createTransferAction, releaseTransferGroup, poseTransferGroup, disposeTransferGroup } from "../character/transfer-view.js";
 import { createEatingPresenter } from "../character/eating.js";
@@ -67,12 +68,12 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     return interactionFor(camp,item,pendingDrops(w),storeFuel,potTarget);
   }
   firepit.setActionSource(hover=>{
-    if(client.motion().traversal||isEating()||busy()&&!pending?.pit)return null;
+    if(isTraversing(client.motion())||isEating()||busy()&&!pending?.pit)return null;
     const item=hover||(pending?.pit&&["placePot","feed","food"].includes(pending.pit)?slots[pending.index]:activeHand());
     return pitIntent(item);
   });
   function selectSlot(i){
-    if(busy()||client.motion().traversal)return;
+    if(busy()||isTraversing(client.motion()))return;
     if(slots[4]){queuedSelect=i===4?null:i;dropPotAtFeet();return;}
     if(i===4)return;
     command({type:"select",slot:i},r=>{if(r.ok)syncEquip();else flash(r.reason);});
@@ -80,7 +81,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   function emptySlot(item){return pocketSlot(client.world(),client.player(),client.world().items[item?.id]??item,inventory);}
   let landingMarker=null;
   function previewDrop(item,x,y,all=false){
-    if(client.motion().traversal){landingMarker?.setEnabled(false);return;}
+    if(isTraversing(client.motion())){landingMarker?.setEnabled(false);return;}
     const pit=!!item&&firepit.hit(x,y);
     firepit.setHover(pit?item:null);
     const target=item&&!pit?viewport.groundAt(x,y):null;
@@ -103,7 +104,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     hotbar.candidate(item?itemView(item.id):null,{enabled,busy:busy(),toss:!!toss,full:item?.kind!=="pot"&&emptySlot(item)<0});
   }
   function refresh(){
-    if(client.motion().traversal){if(candidate)setCandidate(null);return;}
+    if(isTraversing(client.motion())){if(candidate)setCandidate(null);return;}
     let nearest=null,best=range;
     for(const item of viewport.getCollectibles()){
       if(!item.active)continue;
@@ -113,7 +114,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
 
   }
   function begin(item=null,all=false){
-    if(client.motion().traversal)return;
+    if(isTraversing(client.motion()))return;
     if(!enabled||busy())return;
     if(!item){refresh();item=candidate;}
     if(!item?.active)return;
@@ -132,7 +133,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     begin(item,all);return true;
   });
   function approachPit(mode,index=selected){
-    if(client.motion().traversal)return;
+    if(isTraversing(client.motion()))return;
     const camp=firepit.campfire;
     if(["placePot","feed","food"].includes(mode)){
       const w=client.world(),available=dropAvailability(w.campfire,slots[index],pendingDrops(w));
@@ -223,7 +224,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     startDrop(4,point,false);
   }
   function drop(index,screenX,screenY,feed=false,all=false){
-    if(client.motion().traversal)return;
+    if(isTraversing(client.motion()))return;
     const item=slots[index];
     if(!enabled||busy()||!item||item.record.active)return;
     if(slots[4]&&index!==4){flash("Set the pot down first");return;}

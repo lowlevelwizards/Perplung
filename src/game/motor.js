@@ -1,3 +1,6 @@
+import { stanceDimensions } from "./stance.js";
+export { stanceDimensions } from "./stance.js";
+import { planLowStep,sampleLowStep } from "./low-step.js";
 import { nearRock, resolveMove, supportOn, supportBelow, walkingObstacles, resolveAirMove, clearLanding, hullContains, bodyRadius, canCrossInFlight } from "./collision.js";
 import { surfaceAt } from "../environment/terrain.js";
 import { clamp, lerp, smooth, angleDelta } from "../math.js";
@@ -10,7 +13,6 @@ const mix=(a,b,t)=>v(lerp(a.x,b.x,t),lerp(a.z,b.z,t));
 const cubic=(t,a,b)=>t*t*(3-2*t)+t*(1-t)**2*a-t*t*(1-t)*b;
 const other=side=>side==="L"?"R":"L";
 export const walkDefaults={speed:1.15,stride:.30,height:.07};
-export const stanceDimensions={ankleY:.095,hipY:.45,width:.113};
 const {ankleY,width}=stanceDimensions;
 const gaitCurve=[
   [.06,.23,.10,.025,0,.50],[.20,.55,.18,.040,0,.70],[.44,1.15,.30,.070,0,1],
@@ -43,8 +45,8 @@ export function createMotion(x=0,z=0,yaw=0){
   return {position,yaw,feet,supportId:"ground",velocityY:0,traversal:null,traversalSerial:0,lastJumpId:0,jumpBuffer:0,
     step:null,next:"L",walking:false,pace:0,lastSpeed:0,lastFlight:0,lastEnergy:0,lastTurn:0,lastVelocity:v(),idleTime:0,idleShift:0};
 }
-function begin(m,direction,strength,faceOnly,settings,obstacles){
-  obstacles=walkingObstacles(obstacles,m.supportId);
+function begin(m,direction,strength,faceOnly,settings,obstacles,carrying,lowStepAllowed){
+  const allObstacles=obstacles;obstacles=walkingObstacles(obstacles,m.supportId);
   const {yaw,feet,lastSpeed,lastVelocity,lastTurn,lastFlight,lastEnergy,idleShift}=m;
   const targetYaw=strength===0?yaw:Math.atan2(-direction.x,-direction.z);
   const stopping=strength===0||(faceOnly&&Math.abs(angleDelta(yaw,targetYaw))<.075),first=!m.walking,start={...m.position};
@@ -67,13 +69,17 @@ function begin(m,direction,strength,faceOnly,settings,obstacles){
     if(n>supportRange)end=sub(end,scale(supportOffset,1-supportRange/n));
     goal=add(absoluteFoot(end,yawEnd,swing),scale(forward(yawEnd),braking?.045:turnOnly?0:Math.min(stepDistance,distance(start,end))*(.5-.08*flight)));
   }
+  if(lowStepAllowed&&!settling&&!braking&&!turnOnly&&!faceOnly&&strength>.06&&Math.abs(change)<.60){
+    const low=planLowStep(m,yawEnd,end,allObstacles,gait.speed,carrying);
+    if(low){m.step=low;m.walking=true;m.idleTime=0;return;}
+  }
   if(obstacles?.length){
     const requested=end;
     end=resolveMove(obstacles,start,end);
     if(end!==requested){
       if(!settling&&!braking&&!turnOnly&&distance(start,end)<.008){
         if(Math.abs(angleDelta(yaw,yawEnd))>.075){turnOnly=true;flight=0;energy=.22;}
-        else{begin(m,direction,0,false,settings,obstacles);return;}
+        else{begin(m,direction,0,false,settings,allObstacles,carrying,lowStepAllowed);return;}
       }
       // Feet retain their planted contact; only the new swing goal is adjusted.
       goal=add(goal,sub(end,requested));
@@ -99,7 +105,15 @@ function begin(m,direction,strength,faceOnly,settings,obstacles){
 }
 // Sample the actual root and contacts. The renderer merely layers body pose.
 function sample(m,t,settings,obstacles){
-  const s=m.step,travel=clamp(cubic(t,s.startSlope,s.endSlope),0,1),oldY=m.position.y;
+  const s=m.step;
+  if(s.lowStep){
+    const pose=sampleLowStep(s,t);
+    m.position=pose.position;m.yaw=pose.yaw;m.supportId=pose.supportId;m.supportLost=false;
+    s.swingPoint=pose.feet[s.swing].point;s.swingLift=pose.feet[s.swing].lift;
+    s.supportPoint=pose.feet[s.support].point;s.supportLift=pose.feet[s.support].lift;
+    return pose.feet;
+  }
+  const travel=clamp(cubic(t,s.startSlope,s.endSlope),0,1),oldY=m.position.y;
   m.position=add(mix(s.start,s.end,travel),scale(s.curve,t*(1-t)**2));
   const support=supportOn(obstacles,m.supportId,m.position.x,m.position.z,true);
   m.position.y=support?.y??oldY;m.supportLost=!support;
@@ -122,7 +136,7 @@ function sample(m,t,settings,obstacles){
   return {[s.swing]:{point:swingPoint,supportId:swingSupport,lift,pitch,yaw:swingYaw,grounded:swingT===1},[s.support]:{point:supportPoint,supportId,lift:supportLift,pitch:supportPitch,yaw:foot.yaw,grounded:release<1e-5}};
 }
 export const jumpSettings={velocity:3.15,gravity:10.5,landingTime:.15,buffer:.13,airSteer:3.4};
-export const isTraversing=m=>!!m.traversal;
+export const isTraversing=m=>!!(m.traversal||m.step?.lowStep);
 function settleFeet(m,obstacles){
   for(const side of ["L","R"]){
     let point=absoluteFoot(m.position,m.yaw,side),contact=supportOn(obstacles,m.supportId,point.x,point.z);
@@ -231,13 +245,13 @@ function advanceTraversal(m,dt,direction,strength,settings,view,obstacles){
   }
   view?.traverse?.(dt,m,a,obstacles);return true;
 }
-export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settings=walkDefaults,view=null,obstacles=null,jumpId=0,jumpAllowed=true){
+export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settings=walkDefaults,view=null,obstacles=null,jumpId=0,jumpAllowed=true,lowStepAllowed=true){
   const strength=clamp(Math.hypot(direction.x,direction.z),0,carrying==="pot"?.48:1);
   m.pace=lerp(m.pace,strength,1-Math.exp(-dt/.16));
   const lookYaw=strength>.06?Math.atan2(-direction.x,-direction.z):null;
   if(jumpId>(m.lastJumpId??0)){m.lastJumpId=jumpId;m.jumpBuffer=jumpAllowed&&carrying!=="pot"?jumpSettings.buffer:0;}
   if(!jumpAllowed||carrying==="pot")m.jumpBuffer=0;
-  if(m.jumpBuffer>0&&(!m.traversal||m.traversal.kind==="air"&&!m.traversal.jump&&m.traversal.elapsed<.085)){
+  if(m.jumpBuffer>0&&!m.step?.lowStep&&(!m.traversal||m.traversal.kind==="air"&&!m.traversal.jump&&m.traversal.elapsed<.085)){
     if(m.traversal)m.supportId=m.traversal.fromSupport;
     m.jumpBuffer=0;beginAir(m,direction,strength,settings);
   }
@@ -245,7 +259,7 @@ export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settin
   if(m.traversal)return advanceTraversal(m,dt,direction,strength,settings,view,obstacles);
   let remaining=dt,changed=false;
   while(remaining>1e-7){
-    if(!m.step)begin(m,direction,strength>.06?Math.max(.06,m.pace,!m.walking?Math.min(strength,.44):0):0,faceOnly,settings,obstacles);
+    if(!m.step)begin(m,direction,strength>.06?Math.max(.06,m.pace,!m.walking?Math.min(strength,.44):0):0,faceOnly,settings,obstacles,carrying,lowStepAllowed);
     const s=m.step;
     if(!s){
       m.idleTime+=remaining;const fade=smooth(clamp(m.idleTime/.8,0,1));
@@ -260,6 +274,14 @@ export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settin
     if(m.supportLost){beginAir(m,direction,strength,settings,false);view?.traverse?.(elapsed,m,m.traversal,obstacles);return true;}
     view?.step?.(t,elapsed,lookYaw,m,targets);changed=true;
     if(!done)break;
+    if(s.lowStep){
+      for(const side of ["L","R"]){const f=targets[side];m.feet[side]={point:f.point,supportId:f.supportId,yaw:m.yaw,lift:0,pitch:0,heel:0,grounded:true};}
+      m.supportId=s.lowStep.toSupport;m.velocityY=0;
+      m.next=s.swing;m.lastSpeed=s.average*.8;m.lastVelocity=scale(s.heading,m.lastSpeed);
+      m.lastTurn=m.lastFlight=0;m.lastEnergy=.5;m.step=null;
+      if(m.supportId==="ground"&&s.lowStep.kind==="down")view?.footfall?.(m.position,s.heading,1.5);
+      continue;
+    }
     if(m.supportId==="ground"&&!s.turnOnly&&!s.settling&&!s.braking&&s.flight>.25&&s.average>1.45)view?.footfall?.(s.goal,s.heading,s.average);
     s.goal.y=supportOn(obstacles,m.supportId,s.goal.x,s.goal.z)?.y??m.position.y;
     m.feet[s.swing]={point:s.goal,supportId:m.supportId,yaw:s.yawEnd,lift:0,pitch:0,heel:s.heelPitch};
@@ -276,7 +298,8 @@ export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settin
 }
 export function paceName(m,settings=walkDefaults){
   if(m.traversal)return m.traversal.kind==="air"?"Airborne":"Landing";
-  const s=m.step;return s?(s.settling||s.braking?"Stopping":s.turnOnly?"Turning":s.gait.name):m.walking?gaitAt(m.pace,settings).name:"Idle";
+  const s=m.step;if(s?.lowStep)return s.lowStep.kind==="up"?"Step up":s.lowStep.kind==="down"?"Step down":"Step over";
+  return s?(s.settling||s.braking?"Stopping":s.turnOnly?"Turning":s.gait.name):m.walking?gaitAt(m.pace,settings).name:"Idle";
 }
 
 // Presentation samples an authoritative plan at a fractional elapsed time.

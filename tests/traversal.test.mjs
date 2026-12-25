@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {createMotion,advanceMotion,jumpSettings} from "../src/game/motor.js";
+import {createMotion,advanceMotion,jumpSettings,presentMotion} from "../src/game/motor.js";
+import {sampleLowStep} from "../src/game/low-step.js";
 import {solidHull,hullContains,bodyRadius,supportOn} from "../src/game/collision.js";
 import {surfaceAt} from "../src/environment/terrain.js";
 import {generateLayout} from "../src/game/layout.js";
@@ -11,8 +12,8 @@ function platform(x,z,rx,rz,height){
   const points=[[-rx,-rz],[rx,-rz],[rx,rz],[-rx,rz]].flatMap(([dx,dz])=>[{x:x+dx,y:base,z:z+dz},{x:x+dx,y:base+height,z:z+dz}]);
   return solidHull(points,x,z,{id:"platform",indices:[1,3,5,1,5,7]});
 }
-function tick(m,d,jumpId=0,obstacles=[],carrying=null,allowed=true){
-  advanceMotion(m,dt,d,false,carrying,undefined,null,obstacles,jumpId,allowed);
+function tick(m,d,jumpId=0,obstacles=[],carrying=null,allowed=true,lowStepAllowed=true){
+  advanceMotion(m,dt,d,false,carrying,undefined,null,obstacles,jumpId,allowed,lowStepAllowed);
 }
 test("jump responds on the first tick, has a physical apex and one landing per press",()=>{
   const m=createMotion(),zero={x:0,z:0};let peak=m.position.y,landings=0,last=null;
@@ -38,7 +39,7 @@ test("valid low crown accepts a landing and walk-off fall; tall obstacles still 
     const h=platform(0,-.9,.58,.48,height),m=createMotion(),d={x:0,z:-1};
     let firstLanding=null,stood=false,walkedOff=false;
     for(let i=0;i<110;i++){
-      tick(m,d,1,[h]);
+      tick(m,d,1,[h],null,true,false);
       if(m.traversal?.kind==="landing"&&!firstLanding)firstLanding=m.supportId;
       if(m.supportId===h.id)stood=true;
       if(stood&&m.traversal?.kind==="air"&&!m.traversal.jump)walkedOff=true;
@@ -83,8 +84,48 @@ test("a late buffered press launches once on landing; no long horizontal snaps n
       for(let t=0;t<90;t++){
         const before={...actor.position};tick(actor,{x:-dx,z:-dz},1,l.solidHulls);
         assert(Math.hypot(actor.position.x-before.x,actor.position.z-before.z)<.12);
-        if(actor.supportId==="ground")assert(!l.solidHulls.some(k=>hullContains(k,actor.position.x,actor.position.z,bodyRadius-.004)));
+        if(actor.supportId==="ground")assert(!l.solidHulls.some(k=>k.id!==actor.step?.lowStep?.obstacleId&&k.id!==actor.step?.lowStep?.fromSupport&&hullContains(k,actor.position.x,actor.position.z,bodyRadius-.004)));
       }
     }
+  }
+});
+
+test("T2 chooses actual low crown step-up and controlled step-down without jumping",()=>{
+  const h=platform(0,-.8,.58,.48,.23),m=createMotion(),d={x:0,z:-.44},plans=[];
+  for(let i=0;i<150;i++){
+    tick(m,d,0,[h]);
+    if(m.step?.lowStep&&!plans.includes(m.step))plans.push(m.step);
+    assert(!m.traversal,"a low obstacle never becomes an automatic jump or fall");
+    if(!m.step?.lowStep&&m.supportId==="ground")assert(!hullContains(h,m.position.x,m.position.z,bodyRadius-.004));
+  }
+  assert.deepEqual(plans.map(s=>s.lowStep.kind),["up","down"]);
+  assert(m.position.z<h.minZ-bodyRadius);
+  for(const plan of plans){
+    const lead=plan.swing,trail=plan.support,contact=sampleLowStep(plan,.46),late=sampleLowStep(plan,.84);
+    assert.deepEqual(contact.feet[lead].point,late.feet[lead].point,"leading boot stays planted");
+    assert(contact.feet[lead].grounded);
+    assert.deepEqual(sampleLowStep(plan,.15).feet[trail].point,sampleLowStep(plan,.40).feet[trail].point,"trailing boot stays planted");
+    assert.deepEqual(sampleLowStep(JSON.parse(JSON.stringify(plan)),.63),sampleLowStep(plan,.63));
+    const remote={...m,step:{...plan,elapsed:plan.duration*.63},position:{...plan.start}};
+    let shown=null;presentMotion(remote,dt,{step(_t,_dt,_look,_m,feet){shown=feet;}},null,undefined,[h]);
+    assert.deepEqual(shown,sampleLowStep(plan,.63).feet,"remote plan samples the same feet");
+  }
+});
+test("narrow obstacles are stepped over with clearance, tall and occupied-hand rises still block",()=>{
+  const d={x:0,z:-.44};
+  for(const [height,rz,carry,expected] of [[.19,.095,null,"over"],[.60,.48,null,null],[.23,.48,"pot",null],[.13,.48,"pot","up"]]){
+    const h=platform(0,-.8,.58,rz,height),m=createMotion();let first=null;
+    for(let i=0;i<145;i++){
+      tick(m,d,0,[h],carry);
+      if(!first&&m.step?.lowStep)first=m.step;
+      assert(!m.traversal);
+    }
+    assert.equal(first?.lowStep.kind??null,expected);
+    if(expected==="over"){
+      for(let i=0;i<=100;i++)for(const f of Object.values(sampleLowStep(first,i/100).feet))
+        if(hullContains(h,f.point.x,f.point.z)&&!f.grounded)assert(f.point.y>=h.maxY-.015);
+      assert(m.position.z<h.minZ-bodyRadius);
+    }
+    if(!expected)assert(m.position.z>h.maxZ-bodyRadius-.005);
   }
 });

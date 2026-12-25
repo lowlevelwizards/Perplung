@@ -1,3 +1,4 @@
+import { isTraversing } from "../game/motor.js";
 import { createEatingPresenter } from "../character/eating.js";
 import { createCharacter } from "../character/model.js";
 import { createWalkController } from "../character/walk.js";
@@ -128,7 +129,7 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
       if(a.plan!==frame.plan&&frame.plan.traversal?.kind==="landing"&&frame.plan.supportId==="ground")
         surfaceEffects?.footfall(frame.motion.position,{x:-Math.sin(frame.motion.yaw),z:-Math.cos(frame.motion.yaw)},Math.max(1.5,frame.plan.traversal.impact));
       a.eating.restore();a.plan=frame.plan;a.walk.present(frame.motion,dt,frame.lookYaw);
-      if(a.pickup&&frame.motion.traversal){a.heldId=null;a.pickup=null;setHeld(a,heldId,false);}
+      if(a.pickup&&isTraversing(frame.motion)){a.heldId=null;a.pickup=null;setHeld(a,heldId,false);}
       if(a.pickup&&a.pickup.update(dt,a.walk))a.pickup=null;
       if(s){
         if(!s.released&&s.item.kind==="pot")posePotCarry(a.character,s.mesh,a.walk);

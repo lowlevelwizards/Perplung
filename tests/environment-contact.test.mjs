@@ -6,7 +6,7 @@ import { createMotion, advanceMotion } from "../src/game/motor.js";
 import { plantContacts } from "../src/environment/plant-contact.js";
 
 const penetration=(point,collider)=>Math.min(...collider.edges.map(e=>e.offset+bodyRadius-point.x*e.nx-point.z*e.nz));
-test("running toward every authored rock silhouette remains outside its solid envelope",()=>{
+test("running toward authored rock silhouettes respects unreserved solid envelopes",()=>{
   let cases=0;
   for(let seed=0;seed<3;seed++){
     const rocks=generateLayout(seed).placements.boulder,colliders=rockColliders(rocks);
@@ -16,7 +16,8 @@ test("running toward every authored rock silhouette remains outside its solid en
       if(colliders.some(c=>penetration(m.position,c)>0))continue;
       for(let i=0;i<140;i++){
         advanceMotion(m,1/60,{x:-dx,z:-dz},false,null,undefined,null,colliders);
-        assert(colliders.every(c=>penetration(m.position,c)<.003));
+        assert(colliders.every(c=>c.id===m.supportId||c.id===m.step?.lowStep?.obstacleId||c.id===m.step?.lowStep?.fromSupport||
+          m.traversal&&(c.id===m.traversal.fromSupport||m.position.y>=c.maxY-.02)||penetration(m.position,c)<.003));
       }
       cases++;
     }

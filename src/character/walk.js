@@ -69,7 +69,31 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     resetVisual();rig.setPose("relaxed");carryRest();
   }
   function configure(values){settings={...settings,...values};authority?.configure?.(values);}
+  function renderLowStep(t,dt,m,targets){
+    motion=m;const s=m.step,sign=s.swing==="L"?1:-1,phase=Math.sin(Math.PI*t),
+      cycle=Math.sin(Math.PI*2*t),rise=s.lowStep.kind==="up"?1:s.lowStep.kind==="down"?-.55:.7;
+    root.position.x=m.position.x;root.position.z=m.position.z;root.rotation.y=m.yaw;
+    setRootHeight(m.position.x,m.position.z);
+    const pelvis=new V(-sign*.020*cycle,hipY-.033*phase,-.025*rise*phase);
+    solveContacts(vec(m.position),pelvis,targets,1);visual.pelvisY=pelvis.y;
+    smoothRotation("spine",new V(-.19*phase*(rise>0?rise:.6),.035*cycle,.038*sign*cycle),dt,.055,1);
+    smoothRotation("chest",new V(-.075*phase,.025*cycle,-.023*sign*cycle),dt,.08,1);
+    smoothRotation("head",new V(.07*phase,-.02*cycle,-.020*sign*cycle),dt,.08,1);
+    smoothVolume("spine",1-.025*phase,dt,.075,1);smoothVolume("head",1,dt,.11,1);
+    for(const side of ["L","R"]){
+      const sideSign=side==="L"?1:-1,held=side==="R"?carry:0,arm=sideSign*sign*.32*cycle;
+      for(const [name,target] of [
+        ["shoulder",new V(lerp(arm-.10*phase,carryPose.pitch+arm*.3,held),0,-sideSign*lerp(.98-.075*phase,carryPose.shoulder,held))],
+        ["elbow",new V(0,sideSign*lerp(.14+.24*phase,carryPose.elbow,held),0)],
+        ["wrist",new V(0,sideSign*carryPose.wrist*held,0)]
+      ]){
+        const bone=bones[name+side],q=B.Quaternion.RotationYawPitchRoll(target.y,target.x,target.z);
+        bone.setRotationQuaternion(B.Quaternion.Slerp(bone.getRotationQuaternion(B.Space.LOCAL),q,response(dt,.055)),B.Space.LOCAL);
+      }
+    }
+  }
   function renderStep(t,dt,lookYaw,m,targets){
+    if(m.step.lowStep){renderLowStep(t,dt,m,targets);return;}
     motion=m;const s=m.step,yaw=m.yaw,center=vec(m.position);
     root.position.x=center.x;root.position.z=center.z;root.rotation.y=yaw;setRootHeight(center.x,center.z);
     const style=lerp(s.fromFlight,s.flight,smooth(t)),swingSign=s.swing==="L"?1:-1;

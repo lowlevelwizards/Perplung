@@ -1,12 +1,12 @@
 import { dropProfile, pickupReach, consuming, throwReach, pitReach } from "./actions.js";
-import { createMotion, advanceMotion, walkDefaults } from "./motor.js";
+import { createMotion, advanceMotion, walkDefaults, isTraversing } from "./motor.js";
 import { generateLayout, layoutVersion, spawn, firepitId, firepitRadius } from "./layout.js";
 import { angleDelta } from "../math.js";
 import { rockColliders } from "./collision.js";
 import * as fire from "./campfire-state.js";
 import { inventorySlots, slotItems, pocketSlot, planPickup, pileMembers, pileTarget, planGroundDrop, commitGroundDrop } from "./items.js";
 
-export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=12;
+export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=13;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),origin={x:0,z:0};
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=100&&Math.abs(p.z)<=100;
@@ -98,7 +98,7 @@ export function execute(state,id,sequence,cmd){
   if(!cmd||typeof cmd!=="object")return reject("Invalid command");
   if(p.transfer)return reject("Item transfer in progress");
   if(consuming(p.foodAction,state.tick))return reject("Finish eating first");
-  if(p.motion.traversal)return reject("Land first");
+  if(isTraversing(p.motion))return reject("Stable footing first");
   const pos=p.motion.position;
   switch(cmd.type){
     case "select":return setSelection(p,cmd.slot);
@@ -165,10 +165,10 @@ export function disconnectPlayer(state,id){
 }
 export function movementMode(state,p,tick=state.tick){
   const kind=p.slots[4]?"pot":p.transfer&&tick<p.transfer.releaseTick?state.items[p.transfer.id].kind:null;
-  return {kind,obstacles:obstacles(state),locked:!!p.transfer?.pitId&&kind==="pot",jumpAllowed:!p.transfer&&!consuming(p.foodAction,tick)&&kind!=="pot"};
+  return {kind,obstacles:obstacles(state),locked:!!p.transfer?.pitId&&kind==="pot",jumpAllowed:!p.transfer&&!consuming(p.foodAction,tick)&&kind!=="pot",lowStepAllowed:!p.transfer&&!consuming(p.foodAction,tick)};
 }
 export function advancePlayerMotion(motion,dt,input,mode,settings=walkDefaults,view=null){
-  const changed=advanceMotion(motion,dt,mode.locked?{x:0,z:0}:input,mode.locked?false:input.faceOnly,mode.kind,settings,view,mode.obstacles,input.jumpId??0,mode.jumpAllowed!==false&&!mode.locked);
+  const changed=advanceMotion(motion,dt,mode.locked?{x:0,z:0}:input,mode.locked?false:input.faceOnly,mode.kind,settings,view,mode.obstacles,input.jumpId??0,mode.jumpAllowed!==false&&!mode.locked,mode.lowStepAllowed!==false);
   const {x,z}=motion.position;
   if(Math.abs(x)>99||Math.abs(z)>99)Object.assign(motion,createMotion(Math.max(-99,Math.min(99,x)),Math.max(-99,Math.min(99,z)),motion.yaw));
   return changed;
