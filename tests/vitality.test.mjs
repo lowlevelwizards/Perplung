@@ -39,23 +39,17 @@ test("live authority spends only committed motion, preserves vitality through ch
   for(let i=0;i<35;i++){s.input(p.id,{x:0,z:0,jumpId:1});s.tick();}
   assert(p.vitality.current<100&&p.vitality.current>90);for(let i=0;i<55;i++)s.tick();
   const copy=restoreWorld(s.checkpoint());assert.equal(copy.version,protocolVersion);assert.deepEqual(copy.players[p.id].vitality,p.vitality);
-  const item=Object.values(w.items).find(i=>i.kind==="berry");
+  const item=Object.values(w.items).find(i=>i.kind==="mushroom");
   Object.assign(p.motion,createMotion(item.x,item.z,0));
   assert(command({type:"pickup",id:item.id}).ok);
-  p.vitality.current=60;assert(command({type:"eatFood",id:item.id}).ok);assert.equal(p.vitality.current,72);
+  p.vitality.current=60;assert(command({type:"eatFood",id:item.id}).ok);assert.equal(p.vitality.current,80);
   assert(!command({type:"eatFood",id:item.id}).ok);assert.equal(item.location.type,"consumed");
 });
-test("seeded forage uses stable identities and live bramble contact charges once",()=>{
-  const w=createWorld(),s=createSession(w),p=s.join("walker");
-  const items=Object.values(w.items),berries=items.filter(i=>i.kind==="berry");
-  assert(berries.length>10&&berries.length<45);
-  assert.equal(new Set(items.map(i=>i.id)).size,items.length);
-  assert(berries.every(i=>i.supportId==="ground"));
-  // Use the same deterministic layout via the public checkpoint, not a
-  // separate visual-only hazard list.
+test("experimental forage does not spawn until its art is ready",()=>{
+  const w=createWorld(),s=createSession(w);
+  s.join("walker");
+  assert(!Object.values(w.items).some(i=>i.kind==="berry"));
+  assert.equal(layoutForWorld(w).brambles?.length??0,0);
+  assert.equal(new Set(Object.keys(w.items)).size,Object.keys(w.items).length);
   assert.deepEqual(restoreWorld(s.checkpoint()).items,w.items);
-  const b=layoutForWorld(w).brambles[0];Object.assign(p.motion,createMotion(b.x,b.z));s.tick();
-  assert.equal(p.vitality.current,88);for(let i=0;i<20;i++)s.tick();assert.equal(p.vitality.current,88);
-  Object.assign(p.motion,createMotion(-1.55,-.2));s.tick();assert.equal(p.vitality.brambleId,null);
-  Object.assign(p.motion,createMotion(b.x,b.z));s.tick();assert.equal(p.vitality.current,76);
 });

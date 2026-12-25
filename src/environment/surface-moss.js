@@ -1,6 +1,7 @@
 import { mossPattern, surfaceHeightTint, surfaceTintStops } from "./surface-pigment.js";
 import { randomStream } from "./generation.js";
 import { createCrownSampler } from "./ecology.js";
+import { woodForms } from "./wood-geometry.js";
 import { clamp, lerp, smooth } from "../math.js";
 
 // Shared projected pigment: four repeatable swatches, independent of bark
@@ -10,8 +11,19 @@ const patterns=Array.from({length:swatches},(_,i)=>{
   const field=mossPattern(312+47*i),angle=i*2.4+.7;
   // Off-center cushions preserve some exposed bark and readable growth
   // rings rather than painting an entire flat stump cap solid green.
-  return (u,v,flecks)=>field(.5+(u-.5)/.78+.20*Math.cos(angle),
+  const cushion=(u,v,flecks)=>field(.5+(u-.5)/.78+.20*Math.cos(angle),
     .5+(v-.5)/.78+.20*Math.sin(angle),flecks);
+  // Small satellite growths just outside the large connected cushions.
+  // Baked once into the same atlas, not additional decals or geometry.
+  const random=randomStream(1957+i*211),spots=[];
+  for(let attempt=0;attempt<300&&spots.length<19;attempt++){
+    const u=.06+random()*.88,v=.06+random()*.88;
+    if(cushion(u,v,false)||spots.some(p=>Math.hypot(u-p.u,v-p.v)<.035))continue;
+    const a=random()*Math.PI*2,d=.024+random()*.036;
+    const neighbor=cushion(u+Math.cos(a)*d,v+Math.sin(a)*d,false);
+    if(neighbor)spots.push({u,v,r:.008+random()*.012,color:neighbor.slice()});
+  }
+  return (u,v,flecks)=>cushion(u,v,flecks)??spots.find(p=>Math.hypot(u-p.u,v-p.v)<p.r)?.color??null;
 });
 const unit=n=>clamp(n,0,1);
 
@@ -21,9 +33,20 @@ export function mossProjection(spec,geo,surface,verticalScale){
   const local=p=>[(p.x-spec.x)*c-(p.z-spec.z)*s,(p.x-spec.x)*s+(p.z-spec.z)*c];
   const points=geo.points.map(local),xs=points.map(p=>p[0]),zs=points.map(p=>p[1]);
   const minX=Math.min(...xs),maxX=Math.max(...xs),minZ=Math.min(...zs),maxZ=Math.max(...zs);
+  const stump=woodForms[spec.form]?.kind==="stump",crownY=geo.groundLift+spec.height;
   function project(p,inside=false){
     const [x,z]=local(p);
-    const u=.05+.90*(x-minX)/Math.max(.01,maxX-minX),v=.05+.90*(z-minZ)/Math.max(.01,maxZ-minZ);
+    let u=.05+.90*(x-minX)/Math.max(.01,maxX-minX),v=.05+.90*(z-minZ)/Math.max(.01,maxZ-minZ);
+    if(stump){
+      // A top-down UV alone repeats the same texel down a vertical wall.
+      // Unfold the side outward from the cut rim by physical descent,
+      // so the SAME rounded cushion pattern wraps down the bark rather
+      // than stretching into long rectangular bands. Continuous at the
+      // rim, and independent of the bark UVs, roots, and LOD tessellation.
+      const radial=Math.hypot(x,z),drop=Math.max(0,crownY-p.y)/Math.max(.01,spec.diameter);
+      const spread=.72*Math.min(.8,drop);
+      if(radial>.001){u+=spread*x/radial;v+=spread*z/radial;}
+    }
     const h=unit((p.y-surface)/verticalScale),mask=enabled&&!inside?smooth((h-.36)/.26):0;
     return {u,v,h,mask};
   }

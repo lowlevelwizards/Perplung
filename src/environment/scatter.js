@@ -240,7 +240,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
       };
     }
   }
-  const all=kind=>placements[kind].map((_,i)=>i);
+  const all=kind=>(placements[kind]??[]).map((_,i)=>i);
   const stones=clone(assets.stone,"scattered stones");
   stones.material=setGloss(mineralMaterial.clone("scattered stone finish"));
   family(createPebble(scene,mineralMaterial),"pebble",all("pebble"));
@@ -267,7 +267,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
     family(clone(variant,"scattered mushrooms "+index),"mushroom",all("mushroom").filter(i=>assets.mushroom.profileIndex(placements.mushroom[i].id??"mushroom-"+i)===index));
   });
   family(clone(assets.berry,"scattered berries"),"berry",all("berry"));
-  family(clone(assets.brambles,"bramble patches"),"brambles",all("brambles"));
+  if(assets.brambles&&all("brambles").length)family(clone(assets.brambles,"bramble patches"),"brambles",all("brambles"));
   family(clone(assets.pot,"scattered pot"),"pot",all("pot"));
   flushUpdates();
   return {contacts,collectibles,mossTufts,flushUpdates,meshes,

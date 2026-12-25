@@ -31,3 +31,13 @@ test("shared moss pigment and grass grow on actual exposed deadwood surfaces",()
   }
   assert.equal(kinds.size,2);assert(shoots>100&&moss>50&&bare>10);
 });
+
+test("stump moss follows the bark surface instead of repeating the same crown texel vertically",()=>{
+  const w=generateLayout(0).deadwood.find(w=>woodForms[w.form].kind==="stump");
+  const surface=surfaceAt(w.x,w.z).y,geo=placedWood(w,surface),projection=mossProjection(w,geo,surface,w.height);
+  const top={x:w.x+Math.cos(w.yaw)*w.diameter*.45,y:geo.groundLift+w.height,z:w.z-Math.sin(w.yaw)*w.diameter*.45};
+  const below={...top,y:top.y-w.diameter*.2};
+  const a=projection.project(top),b=projection.project(below);
+  assert(Math.hypot(a.u-b.u,a.v-b.v)>.13);
+  assert(Math.hypot(b.u-.5,b.v-.5)>Math.hypot(a.u-.5,a.v-.5));
+});
