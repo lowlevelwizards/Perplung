@@ -194,6 +194,17 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
   function syncWorld(world){
     if(lastItemRevision===world.itemRevision)return;
     const initial=lastItemRevision<0;lastItemRevision=world.itemRevision;
+    // Renewable fruit may receive a new identity while its previous item
+    // remains in inventory. Register it through the same regional pool.
+    for(const state of Object.values(world.items)){
+      if(records.has(state.id))continue;
+      const record=outdoor?.addItem(state);if(!record)continue;
+      record.spatialOrder=collectibles.length-1;records.set(record.id,record);
+      if(state.location.type==="ground"){
+        itemSpatial.set(record.id,record,around(record.x,record.z),record.spatialOrder);
+        shadow?.moveContact(record.contact,[...record.contact]);
+      }
+    }
     // Keep the pre-confirmed endpoint for incoming props. A late-joining
     // client starts at the already-confirmed pile, not the old world scatter.
     for(const p of Object.values(world.players))for(const l of p.transfer?.landings??[]){

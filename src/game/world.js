@@ -13,8 +13,9 @@ import { inventorySlots, slotItems, pocketSlot, planPickup, pileMembers, planIte
 
 import { createVitality,foodKind,canNourish,nourish,updateVitality } from "./vitality.js";
 import { tickRate } from "./day-clock.js";
+import { scheduleBerryGrowth,advanceBerryGrowth } from "./forage-growth.js";
 export { tickRate };
-export const tickSeconds=1/tickRate,protocolVersion=29;
+export const tickSeconds=1/tickRate,protocolVersion=30;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),origin={x:0,z:0};
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=terrainExtent&&Math.abs(p.z)<=terrainExtent;
@@ -34,7 +35,7 @@ function obstacles(state){
   return collisionCache.get(state);
 }
 export function createWorld(seed=0,layout=generateLayout(seed)){
-  const state={version:protocolVersion,layoutVersion,seed,tick:0,itemRevision:0,players:{},items:Object.fromEntries(layout.items.map(item=>[item.id,{...clone(item),location:{type:"ground"}}])),campfire:{...fire.createCampfireState(),id:firepitId,x:0,z:0}};
+  const state={version:protocolVersion,layoutVersion,seed,tick:0,itemRevision:0,berryGrowth:{},players:{},items:Object.fromEntries(layout.items.map(item=>[item.id,{...clone(item),location:{type:"ground"}}])),campfire:{...fire.createCampfireState(),id:firepitId,x:0,z:0}};
   layoutCache.set(state,layout);rememberSeededItems(state,layout);collisionCache.set(state,indexHulls(layout.solidHulls??layout.rockHulls??rockColliders(layout.placements.boulder)));return state;
 }
 export function joinPlayer(state,id){
@@ -45,6 +46,7 @@ export function joinPlayer(state,id){
     vitality:createVitality(),resting:false,transfer:null,foodAction:null,lastSequence:0,input:{x:0,z:0,faceOnly:false,jumpId:0,tick:state.tick},connected:true};
 }
 function receive(state,p,item,slot){
+  scheduleBerryGrowth(state,item);
   p.slots[slot]??=item.id;if(slot===4&&p.selected<4)p.lastPocket=p.selected;
   p.selected=slot;p.equipped=true;item.location={type:"inventory",playerId:p.id,slot};itemsChanged(state,[item.id]);
   return accept({id:item.id,slot});
@@ -274,6 +276,7 @@ export function movePlayer(state,p,view=null){
 }
 export function advanceWorld(state){
   state.tick++;
+  if(state.tick%tickRate===0&&Object.keys(state.berryGrowth).length)advanceBerryGrowth(state,layoutForWorld(state));
   for(const p of Object.values(state.players)){
     if(p.transfer?.pitId&&!p.transfer.impacted&&state.tick>=p.transfer.impactTick)impactPit(state,p);
     if(p.transfer&&state.tick>=p.transfer.finishTick)finishDrop(state,p);
@@ -293,7 +296,7 @@ export function restoreWorld(data){
   if(data.format==="seed+changes"){
     const state=createWorld(data.seed);
     applyWorldChanges(state,data.changes);
-    Object.assign(state,{tick:data.tick,itemRevision:data.itemRevision,players:clone(data.players),campfire:clone(data.campfire)});
+    Object.assign(state,{tick:data.tick,itemRevision:data.itemRevision,berryGrowth:clone(data.berryGrowth??{}),players:clone(data.players),campfire:clone(data.campfire)});
     return state;
   }
   return clone(data);

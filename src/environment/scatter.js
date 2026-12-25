@@ -42,7 +42,7 @@ function clone(asset, name) {
 // All natural rigid props share one placement, grounding, shadow and instance-buffer path.
 // Authoring a new family only requires its mesh and placement parameters.
 export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=[],colliders=[],wind,resources,lods,onOccluder){
-  const contacts=[],collectibles=[],mossTufts=[],meshes=[],dirty=new Map(),prunePools=[],updatePools=[];let visible=false,visibilityIn=0;
+  const contacts=[],collectibles=[],mossTufts=[],meshes=[],dirty=new Map(),prunePools=[],updatePools=[],dynamicFamilies=new Map();let visible=false,visibilityIn=0;
   // All instance edits in one world sync or presentation frame share a
   // single upload per changed buffer. Bounds need rebuilding only on relocation.
   function mark(mesh,color=false,bounds=false){
@@ -207,14 +207,13 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
       while(emptyPools.size>2){const pool=emptyPools.values().next().value;emptyPools.delete(pool);regions.delete(pool.key);pool.unload();}
     });
     updatePools.push((eye,actors,dt)=>{for(const pool of regions.values())pool.update(eye,actors,dt);});
-    for(const i of itemIndices){
-      const data=placements[kind][i],base=data.color?BABYLON.Color3.FromHexString(data.color):null;
+    function register(data,id){
+      const base=data.color?BABYLON.Color3.FromHexString(data.color):null;
       const item={...data,color:kind==="pebble"?BABYLON.Color3.Lerp(base,dust,.65):base};
       const placement=buildPlacement(item,vertices,profile);contacts.push(placement.contact);
-      const record={id:data.id??kind+"-"+i,kind,index:0,x:placement.x,z:placement.z,y:placement.y,surface:placement.surface,surfaceY:placement.surfaceY,supportId:placement.supportId,
+      const record={id,kind,index:0,x:placement.x,z:placement.z,y:placement.y,surface:placement.surface,surfaceY:placement.surfaceY,supportId:placement.supportId,
         scale:item.scale,color:item.color,rotation:item.rotation,lean:item.lean,burial:placement.burial,active:true,contact:placement.contact,matrix:placement.matrix};
       poolFor(renderRegionAt(item.x,item.z)).add(record,placement);
-      if(!collectible)continue;
       collectibles.push(record);
       record.take=()=>{
         if(!record.active)return false;record.pool.remove(record);record.active=false;record.displayMatrix=null;return true;
@@ -238,7 +237,11 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
       record.relocate=(placement,updateColor=false)=>{
         if(!record.active)return false;apply(placement,updateColor);return true;
       };
+      visibilityIn=0;
+      return record;
     }
+    for(const i of itemIndices){const data=placements[kind][i];register(data,data.id??kind+"-"+i);}
+    if(kind==="berry")dynamicFamilies.set(kind,register);
   }
   const all=kind=>(placements[kind]??[]).map((_,i)=>i);
   const stones=clone(assets.stone,"scattered stones");
@@ -272,6 +275,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
   family(clone(assets.pot,"scattered pot"),"pot",all("pot"));
   flushUpdates();
   return {contacts,collectibles,mossTufts,flushUpdates,meshes,
+    addItem(item){return dynamicFamilies.get(item.kind)?.(item,item.id)??null;},
     updateVisibility(dt,eye,actors){visibilityIn-=dt;if(visibilityIn>0||!visible)return;visibilityIn=.12;
       for(const update of updatePools)update(eye,actors,.12);},
     setEnabled(value){visible=value;visibilityIn=0;for(const mesh of meshes)mesh.setEnabled(false);}};

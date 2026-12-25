@@ -2,7 +2,7 @@
 // support is a non-walkable plant attachment until the ordinary pickup
 // transaction moves the item into inventory. Nothing grows on bare ground.
 import { randomStream } from "./generation.js";
-import { surfaceAt,campExtent,playableExtent } from "./terrain.js";
+import { surfaceAt,playableExtent } from "./terrain.js";
 import { foliageLayers,foliageSurface } from "./foliage-shape.js";
 import { berryShape } from "../game/catalog.js";
 import { pickupReachable } from "../game/item-surfaces.js";
@@ -13,15 +13,18 @@ export function addForage(layout){
   const berries=[],unripe=[],hulls=indexHulls(layout.solidHulls);
   for(const [i,bush] of layout.bushes.entries()){
     const random=randomStream((bush.seed^layout.seed^0xaa3207)>>>0);
-    if(random()>(Math.hypot(bush.x,bush.z)<campExtent?.42:.28))continue;
-    const roll=random(),count=roll<.48?1:roll<.86?2:3,red=random()<.55;
+    // The entire visible crop (including an occasional red accent) is
+    // capped at three. Most bushes have no fruit or a single cluster.
+    const roll=random(),count=roll<.65?0:roll<.91?1:roll<.985?2:3;
+    if(!count)continue;
+    const red=count>=2&&random()<.36;
     const supportId="bush:"+ (bush.id??"camp-"+i),layers=foliageLayers(bush),phase=random()*Math.PI*2;
-    for(let j=0;j<count+Number(red);j++){
-      const isRed=j>=count,angle=phase+j*2.399963,layer=layers[j%2?layers.length-1:Math.floor(layers.length/2)];
-      const a=angle+bush.yaw-layer.t*.7,radial=.76+random()*.09,
+    for(let j=0;j<count;j++){
+      const isRed=red&&j===count-1,angle=phase+j*2.399963,layer=layers[j%2?Math.max(1,layers.length-2):layers.length-1];
+      const a=angle+bush.yaw-layer.t*.7,radial=.81+random()*.10,
         anchor=foliageSurface(layer,.5+Math.cos(a)*radial*.5,.5+Math.sin(a)*radial*.5);
       const dx=anchor.x-bush.x,dz=anchor.z-bush.z,length=Math.hypot(dx,dz)||1,nx=dx/length,nz=dz/length;
-      const size=Math.min(.40,Math.max(.28,bush.width*(.16+random()*.035)))*(isRed?.72:1);
+      const size=Math.min(.40,Math.max(.28,bush.width*(.16+random()*.035)))*.85*(isRed?.72:1);
       const x=anchor.x+nx*size*berryShape.stemZ,z=anchor.z+nz*size*berryShape.stemZ,
         surfaceY=anchor.y-size*(berryShape.stemY-berryShape.bottom)-.025;
       if(Math.max(Math.abs(x),Math.abs(z))>playableExtent-.2||surfaceY<surfaceAt(x,z).y+.08)continue;

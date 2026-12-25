@@ -1,5 +1,6 @@
 import { advancePlayerMotion, movementMode } from "../game/world.js";
 import { walkDefaults } from "../game/motor.js";
+import { berrySource } from "../game/forage-growth.js";
 
 // Decode schema patches into the same plain view-model as offline play. Item
 // locations and inventory are CONFIRMED only; movement alone is predicted.
@@ -20,7 +21,14 @@ export function mirrorState(world,state,localId){
   for(const id of Object.keys(world.players))if(id!==localId&&!state.players.has(id))delete world.players[id];
   if(world.itemRevision!==state.itemRevision){
     for(const [id,row] of state.items){
-      const item=world.items[id];if(!item)continue;
+      let item=world.items[id];
+      // A replenished berry needs a fresh identity if the old fruit is
+      // still owned. Its immutable appearance is inherited from the seed.
+      if(!item&&row.kind==="berry"){
+        const seed=world.items[berrySource(id)];
+        if(seed)item=world.items[id]={...seed,id,scale:[...seed.scale],rotation:[...seed.rotation]};
+      }
+      if(!item)continue;
       const loc={type:row.location};
       if(row.playerId)loc.playerId=row.playerId;
       if(row.containerId)loc.containerId=row.containerId;

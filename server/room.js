@@ -97,7 +97,7 @@ export class PerplungRoom extends Room {
       for(let i=0;i<5;i++)if(row.slots[i]!== (p.slots[i]??""))row.slots[i]=p.slots[i]??"";
     }
     if(this.projectedItemRevision!==s.itemRevision){
-      const ids=changedItemIdsSince(s,this.projectedItemRevision)??Object.keys(persistentItemChanges(s));
+      const ids=changedItemIdsSince(s,this.projectedItemRevision)??[...new Set([...view.items.keys(),...Object.keys(persistentItemChanges(s))])];
       for(const id of ids){
         const item=s.items[id];if(!item)continue;
         let row=view.items.get(item.id);if(!row){row=new ItemView();view.items.set(item.id,row);}
