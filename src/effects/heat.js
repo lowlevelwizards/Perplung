@@ -1,6 +1,6 @@
 import { fireColor } from "./particles.js";
 
-export function createHeat(scene, fireParticles, water) {
+export function createHeat(scene, fireParticles, water, registerAmbient) {
   // Heat is a visual preview parameter, independent of fuel and liquid quantity.
   let heat = 0, steamActive = false, bubbleClock = 0, wasVisible = false;
   const steam = fireParticles("water steam", 24, 0, 0.10, 0, [0.8, 1.6],
@@ -11,6 +11,7 @@ export function createHeat(scene, fireParticles, water) {
   steam.addColorGradient(0.2, fireColor("#E8F1F2", 0.28));
   steam.addColorGradient(1, fireColor("#DDE8EA", 0));
 
+  registerAmbient?.(steam);
   // A small reusable pool: a rising bubble becomes a surface ripple.
   let bubblePool=[];
   function ensureBubblePool(){

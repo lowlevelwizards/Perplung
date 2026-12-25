@@ -52,7 +52,7 @@ export function motionTrack(){
 export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffects,foodEffects){
   const actors=new Map(),{scene}=viewport,itemView=itemViewLookup(client.world,viewport.getRecord,assets);
   function make(id){
-    const character=createCharacter(scene);character.root.name="remote-player:"+id;
+    const character=createCharacter(scene);viewport.lighting.registerCharacter(character);character.root.name="remote-player:"+id;
     character.root.position.y=viewport.referenceSpot.y;
     const walk=createWalkController(character,null,viewport.surfaceAt,viewport.colliders),shadow=viewport.createPlayerShadow();
     const actor={id,character,walk,shadow,eating:createEatingPresenter(character,assets,itemView,foodEffects),track:motionTrack(),held:null,heldId:null,transfer:null,plan:null,slots:[],pickup:null};

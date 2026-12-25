@@ -1,3 +1,4 @@
+import { createLocalReceivers } from "../environment/local-light.js";
 import { lerp, smooth, clamp } from "../math.js";
 import { fireColor } from "./particles.js";
 import { retainedEmber } from "../game/campfire-state.js";
@@ -31,7 +32,7 @@ export const fireVisualProfiles={
   open:{flameRate:34,smokeRate:3.8,sparkRate:5,lightColor:"#FF7828",lightHeight:.48,intensity:1.48,glowHeight:.15,glowAlpha:.30},
   covered:{flameRate:12,smokeRate:2.4,sparkRate:3,lightColor:"#FF651E",lightHeight:.23,intensity:2.70,glowHeight:.15,glowAlpha:.26}
 };
-export function createFire(scene, composition, { circle, flameCircle, fireParticles },wind=null,extraReceivers=[]) {
+export function createFire(scene, composition, { circle, flameCircle, fireParticles,registerAmbient },wind=null,lighting=null) {
   const campfire=composition.root,scale=composition.scale;
   const particles=(...args)=>fireParticles(...args,scale);
   const cookingInterior = composition.cooking.interior;
@@ -71,6 +72,7 @@ export function createFire(scene, composition, { circle, flameCircle, firePartic
   smoke.addColorGradient(.90,fireColor("#B8ADA2",.17));
   smoke.addColorGradient(1,fireColor("#C3BCB2",0));
 
+  registerAmbient?.(smoke);
   const sparks = particles("rising ember sparks",40,.83,.17,open.sparkRate,[2.2,3.6],
     [[-.14,.30,-.13],[.15,.51,.14]]);
   sparks.particleTexture=flameCircle??circle;
@@ -114,10 +116,11 @@ export function createFire(scene, composition, { circle, flameCircle, firePartic
   const firelight = new BABYLON.PointLight("firelight",
     new BABYLON.Vector3(0, campfire.position.y+open.lightHeight*scale, 0), scene);
   // One explicit receiver list; the iron cavity receives only studio lighting.
-  firelight.includedOnlyMeshes = [...campfire.getChildMeshes().filter(mesh => mesh !== cookingInterior && mesh !== glow),...extraReceivers];
+  firelight.includedOnlyMeshes = [];
+  const receivers=createLocalReceivers(scene,firelight,campfire,[cookingInterior,glow],()=>lighting?.isOutdoor()??true);
   firelight.diffuse = BABYLON.Color3.FromHexString(open.lightColor);
   firelight.specular = firelight.diffuse.scale(.18);
-  firelight.range=3.2*scale;
+  firelight.range=5.0*scale;
   firelight.intensity = open.intensity;
   glow.setEnabled(false);
   firelight.setEnabled(false);
@@ -246,13 +249,14 @@ export function createFire(scene, composition, { circle, flameCircle, firePartic
       if(wasVisible){runSparks(false);runSmoke(false);for(const system of fireSystems)system.reset();wasVisible=false;}
       if(glow.isEnabled())glow.setEnabled(false);
       if(firelight.isEnabled())firelight.setEnabled(false);
-      return;
+      receivers.update(dt,false);return;
     }
     if(!wasVisible){coalVisual=composition.coalStrength;}
     wasVisible=true;
     const heat=fireActive?composition.strength:0,flameSize=flameSizeForFuel(heat),glowOn=fireActive||ember>0;
     runSparks(glowOn);runSmoke(glowOn);
     if(glow.isEnabled()!==glowOn)glow.setEnabled(glowOn);
+    receivers.update(dt,glowOn);
     if(firelight.isEnabled()!==glowOn)firelight.setEnabled(glowOn);
     // Continue fading existing flame circles and smoke after extinction.
     fireTime+=dt;

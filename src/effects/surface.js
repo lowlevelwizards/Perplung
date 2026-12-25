@@ -2,7 +2,7 @@ import { fireColor } from "./particles.js";
 
 // Two lazy, bounded emitters shared by running foot contacts and heavy drops.
 // Nothing allocates or emits while the character stands still.
-export function createSurfaceEffects(scene,{fireParticles},surfaceAt){
+export function createSurfaceEffects(scene,{fireParticles,registerAmbient},surfaceAt){
   const B=BABYLON;
   let active=false,dust=null,grass=null;
   function bladeTexture(){
@@ -41,6 +41,7 @@ export function createSurfaceEffects(scene,{fireParticles},surfaceAt){
       system.addColorGradient(.68,fireColor("#82B843",.88));system.addColorGradient(1,fireColor("#7FAF40",0));
       system.gravity.set(0,-2.2,0);
     }
+    registerAmbient?.(system);
     // Multiple players can plant their feet during one render. Each particle
     // consumes the queued contact that produced it, not the last emitter position.
     const queue=[];let current=null;

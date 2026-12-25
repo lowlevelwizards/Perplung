@@ -16,6 +16,8 @@ A small Babylon.js game prototype. The static GitHub Pages build defaults to off
 
 Authoritative simulation runs at 60 ticks/sec; the room publishes schema changes at 20 Hz. Items have IDs and exactly one location (ground, inventory, in transfer, firepit or consumed). Player identity comes from the room, not a client-provided ID. Seeded layout and static cosmetics aren't streamed each frame. Checkpoints are plain JSON with version, tick, complete motor state and pending transfers; state patches carry compact shared changes. Player approach assistance is client input; the host validates final interaction distance, capacity, facing where required, selection, ownership and command ordering.
 
+World time derives from the shared tick (18-minute day, starting at 09:00). The outdoor lighting controller owns a single sky, fill/key lights, fog, and shared contact/effect pigments. The campfire uses bounded nearby mesh receivers. Workbench scrubbing and pause are local visual previews only; cooking and movement always use the original simulation tick.
+
 Cooking uses the same authoritative transfers: raw mushrooms roast for three seconds and pop back onto the ground as the original cooked item. With a pot in place, add three raw mushrooms to fill the broth, light the fire and tap to stir; the resulting soup has four shared servings. Tap the pot to consume one, or equip a roasted mushroom and eat it. The pot stays seated until its contents are finished. Food consumption currently has no hunger/health modifier.
 
 ## Local multiplayer development

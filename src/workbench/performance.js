@@ -32,6 +32,7 @@ export function createPerformanceCapture(scene,initial){
     };
     const rows=fields.map(k=>`${k}: ${stats(k)}`),terrain=initial.terrain?.metrics(),scenery=initial.scenery?.();
     return [`PERPLUNG PERF · seed ${initial.seed} · ${duration.toFixed(1)}s · ${initial.layoutMs.toFixed(1)}ms generation / ${initial.setupMs.toFixed(1)}ms setup`,
+      `Time: ${initial.lighting?.hour().toFixed(2)??"—"} · ${scene.lights.filter(l=>l.isEnabled()).length} active lights · ${scene.getLightByName("firelight")?.includedOnlyMeshes.length??0} local receivers`,
       `World: ${initial.solids} solids · ${initial.items} items · terrain tiles ${terrain?.visible??0} visible / ${terrain?.resident??0} detailed resident / ${terrain?.baseline??0} coarse baseline`,
       `Scenery regions: ${scenery?.visible??0} visible / ${scenery?.resident??0} resident · ${scenery?.batches??0} regional batches`,
       `Detail batches (near/mid/low/far): ${scenery?.detail?.byLevel?.join("/")??"—"} · ${scenery?.detail?.queued??0} queued · ${scenery?.detail?.resident??0}/${scenery?.detail?.total??0} resident`,

@@ -71,10 +71,8 @@ export function createTerrainRenderer(scene,lods){
     Object.assign(vertexData,data);vertexData.applyToMesh(mesh);
     mesh.position.y=groundY;mesh.material=material;mesh.isPickable=true;mesh.freezeWorldMatrix();
     mesh.metadata={terrain:true};meshes.push(mesh);
-    const light=scene.getLightByName("firelight");if(light)light.includedOnlyMeshes.push(mesh);
     mesh.onDisposeObservable.addOnce(()=>{
       const i=meshes.indexOf(mesh);if(i>=0)meshes.splice(i,1);
-      const fire=scene.getLightByName("firelight"),j=fire?.includedOnlyMeshes.indexOf(mesh)??-1;if(j>=0)fire.includedOnlyMeshes.splice(j,1);
     });
     return mesh;
   }
@@ -85,7 +83,7 @@ export function createTerrainRenderer(scene,lods){
       level=>make("terrain "+tile.key+(level?" L"+level:""),terrainTileData(tile,2**level)),{size:.07,protect:9,fallback});
     return {tile,entry};
   });
-  const backdrop=make("terrain horizon",terrainBackdropData());
+  const backdrop=make("terrain horizon",terrainBackdropData());backdrop.metadata.horizon=true;
   // Keep terrain geometry and appearance ownership here. Gameplay's plain
   // height/surface functions remain independent of camera and rendering.
   return {meshes,tiles,material,isMesh:m=>m?.metadata?.terrain===true,isEnabled:()=>active,

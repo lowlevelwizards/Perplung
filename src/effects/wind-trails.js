@@ -17,7 +17,7 @@ export function windStrokeAt(t,age,length,phase,curl,out={}){
 // A tiny fixed pool of hand-drawn-looking air strokes. They are cosmetic
 // only, visible during stronger gusts, and share the same wind field as
 // the leaves. One mesh; no mesh, material or particle allocation at birth.
-export function createWindTrails(scene,wind,seed=0){
+export function createWindTrails(scene,wind,seed=0,lighting=null){
   const B=BABYLON,capacity=3,segments=40,stride=(segments+1)*2;
   const positions=new Float32Array(capacity*stride*3),colors=new Float32Array(capacity*stride*4),indices=[];
   const trails=Array.from({length:capacity},()=>({age:0,life:0,x:0,z:0,length:0,phase:0,curl:0,bank:1}));
@@ -30,6 +30,7 @@ export function createWindTrails(scene,wind,seed=0){
   Object.assign(data,{positions,colors,indices});data.applyToMesh(mesh,true);
   const material=new B.StandardMaterial("air strokes",scene);
   material.disableLighting=true;material.emissiveColor=B.Color3.FromHexString("#E5F7DB");
+  const basePigment=material.emissiveColor.clone();
   material.diffuseColor=B.Color3.White();material.specularColor=B.Color3.Black();
   material.backFaceCulling=false;material.disableDepthWrite=true;
   material.transparencyMode=B.Material.MATERIAL_ALPHABLEND;
@@ -43,6 +44,7 @@ export function createWindTrails(scene,wind,seed=0){
   }
   function update(dt,origin,active){
     if(!active||!origin){clear();return;}
+    if(lighting){const c=lighting.effectTint;material.emissiveColor.set(basePigment.r*c.r,basePigment.g*c.g,basePigment.b*c.b);}
     const gust=wind.sample(origin.x,origin.z,flow);
     cooldown-=dt;
     if(cooldown<=0&&wind.frame.strength>.55&&gust.pressure>.38){

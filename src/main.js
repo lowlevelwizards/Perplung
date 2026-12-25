@@ -32,25 +32,25 @@ try {
   const roomUI=createRoomUI(),online=await roomUI.connect();
   const started=performance.now(),layout=online?layoutForWorld(online.world()):generateLayout(0),layoutMs=performance.now()-started;
   const client=online??createLocalClient(createSession(createWorld(layout.seed,layout)));
-  const viewport = createViewport(canvas,layout,client.motion().position);
+  const viewport = createViewport(canvas,layout,client.motion().position,client.world().tick);
   const { engine, scene } = viewport;
   const stick = createStick(scene);
   const stone = createStone(scene);
   const mushroom = createMushroom(scene);
   const pot = createPot(scene);
-  const character = createCharacter(scene);
+  const character = createCharacter(scene);viewport.lighting.registerCharacter(character);
   const campfire = createCampfire(scene, stick.mesh, stone, stick.material, pot,client.world().campfire,id=>viewport.getRecord(id),mushroom,()=>client.world().tick);
   viewport.buildOutdoorDetails({stick, stone, mushroom, pot}, campfire.groundContacts, [.44,.32,.34]);
   const water = createWater(scene);
-  const particles = createParticleFactory(scene, campfire.root.position.y);
-  const fire = createFire(scene, campfire, particles,viewport.wind,viewport.fireReceivers);
-  const heat = createHeat(scene, particles.fireParticles, water.mesh);
+  const particles = createParticleFactory(scene, campfire.root.position.y,viewport.lighting);
+  const fire = createFire(scene, campfire, particles,viewport.wind,viewport.lighting);
+  const heat = createHeat(scene, particles.fireParticles, water.mesh,particles.registerAmbient);
   const surfaceEffects=createSurfaceEffects(scene,particles,viewport.surfaceAt),foodEffects=createFoodEffects(scene,particles);
   viewport.syncWorld(client.world());
   const remotes=online?createRemotePlayers(viewport,client,{stick,stone,mushroom,pot},campfire,surfaceEffects,foodEffects):null;
   const controls = bindControls(viewport, { stick, stone, mushroom, pot, campfire, fire, water, heat, character, surfaceEffects,foodEffects,client });
 
-  const perf=createPerformanceCapture(scene,{seed:layout.seed,layoutMs,setupMs:performance.now()-started-layoutMs,solids:layout.solidHulls.length,items:layout.items.length,terrain:viewport.terrain,scenery:viewport.sceneryMetrics});
+  const perf=createPerformanceCapture(scene,{seed:layout.seed,layoutMs,setupMs:performance.now()-started-layoutMs,solids:layout.solidHulls.length,items:layout.items.length,terrain:viewport.terrain,scenery:viewport.sceneryMetrics,lighting:viewport.lighting});
   let accumulator=0;const vegetationActors=[];
   engine.runRenderLoop(() => {
     const dt = Math.min(engine.getDeltaTime() / 1000, 0.05);
@@ -73,6 +73,7 @@ try {
     vegetationActors.length=0;
     if(controls.gameVisible()){vegetationActors.push(character.root.position);remotes?.appendPositions(vegetationActors);}
     viewport.reactVegetation(dt,vegetationActors,client.world().tick);
+    controls.updateTime(dt);particles.updateAmbient();
     controls.updateFireState();
     fire.update(dt);
     controls.updateWater(dt);

@@ -2,14 +2,14 @@ import { fireColor } from "./particles.js";
 
 // One lazy, bounded emitter per visual recipe, shared by all actors and
 // roasting mushrooms. Queue positions so simultaneous events don't jump.
-export function createFoodEffects(scene,{fireParticles}){
+export function createFoodEffects(scene,{fireParticles,registerAmbient}){
   const rand=(a,b)=>a+(b-a)*Math.random();
   function queuedEmitter(make,position,direction){
     let pool=null,current=null;
     const queue=[];
     function ensure(){
       if(pool)return pool;
-      const s=make();
+      const s=make();registerAmbient?.(s);
       s.startPositionFunction=(_world,result)=>{
         current=queue[0];if(!current){result.setAll(0);return;}
         position(current,result);

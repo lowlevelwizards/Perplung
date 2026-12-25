@@ -1,3 +1,4 @@
+import { formatHour } from "../game/day-clock.js";
 import { defaultGloss, setGloss } from "../materials.js";
 import { characterHeight } from "../character/rig.js";
 import { bindPoseWorkbench } from "./pose.js";
@@ -99,15 +100,27 @@ export function bindControls(viewport, models) {
   const groundColor = document.getElementById("ground-color");
   const skyColor = document.getElementById("sky-color");
   const dirtColor = document.getElementById("dirt-color");
+  const timeControl=document.getElementById("time-control"),timeSlider=document.getElementById("world-time"),timeLabel=document.getElementById("world-time-label"),timeCycle=document.getElementById("time-cycle");
+  const lighting=viewport.lighting;
+  let timeRefresh=0,lastTimeText="";
+  function refreshTime(force=false){
+    if(!force&&(tray.hidden||timeControl.hidden))return;
+    const hour=lighting.hour(),label=formatHour(hour);
+    if(label!==lastTimeText||force){lastTimeText=label;timeLabel.textContent=label;if(!lighting.previewing()||force)timeSlider.value=Math.min(1439,Math.floor(hour*60+1e-7));}
+    if(force){timeCycle.setAttribute("aria-pressed",String(lighting.previewing()));timeCycle.textContent=lighting.previewing()?"Resume cycle":"Pause cycle";}
+  }
+  timeSlider.addEventListener("input",()=>{lighting.setPreview(Number(timeSlider.value)/60);refreshTime(true);});
+  timeCycle.addEventListener("click",()=>{lighting.setPreview(lighting.previewing()?null:lighting.hour());refreshTime(true);});
+  function updateTime(dt){timeRefresh-=dt;if(timeRefresh<=0){timeRefresh=.25;refreshTime();}}
   function updateEnvironment(resetCamera=false) {
     const camp = model.value === "campfire", person = model.value === "character";
     const active = (camp || person) && environment.value === "outdoors";
     const reference = person && active;
     document.getElementById("environment-control").hidden = !(camp || person);
     document.getElementById("ground-control").hidden = !active;
-    document.getElementById("sky-control").hidden = !active;
+    document.getElementById("sky-control").hidden = !active;timeControl.hidden=!active;
     document.getElementById("dirt-control").hidden = !active;
-    viewport.setEnvironment(active, groundColor.value, skyColor.value, dirtColor.value, person);
+    viewport.setEnvironment(active, groundColor.value, skyColor.value, dirtColor.value, person);refreshTime(true);
     if(resetCamera){
       if(reference){character.root.position.copyFrom(viewport.referenceSpot);character.root.position.x=client.motion().position.x;character.root.position.z=client.motion().position.z;character.root.position.y=client.motion().position.y;}
       else character.root.position.set(0,-characterHeight/2,0);
@@ -205,5 +218,5 @@ export function bindControls(viewport, models) {
     }
     heat.update({dt,target:liveCooking()?(campfire.lit?1.8:0):heatTarget,visible});
   }
-  return { updateWater, updateHeat, updateMovement:movement.update,presentMovement:movement.present, updateFireState,gameVisible:()=>model.value==="character"&&environment.value==="outdoors"&&pose.value==="walk" };
+  return { updateTime, updateWater, updateHeat, updateMovement:movement.update,presentMovement:movement.present, updateFireState,gameVisible:()=>model.value==="character"&&environment.value==="outdoors"&&pose.value==="walk" };
 }

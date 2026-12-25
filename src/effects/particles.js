@@ -3,7 +3,7 @@ export function fireColor(hex, alpha) {
   return new BABYLON.Color4(color.r, color.g, color.b, alpha);
 }
 
-export function createParticleFactory(scene, originY) {
+export function createParticleFactory(scene, originY, lighting=null) {
   // Shared circular coverage textures: soft smoke/dust and a crisp,
   // antialiased disc for the denser flame and bright ember sparks.
   function disc(feather,name){
@@ -39,5 +39,22 @@ export function createParticleFactory(scene, originY) {
     return system;
   }
 
-  return { circle, flameCircle, fireParticles };
+  // Preserve authored gradients and tint the non-emissive pools together.
+  // Only touch these small palettes when the shared ambient changes.
+  const ambient=new Map(),previous=[-1,-1,-1];
+  function apply(rows,tint){
+    for(const [color,r,g,b] of rows){color.r=r*tint.r;color.g=g*tint.g;color.b=b*tint.b;}
+  }
+  function registerAmbient(system){
+    if(!lighting||ambient.has(system))return;
+    const rows=[];
+    for(const gradient of system.getColorGradients()??[])for(const color of [gradient.color1,gradient.color2])if(color)rows.push([color,color.r,color.g,color.b]);
+    ambient.set(system,rows);apply(rows,lighting.effectTint);
+  }
+  function updateAmbient(){
+    if(!lighting)return;const t=lighting.effectTint;
+    if(Math.max(Math.abs(t.r-previous[0]),Math.abs(t.g-previous[1]),Math.abs(t.b-previous[2]))<.004)return;
+    previous[0]=t.r;previous[1]=t.g;previous[2]=t.b;for(const rows of ambient.values())apply(rows,t);
+  }
+  return { circle, flameCircle, fireParticles,registerAmbient,updateAmbient };
 }

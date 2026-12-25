@@ -1,3 +1,4 @@
+import { createLighting } from "../environment/lighting.js";
 import { createDetailManager,descriptorBounds } from "../environment/lod.js";
 import { partitionRegions,sceneResources,regionMesh } from "../environment/regions.js";
 import { createPlantMotionSystem,plantBatchLimit } from "../environment/plant-render.js";
@@ -18,12 +19,12 @@ import { createWindTrails } from "../effects/wind-trails.js";
 import { createCutaway } from "../environment/cutaway.js";
 import { createItemSettling } from "../environment/settle.js";
 
-export function createViewport(canvas,layout=generateLayout(),start=spawn) {
+export function createViewport(canvas,layout=generateLayout(),start=spawn,startTick=0) {
   indexHulls(layout.solidHulls);
   const itemSpatial=createSpatialIndex(3);
   const engine = new BABYLON.Engine(canvas, true);
   const scene = new BABYLON.Scene(engine);
-  const wind=createWind(layout.seed),windTrails=createWindTrails(scene,wind,layout.seed);
+  const wind=createWind(layout.seed);
   const outlines=createOutlines(scene);
   scene.skipPointerMovePicking=true; // Only explicit taps need collectible picking.
   scene.clearColor = new BABYLON.Color4(0.2, 0.2, 0.2, 1);
@@ -39,29 +40,8 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn) {
   camera.attachControl(canvas, true);
   const cutaway=createCutaway(scene,camera);
 
-  const fill = new BABYLON.HemisphericLight("fill", BABYLON.Vector3.Up(), scene);
-
-  const key = new BABYLON.DirectionalLight(
-    "key", new BABYLON.Vector3(-1, -2, -1), scene
-  );
-  // One reusable sky fill and sun. Keep the neutral studio for asset inspection.
-  const neutral = BABYLON.Color3.White(), studioGround = BABYLON.Color3.Black();
-  const skyFill = BABYLON.Color3.FromHexString("#E4F0FF");
-  const groundBounce = BABYLON.Color3.FromHexString("#B2C3A4");
-  const sunlight = BABYLON.Color3.FromHexString("#FFF0D0");
-  const characterStudioBounce = BABYLON.Color3.FromHexString("#A8A8A8");
-  function setLighting(outdoors, characterStudy) {
-    fill.intensity = outdoors ? 0.76 : 0.65;
-    fill.diffuse.copyFrom(outdoors ? skyFill : neutral);
-    fill.specular.copyFrom(outdoors ? skyFill : neutral);
-    fill.groundColor.copyFrom(outdoors ? groundBounce : characterStudy ? characterStudioBounce : studioGround);
-    key.direction.set(-1,-2,!outdoors && characterStudy ? 1 : -1);
-    key.intensity = outdoors ? 0.60 : 0.7;
-    key.diffuse.copyFrom(outdoors ? sunlight : neutral);
-    key.specular.copyFrom(outdoors ? sunlight : neutral);
-  }
-  // A minimal outdoor backdrop for the existing campfire composition.
-  const studioColor = scene.clearColor.clone();
+  const lighting=createLighting(scene,layout.seed),windTrails=createWindTrails(scene,wind,layout.seed,lighting);
+  lighting.update(0,startTick);
   // Default controls leave the painted colors intact; other values tint relative to them.
   function terrainTint(value, baseline) {
     const color = BABYLON.Color3.FromHexString(value);
@@ -161,6 +141,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn) {
     const receivers=new Map(layout.solidHulls.map(h=>[h.id,h]));
     const receiver=(x,z,c)=>c[6]&&c[6]!==groundSupport?climbContact(receivers.get(c[6]),x,z,.15):surfaceAt(x,z);
     const dynamic=new Set(collectibles.map(item=>item.contact)),shadowMaterial=createContactMaterial(scene);
+    lighting.registerContact(shadowMaterial);
     shadow=createRegionalContactShadows(scene,receiver,[...dynamic],shadowMaterial);
     const staticContacts=[...contacts,...propContacts,...outdoor.contacts].filter(c=>!dynamic.has(c));
     for(const [key,rows] of partitionRegions(staticContacts,c=>({x:c[0],z:c[1]}))){
@@ -189,12 +170,10 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn) {
     shadow?.setEnabled(active);
     if (!active) referenceShadow?.setEnabled(false);
     outdoor?.setEnabled(active);lods.setEnabled(active);
-    setLighting(active, characterStudy);
+    lighting.setEnvironment(active,characterStudy,skyColor);
     const grassTint=terrainTint(groundColor, "#AAED71");desiredGrassTint=grassTint;
     terrain.setTint(grassTint,terrainTint(dirtColor, "#D4BA8E"));
     if(grassMaterial)grassMaterial.diffuseColor = tuftColor.multiply(grassTint);
-    const sky = BABYLON.Color3.FromHexString(skyColor);
-    scene.clearColor = active ? new BABYLON.Color4(sky.r, sky.g, sky.b, 1) : studioColor.clone();
     camera.upperBetaLimit = active ? Math.PI / 2 - 0.025 : null;
     if (active) camera.beta = Math.min(camera.beta, camera.upperBetaLimit);
   }
@@ -255,10 +234,10 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn) {
     mesh.rotationQuaternion=axis.lengthSquared()>1e-8?BABYLON.Quaternion.RotationAxis(axis,Math.acos(normal[1])):BABYLON.Quaternion.Identity();
   }
   setEnvironment(false, "#AAED71", "#7FD4E9");
-  return { engine, scene, camera, wind, fireReceivers:terrain.meshes,terrain,sceneryMetrics, colliders:layout.solidHulls, projection,surfaceAt,groundAt,outlines,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,
+  return { engine, scene, camera, wind, lighting,terrain,sceneryMetrics, colliders:layout.solidHulls, projection,surfaceAt,groundAt,outlines,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,
     getCollectibles:()=>collectibles,nearbyCollectibles:(x,z,r)=>itemSpatial.query(around(x,z,r)),getRecord:id=>records.get(id),syncWorld,
     reactVegetation(dt,actors,tick){
-      wind.update(dt,tick);
+      wind.update(dt,tick);lighting.update(dt,tick);
       cutaway.focus(actors[0]??null,dt);
       const active=terrain.isEnabled();
       if(active){lods.update(dt,actors);outdoor?.updateVisibility(dt,camera.globalPosition,actors);shadow?.updateVisibility(dt,camera.globalPosition,actors);plants.react(dt,actors);}

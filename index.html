@@ -38,12 +38,15 @@
       "./src/environment/bushes.js",
       "./src/environment/contact-shadows.js",
       "./src/environment/cutaway.js",
+      "./src/environment/day-palette.js",
       "./src/environment/deadwood.js",
       "./src/environment/ecology.js",
       "./src/environment/generation.js",
       "./src/environment/grass.js",
       "./src/environment/landscape-ecology.js",
       "./src/environment/landscape.js",
+      "./src/environment/lighting.js",
+      "./src/environment/local-light.js",
       "./src/environment/lod.js",
       "./src/environment/plant-contact.js",
       "./src/environment/plant-render.js",
@@ -51,6 +54,7 @@
       "./src/environment/rock-geometry.js",
       "./src/environment/scatter.js",
       "./src/environment/settle.js",
+      "./src/environment/sky.js",
       "./src/environment/surface-moss.js",
       "./src/environment/surface-pigment.js",
       "./src/environment/surface-query.js",
@@ -62,6 +66,7 @@
       "./src/game/campfire-state.js",
       "./src/game/catalog.js",
       "./src/game/collision.js",
+      "./src/game/day-clock.js",
       "./src/game/item-index.js",
       "./src/game/item-surfaces.js",
       "./src/game/items.js",
@@ -247,8 +252,14 @@
       <input type="color" id="dirt-color" value="#D4BA8E">
     </div>
     <div class="control" id="sky-control" hidden>
-      <label for="sky-color">Sky color</label>
+      <label for="sky-color">Sky tint</label>
       <input type="color" id="sky-color" value="#7FD4E9">
+    </div>
+    <div class="control" id="time-control" hidden>
+      <label for="world-time">Time: <output id="world-time-label">09:00</output></label>
+      <input id="world-time" type="range" min="0" max="1439" step="1" value="540">
+      <div class="endpoints"><span>Midnight</span><span>Noon</span><span>Midnight</span></div>
+      <button type="button" id="time-cycle" aria-pressed="false">Pause cycle</button>
     </div>
     <div class="control" id="fire-control" hidden>
       <label for="fire-toggle">Campfire</label>

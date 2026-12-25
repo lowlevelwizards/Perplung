@@ -1,3 +1,4 @@
+import { tickRate } from "../game/day-clock.js";
 import { clamp } from "../math.js";
 
 // Cosmetic, world-space breeze. One clock and direction serve every
@@ -25,7 +26,7 @@ export function createWind(seed=0){
   const frame=windFrame(seed,0);
   return {frame,sample:(x,z,out)=>sampleWind(frame,x,z,out),
     update(dt,tick){
-      const target=Number.isFinite(tick)?tick/60:null;
+      const target=Number.isFinite(tick)?tick/tickRate:null;
       if(!started){time=target??0;started=true;}
       // Follow the shared session clock, but ease out snapshot jitter.
       // A late join starts at the current phase, not a new global gust.
