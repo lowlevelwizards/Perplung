@@ -50,7 +50,7 @@ try {
   const remotes=online?createRemotePlayers(viewport,client,{stick,stone,mushroom,pot},campfire,surfaceEffects,foodEffects):null;
   const controls = bindControls(viewport, { stick, stone, mushroom, pot, campfire, fire, water, heat, character, surfaceEffects,foodEffects,client });
 
-  const perf=createPerformanceCapture(scene,{seed:layout.seed,layoutMs,setupMs:performance.now()-started-layoutMs,solids:layout.solidHulls.length,items:layout.items.length,terrain:viewport.terrain,scenery:viewport.sceneryMetrics,lighting:viewport.lighting});
+  const perf=createPerformanceCapture(scene,{seed:layout.seed,layoutMs,setupMs:performance.now()-started-layoutMs,solids:layout.solidHulls.length,items:layout.items.length,terrain:viewport.terrain,scenery:viewport.sceneryMetrics,lighting:viewport.lighting,quality:viewport.quality});
   let accumulator=0;const vegetationActors=[];
   engine.runRenderLoop(() => {
     const dt = Math.min(engine.getDeltaTime() / 1000, 0.05);

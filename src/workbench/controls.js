@@ -17,6 +17,9 @@ export function bindControls(viewport, models) {
     trayToggle.setAttribute("aria-label", tray.hidden ? "Show controls" : "Hide controls");
     engine.resize();
   });
+  const qualitySelect=document.getElementById("graphics-quality");
+  qualitySelect.value=viewport.quality.name();
+  qualitySelect.addEventListener("change",()=>viewport.quality.set(qualitySelect.value));
   const poseWorkbench = bindPoseWorkbench(viewport,character);
   const firepit=bindFirepit(viewport,campfire,character);
   const movement=bindMovement(viewport,character,poseWorkbench,{stick,stone,mushroom,pot},firepit,surfaceEffects,client,foodEffects);

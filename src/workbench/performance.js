@@ -9,7 +9,7 @@ export function createPerformanceCapture(scene,initial){
   enableBufferMetrics(true);enableSpatialMetrics(true);
   const instrument=new BABYLON.SceneInstrumentation(scene);
   const columns=Object.fromEntries(fields.map(k=>[k,new Float32Array(capacity)]));
-  let count=0,cursor=0,last=0,start=0,lastRefresh=0;
+  let count=0,cursor=0,last=0,start=0,lastRefresh=0,peakMeshes=0,peakVertices=0;
   const button=document.createElement("button");
   button.textContent="PERF";button.setAttribute("aria-label","Copy performance report");
   Object.assign(button.style,{position:"fixed",top:"max(8px, env(safe-area-inset-top))",left:"8px",right:"auto",width:"auto",minWidth:"0",maxWidth:"none",zIndex:9999,padding:"8px 12px",borderRadius:"12px",background:"#18252c",color:"white",border:"1px solid #8aa1a9",font:"600 12px system-ui",touchAction:"manipulation"});
@@ -31,7 +31,9 @@ export function createPerformanceCapture(scene,initial){
       return `avg ${mean.toFixed(1)} / p95 ${a[Math.floor((a.length-1)*.95)].toFixed(1)} / p99 ${a[Math.floor((a.length-1)*.99)].toFixed(1)} / max ${a.at(-1).toFixed(1)}`;
     };
     const rows=fields.map(k=>`${k}: ${stats(k)}`),terrain=initial.terrain?.metrics(),scenery=initial.scenery?.();
+    const engine=scene.getEngine(),heap=performance.memory?.usedJSHeapSize;
     return [`PERPLUNG PERF · seed ${initial.seed} · ${duration.toFixed(1)}s · ${initial.layoutMs.toFixed(1)}ms generation / ${initial.setupMs.toFixed(1)}ms setup`,
+      `Graphics: ${initial.quality?.name()??"—"} · ${engine.getRenderWidth()}×${engine.getRenderHeight()} render · ${scene.meshes.length}/${peakMeshes} current/peak meshes · ${scene.getTotalVertices()}/${peakVertices} current/peak vertices · ${scene.textures.length} textures${heap?` · JS heap ${(heap/1048576).toFixed(1)} MiB`:""}`,
       `Time: ${initial.lighting?.hour().toFixed(2)??"—"} · ${scene.lights.filter(l=>l.isEnabled()).length} active lights · ${scene.getLightByName("firelight")?.includedOnlyMeshes.length??0} local receivers`,
       `World: ${initial.solids} solids · ${initial.items} items · terrain tiles ${terrain?.visible??0} visible / ${terrain?.resident??0} detailed resident / ${terrain?.baseline??0} coarse baseline`,
       `Scenery regions: ${scenery?.visible??0} visible / ${scenery?.resident??0} resident · ${scenery?.batches??0} regional batches`,
@@ -58,6 +60,6 @@ export function createPerformanceCapture(scene,initial){
     last=now;
     for(let i=0;i<fields.length;i++)columns[fields[i]][cursor]=values[i];
     cursor=(cursor+1)%capacity;count++;
-    if(now-lastRefresh>1000&&button.textContent!=="CLOSE"){button.textContent="PERF";lastRefresh=now;}
+    if(now-lastRefresh>1000){peakMeshes=Math.max(peakMeshes,scene.meshes.length);peakVertices=Math.max(peakVertices,scene.getTotalVertices());if(button.textContent!=="CLOSE")button.textContent="PERF";lastRefresh=now;}
   },report:summarize};
 }

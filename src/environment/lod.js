@@ -1,12 +1,13 @@
+import { qualityProfiles } from "./render-quality.js";
 // Shared art-aware LOD policy. Distance uses the actual batch bounds rather
 // than a chunk center; screen size uses the current camera and viewport.
 export const detailDistances=[12,30,72],detailPixels=[6,2.5,.9];
-export function chooseDetail(distance,pixels,nearActor,current=0){
+export function chooseDetail(distance,pixels,nearActor,current=0,profile=qualityProfiles.balanced){
   if(nearActor)return 0;
   let level=0;
   for(let i=0;i<3;i++){
     const dropping=current<=i;
-    if(distance>detailDistances[i]*(dropping?1.12:.88)&&pixels<detailPixels[i]*(dropping?.88:1.12))level=i+1;
+    if(distance>detailDistances[i]*profile.distance*(dropping?1.12:.88)&&pixels<detailPixels[i]*profile.pixels*(dropping?.88:1.12))level=i+1;
     else break;
   }
   return level;
@@ -30,7 +31,7 @@ export function densityKeep(x,z,level){
   return (h%100)<(level===1?72:34);
 }
 
-export function createDetailManager(scene,camera,start={x:0,z:0,y:0}){
+export function createDetailManager(scene,camera,start={x:0,z:0,y:0},quality=()=>qualityProfiles.balanced){
   const B=BABYLON,entries=[],materials=new WeakSet();let enabled=false,elapsed=0,queue=[],fading=0;
   const duration=.18;
   function materialPlugin(material){
@@ -99,24 +100,32 @@ export function createDetailManager(scene,camera,start={x:0,z:0,y:0}){
   }
   function update(dt,actors){
     if(!enabled)return;
-    const eye=camera.globalPosition,focal=scene.getEngine().getRenderHeight()/(2*Math.tan(camera.fov/2));
+    const eye=camera.globalPosition,profile=quality();
     elapsed-=dt;
     if(elapsed<=0){
-      const span=.10;elapsed=span;queue=[];
+      const span=profile.scanSeconds;elapsed=span;queue=[];
+      const engine=scene.getEngine(),canvas=engine.getRenderingCanvas();
+      // CSS pixels, not internal render pixels. The gameplay camera uses
+      // horizontal FOV; studio uses vertical. Read layout only on a scan.
+      const spanPixels=camera.fovMode===B.Camera.FOVMODE_HORIZONTAL_FIXED?canvas.clientWidth:canvas.clientHeight;
+      const focal=(spanPixels||engine.getRenderHeight()*engine.getHardwareScalingLevel())/(2*Math.tan(camera.fov/2));
       const planes=B.Frustum.GetPlanes(scene.getTransformMatrix());
       // Only nearby remote actors need visual detail. Their authority and
       // full collision surfaces remain independent of this camera.
       const relevant=actors.filter((p,i)=>i===0||Math.hypot(p.x-eye.x,p.z-eye.z)<28);
       for(const e of entries){
-        const distance=distanceToBounds(eye,e.bounds),actorDistance=relevant.reduce((n,p)=>Math.min(n,distanceToBounds(p,e.bounds,true)),Infinity);
+        let actorDistance=Infinity;
+        for(const p of relevant)actorDistance=Math.min(actorDistance,distanceToBounds(p,e.bounds,true));
         const near=actorDistance<=e.protect,prewarm=actorDistance<=e.protect+3;
-        const inView=e.info.isInFrustum(planes),wanted=inView||prewarm||distance<12;
+        // Protected detail needs no projection or frustum test.
+        const distance=prewarm?0:distanceToBounds(eye,e.bounds);
+        const wanted=prewarm||distance<12||e.info.isInFrustum(planes);
         if(!wanted){
           e.idle+=span;if(e.idle>1.1&&e.level>=0&&e.mesh!==e.fallback)unload(e);continue;
         }
         e.idle=0;
         const projected=e.size*focal/Math.max(.1,distance);
-        e.target=prewarm?0:Math.min(e.max,chooseDetail(distance,projected,near,Math.max(0,e.level)));
+        e.target=prewarm?0:Math.min(e.max,chooseDetail(distance,projected,near,Math.max(0,e.level),profile));
         if(e.target===e.level)continue;
         // A sudden teleport or a remote join inside interaction range
         // must never leave collision or an interactable visually absent.
@@ -129,7 +138,7 @@ export function createDetailManager(scene,camera,start={x:0,z:0,y:0}){
     // Cold geometry is rebuilt directly at its desired detail, never
     // through a full-resolution intermediate.
     const started=performance.now();let built=0;
-    while(queue.length&&built<2&&(built===0||performance.now()-started<3)){
+    while(queue.length&&built<profile.buildCount&&(built===0||performance.now()-started<profile.buildMs)){
       const {e}=queue.shift();if(e.target!==e.level){switchTo(e,e.target);built++;}
     }
     fading=0;

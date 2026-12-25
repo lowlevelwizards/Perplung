@@ -1,3 +1,4 @@
+import { createQuality } from "../environment/render-quality.js";
 import { createLighting } from "../environment/lighting.js";
 import { createDetailManager,descriptorBounds } from "../environment/lod.js";
 import { partitionRegions,sceneResources,regionMesh } from "../environment/regions.js";
@@ -22,7 +23,7 @@ import { createItemSettling } from "../environment/settle.js";
 export function createViewport(canvas,layout=generateLayout(),start=spawn,startTick=0) {
   indexHulls(layout.solidHulls);
   const itemSpatial=createSpatialIndex(3);
-  const engine = new BABYLON.Engine(canvas, true);
+  const engine = new BABYLON.Engine(canvas, true),quality=createQuality(engine);
   const scene = new BABYLON.Scene(engine);
   const wind=createWind(layout.seed);
   const outlines=createOutlines(scene);
@@ -48,7 +49,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     const base = BABYLON.Color3.FromHexString(baseline);
     return new BABYLON.Color3(color.r / base.r, color.g / base.g, color.b / base.b);
   }
-  const lods=createDetailManager(scene,camera,start),terrain=createTerrainRenderer(scene,lods);
+  const lods=createDetailManager(scene,camera,start,quality.profile),terrain=createTerrainRenderer(scene,lods);
   const contacts = [];
   const tapHandlers=[];
   const contactsDown=new Set();
@@ -234,7 +235,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     mesh.rotationQuaternion=axis.lengthSquared()>1e-8?BABYLON.Quaternion.RotationAxis(axis,Math.acos(normal[1])):BABYLON.Quaternion.Identity();
   }
   setEnvironment(false, "#AAED71", "#7FD4E9");
-  return { engine, scene, camera, wind, lighting,terrain,sceneryMetrics, colliders:layout.solidHulls, projection,surfaceAt,groundAt,outlines,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,
+  return { engine, scene, camera, quality, wind, lighting,terrain,sceneryMetrics, colliders:layout.solidHulls, projection,surfaceAt,groundAt,outlines,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,
     getCollectibles:()=>collectibles,nearbyCollectibles:(x,z,r)=>itemSpatial.query(around(x,z,r)),getRecord:id=>records.get(id),syncWorld,
     reactVegetation(dt,actors,tick){
       wind.update(dt,tick);lighting.update(dt,tick);
