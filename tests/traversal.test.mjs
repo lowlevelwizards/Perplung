@@ -162,3 +162,51 @@ test("T3 does not teleport onto tall, narrow, obstructed or distant tops; pot st
   assert(!planMantle(m,zero,[h,other])||planMantle(m,zero,[h,other]).obstacleId==="other");
   tick(m,zero,1,[h],"pot");assert(!m.traversal);tick(m,zero,2,[h],null,false);assert(!m.traversal);
 });
+
+test("T4 reserves real intermediate footholds and a standable finish on seeded rock and wood",async()=>{
+  const {planHandTraversal,handTraversalSample,climbLimits}=await import("../src/game/mantle.js");
+  const {climbContact}=await import("../src/game/collision.js");
+  const layout=generateLayout(0),hulls=layout.solidHulls,zero={x:0,z:0};
+  function approach(id){
+    const h=hulls.find(h=>h.id===id);
+    for(let i=0;i<16;i++){
+      const a=i*Math.PI/8,dx=Math.cos(a),dz=Math.sin(a);let radius=Infinity;
+      for(const e of h.edges){const v=e.nx*dx+e.nz*dz;if(v>1e-8)radius=Math.min(radius,(e.offset+bodyRadius-e.nx*h.x-e.nz*h.z)/v);}
+      const m=createMotion(h.x+dx*(radius+.025),h.z+dz*(radius+.025),Math.atan2(dx,dz));
+      if(hulls.some(k=>hullContains(k,m.position.x,m.position.z,bodyRadius)))continue;
+      const plan=planHandTraversal(m,zero,hulls);if(plan?.kind==="climb")return {m,h,plan};
+    }
+    assert.fail("Expected a real approach to "+id);
+  }
+  for(const id of ["rock-3","wood-2"]){
+    const {m,h,plan}=approach(id),[first,last]=plan.segments;
+    assert.equal(plan.obstacleId,id);assert(plan.end.y-plan.start.y>=climbLimits.minRise-.001);
+    assert(plan.end.y-plan.start.y<=climbLimits.maxRise+.001);
+    assert.deepEqual(first.end,last.start);
+    for(const side of ["L","R"]){
+      const foot=first.feet[side],hit=climbContact(h,foot.x,foot.z,climbLimits.footholdSlope);
+      assert(hit&&Math.abs(hit.y-foot.y)<1e-8,"intermediate boot contacts an actual mesh face");
+      assert.deepEqual(foot,last.fromFeet[side]);
+      for(const stage of plan.segments){
+        const palm=stage.hands[side];
+        assert.equal(climbContact(h,palm.x,palm.z,climbLimits.handSlope).y,palm.y);
+      }
+    }
+    const before=handTraversalSample(plan,first.duration-1e-7),after=handTraversalSample(plan,first.duration);
+    assert(Math.hypot(before.position.x-after.position.x,before.position.y-after.position.y,before.position.z-after.position.z)<1e-6);
+    for(const side of ["L","R"])assert.deepEqual(before.feet[side].point,after.feet[side].point);
+    tick(m,zero,1,hulls);assert.equal(m.traversal.kind,"climb");
+    const clone=JSON.parse(JSON.stringify(m));let lastY=m.position.y;
+    for(let j=0;j<180;j++){
+      tick(m,zero,1,hulls);tick(clone,zero,1,hulls);
+      assert(Math.abs(m.position.y-lastY)<.10);lastY=m.position.y;
+    }
+    assert.deepEqual(m,clone);assert.equal(m.supportId,id);assert.equal(m.traversal,null);assert.equal(m.traversalSerial,1);
+    assert(supportOn(hulls,id,m.position.x,m.position.z,true));
+  }
+});
+test("T4 does not climb a tall wall without intermediate footholds or invent a landing",async()=>{
+  const {planClimb}=await import("../src/game/mantle.js"),zero={x:0,z:0};
+  for(const h of [platform(0,-.8,.58,.48,1.18),platform(0,-.8,.58,.48,1.7),platform(0,-.8,.08,.48,1.10)])
+    assert.equal(planClimb(createMotion(),zero,[h]),null);
+});

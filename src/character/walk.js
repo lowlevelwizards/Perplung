@@ -3,7 +3,7 @@ import { stanceDimensions, createMotion, advanceMotion, presentMotion, paceName 
 export { walkDefaults, gaitAt, jumpSettings };
 import { supportOn } from "../game/collision.js";
 import { terrainNormal } from "../environment/terrain.js";
-import { sampleMantle,mantlePose } from "../game/mantle.js";
+import { handTraversalSample,isHandTraversal,mantlePose,mantleWrist } from "../game/mantle.js";
 import { heldPoses } from "./held.js";
 
 // A conservative smooth minimum avoids an abrupt kink at maximum leg reach.
@@ -42,7 +42,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
   function footRotation(target){
     const q=B.Quaternion.RotationYawPitchRoll(angleDelta(motion.yaw,target.yaw),target.pitch,0);
     if(!ground)return q;
-    const n=supportOn(obstacles,target.supportId??motion.supportId,target.point.x,target.point.z)?.normal??terrainNormal(target.point.x,target.point.z),local=rotate(new V(...n),-motion.yaw),axis=new V(local.z,0,-local.x);
+    const n=target.normal??supportOn(obstacles,target.supportId??motion.supportId,target.point.x,target.point.z)?.normal??terrainNormal(target.point.x,target.point.z),local=rotate(new V(...n),-motion.yaw),axis=new V(local.z,0,-local.x);
     return axis.lengthSquared()>1e-8?B.Quaternion.RotationAxis(axis,Math.acos(clamp(local.y,-1,1))).multiply(q):q;
   }
   function solveContacts(center,pelvis,targets,blend){
@@ -185,7 +185,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
   // Traversal is a pose sampled from the same authoritative motion, never
   // another position controller. Body leads; limbs follow in smooth arcs.
   function renderMantle(dt,m,a){
-    motion=m;const t=clamp(a.elapsed/a.duration,0,1),p=sampleMantle(a,t);
+    motion=m;const p=handTraversalSample(a),{stage,t}=p;
     root.position.set(m.position.x,m.position.y,m.position.z);root.rotation.y=m.yaw;
     const pelvis=vec(p.pelvis);
     solveContacts(vec(m.position),pelvis,p.feet,1);visual.pelvisY=pelvis.y;
@@ -205,17 +205,17 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
       bones["elbow"+side].setRotation(new V(0,sign*lerp(.22+.19*arc,carryPose.elbow,held*(1-p.handWeight)),0),B.Space.LOCAL);
       bones["wrist"+side].setRotation(new V(0,sign*carryPose.wrist*held*(1-p.handWeight),0),B.Space.LOCAL);
       if(p.handWeight>0){
-        const target=rotate(vec(a.hands[side]).subtract(vec(m.position)),-m.yaw);
-        target.y+=mantlePose.palmY;target.z+=mantlePose.palmZ;
+        const hand=stage.hands[side],target=rotate(vec(mantleWrist(hand,stage.dir)).subtract(vec(m.position)),-m.yaw);
         ik.blendHand(side,target,p.handWeight,new V(sign*.65,-.55,.85));
-        const bone=bones["wrist"+side],x=new V(0,0,-sign),y=V.Up(),z=V.Cross(x,y);
+        const bone=bones["wrist"+side],y=rotate(new V(...(hand.normal??[0,1,0])),-m.yaw);
+        const f=new V(0,0,-sign),x=f.subtract(y.scale(V.Dot(f,y))).normalize(),z=V.Cross(x,y).normalize();
         const q=B.Quaternion.RotationQuaternionFromAxis(x,y,z);
         bone.setRotationQuaternion(B.Quaternion.Slerp(bone.getRotationQuaternion(B.Space.WORLD),q,p.handWeight),B.Space.WORLD);
       }
     }
   }
   function renderTraversal(dt,m,a){
-    if(a.kind==="mantle"){renderMantle(dt,m,a);return;}
+    if(isHandTraversal(a)){renderMantle(dt,m,a);return;}
     motion=m;root.position.set(m.position.x,m.position.y,m.position.z);root.rotation.y=m.yaw;
     const air=a.kind==="air",duration=2*jumpSettings.velocity/jumpSettings.gravity,
       t=air?clamp(a.elapsed/duration,0,1):clamp(a.elapsed/jumpSettings.landingTime,0,1),

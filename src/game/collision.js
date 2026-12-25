@@ -70,13 +70,19 @@ export function resolveMove(colliders,start,end,radius=bodyRadius,slide=true){
 // The same authored, posed surfaces support walking, jumps and later ledges.
 // A cached triangle sampler is only built for props actually queried.
 const crowns=new WeakMap();
-function crownAt(h,x,z){
+function crownAt(h,x,z,minSlope=.68){
   if(!h?.surface||x<h.minX||x>h.maxX||z<h.minZ||z>h.maxZ)return null;
   let sample=crowns.get(h);if(!sample){sample=createCrownSampler(h.surface);crowns.set(h,sample);}
-  return sample(x,z);
+  return sample(x,z,minSlope);
 }
 export function hullContains(h,x,z,margin=0){
   return h.edges.every(e=>x*e.nx+z*e.nz<e.offset+margin);
+}
+// Climbing can use a real sloping foothold without declaring it a
+// walkable crown. It shares the exact same cached exterior triangles.
+export function climbContact(h,x,z,minSlope=.44){
+  const p=crownAt(h,x,z,minSlope);
+  return p?{id:h.id,y:p.y,normal:p.normal,slope:p.slope}:null;
 }
 export function supportOn(colliders,id,x,z,stable=false){
   if(id==="ground"||!id)return {id:"ground",y:surfaceAt(x,z).y,normal:terrainNormal(x,z)};

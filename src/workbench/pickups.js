@@ -1,4 +1,4 @@
-import { isTraversing } from "../game/motor.js";
+import { isTraversing,isHandTraversal } from "../game/motor.js";
 import { terrainNormal } from "../environment/terrain.js";
 import { createTransferView, createTransferAction, releaseTransferGroup, poseTransferGroup, disposeTransferGroup } from "../character/transfer-view.js";
 import { createEatingPresenter } from "../character/eating.js";
@@ -404,7 +404,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(outlined?.active)outlineFor(outlined).show(outlined.displayMatrix??outlined.matrix);
     const changed=syncInventory();hotbar.update(dt);
     // Small equipped items remain in their slots while both hands mantle.
-    equipped?.setEnabled(client.motion().traversal?.kind!=="mantle");
+    equipped?.setEnabled(!isHandTraversal(client.motion().traversal));
     if(changed){hotbar.render();if(!pending&&!toss&&!waiting)syncEquip();}
     if(slots[4]){
       const mesh=equippedSlot===4?equipped:held;

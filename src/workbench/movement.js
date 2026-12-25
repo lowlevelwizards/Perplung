@@ -1,5 +1,5 @@
 import { createWalkController, walkDefaults } from "../character/walk.js";
-import { planMantle } from "../game/motor.js";
+import { planHandTraversal,isHandTraversal } from "../game/motor.js";
 import { consuming } from "../game/actions.js";
 import { bindPickups } from "./pickups.js";
 
@@ -14,7 +14,7 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
   let lastPace="Idle",shift=false;
   let pointer=null,x=0,y=0,active=false,outdoors=false,previewing=false,jumpId=0,cameraHeight=0;
   const jumpButton=byId("jump-button"),jumpIcon=jumpButton.querySelector("path"),jumpPath=jumpIcon.getAttribute("d");
-  let cueAge=1,mantleCue=false,cueKey="";
+  let cueAge=1,mantleCue=null,cueKey="";
   const options={...walkDefaults};
   const zero=B.Vector3.Zero();
   function setStick(nx,ny){
@@ -117,12 +117,12 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
     cueAge+=dt;
     if(outdoors&&cueAge>=.12){
       cueAge=0;
-      const m=client.motion(),key=[blocked,m.position.x,m.position.y,m.position.z,m.yaw,direction.x,direction.z,m.supportId,m.traversal?.kind,m.step?.lowStep?.kind].map(v=>typeof v==="number"?Math.round(v*40):v).join("|");
-      const next=key===cueKey?mantleCue:!blocked&&(m.traversal?.kind==="mantle"||!!planMantle(m,direction,viewport.colliders));
+      const m=client.motion(),key=[blocked,m.position.x,m.position.y,m.position.z,m.yaw,direction.x,direction.z,m.supportId,m.traversal?.kind,m.step?.lowStep?.kind].map(v=>typeof v==="number"?Math.round(v*24):v).join("|");
+      const next=key===cueKey?mantleCue:blocked?null:isHandTraversal(m.traversal)?m.traversal.kind:planHandTraversal(m,direction,viewport.colliders)?.kind??null;
       cueKey=key;
       if(next!==mantleCue){
-        mantleCue=next;jumpButton.setAttribute("aria-label",next?"Mantle":"Jump");
-        jumpIcon.setAttribute("d",next?"M5 26h10V15h12M11 12l6-6 6 6M17 6v13":jumpPath);
+        mantleCue=next;jumpButton.setAttribute("aria-label",next==="climb"?"Climb":next?"Mantle":"Jump");
+        jumpIcon.setAttribute("d",next==="climb"?"M5 27h7V19h7V11h8M11 10l6-6 6 6M17 4v10":next?"M5 26h10V15h12M11 12l6-6 6 6M17 6v13":jumpPath);
       }
     }
     const gait=pickups.busy()?"Picking up":walk.paceName();if(gait!==lastPace){lastPace=gait;paceLabel.textContent=gait;}

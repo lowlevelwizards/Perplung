@@ -1,8 +1,8 @@
 import { stanceDimensions } from "./stance.js";
 export { stanceDimensions } from "./stance.js";
 import { planLowStep,sampleLowStep } from "./low-step.js";
-import { planMantle,sampleMantle } from "./mantle.js";
-export { planMantle } from "./mantle.js";
+import { planHandTraversal,handTraversalSample,isHandTraversal } from "./mantle.js";
+export { planMantle,planHandTraversal,isHandTraversal } from "./mantle.js";
 import { nearRock, resolveMove, supportOn, supportBelow, walkingObstacles, resolveAirMove, clearLanding, hullContains, bodyRadius, canCrossInFlight } from "./collision.js";
 import { surfaceAt } from "../environment/terrain.js";
 import { clamp, lerp, smooth, angleDelta } from "../math.js";
@@ -169,9 +169,9 @@ function beginAir(m,direction,strength,settings,jump=true){
 }
 function advanceTraversal(m,dt,direction,strength,settings,view,obstacles){
   const a=m.traversal;
-  if(a.kind==="mantle"){
+  if(isHandTraversal(a)){
     a.elapsed=Math.min(a.duration,a.elapsed+dt);
-    const pose=sampleMantle(a,a.elapsed/a.duration);
+    const pose=handTraversalSample(a);
     m.position=pose.position;m.yaw=pose.yaw;m.supportId=pose.supportId;
     view?.traverse?.(dt,m,a,obstacles);
     if(a.elapsed>=a.duration){
@@ -265,11 +265,11 @@ export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settin
   m.pace=lerp(m.pace,strength,1-Math.exp(-dt/.16));
   const lookYaw=strength>.06?Math.atan2(-direction.x,-direction.z):null;
   if(jumpId>(m.lastJumpId??0)){m.lastJumpId=jumpId;m.jumpBuffer=jumpAllowed&&carrying!=="pot"?jumpSettings.buffer:0;}
-  if(!jumpAllowed||carrying==="pot"||m.traversal?.kind==="mantle")m.jumpBuffer=0;
+  if(!jumpAllowed||carrying==="pot"||isHandTraversal(m.traversal))m.jumpBuffer=0;
   if(m.jumpBuffer>0&&!m.step?.lowStep&&(!m.traversal||m.traversal.kind==="air"&&!m.traversal.jump&&m.traversal.elapsed<.085)){
     if(m.traversal)m.supportId=m.traversal.fromSupport;
     m.jumpBuffer=0;
-    const mantle=!m.traversal&&!faceOnly&&planMantle(m,direction,obstacles);
+    const mantle=!m.traversal&&!faceOnly&&planHandTraversal(m,direction,obstacles);
     if(mantle){
       m.traversal={...mantle,id:++m.traversalSerial};m.step=null;m.walking=false;
       m.supportId=null;m.supportLost=false;m.velocityY=0;m.idleTime=0;
@@ -317,7 +317,7 @@ export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settin
   return changed;
 }
 export function paceName(m,settings=walkDefaults){
-  if(m.traversal)return m.traversal.kind==="mantle"?"Mantling":m.traversal.kind==="air"?"Airborne":"Landing";
+  if(m.traversal)return m.traversal.kind==="climb"?"Climbing":m.traversal.kind==="mantle"?"Mantling":m.traversal.kind==="air"?"Airborne":"Landing";
   const s=m.step;if(s?.lowStep)return s.lowStep.kind==="up"?"Step up":s.lowStep.kind==="down"?"Step down":"Step over";
   return s?(s.settling||s.braking?"Stopping":s.turnOnly?"Turning":s.gait.name):m.walking?gaitAt(m.pace,settings).name:"Idle";
 }
@@ -326,8 +326,8 @@ export function paceName(m,settings=walkDefaults){
 // It cannot change the room or a predicted state.
 export function presentMotion(motion,dt,view,lookYaw=null,settings=walkDefaults,obstacles=null){
   if(motion.traversal){
-    if(motion.traversal.kind==="mantle"){
-      const a=motion.traversal,p=sampleMantle(a,a.elapsed/a.duration);
+    if(isHandTraversal(motion.traversal)){
+      const a=motion.traversal,p=handTraversalSample(a);
       motion.position=p.position;motion.yaw=p.yaw;motion.supportId=p.supportId;
     }
     view.traverse?.(dt,motion,motion.traversal,obstacles);return;

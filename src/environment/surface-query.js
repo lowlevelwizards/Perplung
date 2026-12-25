@@ -16,7 +16,7 @@ export function createCrownSampler({points,indices}){
       minX:Math.min(a.x,b.x,c.x),maxX:Math.max(a.x,b.x,c.x),
       minZ:Math.min(a.z,b.z,c.z),maxZ:Math.max(a.z,b.z,c.z)});
   }
-  return (x,z)=>{
+  return (x,z,minSlope=.68)=>{
     let best=null,y=-Infinity;
     for(const f of faces){
       if(x<f.minX-1e-9||x>f.maxX+1e-9||z<f.minZ-1e-9||z>f.maxZ+1e-9)continue;
@@ -26,6 +26,6 @@ export function createCrownSampler({points,indices}){
       const height=a.y+u*uy+v*vy;
       if(height>y){y=height;best=f;}
     }
-    return best?.slope>=.68?{x,y,z,slope:best.slope,normal:best.normal}:null;
+    return best?.slope>=minSlope?{x,y,z,slope:best.slope,normal:best.normal}:null;
   };
 }
