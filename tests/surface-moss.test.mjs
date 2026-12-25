@@ -4,6 +4,7 @@ import { generateLayout,surfaceAt,cells } from "../src/game/layout.js";
 import { placedWood,woodForms } from "../src/environment/wood-geometry.js";
 import { mossProjection,plantSurfaceTufts } from "../src/environment/surface-moss.js";
 import { createCrownSampler } from "../src/environment/ecology.js";
+import { terrainNormal,tiltVector } from "../src/environment/terrain.js";
 
 test("shared moss pigment and grass grow on actual exposed deadwood surfaces",()=>{
   const kinds=new Set();let moss=0,bare=0,shoots=0;
@@ -15,7 +16,7 @@ test("shared moss pigment and grass grow on actual exposed deadwood surfaces",()
       const tufts=[],crown=createCrownSampler(geo);plantSurfaceTufts(w,geo,projection,l.placements.mushroom,cells,tufts,surface);
       for(let i=0;i<geo.points.length;i++){
         const a=projection.attribute(geo.points[i],geo.surfaces[i]==="inner");
-        assert(a.every(Number.isFinite)&&a[0]>=0&&a[0]<=1&&a[1]>=0&&a[1]<=1);
+        assert(a.every(Number.isFinite)&&a[3]>=0&&a[3]<=4);
         if(geo.surfaces[i]==="inner"||!projection.enabled)assert.equal(a[3],0);
       }
       for(const t of tufts){
@@ -40,4 +41,24 @@ test("stump moss follows the bark surface instead of repeating the same crown te
   const a=projection.project(top),b=projection.project(below);
   assert(Math.hypot(a.u-b.u,a.v-b.v)>.13);
   assert(Math.hypot(b.u-.5,b.v-.5)>Math.hypot(a.u-.5,a.v-.5));
+});
+
+test("log pigment unfolds both vertical end-grain faces and barrel sides",()=>{
+  const l=generateLayout(0),forms=["fallen","hollow"];
+  for(const form of forms){
+    const w=l.deadwood.find(w=>w.form===form);assert(w);
+    const surface=surfaceAt(w.x,w.z).y,geo=placedWood(w,surface),projection=mossProjection(w,geo,surface,w.diameter);
+    const c=Math.cos(w.yaw),s=Math.sin(w.yaw);
+    const normal=terrainNormal(w.x,w.z),at=(x,z,y)=>{
+      const [wx,wy,wz]=tiltVector(x*c+z*s,y,-x*s+z*c,normal);
+      return {x:w.x+wx,z:w.z+wz,y:geo.groundLift+wy};
+    };
+    for(const sign of [-1,1]){
+      const top=at(0,sign*w.length*.5,w.diameter*.35),low={...top,y:top.y-w.diameter*.25};
+      const a=projection.project(top),b=projection.project(low);
+      assert(sign*(b.v-a.v)>.10,"end grain must not repeat a vertical texel");
+    }
+    const top=at(w.diameter*.40,0,w.diameter*.35),low={...top,y:top.y-w.diameter*.25};
+    assert(projection.project(low).u-projection.project(top).u>.10,"barrel must not repeat a vertical texel");
+  }
 });

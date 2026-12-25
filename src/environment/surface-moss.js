@@ -2,6 +2,7 @@ import { mossPattern, surfaceHeightTint, surfaceTintStops } from "./surface-pigm
 import { randomStream } from "./generation.js";
 import { createCrownSampler } from "./ecology.js";
 import { woodForms } from "./wood-geometry.js";
+import { terrainNormal } from "./terrain.js";
 import { clamp, lerp, smooth } from "../math.js";
 
 // Shared projected pigment: four repeatable swatches, independent of bark
@@ -34,6 +35,8 @@ export function mossProjection(spec,geo,surface,verticalScale){
   const points=geo.points.map(local),xs=points.map(p=>p[0]),zs=points.map(p=>p[1]);
   const minX=Math.min(...xs),maxX=Math.max(...xs),minZ=Math.min(...zs),maxZ=Math.max(...zs);
   const stump=woodForms[spec.form]?.kind==="stump",crownY=geo.groundLift+spec.height;
+  const normal=stump?null:terrainNormal(spec.x,spec.z),diameter=Math.max(.01,spec.diameter);
+  const halfLength=Math.max(.01,(maxZ-minZ)*.5),midZ=(minZ+maxZ)*.5;
   function project(p,inside=false){
     const [x,z]=local(p);
     let u=.05+.90*(x-minX)/Math.max(.01,maxX-minX),v=.05+.90*(z-minZ)/Math.max(.01,maxZ-minZ);
@@ -46,21 +49,33 @@ export function mossProjection(spec,geo,surface,verticalScale){
       const radial=Math.hypot(x,z),drop=Math.max(0,crownY-p.y)/Math.max(.01,spec.diameter);
       const spread=.72*Math.min(.8,drop);
       if(radial>.001){u+=spread*x/radial;v+=spread*z/radial;}
+    }else{
+      // A fallen trunk has two near-vertical end-grain faces as well
+      // as a rounded barrel. Develop the side field laterally and turn
+      // it along the length at either end, using the terrain-aligned
+      // vertical axis so hills don't distort the pigment.
+      const y=(p.x-spec.x)*normal[0]+(p.y-geo.groundLift)*normal[1]+(p.z-spec.z)*normal[2];
+      const spread=.72*unit(.46-y/diameter);
+      const axial=(z-midZ)/halfLength,end=smooth((Math.abs(axial)-.56)/.44);
+      u+=spread*clamp(x/(diameter*.45),-1,1)*(1-end);
+      v+=spread*Math.sign(axial)*end;
     }
     const h=unit((p.y-surface)/verticalScale),mask=enabled&&!inside?smooth((h-.36)/.26):0;
     return {u,v,h,mask};
   }
   function sample(p,flecks=true){
     const {u,v,h,mask}=project(p);
-    const color=mask>.98?patterns[index](u,v,flecks):null;
+    const color=mask>.98&&u>0&&u<1&&v>0&&v<1?patterns[index](u,v,flecks):null;
     if(!color)return null;
     const tint=surfaceHeightTint(h);
     return color.map((c,i)=>Math.min(255,c*tint[i]));
   }
   return {enabled,project,sample,attribute(p,inside){
     const {u,v}=project(p,inside);
-    return [(index*tile+gutter+.5+unit(u)*(tile-2*gutter-1))/(tile*swatches),
-      (gutter+.5+unit(v)*(tile-2*gutter-1))/tile,(p.y-surface)/verticalScale,enabled&&!inside?1:0];
+    // Keep the unfolded coordinates unbounded through interpolation.
+    // Clamping at vertices would stretch the final row of texels over
+    // large triangles; select the atlas tile and clip only per fragment.
+    return [u,v,(p.y-surface)/verticalScale,enabled&&!inside?index+1:0];
   }};
 }
 
@@ -131,10 +146,14 @@ export function applySurfaceMoss(mesh,material,attributes){
       if(stage==="fragment")return {
         CUSTOM_FRAGMENT_DEFINITIONS:"varying vec4 vSurfaceMoss; uniform sampler2D surfaceMossSampler;",
         CUSTOM_FRAGMENT_UPDATE_DIFFUSE:`
-          vec4 mossPigment=texture2D(surfaceMossSampler,vSurfaceMoss.xy);
+          vec2 mossUV=vSurfaceMoss.xy;
+          vec2 mossAtlasUV=(vec2((${tile}.0*max(0.,vSurfaceMoss.w-1.)),0.)+vec2(${gutter+.5})+
+            clamp(mossUV,0.,1.)*${tile-2*gutter-1}.0)/vec2(${tile*swatches}.0,${tile}.0);
+          vec4 mossPigment=texture2D(surfaceMossSampler,mossAtlasUV);
+          float edge=min(min(mossUV.x,mossUV.y),min(1.-mossUV.x,1.-mossUV.y));
           float mossHeight=clamp(vSurfaceMoss.z,0.0,1.0);
           vec3 mossTint=mix(vec3(${surfaceTintStops[0].join(",")}),vec3(${surfaceTintStops[1].join(",")}),mossHeight);
-          float mossMask=smoothstep(.36,.62,mossHeight)*vSurfaceMoss.w;
+          float mossMask=smoothstep(.36,.62,mossHeight)*step(.5,vSurfaceMoss.w)*smoothstep(0.,.018,edge);
           baseColor.rgb=mix(baseColor.rgb,min(vec3(1.),mossPigment.rgb*mossTint),mossPigment.a*mossMask);
         `
       };
