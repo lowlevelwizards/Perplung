@@ -67,9 +67,14 @@ export function advance(state,dt){
 // A full stick contributes exactly one third of the three-stick
 // reference fire. Consumption is linear, including at stick boundaries.
 export const strength=state=>Math.max(0,state.fuel.reduce((n,f)=>n+f.remaining,0)/3);
-// Coals stay warm even as the last flame dwindles; their heat then
-// decays on the same serialized twenty-second ember clock.
-export const coalStrength=state=>state.lit?.58+.42*Math.min(1,strength(state)):.58*state.ember;
+// Char and ash are not instantly incandescent. Reuse the already
+// serialized exposure of the fuel instead of starting a second timer.
+// Coals remain warm after the final flame and cool on the ember clock.
+export function coalStrength(state){
+  const exposure=state.fuel.length?state.fuel.reduce((max,f)=>Math.max(max,f.exposure),0):1;
+  const warm=Math.max(0,Math.min(1,exposure/.22)),maturity=.08+.92*warm*warm*(3-2*warm);
+  return (state.lit?.58+.42*Math.min(1,strength(state)):.58*state.ember)*maturity;
+}
 
 // A small shared recipe, not a crafting tree. Times are authoritative ticks.
 export const recipe={mushrooms:3,servings:4,roastTicks:180,popTicks:32,stirTicks:54,maxRoasts:3};

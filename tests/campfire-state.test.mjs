@@ -77,3 +77,16 @@ test("flame size follows remaining fuel linearly and coals glow for twenty secon
   for(let i=0;i<10*60;i++)fire.advance(state,1/60);
   assert.equal(state.ember,0);assert.equal(fire.coalStrength(state),0);
 });
+
+test("coals heat gradually over the first ten seconds and preserve the cooling clock",()=>{
+  const state=fire.createCampfireState();
+  for(let i=0;i<3;i++)fire.addFuel(state,"s"+i);
+  fire.light(state);
+  assert(fire.coalStrength(state)<.10);
+  for(let i=0;i<120;i++)fire.advance(state,1/60);
+  const early=fire.coalStrength(state);assert(early>.10&&early<.30);
+  for(let i=0;i<480;i++)fire.advance(state,1/60);
+  assert(fire.coalStrength(state)>.85);
+  assert(fire.toggle(state));assert.equal(state.ember,1);
+  assert(fire.coalStrength(state)>.5);
+});

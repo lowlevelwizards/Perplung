@@ -29,3 +29,16 @@ test("deadwood maps to its original dedicated grain swatch while living trees re
     }
   }
 });
+
+test("authored burn phases keep one- and two-stick flames visible until the final fade",async()=>{
+  const {flameSizeForFuel}=await import("../src/effects/fire.js");
+  assert.equal(flameSizeForFuel(0),0);
+  assert(flameSizeForFuel(1/3)>.65&&flameSizeForFuel(1/3)<.8);
+  assert(flameSizeForFuel(2/3)>.85&&flameSizeForFuel(2/3)<1);
+  assert(flameSizeForFuel(.6/3)>.55);
+  assert(flameSizeForFuel(.12/3)<.40);
+  let prev=0;
+  for(let i=0;i<=1000;i++){
+    const next=flameSizeForFuel(i/600);assert(next>=prev-1e-9&&next-prev<.09);prev=next;
+  }
+});

@@ -11,9 +11,24 @@ export function ignitionEnvelope(elapsed){
 export function steadyFirePulse(elapsed){
   return 1+.045*Math.sin(elapsed*3.8)+.025*Math.sin(elapsed*6.15+.7);
 }
+// The simulation still consumes actual fuel linearly. The visible flame
+// follows art-directed stages: a small single-stick fire stays useful
+// and readable, with a much more noticeable fade in the final few seconds.
+const flamePhases=[[0,0],[.08,.19],[.25,.47],[.60,.63],[1,.72],[2,.92],[3,1.07],[4,1.25],[5,1.44]];
+export function flameSizeForFuel(heat){
+  const sticks=clamp(heat*3,0,5);
+  for(let i=1;i<flamePhases.length;i++){
+    const [end,size]=flamePhases[i];
+    if(sticks<=end){
+      const [start,previous]=flamePhases[i-1];
+      return lerp(previous,size,smooth((sticks-start)/(end-start)));
+    }
+  }
+  return flamePhases.at(-1)[1];
+}
 export const fireVisualProfiles={
-  open:{flameRate:34,smokeRate:3.8,sparkRate:5,lightColor:"#FF7828",lightHeight:.48,intensity:1.48,glowHeight:.15,glowAlpha:.60},
-  covered:{flameRate:12,smokeRate:2.4,sparkRate:3,lightColor:"#FF651E",lightHeight:.23,intensity:2.70,glowHeight:.15,glowAlpha:.52}
+  open:{flameRate:34,smokeRate:3.8,sparkRate:5,lightColor:"#FF7828",lightHeight:.48,intensity:1.48,glowHeight:.15,glowAlpha:.30},
+  covered:{flameRate:12,smokeRate:2.4,sparkRate:3,lightColor:"#FF651E",lightHeight:.23,intensity:2.70,glowHeight:.15,glowAlpha:.26}
 };
 export function createFire(scene, composition, { circle, flameCircle, fireParticles },wind=null,extraReceivers=[]) {
   const campfire=composition.root,scale=composition.scale;
@@ -87,7 +102,7 @@ export function createFire(scene, composition, { circle, flameCircle, firePartic
   const glowMaterial = new BABYLON.StandardMaterial("base glow", scene);
   glowMaterial.disableLighting = true;
   glowMaterial.diffuseColor = BABYLON.Color3.Black();
-  glowMaterial.emissiveColor = BABYLON.Color3.FromHexString("#FF4515");
+  glowMaterial.emissiveColor = BABYLON.Color3.FromHexString("#FF8B32");
   glowMaterial.disableDepthWrite=true;
   glowMaterial.opacityTexture = circle;
   glowMaterial.alphaMode = BABYLON.Engine.ALPHA_ADD;
@@ -107,7 +122,7 @@ export function createFire(scene, composition, { circle, flameCircle, firePartic
   firelight.setEnabled(false);
 
   let potOn=false,fireActive=false,wasLit=false,fireTime=0,burstTime=0,visualStrength=0,wasVisible=false,sparkRunning=false,coalVisual=0;
-  const openColor=BABYLON.Color3.FromHexString(open.lightColor),coveredColor=BABYLON.Color3.FromHexString(covered.lightColor),coalColor=BABYLON.Color3.FromHexString("#FF4518");
+  const openColor=BABYLON.Color3.FromHexString(open.lightColor),coveredColor=BABYLON.Color3.FromHexString(covered.lightColor),coalColor=BABYLON.Color3.FromHexString("#FF8732");
   // Keep the same emitters; redirect births around the pot when present.
   const openEmission = fireSystems.map(system => ({ position: system.startPositionFunction, direction: system.startDirectionFunction }));
   const openFlameUpdate = flame.updateFunction;
@@ -201,7 +216,7 @@ export function createFire(scene, composition, { circle, flameCircle, firePartic
     fireActive=active;
     if(active){
       // Returning to view an existing lit fire isn't a fresh ignition.
-      if(!igniting){fireTime=Math.max(1.3,fireTime);visualStrength=composition.strength;}
+      if(!igniting){fireTime=Math.max(1.3,fireTime);visualStrength=flameSizeForFuel(composition.strength);}
       for(const system of [flame,smoke]){system.emitRate=0;system.start();}
     }else{
       for(const system of [flame,smoke]){system.emitRate=0;system.stop();}
@@ -224,7 +239,7 @@ export function createFire(scene, composition, { circle, flameCircle, firePartic
     }
     if(!wasVisible){coalVisual=composition.coalStrength;}
     wasVisible=true;
-    const heat=fireActive?composition.strength:0,glowOn=fireActive||ember>0;
+    const heat=fireActive?composition.strength:0,flameSize=flameSizeForFuel(heat),glowOn=fireActive||ember>0;
     runSparks(glowOn);
     if(glow.isEnabled()!==glowOn)glow.setEnabled(glowOn);
     if(firelight.isEnabled()!==glowOn)firelight.setEnabled(glowOn);
@@ -232,7 +247,7 @@ export function createFire(scene, composition, { circle, flameCircle, firePartic
     fireTime+=dt;
     const pulse=steadyFirePulse(fireTime);
     const ignition=fireActive?ignitionEnvelope(fireTime):0;
-    visualStrength=lerp(visualStrength,heat*ignition,1-Math.exp(-dt*9));
+    visualStrength=lerp(visualStrength,flameSize*ignition,1-Math.exp(-dt*9));
     coalVisual=lerp(coalVisual,composition.coalStrength,1-Math.exp(-dt*5));
     if(!glowOn)return;
     if(wind){
@@ -254,15 +269,15 @@ export function createFire(scene, composition, { circle, flameCircle, firePartic
     }
     // The coals contribute the same light just before and just after
     // the last bit of fuel disappears. No brightness jump on extinction.
-    const brightness=heat*ignition*pulse+.56*coalVisual;
-    BABYLON.Color3.LerpToRef(coalColor,potOn?coveredColor:openColor,clamp(heat*1.8,0,1),firelight.diffuse);
+    const brightness=flameSize*ignition*pulse+.34*coalVisual;
+    BABYLON.Color3.LerpToRef(coalColor,potOn?coveredColor:openColor,clamp(flameSize*1.5,0,1),firelight.diffuse);
     firelight.specular.copyFrom(firelight.diffuse).scaleInPlace(.18);
     firelight.intensity=profile.intensity*brightness;
     glowMaterial.alpha=profile.glowAlpha*coalVisual;
     glow.scaling.setAll(.84+.20*coalVisual);
     if(fireActive){
-      flame.emitRate=profile.flameRate*heat*Math.min(1.18,ignition)*pulse;
-      smoke.emitRate=profile.smokeRate*heat*smooth((fireTime-.28)/1.9);
+      flame.emitRate=profile.flameRate*flameSize*Math.min(1.18,ignition)*pulse;
+      smoke.emitRate=profile.smokeRate*Math.min(flameSize,heat+.25)*smooth((fireTime-.28)/1.9);
       sparks.emitRate=profile.sparkRate*heat+(burstTime>0?95:0);
       burstTime=Math.max(0,burstTime-dt);
     }else{

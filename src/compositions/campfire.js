@@ -214,7 +214,7 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
       // The visible wood itself glows, independent of the point light.
       // The consumed/charred base is hottest, upper sticks still readable.
       const inner=warm*(.54+.26*(1-f.remaining)+.11*f.exposure)*(1-.075*i);
-      part.material.emissiveColor.set(.86*inner,.17*inner,.018*inner);
+      part.material.emissiveColor.set(.63*inner,.22*inner,.035*inner);
       if(!state.lit&&!a)continue;
       supportDirty=true;
       const dark=clamp((1-f.remaining)*.88+f.exposure*.23,0,1);
@@ -241,7 +241,7 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
       cookingPot.scaling.setAll(potScale*(1+.055*Math.sin(Math.PI*t)*decay));
       if(t===1){cookingPot.rotation.set(0,state.potYaw,0);cookingPot.scaling.setAll(potScale);potMotion=null;}
     }
-    if(warm!==lastWarm){lastWarm=warm;ashMaterial.emissiveColor.set(.62*warm,.070*warm,.008*warm);}
+    if(warm!==lastWarm){lastWarm=warm;ashMaterial.emissiveColor.set(.28*warm,.095*warm,.018*warm);}
     if(showPot())seatPot();
     if(showPot())clip.d=-(campfire.position.y+scale*(cookingPot.position.y+potFloorY*potScale)-.015);
   }
