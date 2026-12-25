@@ -1,5 +1,5 @@
 import { createSpatialIndex,around } from "../game/spatial.js";
-import { terrainHeight,pathCoverage } from "./terrain.js";
+import { terrainHeight,pathCoverage,waterAt } from "./terrain.js";
 import { clamp,smooth } from "../math.js";
 
 const cached=new WeakMap();
@@ -21,12 +21,16 @@ export function vegetationForLayout(layout){
     nearbyBushes:(p,r=0)=>bushes.query(around(p.x,p.z,r)),
     nearbyCrowns:(p,r=10)=>crowns.query(around(p.x,p.z,r)),
     motionAt(p,supportId="ground"){
-      if(supportId!=="ground")return {brush:0,path:0};
+      if(supportId!=="ground")return {brush:0,path:0,water:0};
       let brush=0;
       for(const b of bushes.query(around(p.x,p.z)))brush=Math.max(brush,bushContactAmount(b,p));
-      return {brush,path:pathCoverage(p.x,p.z)*(1-brush)};
+      const water=waterAt(p.x,p.z),wet=water&&p.y<water.y+.10?water.depth:0;
+      return {brush,path:pathCoverage(p.x,p.z)*(1-brush)*(wet>0?0:1),water:wet};
     }
   };
   cached.set(layout,query);return query;
 }
-export const terrainPace=({brush=0,path=0})=>({cap:1-.57*clamp(brush,0,1),speed:1+.13*path-.10*brush});
+export const terrainPace=({brush=0,path=0,water=0})=>{
+  const wade=smooth(water/.32);
+  return {cap:Math.min(1-.57*clamp(brush,0,1),1-.57*wade),speed:(1+.13*path-.10*brush)*(1-.22*wade)};
+};

@@ -1,4 +1,4 @@
-import { groundY,campExtent,terrainExtent,dirtMask,dirtMaskSize,terrainTileDescriptors,terrainTileData,terrainBackdropData } from "./terrain.js";
+import { groundY,campExtent,terrainExtent,dirtMask,dirtMaskSize,terrainTileDescriptors,terrainTileData,terrainBackdropData,waterTileData } from "./terrain.js";
 import { createGrassGroundTexture } from "./grass.js";
 
 // One opaque StandardMaterial and one mask. World-space UVs preserve the
@@ -78,16 +78,19 @@ export function createTerrainRenderer(scene,lods){
   }
   const tiles=terrainTileDescriptors().map(tile=>{
     const b=tile.bounds;
-    const fallback=make("terrain "+tile.key+" distant",terrainTileData(tile,8));
-    const entry=lods.registerDescriptor({min:[b.minX,-4,b.minZ],max:[b.maxX,4,b.maxZ]},
-      level=>make("terrain "+tile.key+(level?" L"+level:""),terrainTileData(tile,2**level)),{size:.07,protect:9,fallback});
+    // Wet tiles retain the exact shoreline lattice even at distance.
+    // A coarse approximation could otherwise rise through the water.
+    const wet=!!waterTileData(tile);
+    const fallback=make("terrain "+tile.key+" distant",terrainTileData(tile,wet?1:8));
+    const entry=wet?{mesh:fallback,fallback}:lods.registerDescriptor({min:[b.minX,-4,b.minZ],max:[b.maxX,4,b.maxZ]},
+      level=>make("terrain "+tile.key+(level?" L"+level:""),terrainTileData(tile,wet?1:2**level)),{size:.07,protect:9,fallback});
     return {tile,entry};
   });
   const backdrop=make("terrain horizon",terrainBackdropData());backdrop.metadata.horizon=true;
   // Keep terrain geometry and appearance ownership here. Gameplay's plain
   // height/surface functions remain independent of camera and rendering.
   return {meshes,tiles,material,isMesh:m=>m?.metadata?.terrain===true,isEnabled:()=>active,
-    setEnabled(value){active=value;backdrop.setEnabled(value);},
+    setEnabled(value){active=value;backdrop.setEnabled(value);for(const t of tiles)if(t.entry.mesh===t.entry.fallback&&t.entry.level==null)t.entry.mesh.setEnabled(value);},
     setTint(grassColor,dirtColor){grassTint=grassColor;dirtTint=dirtColor;},
     metrics:()=>({resident:tiles.filter(t=>t.entry.mesh!==t.entry.fallback).length,baseline:tiles.length,total:tiles.length,visible:tiles.filter(t=>t.entry.mesh&&scene.getActiveMeshes().contains(t.entry.mesh)).length})};
 }

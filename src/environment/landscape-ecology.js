@@ -1,7 +1,7 @@
 // Additional landscape uses the same authored models, hulls, habitat
 // sampler and item rules as camp. Source chunk IDs survive render unloads.
 import { coordinateSeed,chunkRandom,woodlandDensity,landscapeNoise } from "./landscape.js";
-import { campExtent,terrainExtent,playableExtent,surfaceAt,clearOfTrails,trailsInBounds,sampleLocalTrail,terrainSlope } from "./terrain.js";
+import { campExtent,terrainExtent,playableExtent,surfaceAt,clearOfTrails,trailsInBounds,sampleLocalTrail,terrainSlope,clearOfWater } from "./terrain.js";
 import { chunkSize,chunkBounds,chunkEntityId,createSpatialIndex,around,indexHulls } from "../game/spatial.js";
 import { rockWorldVertices,rockGeometry } from "./rock-geometry.js";
 import { placedWood,woodGeometry,woodForms,treeDimensions } from "./wood-geometry.js";
@@ -66,7 +66,7 @@ function proposals(seed,chunk){
       Object.assign(spec,{width,depth,height:width*range(.46,.60),yaw:range(0,Math.PI*2),layers:4+Math.floor(r()*2),seed:Math.floor(r()*2**32),color:[1+hue,range(.92,1.03),1-hue]});
       radius=bushRadius(spec)+.06;
     }
-    if(kind!=="bush"&&(Math.max(Math.abs(x),Math.abs(z))+radius+.65>=playableExtent||!clearOfTrails(x,z,radius+.06)||
+    if(!clearOfWater(x,z,radius)||kind!=="bush"&&(Math.max(Math.abs(x),Math.abs(z))+radius+.65>=playableExtent||!clearOfTrails(x,z,radius+.06)||
        Math.hypot(...terrainSlope(x,z))>.39))continue;
     rows.push({id,x,z,radius,priority,kind,spec,geo,chunk:chunk.key});
   }
@@ -125,7 +125,7 @@ export function expandLandscape(seed,core,{generateScatter,generateGrass,profile
   function valid(row,x,z){
     const b=boundsByChunk.get(row.chunk);
     return (!b||x>=b.minX+.10&&x<b.maxX-.10&&z>=b.minZ+.10&&z<b.maxZ-.10)&&
-      Math.max(Math.abs(x),Math.abs(z))+row.radius+.65<playableExtent&&clearOfTrails(x,z,row.radius+.10)&&
+      Math.max(Math.abs(x),Math.abs(z))+row.radius+.65<playableExtent&&clearOfTrails(x,z,row.radius+.10)&&clearOfWater(x,z,row.radius)&&
       Math.hypot(...terrainSlope(x,z))<.36&&!occupiedIndex.query(around(x,z,row.radius+rockGap)).some(other=>overlap({...row,x,z},other));
   }
   function placeNear(row,parents,r,gap){

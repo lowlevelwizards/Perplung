@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {terrainHeight,terrainNormal,terrainTileDescriptors,terrainTileData,terrainBackdropData,groundY,terrainExtent,terrainCells,surfaceAt,trailSegments,dirtCoverage,clearOfTrails,tiltVector,seatTerrain} from "../src/environment/terrain.js";
+import {terrainHeight,terrainNormal,terrainTileDescriptors,terrainTileData,terrainBackdropData,groundY,terrainExtent,terrainCells,waterAt,surfaceAt,trailSegments,dirtCoverage,clearOfTrails,tiltVector,seatTerrain} from "../src/environment/terrain.js";
 import {generateLayout} from "../src/game/layout.js";
 import {bushRadius} from "../src/environment/ecology.js";
 
@@ -13,12 +13,12 @@ test("gentle terrain has one render/placement height and a level camp",()=>{
     assert(Math.abs(terrainHeight(x,z)-(y+groundY))<1e-8);
     low=Math.min(low,y);high=Math.max(high,y);steep=Math.max(steep,Math.acos(terrainNormal(x,z)[1]));
   }}
-  assert(high-low>1&&steep<.47);
+  assert(high-low>1&&steep<.60); // carved banks may be steeper than ordinary hills
   for(let x=-3;x<=3;x+=.3)for(let z=-3;z<=3;z+=.3)if(Math.hypot(x,z)<3.5)assert.equal(terrainHeight(x,z),groundY);
   assert.equal(meshes.length,(terrainExtent*2/12)**2+1);
   assert.equal(meshes.slice(0,-1).reduce((n,m)=>n+m.indices.length/3,0),terrainCells*terrainCells*2);
   for(const s of trailSegments){
-    const x=(s.a[0]+s.b[0])/2,z=(s.a[1]+s.b[1])/2;assert(dirtCoverage(x,z)>.5&&surfaceAt(x,z).kind==="dirt");
+    const x=(s.a[0]+s.b[0])/2,z=(s.a[1]+s.b[1])/2;assert(dirtCoverage(x,z)>.5);const water=waterAt(x,z);assert(water?water.depth<.18:surfaceAt(x,z).kind==="dirt");
   }
 });
 test("paths remain open and aligned surface seating contacts terrain",()=>{

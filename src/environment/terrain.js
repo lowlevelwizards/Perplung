@@ -1,3 +1,4 @@
+import { createWatershed } from "./watershed.js";
 import { outerHill } from "./landscape.js";
 import { chunkBounds,chunkKey,chunkSize,createSpatialIndex,around } from "../game/spatial.js";
 import { clamp,smooth,lerp } from "../math.js";
@@ -12,16 +13,30 @@ function hill(x,z){
   const r=Math.hypot(x,z),fade=smooth((r-4.35)/3.75)*(1-smooth((r-18)/5));
   return groundY+.85*fade*(.22+.58*Math.sin(.29*x+.17*z)+.40*Math.cos(.34*z-.12*x)+.20*Math.sin(.47*z-.12*x))+outerHill(x,z,terrainExtent);
 }
-for(let j=0;j<stride;j++)for(let i=0;i<stride;i++)heights[j*stride+i]=hill(i*terrainStep-terrainExtent,j*terrainStep-terrainExtent);
+const watershed=createWatershed(hill);
+const waterLevels=new Float64Array(heights.length),waterDepths=new Float64Array(heights.length),waterFlow=new Float32Array(heights.length*3);
+export const waterProfile=watershed.profile,clearOfWater=watershed.clear;
 
 // Exact triangle interpolation matches the rendered mesh, including
 // positions between its vertices. The smooth slope is used for alignment.
-export function terrainHeight(x,z){
-  if(Math.abs(x)>=terrainExtent||Math.abs(z)>=terrainExtent)return groundY;
+function latticeSample(x,z,field){
+  if(Math.abs(x)>=terrainExtent||Math.abs(z)>=terrainExtent)return 0;
   const gx=(x+terrainExtent)/terrainStep,gz=(z+terrainExtent)/terrainStep;
   const i=Math.floor(gx),j=Math.floor(gz),u=gx-i,v=gz-j,k=j*stride+i;
-  const a=heights[k],b=heights[k+1],c=heights[k+stride],d=heights[k+stride+1];
+  const a=field[k],b=field[k+1],c=field[k+stride],d=field[k+stride+1];
   return u>=v?a+(b-a)*u+(d-b)*v:a+(d-c)*u+(c-a)*v;
+}
+export function terrainHeight(x,z){
+  if(Math.abs(x)>=terrainExtent||Math.abs(z)>=terrainExtent)return groundY;
+  return latticeSample(x,z,heights);
+}
+export function waterAt(x,z){
+  // Most queries occur on dry ground; avoid interpolation out of the reach.
+  if(x<3||x>23||z<-15||z>46)return null;
+  const depth=latticeSample(x,z,waterDepths);
+  if(depth<=.006)return null;
+  const p=waterProfile(z);
+  return {depth,y:latticeSample(x,z,waterLevels),dx:p?.dx??0,dz:p?.dz??1,speed:p?.speed??0};
 }
 export function terrainSlope(x,z){
   const step=.22;
@@ -109,6 +124,20 @@ function paint(minX,maxX,minZ,maxZ,coverage){
 }
 const clearingRadius=clearingSize/2;
 paint(-clearingRadius,clearingRadius,-clearingRadius,clearingRadius,(x,z)=>clearingCoverage(x/clearingRadius,z/clearingRadius));
+// Sculpt water against the original hills first and use the identical
+// triangle interpolation for the visible bank, authoritative floor and depth.
+for(let j=0;j<stride;j++)for(let i=0;i<stride;i++){
+  const x=i*terrainStep-terrainExtent,z=j*terrainStep-terrainExtent,k=j*stride+i;
+  const p=watershed.form(x,z,hill(x,z),x>=3&&x<=23&&z>=-15&&z<=46?pathCoverage(x,z):0);
+  heights[k]=p.height;waterLevels[k]=p.level;waterDepths[k]=p.level-p.height;
+  waterFlow.set([p.dx,p.dz,p.speed],k*3);
+}
+// A narrow irregular exposed sand ribbon, extending below the water.
+// The ordinary terrain texture and ground decoration rules share it.
+paint(3,23,-15,46,(x,z)=>{
+  const base=hill(x,z),p=watershed.form(x,z,base,0),d=p.bank;
+  return d*(.84+.12*Math.sin(x*1.7+z*.91));
+});
 for(const s of trailSegments){
   const r=s.width+.25;
   paint(Math.min(s.a[0],s.b[0])-r,Math.max(s.a[0],s.b[0])+r,Math.min(s.a[1],s.b[1])-r,Math.max(s.a[1],s.b[1])+r,
@@ -131,7 +160,9 @@ export function dirtCoverage(x,z){
 }
 export function surfaceAt(x,z){
   const dirt=dirtCoverage(x,z)>=.5;
-  return {kind:dirt?"dirt":"grass",y:terrainHeight(x,z)+(dirt?clearingLift:0)};
+  const water=waterAt(x,z);
+  return water?{kind:"water",y:terrainHeight(x,z),waterY:water.y,depth:water.depth,flow:[water.dx,water.dz]}:
+    {kind:dirt?"dirt":"grass",y:terrainHeight(x,z)+(dirt?clearingLift:0)};
 }
 
 // Seat rigid geometry against the ground at its actual vertex locations,
@@ -206,4 +237,31 @@ export function terrainBackdropData(){
     mesh.quad(e,longAxis[i],outer,longAxis[i+1]);
   }
   return mesh.finish();
+}
+
+
+// The water mesh is clipped on the same diagonal as the terrain. Shore
+// intersections are calculated once, not via a screen-space depth pass.
+export function waterTileData(tile){
+  const positions=[],uvs=[],colors=[],indices=[];
+  const {minX,minZ}=tile.bounds,n=terrainTileCells;
+  if(tile.bounds.maxX<3||minX>23||tile.bounds.maxZ<-15||minZ>46)return null;
+  function at(i,j){
+    const x=minX+i*terrainStep,z=minZ+j*terrainStep,k=Math.round((z+terrainExtent)/terrainStep)*stride+Math.round((x+terrainExtent)/terrainStep);
+    return [x,waterLevels[k],z,waterDepths[k],waterFlow[k*3],waterFlow[k*3+1],waterFlow[k*3+2]];
+  }
+  function tri(a,b,c){
+    if(a[3]<=.006&&b[3]<=.006&&c[3]<=.006)return;
+    const polygon=[],v=[a,b,c];
+    for(let i=0;i<3;i++){
+      const p=v[i],q=v[(i+1)%3],inside=p[3]>.006,next=q[3]>.006;
+      if(inside)polygon.push(p);
+      if(inside!==next){const t=(.006-p[3])/(q[3]-p[3]);polygon.push(p.map((v,k)=>lerp(v,q[k],t)));}
+    }
+    const first=positions.length/3;
+    for(const p of polygon){positions.push(p[0],p[1]+.003,p[2]);uvs.push(p[3],p[6]);colors.push(.5+.5*p[4],.5+.5*p[5],0,1);}
+    for(let i=1;i<polygon.length-1;i++)indices.push(first,first+i,first+i+1);
+  }
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){const a=at(i,j),b=at(i+1,j),c=at(i,j+1),d=at(i+1,j+1);tri(a,b,d);tri(a,d,c);}
+  return indices.length?{positions,uvs,colors,indices}:null;
 }

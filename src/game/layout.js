@@ -9,13 +9,14 @@ import { seededItemSurface } from "./item-surfaces.js";
 import { bodyRadius, rockColliders, solidHull } from "./collision.js";
 import { stickSize, potSize, stonePalette, rockShapes, blackberryBushScale } from "./catalog.js";
 
-import { groundY,clearingSize,clearingEdge,surfaceAt,campExtent,playableExtent,clearOfTrails,sampleTrail,sampleLocalTrail,trailsInBounds } from "../environment/terrain.js";
+import { groundY,clearingSize,clearingEdge,surfaceAt,campExtent,playableExtent,clearOfTrails,sampleTrail,sampleLocalTrail,trailsInBounds,waterAt,waterProfile,clearOfWater } from "../environment/terrain.js";
 export { groundY,clearingSize,clearingLift,clearingCoverage,surfaceAt } from "../environment/terrain.js";
-export const layoutVersion=21,defaultSeed=0;
+export const layoutVersion=22,defaultSeed=0;
 export const spawn={x:-1.55,z:-.2,yaw:0};
 export const firepitId="campfire-0",firepitScale=.66,firepitRadius=1.15*firepitScale;
 const terrain={kindAt:(x,z)=>surfaceAt(x,z).kind,edgeAt:a=>(clearingEdge(a)-.085)*clearingSize/2,edgeRadius:clearingSize/2,sampleTrail,sampleEdge:(r,max)=>sampleLocalTrail(r,trailsInBounds({minX:-max,maxX:max,minZ:-max,maxZ:max}),true)};
 const potSpot=[-2.25,2.75];
+const dryTrail=(x,z,r)=>clearOfTrails(x,z,r)&&clearOfWater(x,z,r);
 
 // Atlas pixel bounds include a small transparent margin; the lower edge anchors each tuft.
 export const cells = [
@@ -76,6 +77,18 @@ export function generateGrass(anchors,placements,seed=0,options=null){
       const [dx,dz]=sampleAnnulus(random,0,.36);
       if(!inBounds(center.x+dx,center.z+dz))continue;
       if(tuft(center.x+dx,center.z+dz,.15+random()*.13,cells[Math.floor(random()*cells.length)],"edge",null,null,0,random()<rules.edgeShadowChance))placed++;
+    }
+  }
+  // Moist bank colonies frame the water rather than growing across it.
+  for(let z=Math.ceil(bounds.minZ/2)*2;z<bounds.maxZ;z+=2){
+    const p=waterProfile(z);if(!p||p.width<.5)continue;
+    for(const side of [-1,1]){
+      if(random()<.40)continue;
+      for(let i=0;i<5;i++){
+        const zz=z+(random()-.5)*1.1,q=waterProfile(zz);if(!q)continue;
+        const x=q.x+side*(q.width/p.side+.70+random()*.65);
+        if(inBounds(x,zz))tuft(x,zz,.25+random()*.15,cells[Math.floor(random()*cells.length)],"bank",null,null,0,random()<.30);
+      }
     }
   }
   // World-seeded, lumpy meadow patches are reproduced on both sides of a
@@ -239,6 +252,23 @@ export function generateScatter(rocks,anchors,seed=0,wood=[],options=null){
     }
   }
 
+  // Tiny river gravel, including a few submerged patches. No collectible
+  // resources spawn underwater; these use the same static pebble batch.
+  family(79);
+  const bankBounds=options?.domain.bounds??{minX:-campExtent,maxX:campExtent,minZ:-campExtent,maxZ:campExtent};
+  for(let z=Math.ceil(bankBounds.minZ/3)*3;z<bankBounds.maxZ;z+=3){
+    const q=waterProfile(z);if(!q||q.width<.5)continue;
+    for(const side of [-1,1]){
+      if(random()<.35)continue;
+      const color=mineral(),center=q.x+side*(q.width/q.side+(random()-.5)*.36);
+      for(let j=0;j<5;j++){
+        const x=center+range(-.27,.27),zz=z+range(-.46,.46),width=range(.07,.15);
+        if(x<bankBounds.minX||x>=bankBounds.maxX||zz<bankBounds.minZ||zz>=bankBounds.maxZ||!anchor.free(x,zz,width*.55))continue;
+        anchor.reserve(x,zz,width*.55);
+        place("pebble",x,zz,[width,range(.045,.095),width*range(.65,1.05)],[0,turn(),0],color,"bank");
+      }
+    }
+  }
   family(89);
   if(!options)place("pot",...potSpot,[potSize,potSize,potSize],[0,0,0],null,"camp");
   return placements;
@@ -252,7 +282,7 @@ function propFootprints(placements){
 export function generateBushes(clearingRadius,rockHulls,seed=0,trees=[],rocks=[]){
   const random=randomStream((52741^seed)>>>0);
   const occupied=[...rockHulls.map(r=>[r.x,r.z,r.radius]),[...potSpot,.62]];
-  const anchor=createAnchorSampler(random,occupied,clearOfTrails), bushes=[];
+  const anchor=createAnchorSampler(random,occupied,dryTrail), bushes=[];
   for(let i=0;i<23;i++){
     const size=(.68+random()*.50)*1.4*blackberryBushScale, depth=size*(.78+random()*.28);
     const radius=bushRadius({width:size,depth});
@@ -278,9 +308,28 @@ export function generateBushes(clearingRadius,rockHulls,seed=0,trees=[],rocks=[]
 export function generateBoulders(clearingRadius,seed=0){
   const random=randomStream((96319^seed)>>>0),range=(a,b)=>a+(b-a)*random();
   const occupied=[[...potSpot,.62]];
-  const anchor=createAnchorSampler(random,occupied,clearOfTrails,habitatRules.rock.separation),rocks=[],rockAnchors=[];
+  const rocks=[],shoreRocks=[],rockAnchors=[];
   const minerals=Object.values(stonePalette),profile=profiles.boulder;
   const appearance=randomStream((94303^seed)>>>0);
+  // A quiet ford with offset stepping stones and mossy shoreline rocks.
+  // Place them before ordinary woodland props so their physical footprint
+  // is reserved, and don't obstruct the existing trail center.
+  const bankRandom=randomStream(0x9634^seed);
+  for(const z of [2.4,4.1,9.7,12.8,14.7]){
+    const q=waterProfile(z);if(!q)continue;
+    for(const side of [-1,1]){
+      const stepping=z<5,wide=stepping?.65+bankRandom()*.22:1.1+bankRandom()*.65;
+      const x=q.x+side*(stepping?q.width*.52/q.side:q.width/q.side+.12),zz=z+side*.20;
+      const rock={x,z:zz,scale:[wide,stepping?1.13:wide*1.20,wide*.78],
+        rotation:[0,bankRandom()*Math.PI*2,0],color:minerals[(seed+2)%minerals.length],
+        burial:.10,shape:stepping?"round":"irregular",bands:false,moss:!stepping};
+      const radius=Math.max(...rockWorldVertices(rock,surfaceAt(x,zz).y).map(p=>Math.hypot(p.x-x,p.z-zz)))+.06;
+      if(!clearOfTrails(x,zz,radius+.12)||occupied.some(([a,b,r])=>Math.hypot(x-a,zz-b)<r+radius+.18))continue;
+      // Reserve via the same index owner used by the random scatter.
+      occupied.push([x,zz,radius]);shoreRocks.push(rock);
+    }
+  }
+  const anchor=createAnchorSampler(random,occupied,dryTrail,habitatRules.rock.separation);
   for(let i=0;i<profile.count;i++){
     const large=i<5,size=large?range(1.65,2.65):range(.75,1.40);
     const width=size*range(.83,1.14),depth=size*range(.76,1.22);
@@ -296,7 +345,7 @@ export function generateBoulders(clearingRadius,seed=0){
     spot??=anchor(clearingRadius+radius+.20,i<7?8.5:13,radius)??anchor(clearingRadius+radius+.20,13,radius);
     if(spot){[rock.x,rock.z]=spot;rockAnchors.push({...rock,radius});rocks.push(rock);}
   }
-  return rocks;
+  return [...rocks,...shoreRocks];
 }
 
 // Deadwood has its own seeded stream, authored forms and species palette.
@@ -304,7 +353,19 @@ export function generateBoulders(clearingRadius,seed=0){
 function generateDeadwood(rocks,seed){
   const random=randomStream((83261^seed)>>>0),range=(a,b)=>a+random()*(b-a);
   const occupied=[...rocks.map(r=>[r.x,r.z,r.radius]),[...potSpot,.62]];
-  const anchor=createAnchorSampler(random,occupied,clearOfTrails),specs=[],hulls=[],families=["oak","hazel","elder"];
+  const specs=[],hulls=[],families=["oak","hazel","elder"];
+  // A naturally fallen trunk across a narrow reach. Its ends are seated
+  // on the actual dry banks; it uses the same hull and balancing motor.
+  for(const z of [-2,1,5,17,19]){
+    const p=waterProfile(z),length=2*p.width+.95,yaw=Math.atan2(p.dz,-p.dx);
+    const x=p.x,dx=Math.sin(yaw)*length*.49,dz=Math.cos(yaw)*length*.49;
+    if(waterAt(x+dx,z+dz)||waterAt(x-dx,z-dz))continue;
+    const diameter=.46,spec={form:"fallen",family:families[seed%3],seed:(0x3719^seed)>>>0,x,z,diameter,height:diameter,length,yaw,roll:0};
+    const geo=placedWood(spec,surfaceAt(x,z).y),h=solidHull(geo.points,x,z,{id:"wood-0",indices:geo.indices});
+    if(!clearOfTrails(x,z,h.radius+.08)||occupied.some(([a,b,r])=>Math.hypot(x-a,z-b)<h.radius+r+.12))continue;
+    h.kind="log";h.yaw=yaw;specs.push(spec);hulls.push(h);occupied.push([x,z,h.radius]);break;
+  }
+  const anchor=createAnchorSampler(random,occupied,dryTrail);
   // The stump comes first; its fallen trunk inherits the same family.
   // Broad independent length/diameter/height ranges avoid a row of clones.
   const forms=["flared","weathered","flared","weathered","hollow","fallen","hollow"];
@@ -353,7 +414,7 @@ function generateTrees(rocks,wood,seed){
   const random=randomStream((47193^seed)>>>0),range=(a,b)=>a+random()*(b-a);
   const occupied=[...rocks,...wood.hulls].map(h=>[h.x,h.z,h.radius]);
   let sector=null;
-  const anchor=createAnchorSampler(random,occupied,(x,z,radius)=>Math.max(Math.abs(x),Math.abs(z))+radius<campExtent-.20&&clearOfTrails(x,z,radius)&&
+  const anchor=createAnchorSampler(random,occupied,(x,z,radius)=>Math.max(Math.abs(x),Math.abs(z))+radius<campExtent-.20&&Math.hypot(x,z)>radius+3.55&&dryTrail(x,z,radius)&&
     (sector===null||Math.cos(Math.atan2(z,x)-sector)>.66)),specs=[],hulls=[],crowns=[],groves=[];
   const forms=Object.keys(woodForms).filter(f=>woodForms[f].kind==="tree");
   // Mature perimeter oaks knit a canopy above the open camp. Younger

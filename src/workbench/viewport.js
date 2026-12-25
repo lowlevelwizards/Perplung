@@ -3,6 +3,7 @@ import { createLighting } from "../environment/lighting.js";
 import { createDetailManager,descriptorBounds } from "../environment/lod.js";
 import { partitionRegions,sceneResources,regionMesh } from "../environment/regions.js";
 import { createPlantMotionSystem,plantBatchLimit,grassBatchLimit } from "../environment/plant-render.js";
+import { createWaterRenderer } from "../environment/water-render.js";
 import { createTerrainRenderer } from "../environment/terrain-render.js";
 import { indexHulls,createSpatialIndex,around,chunkAt } from "../game/spatial.js";
 import { holdGestureMs } from "../game/actions.js";
@@ -49,7 +50,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     const base = BABYLON.Color3.FromHexString(baseline);
     return new BABYLON.Color3(color.r / base.r, color.g / base.g, color.b / base.b);
   }
-  const lods=createDetailManager(scene,camera,start,quality.profile),terrain=createTerrainRenderer(scene,lods);
+  const lods=createDetailManager(scene,camera,start,quality.profile),terrain=createTerrainRenderer(scene,lods),waterways=createWaterRenderer(scene,lighting,layout);
   const contacts = [];
   const tapHandlers=[];
   const contactsDown=new Set();
@@ -171,7 +172,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
       batches:all.length,resources:resources.size,detail:lods.metrics()};
   }
   function setEnvironment(active, groundColor, skyColor, dirtColor = "#D4BA8E", characterStudy = false) {
-    terrain.setEnabled(active);
+    terrain.setEnabled(active);waterways.setEnabled(active);
     if(!active)windTrails.clear();
     shadow?.setEnabled(active);
     if (!active) referenceShadow?.setEnabled(false);
@@ -254,7 +255,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
   return { engine, scene, camera, quality, wind, lighting,terrain,sceneryMetrics, colliders:layout.solidHulls, projection,surfaceAt,groundAt,outlines,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,
     getCollectibles:()=>collectibles,nearbyCollectibles:(x,z,r)=>itemSpatial.query(around(x,z,r)),getRecord:id=>records.get(id),syncWorld,
     reactVegetation(dt,actors,tick){
-      wind.update(dt,tick);lighting.update(dt,tick);
+      wind.update(dt,tick);lighting.update(dt,tick);waterways.update(dt,actors[0],terrain.isEnabled());
       cutaway.focus(actors[0]??null,dt);
       const active=terrain.isEnabled();
       if(active){lods.update(dt,actors);outdoor?.updateVisibility(dt,camera.globalPosition,actors);shadow?.updateVisibility(dt,camera.globalPosition,actors);plants.react(dt,actors);outdoor?.swayFruit();}
