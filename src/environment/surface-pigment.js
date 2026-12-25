@@ -2,6 +2,7 @@ import { randomStream } from "./generation.js";
 import { clamp as bound, lerp as mix } from "../math.js";
 const clamp=n=>bound(n,0,1);
 export const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
+export const surfaceHeightTint=h=>[mix(.68,1.11,h),mix(.74,1.045,h),mix(.90,.93,h)];
 
 // Pure surface pigment samplers: the moss painter and rooted foliage can
 // use the same repeatable field independently of the underlying rock mesh.

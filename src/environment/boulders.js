@@ -2,8 +2,8 @@ import { rockGeometry } from "./rock-geometry.js";
 import { stonePalette } from "../game/catalog.js";
 import { setGloss } from "../materials.js";
 import { randomStream } from "./generation.js";
-import { mineralPatches, mossPattern, rgb } from "./surface-pigment.js";
-import { clamp as bound, lerp as mix } from "../math.js";
+import { mineralPatches, mossPattern, rgb, surfaceHeightTint as rockTint } from "./surface-pigment.js";
+import { clamp as bound } from "../math.js";
 import { cells } from "../game/layout.js";
 
 
@@ -135,7 +135,6 @@ function plantMossTufts(rock,geo,world,normals,placement,visibleHeight,mossAt,tu
   }
 }
 
-const rockTint=h=>[mix(.68,1.11,h),mix(.74,1.045,h),mix(.90,.93,h)];
 
 export function createBoulderBatch(scene,rocks,place,contacts,tufts){
   if(!rocks.length)return null;

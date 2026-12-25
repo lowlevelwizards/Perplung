@@ -78,8 +78,9 @@ export function crownSurface(geometry,x,z){
     if(u<0||v<0||u+v>1)continue;
     const uy=b.y-a.y,vy=c.y-a.y,y=a.y+u*uy+v*vy;
     if(hit&&y<=hit.y)continue;
-    const slope=Math.abs(det)/Math.hypot(det,uy*vz-uz*vy,ux*vy-uy*vx);
-    hit={x,y,z,slope};
+    const nx=uy*vz-uz*vy,ny=-det,nz=ux*vy-uy*vx,length=Math.hypot(nx,ny,nz);
+    const slope=Math.abs(ny)/length,sign=Math.sign(ny);
+    hit={x,y,z,slope,normal:[nx*sign/length,slope,nz*sign/length]};
   }
   return hit?.slope>=.68?hit:null;
 }

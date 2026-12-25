@@ -1,0 +1,118 @@
+import { mossPattern, surfaceHeightTint } from "./surface-pigment.js";
+import { randomStream } from "./generation.js";
+import { crownSurface } from "./ecology.js";
+import { clamp, lerp } from "../math.js";
+
+// Shared projected pigment: four repeatable swatches, independent of bark
+// UVs and material. A future brush can supply its own field in this space.
+const tile=128,gutter=2,swatches=4;
+const patterns=Array.from({length:swatches},(_,i)=>{
+  const field=mossPattern(312+47*i),angle=i*2.4+.7;
+  // Off-center cushions preserve some exposed bark and readable growth
+  // rings rather than painting an entire flat stump cap solid green.
+  return (u,v,flecks)=>field(.5+(u-.5)/.78+.20*Math.cos(angle),
+    .5+(v-.5)/.78+.20*Math.sin(angle),flecks);
+});
+const unit=n=>clamp(n,0,1);
+const smooth=n=>{const t=unit(n);return t*t*(3-2*t);};
+
+export function mossProjection(spec,geo,surface,verticalScale){
+  const random=randomStream(spec.seed^0xc5710b),enabled=random()<.65,index=Math.floor(random()*swatches);
+  const c=Math.cos(spec.yaw),s=Math.sin(spec.yaw);
+  const local=p=>[(p.x-spec.x)*c-(p.z-spec.z)*s,(p.x-spec.x)*s+(p.z-spec.z)*c];
+  const points=geo.points.map(local),xs=points.map(p=>p[0]),zs=points.map(p=>p[1]);
+  const minX=Math.min(...xs),maxX=Math.max(...xs),minZ=Math.min(...zs),maxZ=Math.max(...zs);
+  function project(p,inside=false){
+    const [x,z]=local(p);
+    const u=.05+.90*(x-minX)/Math.max(.01,maxX-minX),v=.05+.90*(z-minZ)/Math.max(.01,maxZ-minZ);
+    const h=unit((p.y-surface)/verticalScale),mask=enabled&&!inside?smooth((h-.36)/.26):0;
+    return {u,v,h,mask};
+  }
+  function sample(p,flecks=true){
+    const {u,v,h,mask}=project(p);
+    const color=mask>.98?patterns[index](u,v,flecks):null;
+    return color?color.map((c,i)=>Math.min(255,c*surfaceHeightTint(h)[i])):null;
+  }
+  return {enabled,project,sample,attribute(p,inside){
+    const {u,v}=project(p,inside);
+    return [(index*tile+gutter+.5+unit(u)*(tile-2*gutter-1))/(tile*swatches),
+      (gutter+.5+unit(v)*(tile-2*gutter-1))/tile,(p.y-surface)/verticalScale,enabled&&!inside?1:0];
+  }};
+}
+
+// Root on the actual exposed triangle. Use the same pigment as the
+// sampled crown, not a new plant material; bare wood can grow grass too.
+export function plantSurfaceTufts(spec,geo,projection,mushrooms,cells,tufts,surface){
+  const random=randomStream(spec.seed^0x372fc4e),points=geo.points;
+  const minX=Math.min(...points.map(p=>p.x)),maxX=Math.max(...points.map(p=>p.x)),
+    minZ=Math.min(...points.map(p=>p.z)),maxZ=Math.max(...points.map(p=>p.z));
+  const count=projection.enabled?(spec.length>1.6?3:2):random()<.66?1:0,placed=[];
+  for(let attempt=0;attempt<90&&placed.length<count;attempt++){
+    const x=lerp(minX,maxX,random()),z=lerp(minZ,maxZ,random()),p=crownSurface(geo,x,z);
+    if(!p||p.y<surface+.14||p.slope<.79||placed.some(q=>Math.hypot(x-q.x,z-q.z)<.22)||
+      mushrooms.some(q=>Math.hypot(x-q.x,z-q.z)<.19))continue;
+    const paint=projection.sample(p,false);
+    if(projection.enabled){
+      if(!paint||paint[1]<125)continue;
+      // Root inside a cushion, not in an isolated fleck or on a bare edge.
+      if([[.035,0],[-.035,0],[0,.035],[0,-.035]].some(([dx,dz])=>{
+        const neighbor=crownSurface(geo,x+dx,z+dz),color=neighbor&&projection.sample(neighbor,false);
+        return !color||color.some((c,i)=>Math.abs(c-paint[i])>22);
+      }))continue;
+    }
+    const height=projection.enabled?.12+random()*.10:.14+random()*.12,cell=cells[Math.floor(random()*cells.length)];
+    tufts.push({x,z,rootY:p.y-.024,height,width:height*(cell[2]-cell[0])/(cell[3]-cell[1]),
+      bend:.014,lean:(random()-.5)*.04,cell,habitat:"woodTop",color:[1,1,1,1],
+      ...(paint?{surfaceColor:paint.map(c=>c/255),surfaceNormal:p.normal}:{})});
+    placed.push(p);
+  }
+  return placed;
+}
+
+function pigmentAtlas(scene){
+  const B=BABYLON,width=tile*swatches,data=new Uint8Array(width*tile*4);
+  for(let i=0;i<swatches;i++)for(let y=0;y<tile;y++)for(let x=0;x<tile;x++){
+    const u=unit((x-gutter)/(tile-2*gutter-1)),v=unit((y-gutter)/(tile-2*gutter-1));
+    const pigment=patterns[i](u,v),offset=(y*width+i*tile+x)*4;
+    data.set(pigment?[...pigment,255]:[120,176,83,0],offset);
+  }
+  const texture=B.RawTexture.CreateRGBATexture(data,width,tile,scene,true,false,B.Texture.TRILINEAR_SAMPLINGMODE);
+  texture.wrapU=texture.wrapV=B.Texture.CLAMP_ADDRESSMODE;return texture;
+}
+
+// One static atlas and vertex attribute for the whole deadwood batch.
+// StandardMaterial still owns all lighting and depth; this changes only
+// the diffuse pigment, without an overlay mesh or a second draw.
+export function applySurfaceMoss(mesh,material,attributes){
+  const B=BABYLON,texture=pigmentAtlas(mesh.getScene());
+  mesh.setVerticesData("surfaceMoss",new Float32Array(attributes),false,4);
+  class SurfaceMoss extends B.MaterialPluginBase{
+    constructor(){super(material,"surface moss pigment",210,{},true,true);}
+    getClassName(){return "SurfaceMoss";}
+    getAttributes(names){names.push("surfaceMoss");}
+    getSamplers(names){names.push("surfaceMossSampler");}
+    getActiveTextures(textures){textures.push(texture);}
+    hasTexture(t){return t===texture;}
+    isReadyForSubMesh(){return texture.isReady();}
+    bindForSubMesh(ubo){ubo.setTexture("surfaceMossSampler",texture);}
+    getCustomCode(stage){
+      if(stage==="vertex")return {
+        CUSTOM_VERTEX_DEFINITIONS:"attribute vec4 surfaceMoss; varying vec4 vSurfaceMoss;",
+        CUSTOM_VERTEX_MAIN_END:"vSurfaceMoss = surfaceMoss;"
+      };
+      if(stage==="fragment")return {
+        CUSTOM_FRAGMENT_DEFINITIONS:"varying vec4 vSurfaceMoss; uniform sampler2D surfaceMossSampler;",
+        CUSTOM_FRAGMENT_UPDATE_DIFFUSE:`
+          vec4 mossPigment=texture2D(surfaceMossSampler,vSurfaceMoss.xy);
+          float mossHeight=clamp(vSurfaceMoss.z,0.0,1.0);
+          vec3 mossTint=mix(vec3(.68,.74,.90),vec3(1.11,1.045,.93),mossHeight);
+          float mossMask=smoothstep(.36,.62,mossHeight)*vSurfaceMoss.w;
+          baseColor.rgb=mix(baseColor.rgb,min(vec3(1.),mossPigment.rgb*mossTint),mossPigment.a*mossMask);
+        `
+      };
+      return null;
+    }
+    dispose(forceDisposeTextures){if(forceDisposeTextures)texture.dispose();}
+  }
+  new SurfaceMoss();
+}
