@@ -41,3 +41,16 @@ test("tree roots remain planted and crowns share their own stem's flex envelope"
     }
   }
 });
+
+test("crisp wind strokes occasionally make a continuous, bounded loop",async()=>{
+  const {windStrokeAt}=await import("../src/effects/wind-trails.js");
+  for(let age of [0,.15,.5,.85,1]){
+    const plain=Array.from({length:101},(_,i)=>windStrokeAt(i/100,age,2,.7,0));
+    assert(plain.every((p,i)=>i===0||p.along>plain[i-1].along));
+    const curl=Array.from({length:101},(_,i)=>windStrokeAt(i/100,age,2,.7,1));
+    assert(curl.every(p=>Number.isFinite(p.along+p.across)&&Math.abs(p.along)<1.5&&Math.abs(p.across)<1.1));
+    assert(Math.abs(curl[0].along+1)<1e-7&&Math.abs(curl.at(-1).along-1)<1e-7);
+    assert(curl.every((p,i)=>i===0||Math.hypot(p.along-curl[i-1].along,p.across-curl[i-1].across)<.15));
+    if(age===.5){assert(curl.some((p,i)=>i>0&&p.along<curl[i-1].along));assert(Math.max(...curl.map(p=>p.across))>.6);}
+  }
+});
