@@ -1,3 +1,4 @@
+import { thumbstickStrength,thumbstickTravel,thumbstickDeadZone } from "./thumbstick.js";
 import { bindVitality } from "./vitality.js";
 import { createWalkController, walkDefaults } from "../character/walk.js";
 import { planHandTraversal,isHandTraversal,isTraversing } from "../game/motor.js";
@@ -14,7 +15,7 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
   const inputs=[...panel.querySelectorAll("input")],keys=new Set();
   const previewPace=byId("preview-pace"),paceLabel=byId("walk-pace");
   let lastPace="Idle",shift=false;
-  let pointer=null,x=0,y=0,active=false,outdoors=false,previewing=false,jumpId=0,cameraHeight=0;
+  let pointer=null,x=0,y=0,travel=1,active=false,outdoors=false,previewing=false,jumpId=0,cameraHeight=0;
   const restButton=byId("rest-button"),vitality=bindVitality(viewport,character,client);
   const jumpButton=byId("jump-button"),jumpIcon=jumpButton.querySelector("path"),jumpPath=jumpIcon.getAttribute("d");
   let cueAge=1,mantleCue=null,cueKey="";
@@ -58,11 +59,12 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
   function setStick(nx,ny){
     const length=Math.hypot(nx,ny),scale=length>1?1/length:1;
     x=nx*scale;y=ny*scale;
-    knob.style.transform=`translate(${x*34}px,${y*34}px)`;
+    knob.style.transform=`translate(${x*travel}px,${y*travel}px)`;
   }
   function readPointer(e){
     const r=stick.getBoundingClientRect();
-    setStick((e.clientX-r.left-r.width/2)/34,(e.clientY-r.top-r.height/2)/34);
+    travel=thumbstickTravel(Math.min(r.width,r.height),knob.offsetWidth);
+    setStick((e.clientX-r.left-r.width/2)/travel,(e.clientY-r.top-r.height/2)/travel);
   }
   function release(){pointer=null;setStick(0,0);keys.clear();shift=false;client.stop();}
   const pickups=bindPickups(viewport,character,walk,release,assets,firepit,surfaceEffects,client,foodEffects);
@@ -129,8 +131,8 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
       let nx=x,ny=y;
       for(const k of keys){nx+=mapping[k][0];ny+=mapping[k][1];}
       const magnitude=Math.hypot(nx,ny);
-      if(magnitude>.10){
-        const strength=pointer!==null?Math.min(1,(magnitude-.10)/.90):shift?1:.44;
+      if(magnitude>(pointer!==null?thumbstickDeadZone:.10)){
+        const strength=pointer!==null?thumbstickStrength(magnitude):shift?1:.44;
         const forward=camera.target.subtract(camera.position);forward.y=0;forward.normalize();
         const right=B.Vector3.Cross(B.Axis.Y,forward);
         direction=right.scale(nx/magnitude*strength).add(forward.scale(-ny/magnitude*strength));
