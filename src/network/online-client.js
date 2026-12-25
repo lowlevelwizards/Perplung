@@ -12,7 +12,7 @@ export function mirrorState(world,state,localId){
     for(let i=0;i<5;i++)p.slots[i]=row.slots[i]||null;
     if(row.foodKind&&p.foodAction?.startTick!==row.foodTick)p.foodAction={kind:row.foodKind,id:row.foodId||null,startTick:row.foodTick};
     if(!row.transferId)p.transfer=null;
-    else if(p.transfer?.id!==row.transferId||p.transfer?.startTick!==row.transferStartTick){const plan=JSON.parse(row.transferPlan||"{}");p.transfer={...plan,id:row.transferId,style:row.transferStyle,yaw:row.transferYaw,reach:row.transferReach,flight:row.transferFlight,
+    else if(p.transfer?.id!==row.transferId||p.transfer?.startTick!==row.transferStartTick||!!p.transfer?.impacted!==row.transferImpacted){const plan=JSON.parse(row.transferPlan||"{}");p.transfer={...plan,id:row.transferId,style:row.transferStyle,yaw:row.transferYaw,reach:row.transferReach,flight:row.transferFlight,
       point:plan.point??{x:row.transferX,z:row.transferZ},startTick:row.transferStartTick,releaseTick:row.releaseTick,finishTick:row.finishTick,pitId:row.pitId||null,destination:row.destination||null};}
   }
   for(const id of Object.keys(world.players))if(id!==localId&&!state.players.has(id))delete world.players[id];

@@ -12,6 +12,7 @@ export function dropAvailability(camp,item,pending=[]){
   }
   if(item.kind==="stick")return camp.fuel.length+count("fuel")<5?{ok:true,destination:"fuel"}:deny("Firepit full");
   if(item.cooked)return deny("Already cooked");
+  if(!camp.lit&&camp.ember>0)return deny("Wait for a flame");
   if(camp.potId){
     return !camp.servings&&!camp.stirUntil&&camp.ingredients+count("soup")<recipe.mushrooms?{ok:true,destination:"soup"}:deny("Soup pot full");
   }
@@ -19,13 +20,36 @@ export function dropAvailability(camp,item,pending=[]){
   if(count("pot"))return deny("Wait for the pot");
   return camp.roasts.length+count("roast")<recipe.maxRoasts?{ok:true,destination:"roast"}:deny("Firepit busy");
 }
-export const pendingDrops=world=>Object.values(world.players).map(p=>p.transfer).filter(t=>t?.pitId===world.campfire.id);
+// Per-item reservations, including whole stacks. Once impact commits
+// accepted items they are counted in the actual container instead.
+export const pendingDrops=world=>Object.values(world.players).flatMap(p=>{
+  const t=p.transfer;if(t?.pitId!==world.campfire.id||t.impacted)return [];
+  return (t.pitItems??[t]).filter(entry=>entry.destination!=="bounce");
+});
+export function planPitItems(camp,items,pending=[]){
+  const reserved=[...pending],result=[];
+  for(const item of items){
+    const availability=dropAvailability(camp,item,reserved);
+    if(!availability.ok){result.push({id:item.id,destination:"bounce",index:result.length,reason:availability.reason});continue;}
+    const destination=availability.destination,count=reserved.filter(t=>t.destination===destination).length;
+    let index=0;
+    if(destination==="fuel")index=camp.fuel.length+count;
+    if(destination==="soup")index=camp.ingredients+count;
+    if(destination==="roast")index=[0,1,2].find(i=>!camp.roasts.some(r=>r.slot===i)&&!reserved.some(r=>r.destination==="roast"&&r.index===i))??0;
+    const entry={id:item.id,destination,index};result.push(entry);reserved.push(entry);
+  }
+  return result;
+}
 export function createCampfireState(){
   return {fuel:[],lit:false,ember:0,potId:null,potYaw:0,ingredients:0,servings:0,stirUntil:0,roasts:[]};
 }
 export function addFuel(state,id){
   if(typeof id!=="string"||state.fuel.length>=5||state.fuel.some(f=>f.id===id))return false;
-  state.fuel.push({id,remaining:1,exposure:0});return true;
+  state.fuel.push({id,remaining:1,exposure:0});
+  // One stick is enough on genuinely hot coals. Preserve their existing
+  // heat as a carryover while the new wood warms.
+  if(!state.lit&&state.ember>0)state.lit=true;
+  return true;
 }
 export const canTakeFuel=state=>!state.lit&&state.fuel.length>0&&state.fuel.length<3;
 export function takeFuel(state){
@@ -52,10 +76,9 @@ export function toggle(state){
 // the world can remove it and the presentation can settle the remaining stack.
 export const emberSeconds=20;
 export function advance(state,dt){
-  if(!state.lit){
-    state.ember=Math.max(0,state.ember-dt/emberSeconds);
-    if(state.ember<1e-8)state.ember=0;return null;
-  }
+  state.ember=Math.max(0,state.ember-dt/emberSeconds);
+  if(state.ember<1e-8)state.ember=0;
+  if(!state.lit)return null;
   for(const f of state.fuel)f.exposure=Math.min(1,f.exposure+dt/45);
   const first=state.fuel[0];
   first.remaining=Math.max(0,first.remaining-dt/24);
@@ -70,23 +93,31 @@ export const strength=state=>Math.max(0,state.fuel.reduce((n,f)=>n+f.remaining,0
 // Char and ash are not instantly incandescent. Reuse the already
 // serialized exposure of the fuel instead of starting a second timer.
 // Coals remain warm after the final flame and cool on the ember clock.
+export function retainedEmber(ember){
+  const t=Math.max(0,Math.min(1,ember/.22));
+  return (.76+.24*ember)*t*t*(3-2*t);
+}
 export function coalStrength(state){
   const exposure=state.fuel.length?state.fuel.reduce((max,f)=>Math.max(max,f.exposure),0):1;
   const warm=Math.max(0,Math.min(1,exposure/.22)),maturity=.08+.92*warm*warm*(3-2*warm);
-  return (state.lit?.58+.42*Math.min(1,strength(state)):.58*state.ember)*maturity;
+  const hotBed=.58*retainedEmber(state.ember);
+  // Coals keep nearly all their glow until the final few seconds.
+  // Relighting warms fresh logs without instantly extinguishing the bed.
+  return state.lit?Math.max(hotBed,(.58+.42*Math.min(1,strength(state)))*maturity):state.fuel.length?hotBed*maturity:hotBed;
 }
 
 // A small shared recipe, not a crafting tree. Times are authoritative ticks.
 export const recipe={mushrooms:3,servings:4,roastTicks:180,popTicks:32,stirTicks:54,maxRoasts:3};
 export function foodContents(state){return state.ingredients>0||state.servings>0||state.stirUntil>0;}
-export function addMushroom(state){if(!state.potId||state.servings||state.stirUntil||state.ingredients>=recipe.mushrooms)return false;state.ingredients++;return true;}
+export function addMushroom(state){if(!state.potId||!state.lit&&state.ember>0||state.servings||state.stirUntil||state.ingredients>=recipe.mushrooms)return false;state.ingredients++;return true;}
 export const canStir=state=>!!state.potId&&state.lit&&state.ingredients===recipe.mushrooms&&!state.stirUntil&&!state.servings;
 export const canTakePot=(state,pending=[])=>!!state.potId&&!foodContents(state)&&!pending.some(t=>t.destination==="soup");
 export function beginStir(state,tick){if(!canStir(state))return false;state.stirUntil=tick+recipe.stirTicks;return true;}
 export function serve(state){if(!state.servings)return false;state.servings--;return true;}
-export function beginRoast(state,id,tick){
-  if(state.potId||state.roasts.length>=recipe.maxRoasts)return null;
-  const slot=[0,1,2].find(i=>!state.roasts.some(r=>r.slot===i));
+export function beginRoast(state,id,tick,preferred=null){
+  if(!state.lit||state.potId||state.roasts.length>=recipe.maxRoasts)return null;
+  const open=i=>!state.roasts.some(r=>r.slot===i);
+  const slot=Number.isInteger(preferred)&&preferred>=0&&preferred<recipe.maxRoasts&&open(preferred)?preferred:[0,1,2].find(open);
   const angle=slot*Math.PI*2/3+.4;
   const r={id,slot,startTick:tick,ejectTick:0,landTick:0,x:Math.cos(angle)*1.08,z:Math.sin(angle)*1.08,cooked:false};
   state.roasts.push(r);return r;
@@ -96,8 +127,9 @@ export function advanceCooking(state,tick){
   if(state.stirUntil&&tick>=state.stirUntil){state.stirUntil=0;state.ingredients=0;state.servings=recipe.servings;}
   const landed=[];
   for(const r of state.roasts){
-    if(!r.ejectTick&&(!state.lit||tick-r.startTick>=recipe.roastTicks)){
-      r.cooked=state.lit&&tick-r.startTick>=recipe.roastTicks;r.ejectTick=tick;r.landTick=tick+recipe.popTicks;
+    const hot=state.lit||state.ember>0;
+    if(!r.ejectTick&&(!hot||tick-r.startTick>=recipe.roastTicks)){
+      r.cooked=hot&&tick-r.startTick>=recipe.roastTicks;r.ejectTick=tick;r.landTick=tick+recipe.popTicks;
     }
     if(r.landTick&&tick>=r.landTick)landed.push(r);
   }

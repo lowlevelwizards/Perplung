@@ -138,7 +138,7 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
         if(!s.released&&s.item.kind==="pot")posePotCarry(a.character,s.mesh,a.walk);
         if(!s.actionDone&&!isTraversing(frame.motion)&&frame.tick>=s.transfer.startTick)s.actionDone=s.action.update(dt,a.walk);
         if(frame.tick>=s.transfer.releaseTick&&!s.released)s.release();
-        if(s.released)poseTransferGroup(s,Math.max(0,(frame.tick-s.transfer.releaseTick)/tickRate));
+        if(s.released)poseTransferGroup(s,Math.max(0,(frame.tick-s.transfer.releaseTick)/tickRate),transfer,frame.tick);
       }else if(a.held&&itemView(a.heldId)?.kind==="pot")posePotCarry(a.character,a.held,a.walk);
       poseHeldTraversal(a.held,itemView(a.heldId),frame.motion);
       a.eating.update(p.foodAction,frame.tick,dt,visible&&!isTraversing(frame.motion));

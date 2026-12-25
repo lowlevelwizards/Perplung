@@ -73,7 +73,7 @@ test("flame size follows remaining fuel linearly and coals glow for twenty secon
   const warm=fire.coalStrength(state);assert(warm>.5);
   for(let i=0;i<10*60;i++)fire.advance(state,1/60);
   assert(Math.abs(state.ember-.5)<1e-6);
-  assert(Math.abs(fire.coalStrength(state)-warm*.5)<1e-6);
+  assert(fire.coalStrength(state)>warm*.85&&fire.coalStrength(state)<warm);
   for(let i=0;i<10*60;i++)fire.advance(state,1/60);
   assert.equal(state.ember,0);assert.equal(fire.coalStrength(state),0);
 });
@@ -89,4 +89,26 @@ test("coals heat gradually over the first ten seconds and preserve the cooling c
   assert(fire.coalStrength(state)>.85);
   assert(fire.toggle(state));assert.equal(state.ember,1);
   assert(fire.coalStrength(state)>.5);
+});
+
+
+test("coals retain their warmth until the end and reignite with one stick",()=>{
+  const c=fire.createCampfireState();for(let i=0;i<3;i++)fire.addFuel(c,"s"+i);fire.light(c);
+  for(let i=0;i<72*60;i++)fire.advance(c,1/60);
+  assert(!c.lit&&c.ember===1&&c.fuel.length===0);
+  const hot=fire.coalStrength(c);
+  for(let i=0;i<15*60;i++)fire.advance(c,1/60);
+  assert(fire.coalStrength(c)>hot*.75);
+  assert(fire.addFuel(c,"new"));assert(c.lit&&c.fuel.length===1);
+  assert(fire.coalStrength(c)>hot*.7);
+  const cold=fire.createCampfireState();fire.addFuel(cold,"new");assert(!cold.lit);
+});
+test("a roasting mushroom finishes over coals without accepting new raw mushrooms",()=>{
+  const c=fire.createCampfireState();for(let i=0;i<3;i++)fire.addFuel(c,"s"+i);fire.light(c);
+  const r=fire.beginRoast(c,"m1",0);assert(r);
+  assert(fire.toggle(c));assert(!c.lit&&c.ember>0);
+  assert(!fire.dropAvailability(c,{kind:"mushroom"}).ok);assert.equal(fire.beginRoast(c,"m2",3),null);
+  fire.advanceCooking(c,179);assert.equal(r.ejectTick,0);
+  fire.advanceCooking(c,180);assert(r.cooked&&r.ejectTick===180);
+  assert.equal(fire.advanceCooking(c,180+fire.recipe.popTicks)[0].id,"m1");
 });

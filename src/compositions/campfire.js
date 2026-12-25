@@ -137,9 +137,11 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
     part.material.emissiveColor.set(0,0,0);
     animation[i]=null;
   }
-  function nextFuel(){
-    const i=fuel.length;if(i>=5)return null;
-    resetLog(i);return {index:i,matrix:firewood[i].computeWorldMatrix(true).clone()};
+  function nextFuel(i=fuel.length){
+    if(i<0||i>=5)return null;
+    const B=BABYLON,[pos,rot]=stack[i];
+    const local=B.Matrix.Compose(B.Vector3.FromArray(canonical),B.Quaternion.RotationYawPitchRoll(rot[1],rot[0],rot[2]),B.Vector3.FromArray(pos));
+    return {index:i,matrix:local.multiply(campfire.computeWorldMatrix(true))};
   }
   // Roasting and landing use the same physical mushroom record. Only up to
   // three temporary meshes exist, and the ground instance returns at landing.
@@ -153,9 +155,20 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
     placement.matrix.setTranslationFromFloats(x,y,z);
     return placement;
   }
-  function nextDrop(item,transfer){
-    return transfer.destination==="soup"||transfer.destination==="roast"?foodPlacement(item,transfer.destination):
-      item.kind==="pot"?nextPot(transfer.yaw):nextFuel();
+  function bouncePlacement(item,entry){
+    const record=resolveItem(item.id);if(!record)return null;
+    const a=(entry.index??0)*2.399963,r=.065;
+    const placement=record.prepareDrop(Math.cos(a)*r,Math.sin(a)*r,record.rotation[1],.025);
+    measureSupport();
+    const top=showPot()?(cookingPot.computeWorldMatrix(true),cookingPot.getBoundingInfo().boundingBox.maximumWorld.y):campfire.position.y+scale*(support+.13);
+    placement.matrix.setTranslationFromFloats(Math.cos(a)*r,top+.04,Math.sin(a)*r);
+    return placement;
+  }
+  function nextDrop(item,transfer,entry=transfer.pitItems?.find(row=>row.id===item.id)??transfer){
+    const dest=entry.destination;
+    if(dest==="bounce")return bouncePlacement(item,entry);
+    if(dest==="soup"||dest==="roast")return foodPlacement(item,dest,entry.index??0);
+    return (dest==="pot"?nextPot(transfer.yaw):nextFuel(entry.index??fuel.length))??bouncePlacement(item,entry);
   }
   function syncRoasts(){
     const active=study?[]:state.roasts;

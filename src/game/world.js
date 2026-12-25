@@ -8,7 +8,7 @@ import { rockColliders } from "./collision.js";
 import * as fire from "./campfire-state.js";
 import { inventorySlots, slotItems, pocketSlot, planPickup, pileMembers, planItemDrop, planGroundDrop, commitGroundDrop } from "./items.js";
 
-export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=20;
+export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=21;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),origin={x:0,z:0};
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=100&&Math.abs(p.z)<=100;
@@ -44,6 +44,29 @@ function setSelection(p,i){
   p.equipped=i===p.selected&&p.equipped?false:!!p.slots[i];p.selected=i;p.lastPocket=i;
   return accept();
 }
+// A compact deterministic fan of off-pit landing points. All candidates
+// use the same actual surface resolver as ordinary ground drops, so rejected
+// items can never disappear into a wall, rock, or the fire itself.
+function pitBounceLandings(state,ids,pos,yaw,hulls){
+  const points=[],reserved=Object.values(state.players).flatMap(p=>p.transfer?.pitId?p.transfer.landings:[]),
+    approach=Math.hypot(pos.x,pos.z)>.05?Math.atan2(-pos.z,-pos.x):yaw;
+  for(let i=0;i<ids.length;i++){
+    const id=ids[i],kind=state.items[id].kind,side=(i-(ids.length-1)*.5)*.68,wide=kind==="pot"?.32:.15;
+    let point=null;
+    for(let ring=0;ring<3&&!point;ring++)for(let j=0;j<12&&!point;j++){
+      const a=approach+side+(j===0?0:(j%2?1:-1)*Math.ceil(j/2)*Math.PI/6);
+      const r=firepitRadius+.40+wide+ring*.35+i*.09;
+      const candidate=resolveItemSurface(hulls,{x:Math.cos(a)*r,z:Math.sin(a)*r,supportId:groundSupport},kind,false);
+      if(candidate&&distance(candidate,origin)>firepitRadius+.20&&points.every(p=>distance(p,candidate)>.29)&&reserved.every(p=>distance(p,candidate)>.22)){
+        point={id,x:candidate.x,z:candidate.z,supportId:candidate.supportId,surfaceY:candidate.surfaceY,yaw:Math.atan2(candidate.x,candidate.z)+(i%2?.27:-.22),burial:.025};
+      }
+    }
+    if(!point)return null;
+    points.push(point);
+  }
+  return points;
+}
+const pitBounceSeconds=.38;
 function beginDrop(state,p,cmd){
   if(!slotNumber(cmd.slot)||p.transfer)return reject("Item transfer in progress");
   const item=state.items[p.slots[cmd.slot]],requested=cmd.pitId===firepitId?state.campfire:cmd.point;
@@ -52,17 +75,21 @@ function beginDrop(state,p,cmd){
   if(cmd.pitId!=null&&cmd.pitId!==firepitId)return reject("Unknown firepit");
   if(!finitePoint(requested))return reject("Aim at the ground");
   const pos=p.motion.position,pot=item.kind==="pot",pit=cmd.pitId===firepitId;
-  const members=slotItems(state,p,cmd.slot),ids=(!pit&&!pot&&cmd.all===true?members:[item]).map(i=>i.id);
+  const members=slotItems(state,p,cmd.slot),chosen=!pot&&cmd.all===true?members:[item],ids=chosen.map(i=>i.id);
   const hulls=obstacles(state),drop=pit?null:planItemDrop(state,ids,pos,p.motion.yaw,requested,hulls);
   if(!pit&&!drop)return reject("Choose a reachable landing");
   const point=drop?.point??requested,profile=drop?.profile??dropProfile(item.kind,pos,p.motion.yaw,point),plan=drop?.plan??null;
-  let destination=null;
+  let destination=null,pitItems=null,bounceLandings=null;
   if(pit){
     if(profile.reach>pitReach)return reject("Move closer to the firepit");
     if(pot&&profile.reach>.08&&Math.abs(angleDelta(p.motion.yaw,Math.atan2(pos.x,pos.z)))>.30)return reject("Face the firepit");
-    const availability=fire.dropAvailability(state.campfire,item,fire.pendingDrops(state));
-    if(!availability.ok)return reject(availability.reason);
-    destination=availability.destination;
+    pitItems=fire.planPitItems(state.campfire,chosen,fire.pendingDrops(state));
+    // A tap is still a deliberate valid interaction. A drag/whole-stack
+    // toss is physical: blocked and overflow items rebound instead.
+    if(cmd.allowReject!==true&&cmd.all!==true&&pitItems[0].destination==="bounce")return reject(pitItems[0].reason);
+    bounceLandings=pitBounceLandings(state,ids,pos,p.motion.yaw,hulls);
+    if(!bounceLandings)return reject("Choose a clear area around the firepit");
+    destination=pitItems[0].destination;
   }else{
     if(distance(point,origin)<firepitRadius+.10)return reject("Choose clear ground");
   }
@@ -72,25 +99,48 @@ function beginDrop(state,p,cmd){
     if(!plan.pileId)return l;
     const q=resolveItemSurface(hulls,{supportId:l.supportId,x:l.x+(drop.requested.x-point.x)*.65,z:l.z+(drop.requested.z-point.z)*.65},item.kind);
     return q?{...l,x:q.x,z:q.z,surfaceY:q.surfaceY}:l;
-  }):[];
+  }):bounceLandings??[];
+  const impactTick=state.tick+ticks(profile.duration)+1,willBounce=pitItems?.some(e=>e.destination==="bounce");
   const transfer={id:item.id,ids,landings,requested:drop?.requested??{x:requested.x,z:requested.z},fallback:plan?{point,pileId:plan.pileId,landings:plan.landings.filter(l=>ids.includes(l.id))}:null,slot:cmd.slot,pitId:pit?firepitId:null,destination,point:{x:point.x,z:point.z,...(!pit?{supportId:point.supportId,surfaceY:point.surfaceY}:{})},...profile,startTick:state.tick,
-    releaseTick:state.tick+ticks(profile.release),finishTick:state.tick+ticks(profile.duration)+1};
+    releaseTick:state.tick+ticks(profile.release),finishTick:impactTick+(willBounce?ticks(pitBounceSeconds):0),...(pit?{pitItems,impactTick,impacted:false,bounceFlight:pitBounceSeconds}:{})};
   p.transfer=transfer;p.slots[cmd.slot]=members.find(i=>!ids.includes(i.id))?.id??null;
   if(p.selected===cmd.slot)p.equipped=!!p.slots[cmd.slot];
   if(pot){p.selected=Number.isInteger(cmd.nextSlot)&&cmd.nextSlot>=0&&cmd.nextSlot<4?cmd.nextSlot:p.lastPocket;p.equipped=cmd.nextSlot===p.selected&&!!p.slots[p.selected];}
   for(const id of ids)state.items[id].location={type:"transfer",playerId:p.id};state.itemRevision++;
   return accept({transfer:clone(transfer)});
 }
+// Commit accepted items at contact, then let the rejected ones finish
+// their short outward bounce. Neither inventory nor a temporary mesh
+// owns an item independently of this single transaction.
+function impactPit(state,p){
+  const t=p.transfer,camp=state.campfire;
+  t.impacted=true;
+  let changed=false;
+  for(const entry of t.pitItems){
+    if(entry.destination==="bounce")continue;
+    const item=state.items[entry.id],available=fire.dropAvailability(camp,item);
+    let ok=false;
+    if(available.ok&&available.destination===entry.destination){
+      ok=entry.destination==="pot"?fire.placePot(camp,item.id,t.yaw):
+        entry.destination==="fuel"?fire.addFuel(camp,item.id):
+        entry.destination==="soup"?fire.addMushroom(camp):fire.beginRoast(camp,item.id,state.tick,entry.index);
+    }
+    if(ok){
+      item.location=entry.destination==="soup"?{type:"consumed"}:{type:entry.destination,containerId:t.pitId};
+      changed=true;
+    }else entry.destination="bounce";
+  }
+  if(changed)state.itemRevision++;
+  if(!t.pitItems.some(e=>e.destination==="bounce")){p.transfer=null;return;}
+  t.finishTick=state.tick+ticks(t.bounceFlight);
+}
 function finishDrop(state,p){
-  const t=p.transfer,item=state.items[t.id];p.transfer=null;
+  const t=p.transfer;p.transfer=null;
   if(t.pitId){
-    const camp=state.campfire;
-    const ok=t.destination==="pot"?fire.placePot(camp,item.id,t.yaw):
-      t.destination==="fuel"?fire.addFuel(camp,item.id):
-      t.destination==="soup"?fire.addMushroom(camp):fire.beginRoast(camp,item.id,state.tick);
-    if(ok){item.location=t.destination==="soup"?{type:"consumed"}:{type:t.destination,containerId:t.pitId};state.itemRevision++;return;}
-    // An unexpected changed destination returns the original item to its slot.
-    receive(state,p,item,t.slot);return;
+    const bounced=new Set(t.pitItems.filter(e=>e.destination==="bounce").map(e=>e.id));
+    const landings=t.landings.filter(l=>bounced.has(l.id));
+    if(landings.length)commitGroundDrop(state,{pileId:null,landings});
+    return;
   }
   // A nearby pile may have changed in flight. Repick only on the same
   // support; the accepted incoming placements always remain a safe fallback.
@@ -187,6 +237,7 @@ export function movePlayer(state,p,view=null){
 export function advanceWorld(state){
   state.tick++;
   for(const p of Object.values(state.players)){
+    if(p.transfer?.pitId&&!p.transfer.impacted&&state.tick>=p.transfer.impactTick)impactPit(state,p);
     if(p.transfer&&state.tick>=p.transfer.finishTick)finishDrop(state,p);
     if(p.retiring&&!p.transfer)retirePlayer(state,p.id);
   }

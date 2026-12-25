@@ -135,7 +135,7 @@ test("four matching items stack; one or all can be tossed and a pile is recovere
   retirePlayer(w,b.id);assert(ground.every(i=>i.location.type==="ground"));
 });
 
-test("cooked and raw mushrooms stay separate; feeding a stack reserves only one item",async()=>{
+test("cooked and raw mushrooms stay separate; feeding a stack reserves every fitting item",async()=>{
   const {slotItems}=await import("../src/game/items.js");
   const {w,a,s}=fixture(),food=Object.values(w.items).filter(i=>i.kind==="mushroom");
   food[1].cooked=true;assert(take(w,a,food[0]).ok);assert(take(w,a,food[1]).ok);
@@ -149,8 +149,8 @@ test("cooked and raw mushrooms stay separate; feeding a stack reserves only one 
   put(a,1,0,Math.PI/2);const slot=a.selected;
   assert.equal(slotItems(w,a,slot).length,3);
   const result=cmd(w,a,{type:"drop",id:a.slots[slot],slot,pitId:firepitId,all:true});
-  assert(result.ok);assert.equal(result.transfer.ids.length,1);ticks(s,90);
-  assert.equal(slotItems(w,a,slot).length,2);assert.equal(w.campfire.fuel.length,1);
+  assert(result.ok);assert.equal(result.transfer.ids.length,3);ticks(s,90);
+  assert.equal(slotItems(w,a,slot).length,0);assert.equal(w.campfire.fuel.length,3);
 });
 
 test("holding a pile collects into all available slots, without overfilling or losing remainder",async()=>{
@@ -177,4 +177,59 @@ test("holding a pile collects into all available slots, without overfilling or l
   const partial=cmd(w,a,{type:"pickup",id:sticks[0].id,all:true});
   assert(partial.ok);assert.equal(partial.ids.length,1);assert.equal(sticks.filter(i=>i.location.type==="ground").length,7);
   assert.equal(slotItems(w,a,3).length,4);
+});
+
+
+test("a whole fuel stack accepts capacity at contact and bounces overflow without duplicating items",()=>{
+  const {w,a,s}=fixture();
+  const sticks=Object.values(w.items).filter(i=>i.kind==="stick");
+  for(const i of sticks.slice(0,3)){i.location={type:"fuel",containerId:firepitId};w.campfire.fuel.push({id:i.id,remaining:1,exposure:0});}
+  const batch=sticks.slice(3,7);for(const i of batch)assert(take(w,a,i).ok);
+  put(a,1,0,Math.PI/2);
+  const r=cmd(w,a,{type:"drop",slot:a.selected,id:a.slots[a.selected],pitId:firepitId,all:true});
+  assert(r.ok);assert.deepEqual(r.transfer.pitItems.map(e=>e.destination),["fuel","fuel","bounce","bounce"]);
+  const copy=createSession(restoreWorld(snapshot(w)));
+  while(w.tick<r.transfer.impactTick){s.tick();copy.tick();}
+  assert(w.campfire.fuel.length===5&&a.transfer.impacted);
+  assert(batch.slice(0,2).every(i=>i.location.type==="fuel"));
+  assert(batch.slice(2).every(i=>i.location.type==="transfer"));
+  while(a.transfer){s.tick();copy.tick();}
+  assert.deepEqual(snapshot(w),copy.snapshot());
+  assert(batch.slice(2).every(i=>i.location.type==="ground"&&Math.hypot(i.x,i.z)>1));
+  assert.notEqual(batch[2].x+","+batch[2].z,batch[3].x+","+batch[3].z);
+  assert(a.slots.every(id=>id===null));
+});
+test("three mushrooms can fill a pot in one toss; extra and rejected items rebound",()=>{
+  const {w,a,s}=fixture(),pot=w.items["pot-0"];
+  pot.location={type:"pot",containerId:firepitId};w.campfire.potId=pot.id;
+  const raw=Object.values(w.items).filter(i=>i.kind==="mushroom").slice(0,4);
+  for(const i of raw)assert(take(w,a,i).ok);
+  put(a,1,0,Math.PI/2);
+  const r=cmd(w,a,{type:"drop",slot:a.selected,id:a.slots[a.selected],pitId:firepitId,all:true});
+  assert(r.ok);assert.deepEqual(r.transfer.pitItems.map(e=>e.destination),["soup","soup","soup","bounce"]);
+  while(a.transfer)s.tick();
+  assert.equal(w.campfire.ingredients,3);assert(raw.slice(0,3).every(i=>i.location.type==="consumed"));
+  assert(raw[3].location.type==="ground"&&Math.hypot(raw[3].x,raw[3].z)>1);
+  const stone=w.items["stone-0"];assert(take(w,a,stone).ok);put(a,1,0,Math.PI/2);
+  assert(!cmd(w,a,{type:"drop",slot:a.selected,id:stone.id,pitId:firepitId}).ok);
+  assert(cmd(w,a,{type:"drop",slot:a.selected,id:stone.id,pitId:firepitId,allowReject:true}).ok);
+  while(a.transfer)s.tick();
+  assert(stone.location.type==="ground"&&Math.hypot(stone.x,stone.z)>1);
+  assert.equal(w.campfire.ingredients,3);
+});
+test("simultaneous stack throws reserve exact capacity and rejected hot-coal mushrooms bounce",()=>{
+  const {w,a,b,s}=fixture(),sticks=Object.values(w.items).filter(i=>i.kind==="stick");
+  for(const i of sticks.slice(0,4)){i.location={type:"fuel",containerId:firepitId};w.campfire.fuel.push({id:i.id,remaining:1,exposure:0});}
+  for(const i of sticks.slice(4,6))assert(take(w,a,i).ok);
+  for(const i of sticks.slice(6,8))assert(take(w,b,i).ok);
+  put(a,1,0,Math.PI/2);put(b,-1,0,-Math.PI/2);
+  const r1=cmd(w,a,{type:"drop",slot:a.selected,id:a.slots[a.selected],pitId:firepitId,all:true});
+  const r2=cmd(w,b,{type:"drop",slot:b.selected,id:b.slots[b.selected],pitId:firepitId,all:true});
+  assert(r1.ok&&r2.ok);assert.deepEqual(r1.transfer.pitItems.map(e=>e.destination),["fuel","bounce"]);
+  assert(r2.transfer.pitItems.every(e=>e.destination==="bounce"));
+  while(a.transfer||b.transfer)s.tick();assert.equal(w.campfire.fuel.length,5);
+  w.campfire.ember=1;w.campfire.lit=false;
+  const raw=w.items["mushroom-0"];assert(take(w,a,raw).ok);put(a,1,0,Math.PI/2);
+  assert(cmd(w,a,{type:"drop",slot:a.selected,id:raw.id,pitId:firepitId,allowReject:true}).ok);
+  while(a.transfer)s.tick();assert.equal(raw.location.type,"ground");assert.equal(w.campfire.roasts.length,0);
 });

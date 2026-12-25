@@ -1,5 +1,6 @@
 import { lerp, smooth, clamp } from "../math.js";
 import { fireColor } from "./particles.js";
+import { retainedEmber } from "../game/campfire-state.js";
 
 // One whole-fire ignition envelope, not a repeated effect on each birth.
 // The steady flame has soft movement and an unlit, authored color ramp.
@@ -121,11 +122,16 @@ export function createFire(scene, composition, { circle, flameCircle, firePartic
   glow.setEnabled(false);
   firelight.setEnabled(false);
 
-  let potOn=false,fireActive=false,wasLit=false,fireTime=0,burstTime=0,visualStrength=0,wasVisible=false,sparkRunning=false,coalVisual=0;
+  let potOn=false,fireActive=false,wasLit=false,fireTime=0,burstTime=0,visualStrength=0,wasVisible=false,sparkRunning=false,smokeRunning=false,coalVisual=0,smokeScale=1;
   const openColor=BABYLON.Color3.FromHexString(open.lightColor),coveredColor=BABYLON.Color3.FromHexString(covered.lightColor),coalColor=BABYLON.Color3.FromHexString("#FF8732");
   // Keep the same emitters; redirect births around the pot when present.
   const openEmission = fireSystems.map(system => ({ position: system.startPositionFunction, direction: system.startDirectionFunction }));
   const openFlameUpdate = flame.updateFunction;
+  const smokeUpdate=smoke.updateFunction;
+  smoke.updateFunction=function(particles){
+    smokeUpdate.call(smoke,particles);
+    for(const p of particles)p.scale.set(smokeScale,smokeScale);
+  };
   const openFlameLifetime = [flame.minLifeTime, flame.maxLifeTime];
   const flamePaths = new WeakMap();
   flame.updateFunction = function(particles) {
@@ -217,9 +223,9 @@ export function createFire(scene, composition, { circle, flameCircle, firePartic
     if(active){
       // Returning to view an existing lit fire isn't a fresh ignition.
       if(!igniting){fireTime=Math.max(1.3,fireTime);visualStrength=flameSizeForFuel(composition.strength);}
-      for(const system of [flame,smoke]){system.emitRate=0;system.start();}
+      flame.emitRate=0;flame.start();
     }else{
-      for(const system of [flame,smoke]){system.emitRate=0;system.stop();}
+      flame.emitRate=0;flame.stop();
       burstTime=0;
     }
   }
@@ -229,10 +235,15 @@ export function createFire(scene, composition, { circle, flameCircle, firePartic
     sparkRunning=on;sparks.emitRate=0;
     if(on)sparks.start();else sparks.stop();
   }
+  function runSmoke(on){
+    if(smokeRunning===on)return;
+    smokeRunning=on;smoke.emitRate=0;
+    if(on)smoke.start();else smoke.stop();
+  }
   function updateFire(dt){
     const visible=campfire.isEnabled(),ember=visible?composition.ember:0;
     if(!visible){
-      if(wasVisible){runSparks(false);for(const system of fireSystems)system.reset();wasVisible=false;}
+      if(wasVisible){runSparks(false);runSmoke(false);for(const system of fireSystems)system.reset();wasVisible=false;}
       if(glow.isEnabled())glow.setEnabled(false);
       if(firelight.isEnabled())firelight.setEnabled(false);
       return;
@@ -240,7 +251,7 @@ export function createFire(scene, composition, { circle, flameCircle, firePartic
     if(!wasVisible){coalVisual=composition.coalStrength;}
     wasVisible=true;
     const heat=fireActive?composition.strength:0,flameSize=flameSizeForFuel(heat),glowOn=fireActive||ember>0;
-    runSparks(glowOn);
+    runSparks(glowOn);runSmoke(glowOn);
     if(glow.isEnabled()!==glowOn)glow.setEnabled(glowOn);
     if(firelight.isEnabled()!==glowOn)firelight.setEnabled(glowOn);
     // Continue fading existing flame circles and smoke after extinction.
@@ -249,6 +260,7 @@ export function createFire(scene, composition, { circle, flameCircle, firePartic
     const ignition=fireActive?ignitionEnvelope(fireTime):0;
     visualStrength=lerp(visualStrength,flameSize*ignition,1-Math.exp(-dt*9));
     coalVisual=lerp(coalVisual,composition.coalStrength,1-Math.exp(-dt*5));
+    smokeScale=lerp(smokeScale,fireActive?1:.54,1-Math.exp(-dt*2.8));
     if(!glowOn)return;
     if(wind){
       const flow=wind.sample(campfire.position.x,campfire.position.z,smokeWind);
@@ -284,6 +296,7 @@ export function createFire(scene, composition, { circle, flameCircle, firePartic
       // The same emitter sheds a few slow embers from the cooling bed.
       // There are no separate post-fire emitters or new physics objects.
       sparks.emitRate=2.2*ember;
+      smoke.emitRate=.85*retainedEmber(ember);
     }
   }
   return {configureCookingFire:configure,setFireActive,update:updateFire};

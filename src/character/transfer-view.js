@@ -37,39 +37,73 @@ function groundTransferPlacement(item,transfer){
   const p=transfer.landings?.find(l=>l.id===item.id);
   return p?item.record.prepareDrop(p.x,p.z,p.yaw,p.burial,p):item.record?.prepareDrop(transfer.point.x,transfer.point.z,transfer.yaw,.025,transfer.point);
 }
-function createTransferExtras(character,assets,transfer,itemView){
-  if(transfer.pitId)return [];
+function transferPlacement(item,transfer,campfire){
+  return transfer.pitId?campfire.nextDrop(item,transfer):groundTransferPlacement(item,transfer);
+}
+function descriptor(item,mesh,placement,transfer){
+  const rebound=transfer.pitId?groundTransferPlacement(item,transfer):null;
+  return {item,mesh,placement,rebound,transfer,style:transfer.style,reach:transfer.reach,released:false};
+}
+function createTransferExtras(character,assets,transfer,itemView,campfire){
   return (transfer.ids??[]).slice(1).flatMap((id,i)=>{
     const item=itemView(id);if(!item?.record)return [];
-    const placement=groundTransferPlacement(item,transfer);
+    const placement=transferPlacement(item,transfer,campfire);if(!placement)return [];
     const mesh=createHeldModel(character,assets,item,"R","bunch transfer:"+id);
     mesh.position.x+=(i%2?-.055:.055)*(1+Math.floor(i/2));mesh.position.y+=(i+1)*.035;
-    return [{item,mesh,placement,transfer,style:transfer.style,reach:transfer.reach,released:false}];
+    return [descriptor(item,mesh,placement,transfer)];
   });
 }
 // One descriptor and action constructor; controllers choose the playback
 // clock and supply the existing hand model when there is one.
 export function createTransferView(character,assets,item,transfer,campfire,itemView,acquireMesh){
-  const placement=transfer.pitId?campfire.nextDrop(item,transfer):groundTransferPlacement(item,transfer);
+  const placement=transferPlacement(item,transfer,campfire);
   if(!placement)return null;
   const mesh=acquireMesh(),point=new BABYLON.Vector3(transfer.point.x,transfer.point.surfaceY??0,transfer.point.z);
-  return {item,mesh,placement,extras:createTransferExtras(character,assets,transfer,itemView),
-    transfer,style:transfer.style,reach:transfer.reach,point,released:false,intoPit:!!transfer.pitId,pot:item.kind==="pot"};
+  return {...descriptor(item,mesh,placement,transfer),extras:createTransferExtras(character,assets,transfer,itemView,campfire),
+    point,intoPit:!!transfer.pitId,pot:item.kind==="pot"};
 }
 export function createTransferAction(character,s,release){
   const end=s.placement.matrix.getTranslation();
   return s.style==="place"?createPickupAction(character,{kind:s.item.kind,x:s.point.x,y:end.y+.04,z:s.point.z},release,"R"):
     createThrowAction(character,s.style,release,s.point);
 }
-export function releaseTransferGroup(s,character,campfire){
-  if(s.pot&&s.intoPit)s.placement=campfire.nextPot(s.transfer.yaw)||s.placement;
-  character.rig.skeleton.computeAbsoluteMatrices();
+function releaseOne(s){
   Object.assign(s,captureTransferFlight(s.mesh,s.placement));
-  for(const extra of s.extras??[])Object.assign(extra,captureTransferFlight(extra.mesh,extra.placement));
+  if(s.rebound){
+    const B=BABYLON;
+    s.bounceEnd=new B.Vector3();s.bounceQ=new B.Quaternion();s.bounceScale=new B.Vector3();
+    s.rebound.matrix.decompose(s.bounceScale,s.bounceQ,s.bounceEnd);
+  }
 }
-export function poseTransferGroup(s,time){
-  for(const extra of s.extras??[])poseTransferFlight(extra,time);
+export function releaseTransferGroup(s,character,campfire){
+  if(s.pot&&s.intoPit)s.placement=campfire.nextDrop(s.item,s.transfer)||s.placement;
+  character.rig.skeleton.computeAbsoluteMatrices();
+  releaseOne(s);
+  for(const extra of s.extras??[])releaseOne(extra);
+}
+function poseBounce(s,time,duration){
+  const B=BABYLON,t=clamp(time/duration,0,1);
+  // A short outward hop from the actual contact point. The destination
+  // comes from the same authority-owned ground support as the world item.
+  B.Vector3.LerpToRef(s.end,s.bounceEnd,t,s.mesh.position);
+  s.mesh.position.y+=(s.item.kind==="pot"?.10:.24)*4*t*(1-t);
+  B.Vector3.LerpToRef(s.endScale,s.bounceScale,t,s.mesh.scaling);
+  B.Quaternion.SlerpToRef(s.endQ,s.bounceQ,t,s.rotation);
+  B.Quaternion.RotationAxisToRef(B.Axis.Z,Math.sin(Math.PI*t)*(tumbleByItem[s.item.kind]??.14),s.tumble);
+  s.rotation.multiplyToRef(s.tumble,s.mesh.rotationQuaternion);
+  return t;
+}
+function poseOne(s,time,current,tick){
+  if(current?.pitId&&current.impacted&&tick>=current.impactTick){
+    const entry=current.pitItems?.find(e=>e.id===s.item.id);
+    if(entry?.destination!=="bounce"){s.mesh.setEnabled(false);return 1;}
+    if(s.bounceEnd)return poseBounce(s,Math.max(0,(tick-current.impactTick)/60),current.bounceFlight);
+  }
   return poseTransferFlight(s,time);
+}
+export function poseTransferGroup(s,time,current=s.transfer,tick=-Infinity){
+  for(const extra of s.extras??[])poseOne(extra,time,current,tick);
+  return poseOne(s,time,current,tick);
 }
 export function disposeTransferGroup(s){
   disposeHeldModel(s.mesh);

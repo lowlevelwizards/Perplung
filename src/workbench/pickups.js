@@ -69,7 +69,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   }
   firepit.setActionSource(hover=>{
     if(isTraversing(client.motion())||isEating()||busy()&&!pending?.pit)return null;
-    const item=hover||(pending?.pit&&["placePot","feed","food"].includes(pending.pit)?slots[pending.index]:activeHand());
+    const item=hover||(pending?.pit&&["placePot","feed","food","throwPit"].includes(pending.pit)?slots[pending.index]:activeHand());
     return pitIntent(item);
   });
   function selectSlot(i){
@@ -144,15 +144,15 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(!item)return false;
     begin(item,all);return true;
   });
-  function approachPit(mode,index=selected){
+  function approachPit(mode,index=selected,all=false,allowReject=false){
     if(isTraversing(client.motion()))return;
     const camp=firepit.campfire;
-    if(["placePot","feed","food"].includes(mode)){
+    if(["placePot","feed","food","throwPit"].includes(mode)){
       const w=client.world(),available=dropAvailability(w.campfire,slots[index],pendingDrops(w));
-      if(!available.ok){flash(available.reason);return;}
+      if(!available.ok&&!allowReject){flash(available.reason);return;}
     }else if(pitIntent(null,mode==="takePot")?.mode!==mode){return;}
     if(Math.hypot(root.position.x,root.position.z)>approachRange+camp.radius){flash("Move closer to the firepit");return;}
-    pending={pit:mode,index};
+    pending={pit:mode,index,all,allowReject};
     release();setCandidate(null);firepit.setSelected(true);
   }
   firepit.onInteract((x,y)=>{
@@ -237,14 +237,14 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     const target=resolveItemSurface(hulls,{x:point.x,z:point.z,supportId}, "pot",true)??resolveItemSurface(hulls,{...client.motion().position,supportId},"pot",true);
     if(target)startDrop(4,target,false);else flash("Choose a flat spot");
   }
-  function drop(index,screenX,screenY,feed=false,all=false){
+  function drop(index,screenX,screenY,feed=false,all=false,allowReject=false){
     if(isTraversing(client.motion()))return;
     const item=slots[index];
     if(!enabled||busy()||!item||item.record.active)return;
     if(slots[4]&&index!==4){flash("Set the pot down first");return;}
     const camp=firepit.campfire,point=feed?camp.root.position:viewport.groundAt(screenX,screenY);
-    const intoPit=(["stick","pot","mushroom"].includes(item.kind))&&(feed||firepit.hit(screenX,screenY)||point&&Math.hypot(point.x,point.z)<camp.radius);
-    if(intoPit&&!feed){approachPit(item.kind==="pot"?"placePot":item.kind==="mushroom"?"food":"feed",index);return;}
+    const intoPit=feed||firepit.hit(screenX,screenY)||point&&Math.hypot(point.x,point.z)<camp.radius;
+    if(intoPit&&!feed){approachPit(item.kind==="pot"?"placePot":item.kind==="mushroom"?"food":item.kind==="stick"?"feed":"throwPit",index,all,true);return;}
     if(!point){flash("Aim at the ground");return;}
     const reach=Math.hypot(point.x-root.position.x,point.z-root.position.z);
     if(!intoPit&&reach>throwReach){flash("Too far away");return;}
@@ -253,12 +253,12 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
       pending={potDrop:true,point:target,index};release();setCandidate(null);return;
     }
     if(!intoPit&&!dropPlan(item,point,all)){flash("Choose a reachable landing");return;}
-    startDrop(index,point,intoPit,all);
+    startDrop(index,point,intoPit,all,allowReject);
   }
-  function startDrop(index,point,intoPit,all=false){
+  function startDrop(index,point,intoPit,all=false,allowReject=false){
     const item=slots[index],camp=firepit.campfire;
     if(!item)return;
-    command({type:"drop",id:item.id,slot:index,point:{x:point.x,z:point.z,...(!intoPit?{supportId:point.supportId,surfaceY:point.surfaceY}:{})},pitId:intoPit?camp.id:null,nextSlot:queuedSelect,all:!intoPit&&all},result=>{
+    command({type:"drop",id:item.id,slot:index,point:{x:point.x,z:point.z,...(!intoPit?{supportId:point.supportId,surfaceY:point.surfaceY}:{})},pitId:intoPit?camp.id:null,nextSlot:queuedSelect,all,allowReject},result=>{
     if(!result.ok){flash(result.reason);queuedSelect=null;return;}
     if(!client.player().transfer){clearEquipped();syncEquip();return;}
     const transfer=result.transfer;
@@ -294,7 +294,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
       if(done){
         const camp=firepit.campfire,destination=s.transfer.destination;
         const message=!dropped?"Could not drop item":!s.intoPit?itemTitle(s.item.kind,s.item.cooked)+" dropped":
-          destination==="roast"?"Roasting mushroom…":destination==="soup"?(camp.ingredients===3?"3/3 · Ready to stir":`Mushroom added · ${camp.ingredients}/3`):
+          loc.type==="ground"&&s.intoPit?"Bounced off the firepit":destination==="roast"?"Roasting mushroom…":destination==="soup"?(camp.ingredients===3?"3/3 · Ready to stir":`Mushroom added · ${camp.ingredients}/3`):
           s.pot?"Pot placed":camp.fuelCount===3?"Fire ready · Tap to light":`Stick added · ${camp.fuelCount}/5`;
         flash(message);
       }
@@ -315,7 +315,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     }
     if(!s.released){if(s.pot)posePotCarry(character,s.mesh,walk);return true;}
     s.time+=dt;
-    const t=poseTransferGroup(s,s.time);
+    const t=poseTransferGroup(s,s.time,client.player().transfer,client.world().tick);
     if(t>=1&&s.motionDone&&!client.player().transfer)finishDrop();
     return true;
   }
@@ -373,7 +373,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     }
     walk.update(dt,B.Vector3.Zero());
     pending=null;firepit.setSelected(false);
-    if(p.pit==="feed"||p.pit==="placePot"||p.pit==="food"){drop(p.index,0,0,true);return true;}
+    if(p.pit==="feed"||p.pit==="placePot"||p.pit==="food"||p.pit==="throwPit"){drop(p.index,0,0,true,p.all,p.allowReject);return true;}
     if(p.pit==="stirSoup"||p.pit==="serveSoup"){
       command({type:p.pit,pitId:camp.id},r=>{if(!r.ok)flash(r.reason);else flash(p.pit==="stirSoup"?"Stirring mushroom soup…":`Enjoyed soup · ${r.servings} left`);});
       return true;
