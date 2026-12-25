@@ -85,9 +85,12 @@ function pigmentAtlas(scene){
 // One static atlas and vertex attribute for the whole deadwood batch.
 // StandardMaterial still owns all lighting and depth; this changes only
 // the diffuse pigment, without an overlay mesh or a second draw.
+const mossMaterials=new WeakSet();
 export function applySurfaceMoss(mesh,material,attributes){
-  const B=BABYLON,texture=pigmentAtlas(mesh.getScene());
+  const B=BABYLON;
   mesh.setVerticesData("surfaceMoss",new Float32Array(attributes),false,4);
+  if(mossMaterials.has(material))return;mossMaterials.add(material);
+  const texture=pigmentAtlas(mesh.getScene());
   class SurfaceMoss extends B.MaterialPluginBase{
     constructor(){super(material,"surface moss pigment",210,{},true,true);}
     getClassName(){return "SurfaceMoss";}

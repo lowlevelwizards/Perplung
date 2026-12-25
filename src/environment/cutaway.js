@@ -87,7 +87,7 @@ export function playerObstructed(groups,eye,feet,index=null){
 
 export function createCutaway(scene,camera){
   let focus=null,frame=null,dt=1/60,probeIn=0,hold=0,amount=0,blocked=false,lastProbe=null;
-  const B=BABYLON,attached=new WeakSet(),groups=[],index=createSpatialIndex();
+  const B=BABYLON,attached=new WeakSet(),registered=new WeakSet(),groups=[],index=createSpatialIndex();
   scene.onBeforeCameraRenderObservable.add(active=>{
     if(active!==camera)return;
     if(!focus){frame=null;amount=hold=0;probeIn=0;blocked=false;lastProbe=null;return;}
@@ -110,14 +110,16 @@ export function createCutaway(scene,camera){
     focus(point,elapsed=1/60){focus=point;dt=elapsed;if(!point){frame=null;amount=hold=0;probeIn=0;blocked=false;lastProbe=null;}},
     visible(x,y,z){return cutawayCoverage(frame,x,y,z)<.5;},
     attach(mesh,detect=true){
-      const material=mesh?.material;if(!material||attached.has(material))return;
-      attached.add(material);
-      if(detect&&mesh.metadata?.cutawayRanges){
+      const material=mesh?.material;if(!material)return;
+      if(detect&&!registered.has(mesh)&&mesh.metadata?.cutawayRanges){
+        registered.add(mesh);
         for(const group of occlusionRanges(mesh.getVerticesData(B.VertexBuffer.PositionKind),mesh.getIndices(),
           mesh.metadata.cutawayRanges,mesh.getVerticesData(B.VertexBuffer.UVKind),mesh.metadata.cutawayAlpha)){
           groups.push(group);index.set(group,group,{minX:group.min[0],maxX:group.max[0],minZ:group.min[2],maxZ:group.max[2]});
+          mesh.onDisposeObservable.addOnce(()=>{index.remove(group);const at=groups.indexOf(group);if(at>=0)groups.splice(at,1);lastProbe=null;});
         }
       }
+      if(attached.has(material))return;attached.add(material);
       class ForegroundCutaway extends B.MaterialPluginBase{
         constructor(){super(material,"foreground cutaway",230,{},true,true);}
         getClassName(){return "ForegroundCutaway";}

@@ -1,7 +1,8 @@
+import { partitionRegions,renderRegionAt,regionMesh } from "./regions.js";
 import { countBufferUpload } from "../performance-metrics.js";
 // A static batch of soft ground contacts, shared by vegetation and placed props.
 // Each footprint is [x, z, halfWidth, halfDepth, strength, optional yaw, optional support ID and height].
-export function createContactShadows(scene, surfaceY, contacts, sharedMaterial = null) {
+export function createContactShadows(scene, surfaceY, contacts, sharedMaterial = null, capacity=contacts.length) {
   const positions=[],normals=[],uvs=[],indices=[],colors=[];
   const conform=typeof surfaceY==="function",subdivisions=conform?3:1,stride=subdivisions+1,verts=stride*stride;
   function writeContact(i,contact,opacity=true){
@@ -14,24 +15,26 @@ export function createContactShadows(scene, surfaceY, contacts, sharedMaterial =
       if(opacity)colors[k*4+3]=receiver?strength:0;
     }
   }
-  for(let i=0;i<contacts.length;i++){
+  const placeholder=[contacts[0]?.[0]??0,contacts[0]?.[1]??0,0,0,0];
+  for(let i=0;i<capacity;i++){
     const start=i*verts;
     for(let row=0;row<stride;row++)for(let col=0;col<stride;col++){
       normals.push(0,1,0);uvs.push(col/subdivisions,row/subdivisions);colors.push(1,1,1,1);
       if(row<subdivisions&&col<subdivisions){const a=start+row*stride+col,b=a+1,c=a+stride,d=c+1;indices.push(a,c,d,a,d,b);}
     }
-    writeContact(i,contacts[i]);
+    writeContact(i,contacts[i]??placeholder);
   }
 
   const mesh = new BABYLON.Mesh("ground contact shadows", scene);
   const data = new BABYLON.VertexData();
   Object.assign(data, {positions, normals, uvs, indices, colors});
   data.applyToMesh(mesh);
-  if(!sharedMaterial){
+  if(conform||!sharedMaterial){
     mesh.setVerticesData(BABYLON.VertexBuffer.ColorKind,colors,true);
     mesh.setVerticesData(BABYLON.VertexBuffer.PositionKind,positions,true);
   }
-  const contactIndices=new Map(contacts.map((contact,i)=>[contact,i]));
+  const contactIndices=new Map(contacts.map((contact,i)=>[contact,i])),free=[];
+  for(let i=capacity-1;i>=contacts.length;i--)free.push(i);
   let colorDirty=false,positionDirty=false;
   mesh.flushContacts=()=>{
     if(positionDirty){mesh.updateVerticesData(BABYLON.VertexBuffer.PositionKind,positions,true);countBufferUpload();}
@@ -45,6 +48,14 @@ export function createContactShadows(scene, surfaceY, contacts, sharedMaterial =
     for(let v=0;v<verts;v++)colors[(i*verts+v)*4+3]=0;
     colorDirty=true;
   };
+  mesh.removeContact=contact=>{
+    const i=contactIndices.get(contact);if(i===undefined)return;
+    mesh.hideContact(contact);contactIndices.delete(contact);free.push(i);
+  };
+  mesh.addContact=contact=>{
+    if(!free.length)return false;
+    const i=free.pop();contactIndices.set(contact,i);writeContact(i,contact);colorDirty=positionDirty=true;return true;
+  };
   mesh.moveContact=(contact,next)=>{
     const i=contactIndices.get(contact);if(i===undefined)return;
     writeContact(i,next);
@@ -56,10 +67,10 @@ export function createContactShadows(scene, surfaceY, contacts, sharedMaterial =
   mesh.alphaIndex = 1;
   mesh.freezeWorldMatrix();
 
-  if (sharedMaterial) {
-    mesh.material = sharedMaterial;
-    return mesh;
-  }
+  mesh.material=sharedMaterial??createContactMaterial(scene);
+  return mesh;
+}
+export function createContactMaterial(scene){
   // One tiny, reusable radial alpha mask. Vertex alpha supplies each object's strength.
   const size = 32, pixels = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
@@ -79,6 +90,44 @@ export function createContactShadows(scene, surfaceY, contacts, sharedMaterial =
   material.transparencyMode = BABYLON.Material.MATERIAL_ALPHABLEND;
   material.disableDepthWrite = true;
   material.backFaceCulling = false;
-  mesh.material = material;
-  return mesh;
+  return material;
+}
+
+// Shadow slots migrate with item presentation, not gameplay state. A
+// regional pool grows only when no free slot remains; its shared texture
+// and material survive a local geometry replacement.
+export function createRegionalContactShadows(scene,surfaceY,contacts){
+  const material=createContactMaterial(scene),regions=new Map(),owners=new Map(),dirty=new Set(),empty=new Set();
+  let visible=false;
+  function create(key,rows,capacity){
+    const mesh=regionMesh(createContactShadows(scene,surfaceY,rows,material,capacity),key);
+    mesh.setEnabled(visible);const region={key,mesh,capacity,rows:new Set(rows)};
+    regions.set(key,region);for(const row of rows)owners.set(row,region);return region;
+  }
+  const room=n=>Math.max(4,n+Math.min(8,Math.ceil(n*.1)));
+  for(const [key,rows] of partitionRegions(contacts,row=>({x:row[0],z:row[1]})))create(key,rows,room(rows.length));
+  function remove(contact){
+    const region=owners.get(contact);if(!region)return;
+    region.mesh.removeContact(contact);region.rows.delete(contact);owners.delete(contact);dirty.add(region);
+    if(!region.rows.size){region.mesh.setEnabled(false);empty.add(region);}
+  }
+  function move(contact,next){
+    const key=renderRegionAt(next[0],next[1]),old=owners.get(contact);
+    if(old?.key===key){old.mesh.moveContact(contact,next);dirty.add(old);return;}
+    remove(contact);contact.splice(0,contact.length,...next);
+    let region=regions.get(key);
+    if(!region)region=create(key,[contact],4);
+    else if(region.mesh.addContact(contact)){empty.delete(region);region.rows.add(contact);owners.set(contact,region);region.mesh.setEnabled(visible);dirty.add(region);}
+    else{
+      const rows=[...region.rows,contact];dirty.delete(region);region.mesh.dispose(false,false);
+      region=create(key,rows,room(rows.length));
+    }
+  }
+  return {material,regions,hideContact:remove,moveContact:move,
+    setEnabled(value){visible=value;for(const r of regions.values())r.mesh.setEnabled(value&&r.rows.size>0);},
+    flushContacts(){
+      if(!dirty.size)return;
+      for(const r of dirty)r.mesh.flushContacts();dirty.clear();
+      while(empty.size>2){const r=empty.values().next().value;empty.delete(r);regions.delete(r.key);r.mesh.dispose(false,false);}
+    }};
 }

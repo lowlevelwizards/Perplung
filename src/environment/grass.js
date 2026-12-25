@@ -5,7 +5,7 @@ import { attachWind } from "./wind.js";
 
 const segments=4,baseColor=[105/255,173/255,66/255];
 const contact={reach:.44,widthReach:.65,bend:.90,drop:.37,frequency:16,recovery:10};
-export function createGrassPatches(scene,groundY,contacts,grass,wind){
+export function createGrassPatches(scene,groundY,contacts,grass,wind,resources,system){
   const rootY=groundY-.028;
   const positions=[],normals=[],uvs=[],indices=[],colors=[],tufts=[],plantRoot=[],plantShape=[],windData=[];
   for(const t of grass.tufts){
@@ -47,32 +47,35 @@ export function createGrassPatches(scene,groundY,contacts,grass,wind){
   mesh.freezeWorldMatrix();
 
   // Conservative bounds cover every possible billboard angle and lean without per-frame scans.
-  let extent = 0, maxHeight = 0,minHeight=rootY;
+  let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity,maxHeight=0,minHeight=rootY;
   for (const t of tufts) {
-    extent = Math.max(extent, Math.abs(t.x) + t.width/2 + Math.abs(t.bend) + Math.abs(t.lean)+t.height*contact.bend*1.1,
-      Math.abs(t.z) + t.width/2 + Math.abs(t.bend) + Math.abs(t.lean)+t.height*contact.bend*1.1);
+    const pad=t.width/2+Math.abs(t.bend)+Math.abs(t.lean)+t.height*contact.bend*1.1;
+    minX=Math.min(minX,t.x-pad);maxX=Math.max(maxX,t.x+pad);minZ=Math.min(minZ,t.z-pad);maxZ=Math.max(maxZ,t.z+pad);
     maxHeight = Math.max(maxHeight,t.displayY+t.height-groundY);minHeight=Math.min(minHeight,t.displayY-.10);
   }
   mesh.setBoundingInfo(new BABYLON.BoundingInfo(
-    new BABYLON.Vector3(-extent, minHeight, -extent),
-    new BABYLON.Vector3(extent, groundY + maxHeight, extent)));
+    new BABYLON.Vector3(minX, minHeight, minZ),
+    new BABYLON.Vector3(maxX, groundY + maxHeight, maxZ)));
 
-  const url = new URL("../../assets/textures/grass-tufts.png", import.meta.url);
-  const fresh = new URL(import.meta.url).searchParams.get("_fresh");
-  if (fresh) url.searchParams.set("_fresh", fresh);
-  const atlas = new BABYLON.Texture(url.href, scene, false, true, BABYLON.Texture.TRILINEAR_SAMPLINGMODE);
-  atlas.hasAlpha = true;
-  atlas.wrapU = atlas.wrapV = BABYLON.Texture.CLAMP_ADDRESSMODE;
+  const material=resources.get("grass",()=>{
+    const url = new URL("../../assets/textures/grass-tufts.png", import.meta.url);
+    const fresh = new URL(import.meta.url).searchParams.get("_fresh");
+    if (fresh) url.searchParams.set("_fresh", fresh);
+    const atlas = new BABYLON.Texture(url.href, scene, false, true, BABYLON.Texture.TRILINEAR_SAMPLINGMODE);
+    atlas.hasAlpha = true;
+    atlas.wrapU = atlas.wrapV = BABYLON.Texture.CLAMP_ADDRESSMODE;
 
-  const material = new BABYLON.StandardMaterial("grass tufts", scene);
-  // The atlas supplies only coverage; its transparent RGB must not tint the edges.
-  material.opacityTexture = atlas;
-  material.opacityTexture.getAlphaFromRGB = false;
-  material.diffuseColor = new BABYLON.Color3(...baseColor);
-  material.specularColor = BABYLON.Color3.Black();
-  material.backFaceCulling = false;
-  material.transparencyMode = BABYLON.Material.MATERIAL_ALPHATEST;
-  material.alphaCutOff = 0.5;
+    const material = new BABYLON.StandardMaterial("grass tufts", scene);
+    // The atlas supplies only coverage; its transparent RGB must not tint the edges.
+    material.opacityTexture = atlas;
+    material.opacityTexture.getAlphaFromRGB = false;
+    material.diffuseColor = new BABYLON.Color3(...baseColor);
+    material.specularColor = BABYLON.Color3.Black();
+    material.backFaceCulling = false;
+    material.transparencyMode = BABYLON.Material.MATERIAL_ALPHATEST;
+    material.alphaCutOff = 0.5;
+    return material;
+  });
   mesh.material = material;
   const react=plantRenderer(mesh,material,tufts,{plantRoot,plantShape},`
     vec2 delta=plantEye-plantRoot.xy;
@@ -83,7 +86,7 @@ export function createGrassPatches(scene,groundY,contacts,grass,wind){
     positionUpdated.xz=plantRoot.xy+tangent*plantRoot.w+
       (facing*plantShape.z+tangent*plantShape.w+push.xy*plantRoot.z*${contact.bend.toFixed(2)})*plantShape.y;
     positionUpdated.y-=plantRoot.z*${contact.drop.toFixed(2)}*push.z*plantShape.y;
-  `,true);
+  `,true,system);
   attachWind(mesh,material,wind,windData);
   return {mesh,react};
 }

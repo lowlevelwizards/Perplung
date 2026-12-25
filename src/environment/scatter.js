@@ -1,11 +1,12 @@
+import { partitionRegions,renderRegionAt,regionMesh } from "./regions.js";
 import { countBufferUpload } from "../performance-metrics.js";
 import { setGloss } from "../materials.js";
 import { cookedMushroomTint } from "../game/catalog.js";
 import { itemSurfaceNormal,groundSupport,itemSupport } from "../game/item-surfaces.js";
 import { profiles } from "../game/layout.js";
 import { seatTerrain,terrainNormal,tiltVector } from "./terrain.js";
-import { createWoodBatch } from "./deadwood.js";
-import { createBoulderBatch } from "./boulders.js";
+import { createWoodBatch,createWoodMaterial } from "./deadwood.js";
+import { createBoulderBatch,createRockMaterial } from "./boulders.js";
 
 function createPebble(scene, material) {
   const positions = [], indices = [];
@@ -39,8 +40,8 @@ function clone(asset, name) {
 
 // All natural rigid props share one placement, grounding, shadow and instance-buffer path.
 // Authoring a new family only requires its mesh and placement parameters.
-export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=[],colliders=[],wind){
-  const contacts=[],collectibles=[],mossTufts=[],dirty=new Map();
+export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=[],colliders=[],wind,resources){
+  const contacts=[],collectibles=[],mossTufts=[],meshes=[],dirty=new Map(),prunePools=[];let visible=false;
   // All instance edits in one world sync or presentation frame share a
   // single upload per changed buffer. Bounds need rebuilding only on relocation.
   function mark(mesh,color=false,bounds=false){
@@ -52,9 +53,14 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
     for(const [mesh,flags] of dirty){
       mesh.thinInstanceBufferUpdated("matrix");countBufferUpload();
       if(flags.color){mesh.thinInstanceBufferUpdated("color");countBufferUpload();}
-      if(flags.bounds&&mesh.thinInstanceCount)mesh.thinInstanceRefreshBoundingInfo();
+      if(flags.bounds&&mesh.thinInstanceCount){
+        mesh.thinInstanceRefreshBoundingInfo();
+        // Settling and piles can straddle the region edge.
+        const box=mesh.getBoundingInfo().boundingBox,pad=new BABYLON.Vector3(.7,.35,.7);
+        mesh.setBoundingInfo(new BABYLON.BoundingInfo(box.minimum.subtract(pad),box.maximum.add(pad)));
+      }
     }
-    dirty.clear();
+    dirty.clear();for(const prune of prunePools)prune();
   }
   const dust=BABYLON.Color3.FromHexString("#E6CCA5");
   const mineralMaterial = new BABYLON.StandardMaterial("scattered minerals", scene);
@@ -94,87 +100,139 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
     return {matrix:matrix.clone(),x:item.x,z:item.z,y:lift+min+height*.76,surface,surfaceY:surface,supportId,burial:item.burial,
       contact:[item.x-offset,item.z-offset,scale.x*rx,scale.z*rz,strength,item.rotation[1],supportId,surface]};
   }
-  function batch(mesh, kind, itemIndices=null) {
-    const items = itemIndices?itemIndices.map(i=>placements[kind][i]):placements[kind], profile = profiles[kind], collectible=profile.collectible!==false;
-    if (!items.length) { mesh.dispose(); return null; }
-    const matrices = new Float32Array(items.length*16);
-    const records=[];let activeCount=items.length;
-    const colors = profile.colors||kind==="mushroom" ? new Float32Array(items.length*4) : null;
-    const vertices = mesh.getVerticesData(BABYLON.VertexBuffer.PositionKind);
-    items.forEach((data,i)=>{
-      const base=data.color?BABYLON.Color3.FromHexString(data.color):null;
-      const item={...data,color:kind==="pebble"?BABYLON.Color3.Lerp(base,dust,.65):base};
-      const placement=buildPlacement(item,vertices,profile);
-      placement.matrix.copyToArray(matrices,i*16);
-      if(colors)colors.set(item.color?[item.color.r,item.color.g,item.color.b,1]:[1,1,1,1],i*4);
-      contacts.push(placement.contact);
-      if(collectible){
-        const record={id:kind+"-"+(itemIndices?.[i]??i),kind,index:i,x:placement.x,z:placement.z,y:placement.y,surface:placement.surface,surfaceY:placement.surfaceY,supportId:placement.supportId,
-          scale:item.scale,color:item.color,rotation:item.rotation,lean:item.lean,burial:placement.burial,active:true,contact:placement.contact,matrix:placement.matrix};
-        records.push(record);collectibles.push(record);
+  // Each family has one immutable source geometry/material and sparse
+  // regional instance pools. Meshes own their instance buffers, never IDs
+  // or inventory. A dropped object may move to another pool in one sync.
+  function family(template,kind,itemIndices){
+    if(!itemIndices.length){template.dispose();return;}
+    template.setEnabled(false);
+    const profile=profiles[kind],collectible=profile.collectible!==false,hasColor=profile.colors||kind==="mushroom";
+    const vertices=template.getVerticesData(BABYLON.VertexBuffer.PositionKind),regions=new Map(),emptyPools=new Set();
+    if(!collectible){
+      for(const [key,rows] of partitionRegions(itemIndices,i=>placements[kind][i])){
+        const mesh=regionMesh(template.clone(template.name,null,true),key);mesh.makeGeometryUnique();
+        const matrices=new Float32Array(rows.length*16),colors=new Float32Array(rows.length*4);
+        rows.forEach((index,i)=>{
+          const item=placements[kind][index],placement=buildPlacement(item,vertices,profile),base=BABYLON.Color3.FromHexString(item.color);
+          placement.matrix.copyToArray(matrices,i*16);contacts.push(placement.contact);
+          const pigment=BABYLON.Color3.Lerp(base,dust,.65);colors.set([pigment.r,pigment.g,pigment.b,1],i*4);
+        });
+        mesh.thinInstanceSetBuffer("matrix",matrices,16,true);mesh.thinInstanceSetBuffer("color",colors,4,true);
+        mesh.isPickable=false;mesh.freezeWorldMatrix();mesh.setEnabled(visible);meshes.push(mesh);
+      }
+      template.dispose(false,false);return;
+    }
+    function color(record){
+      return kind==="mushroom"?[...(record.cooked?cookedMushroomTint:[1,1,1]),1]:record.color?[record.color.r,record.color.g,record.color.b,1]:[1,1,1,1];
+    }
+    function poolFor(key){
+      if(regions.has(key)){const pool=regions.get(key);emptyPools.delete(pool);return pool;}
+      // Empty buffers are reusable. They have no authoritative records.
+      for(const pool of emptyPools){
+        emptyPools.delete(pool);regions.delete(pool.key);pool.key=key;pool.mesh.name=template.name+" ["+key+"]";pool.mesh.metadata.renderRegion=key;
+        regions.set(key,pool);return pool;
+      }
+      const mesh=regionMesh(template.clone(template.name,null,true),key);
+      mesh.makeGeometryUnique();mesh.freezeWorldMatrix();mesh.isPickable=collectible;
+      mesh.thinInstanceEnablePicking=collectible;
+      let matrices=new Float32Array(4*16),colors=hasColor?new Float32Array(4*4):null;
+      const records=[];
+      function bind(){
+        mesh.thinInstanceSetBuffer("matrix",matrices,16,false);
+        if(colors)mesh.thinInstanceSetBuffer("color",colors,4,false);
+        mesh.thinInstanceCount=records.length;
+      }
+      bind();mesh.setEnabled(false);
+      mesh.metadata={...mesh.metadata,collectibleAt:collectible?i=>records[i]:undefined};
+      const pool={key,mesh,get count(){return records.length;},
+        add(record,placement){
+          const i=records.length;
+          if(i*16===matrices.length){
+            const next=new Float32Array(matrices.length*2);next.set(matrices);matrices=next;
+            if(colors){const nextColors=new Float32Array(colors.length*2);nextColors.set(colors);colors=nextColors;}
+            bind();
+          }
+          records.push(record);record.index=i;record.pool=pool;mesh.thinInstanceCount=records.length;
+          pool.write(record,placement,true);mesh.setEnabled(visible);
+        },
+        remove(record){
+          const i=record.index,last=records.length-1;
+          if(i!==last){
+            mesh.thinInstanceSetMatrixAt(i,BABYLON.Matrix.FromArray(matrices,last*16),false);
+            if(colors)colors.copyWithin(i*4,last*4,last*4+4);
+            records[i]=records[last];records[i].index=i;
+          }
+          records.pop();record.pool=null;mesh.thinInstanceCount=records.length;
+          if(!records.length){mesh.setEnabled(false);emptyPools.add(pool);}
+          mark(mesh,!!colors,true);
+        },
+        write(record,placement,updateColor){
+          mesh.thinInstanceSetMatrixAt(record.index,placement.matrix,false);
+          if(colors&&updateColor)colors.set(color(record),record.index*4);
+          mark(mesh,!!colors&&updateColor,true);
+        },
+        present(record,matrix){mesh.thinInstanceSetMatrixAt(record.index,matrix,false);mark(mesh);},
+      };
+      regions.set(key,pool);meshes.push(mesh);return pool;
+    }
+    prunePools.push(()=>{
+      while(emptyPools.size>2){
+        const pool=emptyPools.values().next().value;emptyPools.delete(pool);regions.delete(pool.key);meshes.splice(meshes.indexOf(pool.mesh),1);pool.mesh.dispose(false,false);
       }
     });
-    mesh.thinInstanceSetBuffer("matrix",matrices,16,!collectible);
-    if (colors) mesh.thinInstanceSetBuffer("color",colors,4,!collectible);
-    for(const record of records){
+    for(const i of itemIndices){
+      const data=placements[kind][i],base=data.color?BABYLON.Color3.FromHexString(data.color):null;
+      const item={...data,color:kind==="pebble"?BABYLON.Color3.Lerp(base,dust,.65):base};
+      const placement=buildPlacement(item,vertices,profile);contacts.push(placement.contact);
+      const record={id:kind+"-"+i,kind,index:0,x:placement.x,z:placement.z,y:placement.y,surface:placement.surface,surfaceY:placement.surfaceY,supportId:placement.supportId,
+        scale:item.scale,color:item.color,rotation:item.rotation,lean:item.lean,burial:placement.burial,active:true,contact:placement.contact,matrix:placement.matrix};
+      poolFor(renderRegionAt(item.x,item.z)).add(record,placement);
+      if(!collectible)continue;
+      collectibles.push(record);
       record.take=()=>{
-        if(!record.active)return false;
-        const i=record.index,last=--activeCount;
-        if(i!==last){
-          mesh.thinInstanceSetMatrixAt(i,BABYLON.Matrix.FromArray(matrices,last*16),false);
-          if(colors)mesh.thinInstanceSetAttributeAt("color",i,Array.from(colors.subarray(last*4,last*4+4)),false);
-          records[i]=records[last];records[i].index=i;mark(mesh,!!colors);
-        }
-        records.pop();record.active=false;record.displayMatrix=null;mesh.thinInstanceCount=activeCount;
-        if(activeCount===0)mesh.setEnabled(false);
-        return true;
+        if(!record.active)return false;record.pool.remove(record);record.active=false;record.displayMatrix=null;return true;
       };
-      // Presentation can move the existing instance for a short settle, while
-      // the authoritative record retains its final pickable ground position.
       record.present=(matrix,settling=true)=>{
-        if(!record.active)return null;
-        mesh.thinInstanceSetMatrixAt(record.index,matrix,false);
-        record.displayMatrix=settling?matrix:null;mark(mesh);return true;
+        if(!record.active)return null;record.pool.present(record,matrix);record.displayMatrix=settling?matrix:null;return true;
       };
-      // The same instance record is restored at its new location, never duplicated.
       record.prepareDrop=(x,z,yaw,burial=.025,support=null)=>buildPlacement({x,z,supportId:support?.supportId??groundSupport,surfaceY:support?.surfaceY,scale:record.scale,
         rotation:[record.rotation[0],yaw,record.rotation[2]],lean:record.lean,burial},vertices,profile);
-      function writePlacement(placement,updateColor){
-        const i=record.index;
-        mesh.thinInstanceSetMatrixAt(i,placement.matrix,false);
-        if(colors&&updateColor)mesh.thinInstanceSetAttributeAt("color",i,kind==="mushroom"?[...(record.cooked?cookedMushroomTint:[1,1,1]),1]:[record.color.r,record.color.g,record.color.b,1],false);
+      function apply(placement,updateColor){
+        const pool=poolFor(renderRegionAt(placement.x,placement.z));
+        if(record.pool!==pool){record.pool?.remove(record);pool.add(record,placement);}
+        else pool.write(record,placement,updateColor);
         Object.assign(record,{x:placement.x,z:placement.z,y:placement.y,surface:placement.surface,surfaceY:placement.surfaceY,supportId:placement.supportId,burial:placement.burial,matrix:placement.matrix,displayMatrix:null});
-        mark(mesh,!!colors&&updateColor,true);
       }
-      record.restore=(placement,visible)=>{
-        if(record.active||activeCount>=items.length)return false;
-        record.index=activeCount++;mesh.thinInstanceCount=activeCount;
-        records.push(record);record.active=true;writePlacement(placement,true);
-        mesh.setEnabled(visible);return true;
+      record.restore=(placement,show)=>{
+        if(record.active)return false;
+        record.active=true;apply(placement,true);record.pool.mesh.setEnabled(show);return true;
       };
       record.relocate=(placement,updateColor=false)=>{
-        if(!record.active)return false;
-        writePlacement(placement,updateColor);return true;
+        if(!record.active)return false;apply(placement,updateColor);return true;
       };
     }
-    mesh.isPickable=collectible;
-    if(mesh.isPickable){mesh.thinInstanceEnablePicking=true;mesh.metadata={collectibleAt:i=>records[i]};}
-    mesh.freezeWorldMatrix();
-    return mesh;
   }
+  const all=kind=>placements[kind].map((_,i)=>i);
   const stones=clone(assets.stone,"scattered stones");
   stones.material=setGloss(mineralMaterial.clone("scattered stone finish"));
-
-  return {contacts,collectibles,mossTufts,flushUpdates,meshes:[
-    batch(createPebble(scene,mineralMaterial), "pebble"),
-    batch(clone(assets.stick,"scattered sticks"), "stick"),
-    batch(stones, "stone"),
-    createBoulderBatch(scene,placements.boulder,(item,vertices)=>buildPlacement(item,vertices,profiles.boulder),contacts,mossTufts),
-    createWoodBatch(scene,deadwood,surfaceAt,contacts,mossTufts,placements.mushroom,wind),
-    ...assets.mushroom.variants.map((variant,index)=>{
-      const itemIndices=placements.mushroom.flatMap((_,i)=>assets.mushroom.profileIndex("mushroom-"+i)===index?[i]:[]);
-      return batch(clone(variant,"scattered mushrooms "+index),"mushroom",itemIndices);
-    }),
-    batch(clone(assets.pot,"scattered pot"), "pot")
-  ].filter(Boolean)};
+  family(createPebble(scene,mineralMaterial),"pebble",all("pebble"));
+  family(clone(assets.stick,"scattered sticks"),"stick",all("stick"));
+  family(stones,"stone",all("stone"));
+  if(placements.boulder.length){
+    const material=resources.get("rocks",()=>createRockMaterial(scene,placements.boulder));
+    for(const [key,rows] of partitionRegions(placements.boulder))
+      meshes.push(regionMesh(createBoulderBatch(scene,rows,(item,vertices)=>buildPlacement(item,vertices,profiles.boulder),contacts,mossTufts,material),key));
+  }
+  if(deadwood.length){
+    const material=resources.get("wood",()=>createWoodMaterial(scene));
+    for(const [key,rows] of partitionRegions(deadwood))
+      meshes.push(regionMesh(createWoodBatch(scene,rows,surfaceAt,contacts,mossTufts,placements.mushroom,wind,material),key));
+  }
+  assets.mushroom.variants.forEach((variant,index)=>{
+    family(clone(variant,"scattered mushrooms "+index),"mushroom",all("mushroom").filter(i=>assets.mushroom.profileIndex("mushroom-"+i)===index));
+  });
+  family(clone(assets.pot,"scattered pot"),"pot",all("pot"));
+  flushUpdates();
+  return {contacts,collectibles,mossTufts,flushUpdates,meshes,
+    setEnabled(value){visible=value;for(const mesh of meshes)mesh.setEnabled(value&&(mesh.metadata?.staticEnvironment||mesh.thinInstanceCount>0));}};
 }

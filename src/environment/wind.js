@@ -49,6 +49,7 @@ export function treeWindWeight(tree,y){
 // One material plugin for every outdoor plant type. The static vertex
 // attribute is [world anchor x,z, shared bend amplitude, local flutter].
 // All animated displacement happens on GPU; no per-plant CPU transforms.
+const windMaterials=new WeakSet();
 export function attachWind(mesh,material,wind,values){
   if(!wind||!values.length)return;
   const B=BABYLON,data=new Float32Array(values);
@@ -58,6 +59,7 @@ export function attachWind(mesh,material,wind,values){
   // Conservative bounds include the extra wind displacement at full gust.
   const box=mesh.getBoundingInfo().boundingBox,pad=new B.Vector3(margin,margin*.45,margin);
   mesh.setBoundingInfo(new B.BoundingInfo(box.minimum.subtract(pad),box.maximum.add(pad)));
+  if(windMaterials.has(material))return;windMaterials.add(material);
   class AmbientWind extends B.MaterialPluginBase{
     constructor(){super(material,"ambient wind",225,{},true,true);}
     getClassName(){return "AmbientWind";}

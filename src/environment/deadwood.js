@@ -71,7 +71,11 @@ function woodAtlas(scene){
   tex.wrapU=tex.wrapV=BABYLON.Texture.CLAMP_ADDRESSMODE;return tex;
 }
 
-export function createWoodBatch(scene,specs,surfaceAt,contacts,tufts,mushrooms,wind){
+export function createWoodMaterial(scene){
+  const B=BABYLON,material=setGloss(new B.StandardMaterial("shared woodland bark",scene));
+  material.diffuseTexture=woodAtlas(scene);material.diffuseColor=B.Color3.White();return material;
+}
+export function createWoodBatch(scene,specs,surfaceAt,contacts,tufts,mushrooms,wind,material){
   if(!specs.length)return null;
   const B=BABYLON,positions=[],indices=[],normals=[],uvs=[],colors=[],mossAttributes=[],windData=[],cutawayRanges=[];
   for(const spec of specs){
@@ -108,8 +112,6 @@ export function createWoodBatch(scene,specs,surfaceAt,contacts,tufts,mushrooms,w
   }
   const mesh=new B.Mesh("woodland trunks and deadwood",scene),data=new B.VertexData();
   Object.assign(data,{positions,indices,normals,uvs,colors});data.applyToMesh(mesh);
-  const material=setGloss(new B.StandardMaterial("shared woodland bark",scene));
-  material.diffuseTexture=woodAtlas(scene);material.diffuseColor=B.Color3.White();
   applySurfaceMoss(mesh,material,mossAttributes);
   mesh.material=material;attachWind(mesh,material,wind,windData);mesh.isPickable=false;mesh.metadata={staticEnvironment:true,solidOccluder:true,cutawayRanges};mesh.freezeWorldMatrix();
   return mesh;

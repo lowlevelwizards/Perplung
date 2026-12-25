@@ -4,17 +4,23 @@ import { clamp, smooth } from "../math.js";
 // Spatial buckets are built once. Only nearby plants and recovering plants
 // are visited each frame; no collider bodies, server state or bone animation.
 export function plantContacts(plants){
-  const cell=2,buckets=new Map(),active=new Set(),contacted=new Set(),dirty=new Set(),previous=[];
+  const cell=2,buckets=new Map(),active=new Set(),contacted=new Set(),dirty=new Set(),previous=[],membership=new WeakMap();
   const key=(x,z)=>x+":"+z;
-  for(const p of plants){
-    const radius=p.contactRadius;if(!radius)continue;
+  function add(rows){for(const p of rows){
+    const radius=p.contactRadius;if(!radius||membership.has(p))continue;
+    const keys=[];membership.set(p,keys);
     p.pushX=p.pushZ=p.velocityX=p.velocityZ=p.targetX=p.targetZ=p.strength=0;
     for(let x=Math.floor((p.x-radius)/cell);x<=Math.floor((p.x+radius)/cell);x++)
       for(let z=Math.floor((p.z-radius)/cell);z<=Math.floor((p.z+radius)/cell);z++){
-        const k=key(x,z);let list=buckets.get(k);if(!list)buckets.set(k,list=[]);list.push(p);
+        const k=key(x,z);let list=buckets.get(k);if(!list)buckets.set(k,list=[]);list.push(p);keys.push(k);
       }
-  }
-  return function update(dt,actors){
+  }previous.length=0;}
+  function remove(rows){for(const p of rows){
+    for(const k of membership.get(p)??[]){const list=buckets.get(k),i=list.indexOf(p);if(i>=0)list.splice(i,1);if(!list.length)buckets.delete(k);}
+    membership.delete(p);active.delete(p);contacted.delete(p);dirty.delete(p);
+  }previous.length=0;}
+  add(plants);
+  function update(dt,actors){
     dirty.clear();
     let moved=previous.length!==actors.length*3;
     for(let i=0;!moved&&i<actors.length;i++)moved=previous[i*3]!==actors[i].x||previous[i*3+1]!==actors[i].z||previous[i*3+2]!==actors[i].y;
@@ -60,4 +66,5 @@ export function plantContacts(plants){
     }
     return dirty;
   };
+  update.add=add;update.remove=remove;return update;
 }

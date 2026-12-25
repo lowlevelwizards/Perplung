@@ -41,7 +41,7 @@ function leafTexture(scene){
   return {texture:tex,alpha:{pixels,size}};
 }
 
-export function createBushPatches(scene,groundY,contacts,bushes,crowns=[],wind){
+export function createBushPatches(scene,groundY,contacts,bushes,crowns=[],wind,resources,system){
   const positions=[],normals=[],uvs=[],indices=[],colors=[],plants=[],plantShape=[],windData=[],cutawayRanges=[];
   for(const bush of [...bushes,...crowns]){
     const first=indices.length;
@@ -89,14 +89,14 @@ export function createBushPatches(scene,groundY,contacts,bushes,crowns=[],wind){
   }
   const mesh=new BABYLON.Mesh("layered woodland foliage",scene),data=new BABYLON.VertexData();
   Object.assign(data,{positions,normals,uvs,indices,colors});data.applyToMesh(mesh);
-  const material=new BABYLON.StandardMaterial("leaf cards",scene);
-  const leaf=leafTexture(scene);material.diffuseTexture=leaf.texture;
+  const leaf=resources.get("leaf atlas",()=>leafTexture(scene));
+  const material=resources.get("leaf material",()=>{
+    const m=new BABYLON.StandardMaterial("leaf cards",scene);
+    m.diffuseTexture=leaf.texture;m.useAlphaFromDiffuseTexture=true;
+    m.transparencyMode=BABYLON.Material.MATERIAL_ALPHATEST;m.alphaCutOff=.5;
+    m.specularColor=BABYLON.Color3.Black();m.backFaceCulling=false;return m;
+  });
   mesh.metadata={cutawayRanges,cutawayAlpha:leaf.alpha};
-  material.useAlphaFromDiffuseTexture=true;
-  material.transparencyMode=BABYLON.Material.MATERIAL_ALPHATEST;
-  material.alphaCutOff=.5;
-  material.specularColor=BABYLON.Color3.Black();
-  material.backFaceCulling=false;
   mesh.material=material;mesh.isPickable=false;mesh.freezeWorldMatrix();
   // Expand fixed bounds once for the largest permitted bend.
   const bounds=mesh.getBoundingInfo().boundingBox,padding=new BABYLON.Vector3(.50,.08,.50);
@@ -104,7 +104,7 @@ export function createBushPatches(scene,groundY,contacts,bushes,crowns=[],wind){
   const react=plantRenderer(mesh,material,plants,{plantShape},`
     vec3 push=plantMotionAt(plantShape.x);
     positionUpdated+=vec3(push.x*plantShape.y,-push.z*plantShape.z,push.y*plantShape.w);
-  `);
+  `,false,system);
   attachWind(mesh,material,wind,windData);
   return {mesh,react};
 }

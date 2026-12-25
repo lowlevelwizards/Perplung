@@ -30,9 +30,10 @@ export function createPerformanceCapture(scene,initial){
       const mean=a.reduce((s,v)=>s+v,0)/a.length;a.sort((x,y)=>x-y);
       return `avg ${mean.toFixed(1)} / p95 ${a[Math.floor((a.length-1)*.95)].toFixed(1)} / p99 ${a[Math.floor((a.length-1)*.99)].toFixed(1)} / max ${a.at(-1).toFixed(1)}`;
     };
-    const rows=fields.map(k=>`${k}: ${stats(k)}`),terrain=initial.terrain?.metrics();
+    const rows=fields.map(k=>`${k}: ${stats(k)}`),terrain=initial.terrain?.metrics(),scenery=initial.scenery?.();
     return [`PERPLUNG PERF · seed ${initial.seed} · ${duration.toFixed(1)}s · ${initial.layoutMs.toFixed(1)}ms generation / ${initial.setupMs.toFixed(1)}ms setup`,
       `World: ${initial.solids} solids · ${initial.items} items · terrain tiles ${terrain?.visible??0} visible / ${terrain?.resident??0} resident`,
+      `Scenery regions: ${scenery?.visible??0} visible / ${scenery?.resident??0} resident · ${scenery?.batches??0} regional batches`,
       `Frames: ${frames} · RAF >=33ms: ${spikes33} · >=67ms: ${spikes67}`,
       ...rows,...spikes.slice(0,5).map(({j,age})=>`-${age.toFixed(1)}s RAF ${columns.raf[j].toFixed(1)}ms | prior CPU ${["simulation","presentation","environment","render"].map(k=>columns[k][(j+capacity-1)%capacity].toFixed(1)).join("/")}ms`),
       "CPU phases: simulation / presentation / environment / render. Uploads = authored dynamic buffer updates. GPU time not inferred."].join("\n");

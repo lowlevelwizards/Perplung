@@ -1,3 +1,5 @@
+import { partitionRegions,sceneResources,regionMesh } from "../environment/regions.js";
+import { createPlantMotionSystem,plantBatchLimit } from "../environment/plant-render.js";
 import { createTerrainRenderer } from "../environment/terrain-render.js";
 import { indexHulls,createSpatialIndex,around } from "../game/spatial.js";
 import { holdGestureMs } from "../game/actions.js";
@@ -8,7 +10,7 @@ import { supportBelow,climbContact } from "../game/collision.js";
 import { createOutlines } from "./outline.js";
 import { createGrassPatches } from "../environment/grass.js";
 import { createBushPatches } from "../environment/bushes.js";
-import { createContactShadows } from "../environment/contact-shadows.js";
+import { createContactShadows,createRegionalContactShadows } from "../environment/contact-shadows.js";
 import { createOutdoorScatter } from "../environment/scatter.js";
 import { createWind } from "../environment/wind.js";
 import { createWindTrails } from "../effects/wind-trails.js";
@@ -134,45 +136,52 @@ export function createViewport(canvas,layout=generateLayout()) {
     }
     return found;
   }
-  let grassPatches,grassReaction,tuftColor;
-  const bushes=createBushPatches(scene,groundY,contacts,layout.bushes,layout.treeCrowns,wind),bushPatches=bushes.mesh;
-  cutaway.attach(bushPatches);
+  const resources=sceneResources(),plants=createPlantMotionSystem(),vegetation=[];
+  let grassMaterial,tuftColor,outdoor,shadow,referenceShadow,collectibles=[],records=new Map(),lastItemRevision=-1,flushScatter=()=>{};
   const referenceSpot=new BABYLON.Vector3(spawn.x,surfaceAt(spawn.x,spawn.z).y,spawn.z);
-  let shadow, referenceShadow, scatter = [],collectibles=[],records=new Map(),lastItemRevision=-1,flushScatter=()=>{};
-  function buildOutdoorDetails(assets, propContacts, referenceFootprint) {
-    const outdoor = createOutdoorScatter(scene, assets, layout.placements, surfaceAt,[...layout.deadwood,...layout.trees],layout.solidHulls,wind);
-    scatter = outdoor.meshes;
-    for(const mesh of scatter)if(mesh.metadata?.solidOccluder)cutaway.attach(mesh);
-    collectibles=outdoor.collectibles;flushScatter=outdoor.flushUpdates;
-    const grass=createGrassPatches(scene,groundY,contacts,{...layout.grass,tufts:[...layout.grass.tufts,...outdoor.mossTufts]},wind);
-    grassPatches=grass.mesh;grassReaction=grass.react;
-    cutaway.attach(grassPatches,false);
-    tuftColor=grassPatches.material.diffuseColor.clone();
-    grassPatches.setEnabled(terrain.isEnabled());
-    records=new Map(collectibles.map((record,order)=>{record.spatialOrder=order;return [record.id,record];}));lastItemRevision=-1;
-    // One shadow receiver over the opaque, unified terrain surface.
-    const receivers=new Map(layout.solidHulls.map(h=>[h.id,h]));
-    shadow = createContactShadows(scene,(x,z,c)=>c[6]&&c[6]!==groundSupport?climbContact(receivers.get(c[6]),x,z,.15):surfaceAt(x,z), [...contacts, ...propContacts, ...outdoor.contacts]);
-    if (referenceFootprint) {
-      referenceShadow = createContactShadows(scene, 0, [[0,0,...referenceFootprint]], shadow.material);
-      referenceShadow.name = "character contact shadow";
-      referenceShadow.unfreezeWorldMatrix();movePlayerShadow(referenceShadow,referenceSpot);
-      referenceShadow.setEnabled(false);
+  function batches(rows,create){
+    for(const [key,list] of partitionRegions(rows))for(let i=0;i<list.length;i+=plantBatchLimit){
+      const mesh=regionMesh(create(list.slice(i,i+plantBatchLimit)),key);
+      vegetation.push(mesh);mesh.setEnabled(terrain.isEnabled());cutaway.attach(mesh,!!mesh.metadata?.cutawayRanges);
     }
-    for (const mesh of [shadow, ...scatter]) mesh.setEnabled(terrain.isEnabled());
+  }
+  function buildOutdoorDetails(assets, propContacts, referenceFootprint) {
+    outdoor=createOutdoorScatter(scene,assets,layout.placements,surfaceAt,[...layout.deadwood,...layout.trees],layout.solidHulls,wind,resources);
+    for(const mesh of outdoor.meshes)if(mesh.metadata?.solidOccluder)cutaway.attach(mesh);
+    collectibles=outdoor.collectibles;flushScatter=outdoor.flushUpdates;
+    batches([...layout.bushes,...layout.treeCrowns],rows=>createBushPatches(scene,groundY,contacts,rows,[],wind,resources,plants).mesh);
+    contacts.push(...layout.grass.contacts);
+    batches([...layout.grass.tufts,...outdoor.mossTufts],rows=>{
+      const {mesh}=createGrassPatches(scene,groundY,contacts,{tufts:rows,contacts:[]},wind,resources,plants);
+      grassMaterial=mesh.material;tuftColor??=grassMaterial.diffuseColor.clone();return mesh;
+    });
+    records=new Map(collectibles.map((record,order)=>{record.spatialOrder=order;return [record.id,record];}));lastItemRevision=-1;
+    const receivers=new Map(layout.solidHulls.map(h=>[h.id,h]));
+    shadow=createRegionalContactShadows(scene,(x,z,c)=>c[6]&&c[6]!==groundSupport?climbContact(receivers.get(c[6]),x,z,.15):surfaceAt(x,z),[...contacts,...propContacts,...outdoor.contacts]);
+    if(referenceFootprint){
+      referenceShadow=createContactShadows(scene,0,[[0,0,...referenceFootprint]],shadow.material);
+      referenceShadow.name="character contact shadow";
+      referenceShadow.unfreezeWorldMatrix();movePlayerShadow(referenceShadow,referenceSpot);referenceShadow.setEnabled(false);
+    }
+    outdoor.setEnabled(terrain.isEnabled());shadow.setEnabled(terrain.isEnabled());
+  }
+  function sceneryMetrics(){
+    const all=[...(outdoor?.meshes??[]),...vegetation,...Array.from(shadow?.regions?.values()??[],r=>r.mesh)],active=scene.getActiveMeshes();
+    return {resident:new Set(all.map(m=>m.metadata.renderRegion)).size,
+      visible:new Set(all.filter(m=>active.contains(m)).map(m=>m.metadata.renderRegion)).size,
+      batches:all.length,resources:resources.size};
   }
   function setEnvironment(active, groundColor, skyColor, dirtColor = "#D4BA8E", characterStudy = false) {
     terrain.setEnabled(active);
     if(!active)windTrails.clear();
-    grassPatches?.setEnabled(active);
-    bushPatches.setEnabled(active);
+    for(const mesh of vegetation)mesh.setEnabled(active);
     shadow?.setEnabled(active);
     if (!active) referenceShadow?.setEnabled(false);
-    for (const mesh of scatter) mesh.setEnabled(active&&(mesh.metadata?.staticEnvironment||mesh.thinInstanceCount>0));
+    outdoor?.setEnabled(active);
     setLighting(active, characterStudy);
     const grassTint=terrainTint(groundColor, "#AAED71");
     terrain.setTint(grassTint,terrainTint(dirtColor, "#D4BA8E"));
-    if(grassPatches)grassPatches.material.diffuseColor = tuftColor.multiply(grassTint);
+    if(grassMaterial)grassMaterial.diffuseColor = tuftColor.multiply(grassTint);
     const sky = BABYLON.Color3.FromHexString(skyColor);
     scene.clearColor = active ? new BABYLON.Color4(sky.r, sky.g, sky.b, 1) : studioColor.clone();
     camera.upperBetaLimit = active ? Math.PI / 2 - 0.025 : null;
@@ -235,13 +244,13 @@ export function createViewport(canvas,layout=generateLayout()) {
     mesh.rotationQuaternion=axis.lengthSquared()>1e-8?BABYLON.Quaternion.RotationAxis(axis,Math.acos(normal[1])):BABYLON.Quaternion.Identity();
   }
   setEnvironment(false, "#AAED71", "#7FD4E9");
-  return { engine, scene, camera, wind, fireReceivers:terrain.meshes,terrain, colliders:layout.solidHulls, projection,surfaceAt,groundAt,outlines,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,
+  return { engine, scene, camera, wind, fireReceivers:terrain.meshes,terrain,sceneryMetrics, colliders:layout.solidHulls, projection,surfaceAt,groundAt,outlines,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,
     getCollectibles:()=>collectibles,nearbyCollectibles:(x,z,r)=>itemSpatial.query(around(x,z,r)),getRecord:id=>records.get(id),syncWorld,
     reactVegetation(dt,actors,tick){
       wind.update(dt,tick);
       cutaway.focus(actors[0]??null,dt);
       const active=terrain.isEnabled();
-      if(active){grassReaction?.(dt,actors);bushes.react(dt,actors);}
+      if(active)plants.react(dt,actors);
       windTrails.update(dt,actors[0],active);
     },
     createPlayerShadow(){
