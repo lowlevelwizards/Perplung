@@ -129,3 +129,36 @@ test("narrow obstacles are stepped over with clearance, tall and occupied-hand r
     if(!expected)assert(m.position.z>h.maxZ-bodyRadius-.005);
   }
 });
+
+test("T3 context traversal reserves a real medium-height top with hands and boots",async()=>{
+  const {planMantle,sampleMantle}=await import("../src/game/mantle.js");
+  for(const height of [.36,.60,.85,.96]){
+    const h=platform(0,-.8,.58,.48,height),m=createMotion(),zero={x:0,z:0};
+    const plan=planMantle(m,zero,[h]);assert(plan);
+    assert.equal(plan.obstacleId,h.id);
+    for(const hand of Object.values(plan.hands))assert.equal(hand.y,supportOn([h],h.id,hand.x,hand.z).y);
+    tick(m,zero,1,[h]);assert.equal(m.traversal.kind,"mantle");
+    const reserved=JSON.parse(JSON.stringify(m.traversal));
+    assert.deepEqual(sampleMantle(reserved,.42),sampleMantle(m.traversal,.42));
+    const lead=reserved.lead,planted=sampleMantle(reserved,.65).feet[lead];
+    assert(planted.grounded);assert.deepEqual(planted.point,sampleMantle(reserved,.85).feet[lead].point);
+    let remote=null;const replay={...m,traversal:{...reserved,elapsed:reserved.duration*.42}};
+    presentMotion(replay,dt,{traverse(_dt,p){remote=p.position;}},null,undefined,[h]);
+    assert.deepEqual(remote,sampleMantle(reserved,.42).position);
+    for(let i=0;i<95;i++)tick(m,zero,1,[h]);
+    assert.equal(m.supportId,h.id);assert.equal(m.traversal,null);assert.equal(m.traversalSerial,1);
+    assert(Math.abs(m.position.y-supportOn([h],h.id,m.position.x,m.position.z).y)<1e-8);
+    for(const side of ["L","R"])assert.equal(m.feet[side].point.y,supportOn([h],h.id,m.feet[side].point.x,m.feet[side].point.z).y);
+  }
+});
+test("T3 does not teleport onto tall, narrow, obstructed or distant tops; pot still blocks",async()=>{
+  const {planMantle}=await import("../src/game/mantle.js"),zero={x:0,z:0};
+  for(const h of [platform(0,-.8,.58,.48,1.2),platform(0,-.8,.08,.48,.7),platform(0,-1.5,.58,.48,.7),platform(0,-.8,.58,.48,.21)]){
+    assert.equal(planMantle(createMotion(),zero,[h]),null);
+  }
+  const h=platform(0,-.8,.58,.48,.65),m=createMotion();
+  const other=platform(0,-.51,.40,.18,.8);other.id="other";
+  assert(!planMantle(m,{x:1,z:0},[h]));
+  assert(!planMantle(m,zero,[h,other])||planMantle(m,zero,[h,other]).obstacleId==="other");
+  tick(m,zero,1,[h],"pot");assert(!m.traversal);tick(m,zero,2,[h],null,false);assert(!m.traversal);
+});

@@ -6,7 +6,7 @@ import { rockColliders } from "./collision.js";
 import * as fire from "./campfire-state.js";
 import { inventorySlots, slotItems, pocketSlot, planPickup, pileMembers, pileTarget, planGroundDrop, commitGroundDrop } from "./items.js";
 
-export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=13;
+export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=14;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),origin={x:0,z:0};
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=100&&Math.abs(p.z)<=100;

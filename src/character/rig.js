@@ -5,21 +5,21 @@ import { createLimbIK } from "./ik.js";
 // X is lateral, origin at the soles. Distances are in scene world units.
 export const characterHeight = 1.65;
 export const headDepthScale = 1.20;
-const {hipY,ankleY,width}=stanceDimensions;
+const {hipY,ankleY,width,spineY,chestY,shoulderY,shoulderX,upperArm,forearm}=stanceDimensions;
 export const joints = {
   pelvis: [null, [0,hipY,0]],
-  spine: ["pelvis", [0,.60,0]],
-  chest: ["spine", [0,.79,0]],
+  spine: ["pelvis", [0,spineY,0]],
+  chest: ["spine", [0,chestY,0]],
   neck: ["chest", [0,.94,0]],
   head: ["neck", [0,1.00,0]],
-  shoulderL: ["chest", [.265,.84,0]],
-  elbowL: ["shoulderL", [.46,.84,0]],
-  wristL: ["elbowL", [.64,.84,0]],
-  handL: ["wristL", [.705,.84,0]],
-  shoulderR: ["chest", [-.265,.84,0]],
-  elbowR: ["shoulderR", [-.46,.84,0]],
-  wristR: ["elbowR", [-.64,.84,0]],
-  handR: ["wristR", [-.705,.84,0]],
+  shoulderL: ["chest", [shoulderX,shoulderY,0]],
+  elbowL: ["shoulderL", [shoulderX+upperArm,shoulderY,0]],
+  wristL: ["elbowL", [shoulderX+upperArm+forearm,shoulderY,0]],
+  handL: ["wristL", [shoulderX+upperArm+forearm+.065,shoulderY,0]],
+  shoulderR: ["chest", [-shoulderX,shoulderY,0]],
+  elbowR: ["shoulderR", [-(shoulderX+upperArm),shoulderY,0]],
+  wristR: ["elbowR", [-(shoulderX+upperArm+forearm),shoulderY,0]],
+  handR: ["wristR", [-(shoulderX+upperArm+forearm+.065),shoulderY,0]],
   hipL: ["pelvis", [width,hipY,0]],
   kneeL: ["hipL", [width,.245,0]],
   ankleL: ["kneeL", [width,ankleY,0]],

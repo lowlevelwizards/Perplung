@@ -137,6 +137,7 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
         if(frame.tick>=s.transfer.releaseTick&&!s.released)s.release();
         if(s.released)poseTransferGroup(s,Math.max(0,(frame.tick-s.transfer.releaseTick)/tickRate));
       }else if(a.held&&itemView(a.heldId)?.kind==="pot")posePotCarry(a.character,a.held,a.walk);
+      a.held?.setEnabled(frame.motion.traversal?.kind!=="mantle");
       a.eating.update(p.foodAction,frame.tick,dt,visible);
       viewport.movePlayerShadow(a.shadow,a.character.root.position);
     }

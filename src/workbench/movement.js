@@ -1,4 +1,5 @@
 import { createWalkController, walkDefaults } from "../character/walk.js";
+import { planMantle } from "../game/motor.js";
 import { consuming } from "../game/actions.js";
 import { bindPickups } from "./pickups.js";
 
@@ -12,7 +13,8 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
   const previewPace=byId("preview-pace"),paceLabel=byId("walk-pace");
   let lastPace="Idle",shift=false;
   let pointer=null,x=0,y=0,active=false,outdoors=false,previewing=false,jumpId=0,cameraHeight=0;
-  const jumpButton=byId("jump-button");
+  const jumpButton=byId("jump-button"),jumpIcon=jumpButton.querySelector("path"),jumpPath=jumpIcon.getAttribute("d");
+  let cueAge=1,mantleCue=false,cueKey="";
   const options={...walkDefaults};
   const zero=B.Vector3.Zero();
   function setStick(nx,ny){
@@ -112,6 +114,17 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
     pickups.update(dt);
     const blocked=!!client.player().slots[4]||!!client.player().transfer||consuming(client.player().foodAction,client.world().tick);
     if(jumpButton.disabled!==blocked)jumpButton.disabled=blocked;
+    cueAge+=dt;
+    if(outdoors&&cueAge>=.12){
+      cueAge=0;
+      const m=client.motion(),key=[blocked,m.position.x,m.position.y,m.position.z,m.yaw,direction.x,direction.z,m.supportId,m.traversal?.kind,m.step?.lowStep?.kind].map(v=>typeof v==="number"?Math.round(v*40):v).join("|");
+      const next=key===cueKey?mantleCue:!blocked&&(m.traversal?.kind==="mantle"||!!planMantle(m,direction,viewport.colliders));
+      cueKey=key;
+      if(next!==mantleCue){
+        mantleCue=next;jumpButton.setAttribute("aria-label",next?"Mantle":"Jump");
+        jumpIcon.setAttribute("d",next?"M5 26h10V15h12M11 12l6-6 6 6M17 6v13":jumpPath);
+      }
+    }
     const gait=pickups.busy()?"Picking up":walk.paceName();if(gait!==lastPace){lastPace=gait;paceLabel.textContent=gait;}
   }
   function present(){

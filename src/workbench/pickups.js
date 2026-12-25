@@ -403,6 +403,8 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(!enabled)return;
     if(outlined?.active)outlineFor(outlined).show(outlined.displayMatrix??outlined.matrix);
     const changed=syncInventory();hotbar.update(dt);
+    // Small equipped items remain in their slots while both hands mantle.
+    equipped?.setEnabled(client.motion().traversal?.kind!=="mantle");
     if(changed){hotbar.render();if(!pending&&!toss&&!waiting)syncEquip();}
     if(slots[4]){
       const mesh=equippedSlot===4?equipped:held;

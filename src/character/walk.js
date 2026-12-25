@@ -3,6 +3,7 @@ import { stanceDimensions, createMotion, advanceMotion, presentMotion, paceName 
 export { walkDefaults, gaitAt, jumpSettings };
 import { supportOn } from "../game/collision.js";
 import { terrainNormal } from "../environment/terrain.js";
+import { sampleMantle,mantlePose } from "../game/mantle.js";
 import { heldPoses } from "./held.js";
 
 // A conservative smooth minimum avoids an abrupt kink at maximum leg reach.
@@ -50,7 +51,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
       local.y=ankleY+target.lift+(ground?(target.point.y??ground(target.point.x,target.point.z).y)-root.position.y:0);
       const hipX=pelvis.x+(side==="L"?width:-width);
       const reach=ik.chains["foot"+side].a+ik.chains["foot"+side].b-.00008;
-      const horizontalSquared=(local.x-hipX)**2+local.z**2;
+      const horizontalSquared=(local.x-hipX)**2+(local.z-pelvis.z)**2;
       pelvis.y=softMin(pelvis.y,local.y+Math.sqrt(Math.max(0,reach*reach-horizontalSquared)),Math.max(.00001,.012*blend));
       target.local=local;
     }
@@ -183,7 +184,38 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
   }
   // Traversal is a pose sampled from the same authoritative motion, never
   // another position controller. Body leads; limbs follow in smooth arcs.
+  function renderMantle(dt,m,a){
+    motion=m;const t=clamp(a.elapsed/a.duration,0,1),p=sampleMantle(a,t);
+    root.position.set(m.position.x,m.position.y,m.position.z);root.rotation.y=m.yaw;
+    const pelvis=vec(p.pelvis);
+    solveContacts(vec(m.position),pelvis,p.feet,1);visual.pelvisY=pelvis.y;
+    const arc=Math.sin(Math.PI*t);
+    // Lean into the actual hand contacts, then straighten over planted boots.
+    // The reserved curve already provides continuity; use its lean directly
+    // so a lagging torso cannot pull the hands off the actual contacts.
+    visual.spine.set(-p.lean*mantlePose.spineLean,0,0);visual.chest.set(-p.lean*mantlePose.chestLean,0,0);
+    bones.spine.setRotation(visual.spine,B.Space.LOCAL);bones.chest.setRotation(visual.chest,B.Space.LOCAL);
+    smoothRotation("head",new V(p.lean*.68,0,0),dt,.060,1);
+    smoothVolume("spine",1-.035*arc,dt,.060,1);smoothVolume("head",1,dt,.08,1);
+    // Start from the free-hand resting gesture at each sample; a smooth
+    // reach becomes an actual stationary two-hand IK contact, then releases.
+    for(const side of ["L","R"]){
+      const sign=side==="L"?1:-1,held=side==="R"?carry:0;
+      bones["shoulder"+side].setRotation(new V(lerp(-.34*arc,carryPose.pitch,held*(1-p.handWeight)),0,-sign*lerp(.98,carryPose.shoulder,held*(1-p.handWeight))),B.Space.LOCAL);
+      bones["elbow"+side].setRotation(new V(0,sign*lerp(.22+.19*arc,carryPose.elbow,held*(1-p.handWeight)),0),B.Space.LOCAL);
+      bones["wrist"+side].setRotation(new V(0,sign*carryPose.wrist*held*(1-p.handWeight),0),B.Space.LOCAL);
+      if(p.handWeight>0){
+        const target=rotate(vec(a.hands[side]).subtract(vec(m.position)),-m.yaw);
+        target.y+=mantlePose.palmY;target.z+=mantlePose.palmZ;
+        ik.blendHand(side,target,p.handWeight,new V(sign*.65,-.55,.85));
+        const bone=bones["wrist"+side],x=new V(0,0,-sign),y=V.Up(),z=V.Cross(x,y);
+        const q=B.Quaternion.RotationQuaternionFromAxis(x,y,z);
+        bone.setRotationQuaternion(B.Quaternion.Slerp(bone.getRotationQuaternion(B.Space.WORLD),q,p.handWeight),B.Space.WORLD);
+      }
+    }
+  }
   function renderTraversal(dt,m,a){
+    if(a.kind==="mantle"){renderMantle(dt,m,a);return;}
     motion=m;root.position.set(m.position.x,m.position.y,m.position.z);root.rotation.y=m.yaw;
     const air=a.kind==="air",duration=2*jumpSettings.velocity/jumpSettings.gravity,
       t=air?clamp(a.elapsed/duration,0,1):clamp(a.elapsed/jumpSettings.landingTime,0,1),
