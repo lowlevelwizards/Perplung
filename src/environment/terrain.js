@@ -1,3 +1,4 @@
+import { chunkBounds,chunkKey,chunkSize } from "../game/spatial.js";
 import { clamp,smooth,lerp } from "../math.js";
 
 // One renderer-independent height field. Keep the current camp level and
@@ -120,31 +121,64 @@ export function seatTerrain(points,x,z,surface,burial){
   return {lift:lift-burial,min,max,height:max-min};
 }
 
-// The near mesh is identical for grass and dirt, so the painted paths
-// follow every hill. A few wide border strips extend to the horizon.
-export function terrainMeshData(outer=false){
-  const axis=Array.from({length:stride},(_,i)=>i*terrainStep-terrainExtent);
-  if(outer)axis.unshift(-100,-40),axis.push(40,100);
-  const size=axis.length,positions=[],normals=[],uvs=[],indices=[];
-  for(const z of axis)for(const x of axis){
-    positions.push(x,terrainHeight(x,z)-groundY,z);
-    normals.push(...terrainNormal(x,z));
-    const extent=outer?100:terrainExtent;
-    uvs.push((x+extent)/(extent*2),(z+extent)/(extent*2));
+
+// Geometric samples are shared globally. Every detailed tile uses the
+// original lattice and diagonal; a coarser render tile keeps full-resolution
+// perimeter vertices so its neighbors never need duplicated skirts.
+export const terrainTileCells=chunkSize/terrainStep;
+export function terrainTileDescriptors(){
+  const first=-terrainExtent/chunkSize,last=terrainExtent/chunkSize,tiles=[];
+  for(let z=first;z<last;z++)for(let x=first;x<last;x++)tiles.push({key:chunkKey(x,z),x,z,bounds:chunkBounds(x,z)});
+  return tiles;
+}
+function meshBuilder(){
+  const positions=[],normals=[],uvs=[],indices=[],vertices=new Map();
+  function vertex(x,z){
+    const key=`${x}:${z}`;if(vertices.has(key))return vertices.get(key);
+    const id=positions.length/3;vertices.set(key,id);
+    positions.push(x,terrainHeight(x,z)-groundY,z);normals.push(...terrainNormal(x,z));
+    // Original grass tile UV scale and phase, independent of region.
+    uvs.push((x+100)/200,(z+100)/200);return id;
   }
-  // Only submit overlay triangles whose cells contain painted dirt.
-  // The margin preserves the filtered soft edge without drawing a second
-  // transparent surface across the whole meadow.
-  function painted(i,j){
-    const min=(v)=>Math.max(0,Math.floor((v+terrainExtent)/maskStep)-1),
-      max=(v)=>Math.min(dirtMaskSize-1,Math.ceil((v+terrainExtent)/maskStep)+1);
-    for(let y=min(axis[j]);y<=max(axis[j+1]);y++)for(let x=min(axis[i]);x<=max(axis[i+1]);x++)
-      if(dirtMask[y*dirtMaskSize+x])return true;
-    return false;
+  function quad(x0,z0,x1,z1){
+    const a=vertex(x0,z0),b=vertex(x1,z0),c=vertex(x0,z1),d=vertex(x1,z1);
+    indices.push(a,b,d,a,d,c);
   }
-  for(let j=0;j<size-1;j++)for(let i=0;i<size-1;i++){
-    if(!outer&&!painted(i,j))continue;
-    const a=j*size+i,b=a+1,c=a+size,d=c+1;indices.push(a,b,d,a,d,c);
+  return {vertex,quad,indices,finish:()=>({positions,normals,uvs,indices})};
+}
+export function terrainTileData(tile,lod=1){
+  if(![1,2,4,8].includes(lod))throw RangeError("Terrain LOD must divide the shared lattice");
+  const {minX,minZ}=tile.bounds,mesh=meshBuilder(),n=terrainTileCells;
+  const at=(i,j)=>mesh.vertex(minX+i*terrainStep,minZ+j*terrainStep);
+  for(let j=0;j<n;j+=lod)for(let i=0;i<n;i+=lod){
+    const x=i+lod,z=j+lod;
+    // Edge cells of coarse tiles share every detailed boundary point.
+    const border=lod>1&&(i===0||j===0||x===n||z===n);
+    if(!border){const a=at(i,j),b=at(x,j),c=at(i,z),d=at(x,z);mesh.indices.push(a,b,d,a,d,c);continue;}
+    const ring=[];
+    for(let k=i;k<x;k+=j===0?1:lod)ring.push(at(k,j));
+    for(let k=j;k<z;k+=x===n?1:lod)ring.push(at(x,k));
+    for(let k=x;k>i;k-=z===n?1:lod)ring.push(at(k,z));
+    for(let k=z;k>j;k-=i===0?1:lod)ring.push(at(i,k));
+    const center=at(i+lod/2,j+lod/2);
+    for(let k=0;k<ring.length;k++)mesh.indices.push(center,ring[k],ring[(k+1)%ring.length]);
   }
-  return {positions,normals,uvs,indices};
+  return mesh.finish();
+}
+
+// Flat horizon uses just four strips. Their inside edges share the exact
+// detailed tile boundary vertices and their corners share coordinates.
+export function terrainBackdropData(){
+  const mesh=meshBuilder(),e=terrainExtent,outer=100;
+  const axis=Array.from({length:terrainCells+1},(_,i)=>i*terrainStep-e);
+  for(let i=0;i<axis.length-1;i++){
+    mesh.quad(axis[i],-outer,axis[i+1],-e);
+    mesh.quad(axis[i],e,axis[i+1],outer);
+  }
+  const longAxis=[-outer,...axis,outer];
+  for(let i=0;i<longAxis.length-1;i++){
+    mesh.quad(-outer,longAxis[i],-e,longAxis[i+1]);
+    mesh.quad(e,longAxis[i],outer,longAxis[i+1]);
+  }
+  return mesh.finish();
 }

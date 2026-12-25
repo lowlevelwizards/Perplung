@@ -12,7 +12,7 @@ export function createPerformanceCapture(scene,initial){
   let count=0,cursor=0,last=0,start=0,lastRefresh=0;
   const button=document.createElement("button");
   button.textContent="PERF";button.setAttribute("aria-label","Copy performance report");
-  Object.assign(button.style,{position:"fixed",top:"max(8px, env(safe-area-inset-top))",left:"8px",zIndex:9999,padding:"8px 12px",borderRadius:"12px",background:"#18252c",color:"white",border:"1px solid #8aa1a9",font:"600 12px system-ui",touchAction:"manipulation"});
+  Object.assign(button.style,{position:"fixed",top:"max(8px, env(safe-area-inset-top))",left:"8px",right:"auto",width:"auto",minWidth:"0",maxWidth:"none",zIndex:9999,padding:"8px 12px",borderRadius:"12px",background:"#18252c",color:"white",border:"1px solid #8aa1a9",font:"600 12px system-ui",touchAction:"manipulation"});
   document.body.append(button);
   function summarize(){
     const n=Math.min(count,capacity),latest=(cursor+capacity-1)%capacity;
@@ -30,9 +30,9 @@ export function createPerformanceCapture(scene,initial){
       const mean=a.reduce((s,v)=>s+v,0)/a.length;a.sort((x,y)=>x-y);
       return `avg ${mean.toFixed(1)} / p95 ${a[Math.floor((a.length-1)*.95)].toFixed(1)} / p99 ${a[Math.floor((a.length-1)*.99)].toFixed(1)} / max ${a.at(-1).toFixed(1)}`;
     };
-    const rows=fields.map(k=>`${k}: ${stats(k)}`);
+    const rows=fields.map(k=>`${k}: ${stats(k)}`),terrain=initial.terrain?.metrics();
     return [`PERPLUNG PERF · seed ${initial.seed} · ${duration.toFixed(1)}s · ${initial.layoutMs.toFixed(1)}ms generation / ${initial.setupMs.toFixed(1)}ms setup`,
-      `World: ${initial.solids} solids · ${initial.items} items · current unchunked rendering`,
+      `World: ${initial.solids} solids · ${initial.items} items · terrain tiles ${terrain?.visible??0} visible / ${terrain?.resident??0} resident`,
       `Frames: ${frames} · RAF >=33ms: ${spikes33} · >=67ms: ${spikes67}`,
       ...rows,...spikes.slice(0,5).map(({j,age})=>`-${age.toFixed(1)}s RAF ${columns.raf[j].toFixed(1)}ms | prior CPU ${["simulation","presentation","environment","render"].map(k=>columns[k][(j+capacity-1)%capacity].toFixed(1)).join("/")}ms`),
       "CPU phases: simulation / presentation / environment / render. Uploads = authored dynamic buffer updates. GPU time not inferred."].join("\n");
