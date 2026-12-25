@@ -3,7 +3,7 @@ import { createGrassGroundTexture } from "./grass.js";
 
 // One opaque StandardMaterial and one mask. World-space UVs preserve the
 // existing textures/painted trails across tiles and future LOD swaps.
-export function createTerrainRenderer(scene){
+export function createTerrainRenderer(scene,lods){
   const B=BABYLON;
   function asset(name){
     const url=new URL("../../assets/textures/"+name+".webp",import.meta.url),fresh=new URL(import.meta.url).searchParams.get("_fresh");
@@ -66,7 +66,15 @@ export function createTerrainRenderer(scene){
     mesh.position.y=groundY;mesh.material=material;mesh.isPickable=true;mesh.freezeWorldMatrix();
     mesh.metadata={terrain:true};return mesh;
   }
-  const tiles=terrainTileDescriptors().map(tile=>({tile,mesh:make("terrain "+tile.key,terrainTileData(tile))}));
+  const tiles=terrainTileDescriptors().map(tile=>{
+    const mesh=make("terrain "+tile.key,terrainTileData(tile));
+    const entry=lods.register(mesh,level=>{
+      const alternate=make("terrain "+tile.key+" L"+level,terrainTileData(tile,2**level));
+      const light=scene.getLightByName("firelight");if(light){light.includedOnlyMeshes.push(alternate);alternate.onDisposeObservable.addOnce(()=>{const i=light.includedOnlyMeshes.indexOf(alternate);if(i>=0)light.includedOnlyMeshes.splice(i,1);});}
+      return alternate;
+    },{size:.07,protect:9});
+    return {tile,mesh,entry};
+  });
   const backdrop=make("terrain horizon",terrainBackdropData());
   const meshes=[...tiles.map(t=>t.mesh),backdrop];
   // Keep terrain geometry and appearance ownership here. Gameplay's plain
@@ -74,5 +82,5 @@ export function createTerrainRenderer(scene){
   return {meshes,tiles,material,isMesh:m=>m?.metadata?.terrain===true,isEnabled:()=>active,
     setEnabled(value){active=value;for(const mesh of meshes)mesh.setEnabled(value);},
     setTint(grassColor,dirtColor){grassTint=grassColor;dirtTint=dirtColor;},
-    metrics:()=>({resident:tiles.length,visible:tiles.filter(t=>scene.getActiveMeshes().contains(t.mesh)).length})};
+    metrics:()=>({resident:tiles.length,visible:tiles.filter(t=>t.entry.mesh&&scene.getActiveMeshes().contains(t.entry.mesh)).length})};
 }

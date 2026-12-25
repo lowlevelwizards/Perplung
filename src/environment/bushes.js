@@ -41,14 +41,14 @@ function leafTexture(scene){
   return {texture:tex,alpha:{pixels,size}};
 }
 
-export function createBushPatches(scene,groundY,contacts,bushes,crowns=[],wind,resources,system){
+export function createBushPatches(scene,groundY,contacts,bushes,crowns=[],wind,resources,system,detail=0){
   const positions=[],normals=[],uvs=[],indices=[],colors=[],plants=[],plantShape=[],windData=[],cutawayRanges=[];
   for(const bush of [...bushes,...crowns]){
     const first=indices.length;
     const crown=bush.y!=null;
     const random=randomStream(bush.seed);
     const {x,z,width,depth,height,layers,color,yaw}=bush;
-    const plant={...bush,displayY:crown?bush.y:terrainHeight(x,z),contactRadius:crown?0:Math.max(width,depth)*.61+.36,contactFrequency:17,contactDamping:.58};
+    const plant={...bush,displayY:crown?bush.y:terrainHeight(x,z),contactRadius:crown||detail?0:Math.max(width,depth)*.61+.36,contactFrequency:17,contactDamping:.58};
     for(let layer=0;layer<layers;layer++){
       const t=layer/(layers-1);
       // A tucked low skirt, bulbous middle, and broad rounded crown. Slight tilted,
@@ -62,10 +62,13 @@ export function createBushPatches(scene,groundY,contacts,bushes,crowns=[],wind,r
       const tiltX=(random()-.5)*height*(crown?.55:.10),tiltZ=(random()-.5)*height*(crown?.55:.10);
       const rx=width*scale*.5,rz=depth*scale*.5;
       const shade=crown?.75+.31*t:.81+.21*t;
+      const selected=detail===0||detail===1&&(layer===0||layer===Math.floor(layers/2)||layer===layers-1)||
+        detail===2&&(layer===Math.floor(layers/2)||layer===layers-1)||detail===3&&layer===Math.floor(layers/2);
+      if(!selected)continue;
       const start=positions.length/3;
       // Round off the crown and turn the edges down far enough to overlap
       // the next tier, even at ground-level camera angles. Bury the bottom skirt.
-      const segments=crown?3:4,stride=segments+1;
+      const segments=detail?2:crown?3:4,stride=segments+1;
       for(let row=0;row<=segments;row++)for(let col=0;col<=segments;col++){
         const u=col/segments,v=row/segments,dx=(u*2-1)*rx,dz=(v*2-1)*rz;
         const edge=Math.min(1,Math.hypot(u*2-1,v*2-1));
@@ -77,7 +80,7 @@ export function createBushPatches(scene,groundY,contacts,bushes,crowns=[],wind,r
         const h=Math.max(0,Math.min(1,(y-groundY)/height)),bend=h*h;
         plantShape.push(plants.length,width*.22*bend,height*.14*bend,depth*.22*bend);
         const tree=bush.windTree,local=crown?width*.044*(.28+.72*edge):width*.023*bend*edge;
-        windData.push(tree?.x??x,tree?.z??z,tree?treeWindWeight(tree,wy):width*.14*bend,local);
+        windData.push(tree?.x??x,tree?.z??z,tree?treeWindWeight(tree,wy):width*.14*bend,detail>=2?0:local);
         normals.push(0,1,0);uvs.push(u,v);
         colors.push(color[0]*shade,color[1]*(shade+.04),color[2]*(shade+.09),1);
         if(row<segments&&col<segments){const n=start+row*stride+col;indices.push(n,n+stride,n+stride+1,n,n+stride+1,n+1);}
@@ -85,7 +88,7 @@ export function createBushPatches(scene,groundY,contacts,bushes,crowns=[],wind,r
     }
     cutawayRanges.push([first,indices.length]);
     plants.push(plant);
-    if(!crown)contacts.push([x,z,width*.56,depth*.56,.53,yaw]);
+    if(!crown&&!detail)contacts.push([x,z,width*.56,depth*.56,.53,yaw]);
   }
   const mesh=new BABYLON.Mesh("layered woodland foliage",scene),data=new BABYLON.VertexData();
   Object.assign(data,{positions,normals,uvs,indices,colors});data.applyToMesh(mesh);

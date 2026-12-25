@@ -2,16 +2,16 @@ import { partitionRegions,renderRegionAt,regionMesh } from "./regions.js";
 import { countBufferUpload } from "../performance-metrics.js";
 // A static batch of soft ground contacts, shared by vegetation and placed props.
 // Each footprint is [x, z, halfWidth, halfDepth, strength, optional yaw, optional support ID and height].
-export function createContactShadows(scene, surfaceY, contacts, sharedMaterial = null, capacity=contacts.length) {
+export function createContactShadows(scene, surfaceY, contacts, sharedMaterial = null, capacity=contacts.length,detail=0) {
   const positions=[],normals=[],uvs=[],indices=[],colors=[];
-  const conform=typeof surfaceY==="function",subdivisions=conform?3:1,stride=subdivisions+1,verts=stride*stride;
+  const conform=typeof surfaceY==="function",subdivisions=conform?(detail===0?3:detail===3?1:2):1,stride=subdivisions+1,verts=stride*stride;
   function writeContact(i,contact,opacity=true){
     const [x,z,rx,rz,strength,yaw=0]=contact,c=Math.cos(yaw),s=Math.sin(yaw);
     for(let row=0;row<stride;row++)for(let col=0;col<stride;col++){
       const u=col/subdivisions,v=row/subdivisions,dx=(2*u-1)*rx,dz=(2*v-1)*rz,
         wx=x+dx*c+dz*s,wz=z-dx*s+dz*c,k=i*verts+row*stride+col;
       const receiver=conform?surfaceY(wx,wz,contact):{y:surfaceY};
-      positions[k*3]=wx;positions[k*3+1]=(receiver?.y??contact[7]??0)+(conform?.018:.002);positions[k*3+2]=wz;
+      positions[k*3]=wx;positions[k*3+1]=(receiver?.y??contact[7]??0)+(conform?(detail?.035:.018):.002);positions[k*3+2]=wz;
       if(opacity)colors[k*4+3]=receiver?strength:0;
     }
   }
@@ -96,8 +96,8 @@ export function createContactMaterial(scene){
 // Shadow slots migrate with item presentation, not gameplay state. A
 // regional pool grows only when no free slot remains; its shared texture
 // and material survive a local geometry replacement.
-export function createRegionalContactShadows(scene,surfaceY,contacts){
-  const material=createContactMaterial(scene),regions=new Map(),owners=new Map(),dirty=new Set(),empty=new Set();
+export function createRegionalContactShadows(scene,surfaceY,contacts,material=createContactMaterial(scene)){
+  const regions=new Map(),owners=new Map(),dirty=new Set(),empty=new Set();
   let visible=false;
   function create(key,rows,capacity){
     const mesh=regionMesh(createContactShadows(scene,surfaceY,rows,material,capacity),key);

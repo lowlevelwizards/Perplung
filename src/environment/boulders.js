@@ -1,4 +1,4 @@
-import { rockGeometry } from "./rock-geometry.js";
+import { rockGeometry,rockDetailGeometry } from "./rock-geometry.js";
 import { stonePalette } from "../game/catalog.js";
 import { setGloss } from "../materials.js";
 import { randomStream } from "./generation.js";
@@ -140,14 +140,14 @@ export function createRockMaterial(scene,rocks){
   const material=setGloss(new BABYLON.StandardMaterial("shared rock surfaces",scene));
   material.diffuseTexture=mineralAtlas(scene,new Set(rocks.map(r=>slot(r.color,r.bands,r.moss))));return material;
 }
-export function createBoulderBatch(scene,rocks,place,contacts,tufts,material){
+export function createBoulderBatch(scene,rocks,place,contacts,tufts,material,detail=0){
   if(!rocks.length)return null;
   const positions=[],normals=[],uvs=[],colors=[],indices=[],cutawayRanges=[],point=new BABYLON.Vector3();
   for(const rock of rocks){
     const first=indices.length;
-    const geo=rockGeometry[rock.shape]||rockGeometry.round,{sides,rings}=geo;
-    const placement=place(rock,geo.positions);
-    contacts.push(placement.contact);
+    const full=rockGeometry[rock.shape]||rockGeometry.round,geo=rockDetailGeometry(full,detail),{sides,rings}=geo;
+    const placement=place(rock,full.positions);
+    if(!detail)contacts.push(placement.contact);
     const world=[],smooth=[];
     for(let i=0;i<geo.positions.length;i+=3){
       BABYLON.Vector3.TransformCoordinatesFromFloatsToRef(geo.positions[i],geo.positions[i+1],geo.positions[i+2],placement.matrix,point);
@@ -158,7 +158,7 @@ export function createBoulderBatch(scene,rocks,place,contacts,tufts,material){
     for(let i=1;i<world.length;i+=3)topY=Math.max(topY,world[i]);
     const visibleHeight=Math.max(.01,topY-placement.surface),index=slot(rock.color,rock.bands,rock.moss);
     const sideCount=(rings.length-1)*sides*6,topStart=(rings.length-1)*sides;
-    if(rock.moss)plantMossTufts(rock,geo,world,smooth,placement,visibleHeight,mossAtFor(Math.floor(index/4)),tufts);
+    if(rock.moss&&!detail)plantMossTufts(rock,geo,world,smooth,placement,visibleHeight,mossAtFor(Math.floor(index/4)),tufts);
     // Keep the authored index buffer; only duplicate the UV island
     // boundaries, not every triangle corner. Normal/color/UV interpolation
     // and the original triangle order stay unchanged.
@@ -175,11 +175,11 @@ export function createBoulderBatch(scene,rocks,place,contacts,tufts,material){
         const h=clamp((world[p+1]-placement.surface)/visibleHeight);
         colors.push(...rockTint(h),1);
         if(capVertex){
-          const angle=sector/sides*Math.PI*2;
+          const angle=(geo.sectors?.[sector]??sector)/(geo.sourceSides??sides)*Math.PI*2;
           uvs.push(...atlasUV(index,cap,.5+.49*Math.cos(angle),.5+.49*Math.sin(angle)));
         }else{
           const v=clamp((rings[ring][0]-rings[0][0])/(rings.at(-1)[0]-rings[0][0]));
-          uvs.push(...atlasUV(index,side,seam?1:sector/sides,v));
+          uvs.push(...atlasUV(index,side,seam?1:(geo.sectors?.[sector]??sector)/(geo.sourceSides??sides),v));
         }
       }
       indices.push(vertex);

@@ -1,4 +1,4 @@
-import { placedWood,woodFamilies,woodForms,treeAges,woodAtlasPanels } from "./wood-geometry.js";
+import { placedWood,woodGeometry,woodFamilies,woodForms,treeAges,woodAtlasPanels } from "./wood-geometry.js";
 import { attachWind,treeWindWeight } from "./wind.js";
 import { setGloss } from "../materials.js";
 import { mossProjection, plantSurfaceTufts, applySurfaceMoss } from "./surface-moss.js";
@@ -75,26 +75,33 @@ export function createWoodMaterial(scene){
   const B=BABYLON,material=setGloss(new B.StandardMaterial("shared woodland bark",scene));
   material.diffuseTexture=woodAtlas(scene);material.diffuseColor=B.Color3.White();return material;
 }
-export function createWoodBatch(scene,specs,surfaceAt,contacts,tufts,mushrooms,wind,material){
+const woodBaselines=new WeakMap();
+export function createWoodBatch(scene,specs,surfaceAt,contacts,tufts,mushrooms,wind,material,detail=0){
   if(!specs.length)return null;
   const B=BABYLON,positions=[],indices=[],normals=[],uvs=[],colors=[],mossAttributes=[],windData=[],cutawayRanges=[];
   for(const spec of specs){
     const first=indices.length;
-    const surface=surfaceAt(spec.x,spec.z).y,geo=placedWood(spec,surface),family=woodFamilies[spec.family];
+    const surface=surfaceAt(spec.x,spec.z).y,kind=woodForms[spec.form].kind,stump=kind==="stump",tree=kind==="tree",age=tree?(treeAges[spec.age]??treeAges.adult):null;
+    let baseline=woodBaselines.get(spec),full;
+    if(!baseline||!detail){
+      full=placedWood(spec,surface);
+      baseline={groundLift:full.groundLift,height:full.height,projection:tree?null:mossProjection(spec,full,surface,stump?spec.height:spec.diameter)};
+      woodBaselines.set(spec,baseline);
+    }
+    const geo=detail?placedWood(spec,surface,woodGeometry(spec,detail),baseline.groundLift):full,family=woodFamilies[spec.family];
     const local=geo.points.flatMap(p=>[p.x,p.y,p.z]),n=[];B.VertexData.ComputeNormals(local,geo.indices,n);
     // Smooth UV seams without softening the hard cuts between bark and end grain.
     for(const [a,b] of geo.seams){
       const i=a*3,j=b*3,x=n[i]+n[j],y=n[i+1]+n[j+1],z=n[i+2]+n[j+2],l=Math.hypot(x,y,z)||1;
       for(const k of [i,j]){n[k]=x/l;n[k+1]=y/l;n[k+2]=z/l;}
     }
-    const kind=woodForms[spec.form].kind,stump=kind==="stump",tree=kind==="tree",age=tree?(treeAges[spec.age]??treeAges.adult):null;
-    const projection=tree?null:mossProjection(spec,geo,surface,stump?spec.height:spec.diameter);
-    if(projection)plantSurfaceTufts(spec,geo,projection,mushrooms,cells,tufts,surface);
+    const projection=baseline.projection;
+    if(projection&&!detail)plantSurfaceTufts(spec,geo,projection,mushrooms,cells,tufts,surface);
     const offset=positions.length/3,tints=Object.fromEntries(Object.entries({
       bark:family.bark,cut:family.cut,rim:family.cut,inner:family.inner
     }).map(([key,hex])=>[key,B.Color3.FromHexString(hex)]));
     for(let i=0;i<geo.points.length;i++){
-      const p=geo.points[i],kind=geo.surfaces[i],c=tints[kind],t=Math.max(0,Math.min(1,(p.y-surface)/Math.max(.01,geo.height)));
+      const p=geo.points[i],kind=geo.surfaces[i],c=tints[kind],t=Math.max(0,Math.min(1,(p.y-surface)/Math.max(.01,baseline.height)));
       mossAttributes.push(...(projection?projection.attribute(p,kind==="inner"):[0,0,0,0]));
       windData.push(spec.x,spec.z,tree?treeWindWeight(geo.windTree,p.y):0,0);
       const shade=kind==="cut"?1.06:kind==="rim"?.98:kind==="inner"?(tree?.40:.79+.14*t):.83+.29*t;
@@ -103,8 +110,8 @@ export function createWoodBatch(scene,specs,surfaceAt,contacts,tufts,mushrooms,w
       colors.push(Math.min(1,c.r*shade*tint[0]*(.92+.11*t)),Math.min(1,c.g*shade*tint[1]*(.96+.05*t)),Math.min(1,c.b*shade*tint[2]*(1.12-.12*t)),1);
     }
     positions.push(...local);normals.push(...n);uvs.push(...geo.uvs);indices.push(...geo.indices.map(i=>i+offset));cutawayRanges.push([first,indices.length]);
-    contacts.push([spec.x,spec.z,spec.diameter*(tree||stump?.86:.68),tree||stump?spec.diameter*.86:spec.length*.61,.48,spec.yaw]);
-    if(tree){
+    if(!detail)contacts.push([spec.x,spec.z,spec.diameter*(tree||stump?.86:.68),tree||stump?spec.diameter*.86:spec.length*.61,.48,spec.yaw]);
+    if(tree&&!detail){
       // Soft canopy shade and root contact share the existing terrain batch.
       const spread=Math.max(...geo.crowns.map(c=>Math.hypot(c.x-spec.x,c.z-spec.z)+c.width*.45));
       contacts.push([spec.x-spec.height*.12,spec.z-spec.height*.12,spread,spread*.87,.30,spec.yaw]);

@@ -1,3 +1,4 @@
+import { sampleIndices,ringIndices } from "./lod.js";
 import { seatTerrain,terrainNormal,terrainHeight,tiltVector } from "./terrain.js";
 import { randomStream } from "./generation.js";
 
@@ -44,7 +45,8 @@ const cutUV=(u,v)=>atlasUV(3,u,v);
 
 // One low-sided loft and cap builder, used for trunk, hollow lining, rims
 // and branch stubs. Only surface seams duplicate vertices.
-function meshBuilder(barkPanel=4){
+function meshBuilder(barkPanel=4,detail=0){
+  const sides=n=>ringIndices(n,Math.max(4,Math.ceil(n*[1,.67,.46,.34][detail])));
   const barkUV=(u,v)=>atlasUV(barkPanel,u,v);
   const positions=[],indices=[],uvs=[],surfaces=[],seams=[];
   function vertex(point,uv,surface){
@@ -52,6 +54,11 @@ function meshBuilder(barkPanel=4){
   }
   function tri(a,b,c,reverse){indices.push(a,reverse?c:b,reverse?b:c);}
   function strip(rows,surface="bark",reverse=false,uv=null,recess=null){
+    if(detail){
+      const original=rows,n=original[0].length,side=sides(n),levels=sampleIndices(rows.length,Math.max(2,Math.ceil(rows.length*[1,.68,.48,.34][detail])));
+      const originalUV=uv;uv=(k,j)=>originalUV?originalUV(levels[k],side[j]):barkUV(side[j]/n,levels[k]/(original.length-1));
+      rows=levels.map(k=>side.map(j=>original[k][j]));recess=null;
+    }
     const n=rows[0].length,base=positions.length/3;
     for(let k=0;k<rows.length;k++){
       for(let j=0;j<=n;j++)vertex(rows[k][j%n],uv?uv(k,j%n):barkUV(j/n,k/(rows.length-1)),surface);
@@ -85,6 +92,7 @@ function meshBuilder(barkPanel=4){
     }
   }
   function cap(ring,surface="cut",reverse=false){
+    if(detail)ring=sides(ring.length).map(i=>ring[i]);
     const center=average(ring),uv=surface==="bark"?()=>barkUV(.41,.5):cutUV,i=vertex(center,uv(.5,.5),surface),n=ring.length;
     for(let j=0;j<n;j++){const a=j/n*Math.PI*2;vertex(ring[j],uv(.5+.48*Math.cos(a),.5+.48*Math.sin(a)),surface);}
     for(let j=0;j<n;j++)tri(i,i+1+j,i+1+(j+1)%n,reverse);
@@ -112,10 +120,10 @@ const smaller=(row,amount,offset=[0,0,0])=>{
   return row.map(p=>add(add(center,scale(p.map((x,i)=>x-center[i]),amount)),offset));
 };
 
-export function woodGeometry(spec){
+export function woodGeometry(spec,detail=0){
   const shape=woodForms[spec.form],family=woodFamilies[spec.family],random=randomStream(spec.seed);
   const age=shape.kind==="tree"?treeAge(spec):null;
-  const out=meshBuilder(age?.bark??4),n=age?.sides??shape.sides,r=spec.diameter/2,h=spec.height,L=spec.length,
+  const out=meshBuilder(age?.bark??4,detail),n=age?.sides??shape.sides,r=spec.diameter/2,h=spec.height,L=spec.length,
     phase=random()*Math.PI*2,radial=Array.from({length:n},()=>1+(random()-.5)*shape.irregular*2),
     rough=Array.from({length:n},()=>((random()-.5)*.17+(random()<.20?.08:0))*r*(shape.hollow?2:1));
   const radii=(factor=1)=>radial.map(a=>a*r*factor);
@@ -192,6 +200,7 @@ export function woodGeometry(spec){
     out.crowns=[];out.forked=topFork;out.hollow=!!hole;
     const branchPhase=range(0,Math.PI*2),branchCount=integer(age.branches);
     function limb(base,mid,end,radius,sides=6,broken=false){
+      if(detail>=3&&broken)return;
       const axis=unit(end.map((v,i)=>v-base[i])),u=unit(cross([0,1,0],axis)),v=cross(u,axis);
       const sections=[[base,1],[mid,.65],[end,broken?.50:.075]].map(([p,f])=>ring(p,u,v,Array(sides).fill(radius*f),phase));
       out.strip(sections);out.cap(sections.at(-1),broken?"cut":"bark");
@@ -263,7 +272,7 @@ export function woodGeometry(spec){
 
 // Grounding is derived from the actual lowest vertex. The renderer and the
 // motor's projected footprint both consume these same posed vertices.
-export function placedWood(spec,surface=0,geo=woodGeometry(spec)){
+export function placedWood(spec,surface=0,geo=woodGeometry(spec),baseLift=null){
   const c=Math.cos(spec.yaw),s=Math.sin(spec.yaw),cr=Math.cos(spec.roll??0),sr=Math.sin(spec.roll??0);
   const points=[];let min=Infinity,max=-Infinity;
   const log=woodForms[spec.form].kind==="log",tree=woodForms[spec.form].kind==="tree",normal=log?terrainNormal(spec.x,spec.z):[0,1,0];
@@ -280,12 +289,12 @@ export function placedWood(spec,surface=0,geo=woodGeometry(spec)){
     const p=transform(geo.positions.slice(i,i+3));points.push(p);min=Math.min(min,p.y);max=Math.max(max,p.y);
   }
   const sink=spec.diameter*(woodForms[spec.form].kind==="log"?.07:.045);
-  const {lift}=seatTerrain(points,spec.x,spec.z,surface,sink);
+  const lift=baseLift??seatTerrain(points,spec.x,spec.z,surface,sink).lift;
   for(const p of points)p.y+=lift;
   const windTree=tree?{x:spec.x,z:spec.z,base:lift,height:spec.height,diameter:spec.diameter}:null;
   const crowns=geo.crowns?.map(({center,...crown})=>{
     const p=transform(center);return {...crown,x:p.x,y:p.y+lift,z:p.z,yaw:crown.yaw+spec.yaw,windTree};
   });
   const collisionPoints=geo.collisionPositions?.map(p=>{const q=transform(p);q.y+=lift;return q;});
-  return {...geo,points,height:max-min,...(crowns?{crowns,collisionPoints,windTree}:{})};
+  return {...geo,points,height:max-min,groundLift:lift,...(crowns?{crowns,collisionPoints,windTree}:{})};
 }

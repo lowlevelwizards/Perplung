@@ -69,3 +69,21 @@ export function sampleRockTop(rock,surface,random,points=rockWorldVertices(rock,
   const u=.16+random()*.56,v=(1-u)*(.18+random()*.64),w=1-u-v;
   return {x:a.x*u+b.x*v+c.x*w,y:a.y*u+b.y*v+c.y*w,z:a.z*u+b.z*v+c.z*w};
 }
+
+// Retain authored widest/bottom/top cross sections and sample the original
+// silhouette rather than inventing a new rock or changing collision.
+export function rockDetailGeometry(geo,detail=0){
+  if(!detail)return geo;
+  const sourceSides=geo.sides,n=geo.rings.length;
+  const rings=[0,1,n-1];
+  const wanted=detail===1?sourceSides:Math.max(4,Math.ceil(sourceSides*(detail===2?.75:.60)));
+  const sectors=Array.from({length:wanted},(_,i)=>Math.floor(i*sourceSides/wanted));
+  const positions=rings.flatMap(k=>sectors.flatMap(j=>geo.positions.slice((k*sourceSides+j)*3,(k*sourceSides+j+1)*3)));
+  const indices=[],sides=wanted;
+  for(let k=0;k<rings.length-1;k++)for(let j=0;j<sides;j++){
+    const a=k*sides+j,b=k*sides+(j+1)%sides,c=b+sides,d=a+sides;indices.push(a,b,c,a,c,d);
+  }
+  const top=(rings.length-1)*sides;
+  for(let j=1;j<sides-1;j++)indices.push(0,j+1,j,top,top+j,top+j+1);
+  return {positions,indices,sides,rings:rings.map(k=>geo.rings[k]),sectors,sourceSides};
+}

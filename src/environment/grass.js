@@ -1,18 +1,21 @@
+import { densityKeep } from "./lod.js";
 import { surfaceAt,terrainNormal } from "./terrain.js";
 import { plantRenderer } from "./plant-render.js";
 import { randomStream } from "./generation.js";
 import { attachWind } from "./wind.js";
 
-const segments=4,baseColor=[105/255,173/255,66/255];
+const baseColor=[105/255,173/255,66/255];
 const contact={reach:.44,widthReach:.65,bend:.90,drop:.37,frequency:16,recovery:10};
-export function createGrassPatches(scene,groundY,contacts,grass,wind,resources,system){
+export function createGrassPatches(scene,groundY,contacts,grass,wind,resources,system,detail=0){
+  const segments=detail===0?4:detail===1?2:1;
   const rootY=groundY-.028;
   const positions=[],normals=[],uvs=[],indices=[],colors=[],tufts=[],plantRoot=[],plantShape=[],windData=[];
   for(const t of grass.tufts){
+    if(!densityKeep(t.x,t.z,detail))continue;
     const {x,z,width,height,bend,lean,cell,color,surfaceColor,surfaceNormal}=t,[left,top,right,bottom]=cell;
     const start=positions.length/3,y=t.rootY??surfaceAt(x,z).y-.038;
     const normal=t.surfaceNormal??(t.rootY==null?terrainNormal(x,z):[0,1,0]);
-    tufts.push({...t,start,displayY:y,contactRadius:t.rootY==null?width*contact.widthReach+contact.reach:0,
+    tufts.push({...t,start,displayY:y,contactRadius:t.rootY==null&&!detail?width*contact.widthReach+contact.reach:0,
       contactFrequency:contact.frequency,contactRecoveryFrequency:contact.recovery});
     for (let row = 0; row <= segments; row++) {
       const t = row / segments;
@@ -26,7 +29,7 @@ export function createGrassPatches(scene,groundY,contacts,grass,wind,resources,s
         positions.push(x + (side - 0.5) * width, y + height * t, z);
         plantRoot.push(x,z,height,(side-.5)*width);
         plantShape.push(tufts.length-1,t*t,bend,lean);
-        windData.push(x,z,height*.35*t*t,height*.055*t*t);
+        windData.push(x,z,height*.35*t*t,detail>=2?0:height*.055*t*t);
         normals.push(...normal);
         uvs.push((side ? right : left) / 512, 1 - (bottom + (top - bottom) * t) / 512);
         colors.push(red, green, blue, 1);
@@ -37,7 +40,8 @@ export function createGrassPatches(scene,groundY,contacts,grass,wind,resources,s
       }
     }
   }
-  contacts.push(...grass.contacts);
+  if(!positions.length)return {mesh:null,react:()=>{}};
+  if(!detail)contacts.push(...grass.contacts);
 
   const mesh = new BABYLON.Mesh("grass patches", scene);
   const data = new BABYLON.VertexData();

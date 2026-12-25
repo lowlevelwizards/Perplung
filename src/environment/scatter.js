@@ -40,7 +40,7 @@ function clone(asset, name) {
 
 // All natural rigid props share one placement, grounding, shadow and instance-buffer path.
 // Authoring a new family only requires its mesh and placement parameters.
-export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=[],colliders=[],wind,resources){
+export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=[],colliders=[],wind,resources,lods){
   const contacts=[],collectibles=[],mossTufts=[],meshes=[],dirty=new Map(),prunePools=[];let visible=false;
   // All instance edits in one world sync or presentation frame share a
   // single upload per changed buffer. Bounds need rebuilding only on relocation.
@@ -119,6 +119,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
         });
         mesh.thinInstanceSetBuffer("matrix",matrices,16,true);mesh.thinInstanceSetBuffer("color",colors,4,true);
         mesh.isPickable=false;mesh.freezeWorldMatrix();mesh.setEnabled(visible);meshes.push(mesh);
+        lods.register(mesh,level=>level===1?mesh:null,{size:.035,protect:6,max:2});
       }
       template.dispose(false,false);return;
     }
@@ -220,13 +221,17 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
   family(stones,"stone",all("stone"));
   if(placements.boulder.length){
     const material=resources.get("rocks",()=>createRockMaterial(scene,placements.boulder));
-    for(const [key,rows] of partitionRegions(placements.boulder))
-      meshes.push(regionMesh(createBoulderBatch(scene,rows,(item,vertices)=>buildPlacement(item,vertices,profiles.boulder),contacts,mossTufts,material),key));
+    for(const [key,rows] of partitionRegions(placements.boulder)){
+      const make=detail=>regionMesh(createBoulderBatch(scene,rows,(item,vertices)=>buildPlacement(item,vertices,profiles.boulder),contacts,mossTufts,material,detail),key);
+      const mesh=make(0);meshes.push(mesh);lods.register(mesh,make,{size:.12});
+    }
   }
   if(deadwood.length){
     const material=resources.get("wood",()=>createWoodMaterial(scene));
-    for(const [key,rows] of partitionRegions(deadwood))
-      meshes.push(regionMesh(createWoodBatch(scene,rows,surfaceAt,contacts,mossTufts,placements.mushroom,wind,material),key));
+    for(const [key,rows] of partitionRegions(deadwood)){
+      const make=detail=>regionMesh(createWoodBatch(scene,rows,surfaceAt,contacts,mossTufts,placements.mushroom,wind,material,detail),key);
+      const mesh=make(0);meshes.push(mesh);lods.register(mesh,make,{size:.10});
+    }
   }
   assets.mushroom.variants.forEach((variant,index)=>{
     family(clone(variant,"scattered mushrooms "+index),"mushroom",all("mushroom").filter(i=>assets.mushroom.profileIndex("mushroom-"+i)===index));
