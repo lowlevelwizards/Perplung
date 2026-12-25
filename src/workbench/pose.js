@@ -12,6 +12,7 @@ export function bindPoseWorkbench(viewport, character) {
   const jointInputs=[...jointControls.querySelectorAll("input")];
   const targetInputs=[...ikControls.querySelectorAll("input")];
   let angles={},targets={},offsets={},skeletonOn=false,shown=false;
+  const traversalControls=byId("traversal-controls");
   let skeletonLines,targetLines;
   const position=name=>rig.bones[name].getAbsolutePosition();
   const cyan=new B.Color4(.55,.96,1,1), amber=new B.Color4(1,.68,.25,1), pale=new B.Color4(.95,.95,.95,1);
@@ -70,7 +71,7 @@ export function bindPoseWorkbench(viewport, character) {
     }
   }
   function resetPose(){
-    if(pose.value==="walk")return; // Locomotion owns its own reset.
+    if(pose.value==="walk"||pose.value==="traversal")return; // Locomotion owns its own reset.
     character.setPose(pose.value==="bind"?"bind":"relaxed");
     angles={L:{...rig.jointDefaults},R:{...rig.jointDefaults}};
     targets={};offsets={};
@@ -84,6 +85,7 @@ export function bindPoseWorkbench(viewport, character) {
   function selectPose(){
     jointControls.hidden=pose.value!=="joints";
     ikControls.hidden=pose.value!=="ik";
+    traversalControls.hidden=pose.value!=="traversal";
     if(pose.value==="walk")refreshOverlay();else resetPose();
     engine.resize();
   }

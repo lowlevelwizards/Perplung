@@ -1,5 +1,5 @@
 // A static batch of soft ground contacts, shared by vegetation and placed props.
-// Each footprint is [x, z, halfWidth, halfDepth, strength, optional yaw].
+// Each footprint is [x, z, halfWidth, halfDepth, strength, optional yaw, optional support ID and height].
 export function createContactShadows(scene, surfaceY, contacts, sharedMaterial = null) {
   const positions=[],normals=[],uvs=[],indices=[],colors=[];
   const conform=typeof surfaceY==="function",subdivisions=conform?3:1,stride=subdivisions+1,verts=stride*stride;
@@ -8,8 +8,9 @@ export function createContactShadows(scene, surfaceY, contacts, sharedMaterial =
     for(let row=0;row<stride;row++)for(let col=0;col<stride;col++){
       const u=col/subdivisions,v=row/subdivisions,dx=(2*u-1)*rx,dz=(2*v-1)*rz,
         wx=x+dx*c+dz*s,wz=z-dx*s+dz*c,k=i*verts+row*stride+col;
-      positions[k*3]=wx;positions[k*3+1]=(conform?surfaceY(wx,wz).y:surfaceY)+(conform?.018:.002);positions[k*3+2]=wz;
-      if(opacity)colors[k*4+3]=strength;
+      const receiver=conform?surfaceY(wx,wz,contact):{y:surfaceY};
+      positions[k*3]=wx;positions[k*3+1]=(receiver?.y??contact[7]??0)+(conform?.018:.002);positions[k*3+2]=wz;
+      if(opacity)colors[k*4+3]=receiver?strength:0;
     }
   }
   for(let i=0;i<contacts.length;i++){

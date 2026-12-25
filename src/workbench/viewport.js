@@ -2,7 +2,7 @@ import { holdGestureMs } from "../game/actions.js";
 import { generateLayout,spawn } from "../game/layout.js";
 import { groundY,clearingLift,surfaceAt,terrainMeshData,terrainExtent,dirtMask,dirtMaskSize,terrainNormal } from "../environment/terrain.js";
 import { rayItemSurface,groundSupport } from "../game/item-surfaces.js";
-import { supportBelow } from "../game/collision.js";
+import { supportBelow,climbContact } from "../game/collision.js";
 import { createOutlines } from "./outline.js";
 import { createGrassPatches, createGrassGroundTexture } from "../environment/grass.js";
 import { createBushPatches } from "../environment/bushes.js";
@@ -177,7 +177,8 @@ export function createViewport(canvas,layout=generateLayout()) {
     grassPatches.setEnabled(ground.isEnabled());
     records=new Map(collectibles.map(record=>[record.id,record]));lastItemRevision=-1;
     // One shadow receiver above both ground layers; no dirt overlay can cover the shadows.
-    shadow = createContactShadows(scene, surfaceAt, [...contacts, ...propContacts, ...outdoor.contacts]);
+    const receivers=new Map(layout.solidHulls.map(h=>[h.id,h]));
+    shadow = createContactShadows(scene,(x,z,c)=>c[6]&&c[6]!==groundSupport?climbContact(receivers.get(c[6]),x,z,.15):surfaceAt(x,z), [...contacts, ...propContacts, ...outdoor.contacts]);
     if (referenceFootprint) {
       referenceShadow = createContactShadows(scene, 0, [[0,0,...referenceFootprint]], shadow.material);
       referenceShadow.name = "character contact shadow";
@@ -243,10 +244,16 @@ export function createViewport(canvas,layout=generateLayout()) {
     }
     flushScatter();shadow?.flushContacts();
   }
+  function visualSupport(point){
+    return supportBelow(layout.solidHulls,point.x,point.z,point.y+.065,false,.25);
+  }
   function movePlayerShadow(mesh,point){
     if(!mesh)return;
-    const {x,z}=point,support=supportBelow(layout.solidHulls,x,z,(point.y??surfaceAt(x,z).y)+.045,false),
+    const {x,z}=point,support=visualSupport(point),
       y=(support?.y??surfaceAt(x,z).y)+.013;
+    const height=Math.max(0,point.y-y);
+    mesh.visibility=Math.max(.12,1-height*.65);
+    mesh.scaling.setAll(1+Math.min(.6,height*.30));
     if(mesh.position.x===x&&mesh.position.y===y&&mesh.position.z===z)return;
     const normal=support?.normal??terrainNormal(x,z),axis=new BABYLON.Vector3(normal[2],0,-normal[0]);
     mesh.position.set(x,y,z);
@@ -261,5 +268,5 @@ export function createViewport(canvas,layout=generateLayout()) {
       mesh.unfreezeWorldMatrix();mesh.name="remote character shadow";return mesh;
     },
     setReferenceVisible: visible => referenceShadow?.setEnabled(visible),
-    movePlayerShadow,moveReferenceShadow:point=>movePlayerShadow(referenceShadow,point) };
+    cameraSupportHeight:point=>visualSupport(point)?.y??surfaceAt(point.x,point.z).y,movePlayerShadow,moveReferenceShadow:point=>movePlayerShadow(referenceShadow,point) };
 }

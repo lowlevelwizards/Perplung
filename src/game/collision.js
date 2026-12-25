@@ -98,12 +98,12 @@ export function supportOn(colliders,id,x,z,stable=false){
 }
 // Highest real standable support below a height. Ground and elevated
 // contacts share the same result and are independent of the renderer.
-export function supportBelow(colliders,x,z,maxY=Infinity,stable=true){
+export function supportBelow(colliders,x,z,maxY=Infinity,stable=true,minSlope=null){
   let best=supportOn(colliders,"ground",x,z);
   if(best.y>maxY)best=null;
   for(const h of colliders??[]){
     if(!h.id||h.minY>maxY||!hullContains(h,x,z))continue;
-    const p=supportOn(colliders,h.id,x,z,stable);
+    const p=!stable&&minSlope!==null?climbContact(h,x,z,minSlope):supportOn(colliders,h.id,x,z,stable);
     if(p&&p.y<=maxY&&(!best||p.y>best.y))best=p;
   }
   return best;

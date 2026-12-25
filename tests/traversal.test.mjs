@@ -210,3 +210,30 @@ test("T4 does not climb a tall wall without intermediate footholds or invent a l
   for(const h of [platform(0,-.8,.58,.48,1.18),platform(0,-.8,.58,.48,1.7),platform(0,-.8,.08,.48,1.10)])
     assert.equal(planClimb(createMotion(),zero,[h]),null);
 });
+
+test("T5 traversal clips use actual plans, including hand stow and planted seam",async()=>{
+  const {traversalPreview}=await import("../src/game/traversal-preview.js");
+  const {traversalStow}=await import("../src/game/mantle.js");
+  const l=generateLayout(0);
+  for(const kind of ["jump","step","mantle","climb"]){
+    const f=traversalPreview(kind,l.solidHulls,{x:-1.55,z:-.2});
+    assert(f.length>20&&f.length<=188);
+    const active=f.filter(m=>kind==="step"?m.step?.lowStep:kind==="jump"?m.traversal?.kind==="air":m.traversal?.kind===kind);
+    assert(active.length>0);
+    assert.equal(f.at(-1).traversal,null);
+    if(kind==="mantle"||kind==="climb"){
+      const p=active[0].traversal;assert.equal(traversalStow({...p,elapsed:0}),0);
+      assert.equal(traversalStow({...p,elapsed:p.duration}),0);
+      assert.equal(traversalStow({...p,elapsed:p.duration*.5}),1);
+      for(let i=1;i<active.length;i++)assert(Math.abs(traversalStow(active[i].traversal)-traversalStow(active[i-1].traversal))<.31);
+      assert.equal(f.at(-1).supportId,p.obstacleId);
+    }
+  }
+});
+test("T5 landing effects fire once at actual elevated contact",()=>{
+  const h=platform(0,-.9,.58,.48,.23),m=createMotion(),d={x:0,z:-1},hits=[];
+  const view={footfall:(point,_direction,speed,id)=>hits.push({point:{...point},speed,id})};
+  for(let i=0;i<45;i++)advanceMotion(m,dt,d,false,null,undefined,view,[h],1,true,false);
+  const hit=hits.find(v=>v.id===h.id);
+  assert(hit);assert.equal(hit.point.y,h.maxY);assert.equal(hits.filter(v=>v.id===h.id).length,1);
+});

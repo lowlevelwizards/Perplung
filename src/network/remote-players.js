@@ -1,8 +1,8 @@
-import { isTraversing,isHandTraversal } from "../game/motor.js";
+import { isTraversing } from "../game/motor.js";
 import { createEatingPresenter } from "../character/eating.js";
 import { createCharacter } from "../character/model.js";
 import { createWalkController } from "../character/walk.js";
-import { itemViewLookup, createHeldModel, disposeHeldModel, posePotCarry } from "../character/held.js";
+import { itemViewLookup, createHeldModel, disposeHeldModel, posePotCarry, poseHeldTraversal } from "../character/held.js";
 import { createPickupAction } from "../character/pickup.js";
 import { createTransferView, createTransferAction, releaseTransferGroup, poseTransferGroup, disposeTransferGroup } from "../character/transfer-view.js";
 import { clamp,lerp,angleDelta } from "../math.js";
@@ -123,22 +123,25 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
       a.walk.setCarrying(s&&!s.released?s.item.kind:a.held?itemView(a.heldId)?.kind:null);
       if(a.plan!==frame.plan&&a.plan?.step){
         const old=a.plan.step;
-        if(!old.turnOnly&&!old.settling&&!old.braking&&old.flight>.25&&old.average>1.45)
+        if(old.lowStep?.kind==="down")surfaceEffects?.footfall(frame.motion.position,old.heading,1.5,frame.plan.supportId);
+        else if(!old.lowStep&&a.plan.supportId==="ground"&&!old.turnOnly&&!old.settling&&!old.braking&&old.flight>.25&&old.average>1.45)
           surfaceEffects?.footfall(old.goal,old.heading,old.average);
       }
-      if(a.plan!==frame.plan&&frame.plan.traversal?.kind==="landing"&&frame.plan.supportId==="ground")
-        surfaceEffects?.footfall(frame.motion.position,{x:-Math.sin(frame.motion.yaw),z:-Math.cos(frame.motion.yaw)},Math.max(1.5,frame.plan.traversal.impact));
+      if(frame.plan.traversal?.kind==="landing"&&a.landingId!==frame.plan.traversal.id){
+        a.landingId=frame.plan.traversal.id;
+        surfaceEffects?.footfall(frame.motion.position,{x:-Math.sin(frame.motion.yaw),z:-Math.cos(frame.motion.yaw)},Math.max(1.5,frame.plan.traversal.impact),frame.plan.supportId);
+      }
       a.eating.restore();a.plan=frame.plan;a.walk.present(frame.motion,dt,frame.lookYaw);
       if(a.pickup&&isTraversing(frame.motion)){a.heldId=null;a.pickup=null;setHeld(a,heldId,false);}
       if(a.pickup&&a.pickup.update(dt,a.walk))a.pickup=null;
       if(s){
         if(!s.released&&s.item.kind==="pot")posePotCarry(a.character,s.mesh,a.walk);
-        if(!s.actionDone&&frame.tick>=s.transfer.startTick)s.actionDone=s.action.update(dt,a.walk);
+        if(!s.actionDone&&!isTraversing(frame.motion)&&frame.tick>=s.transfer.startTick)s.actionDone=s.action.update(dt,a.walk);
         if(frame.tick>=s.transfer.releaseTick&&!s.released)s.release();
         if(s.released)poseTransferGroup(s,Math.max(0,(frame.tick-s.transfer.releaseTick)/tickRate));
       }else if(a.held&&itemView(a.heldId)?.kind==="pot")posePotCarry(a.character,a.held,a.walk);
-      a.held?.setEnabled(!isHandTraversal(frame.motion.traversal));
-      a.eating.update(p.foodAction,frame.tick,dt,visible);
+      poseHeldTraversal(a.held,itemView(a.heldId),frame.motion);
+      a.eating.update(p.foodAction,frame.tick,dt,visible&&!isTraversing(frame.motion));
       viewport.movePlayerShadow(a.shadow,a.character.root.position);
     }
   }

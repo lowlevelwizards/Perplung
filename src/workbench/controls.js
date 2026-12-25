@@ -114,6 +114,7 @@ export function bindControls(viewport, models) {
       character.root.rotation.setAll(0);if(reference)character.root.rotation.y=client.motion().yaw;
       viewport.moveReferenceShadow(character.root.position);
     }
+    movement.setTraversalPreview(false);
     movement.setActive(person&&pose.value==="walk",reference,resetCamera);
     campfire.root.setEnabled(camp || reference);
     campfire.setStudy(camp,previewPotOn);
@@ -128,10 +129,16 @@ export function bindControls(viewport, models) {
       camera.radius=reference ? 4.0 : 3.2;
       camera.target.set(reference ? character.root.position.x+.50 : 0,reference ? .55+character.root.position.y-viewport.referenceSpot.y : 0,reference ? character.root.position.z : 0);
     } else if(!person && resetCamera) camera.target.setAll(0);
+    movement.setTraversalPreview(person&&pose.value==="traversal");
     engine.resize();
   }
   environment.addEventListener("change", () => updateEnvironment(true));
-  pose.addEventListener("change",()=>movement.setActive(model.value==="character"&&pose.value==="walk",environment.value==="outdoors",true));
+  pose.addEventListener("change",()=>{
+    // Inspect the real obstacle with the same rig. Returning to Walk
+    // restores the authoritative actor and camera, not the preview transform.
+    if(pose.value==="traversal")environment.value="outdoors";
+    updateEnvironment(true);
+  });
   groundColor.addEventListener("input", () => updateEnvironment());
   skyColor.addEventListener("input", () => updateEnvironment());
   dirtColor.addEventListener("input", () => updateEnvironment());
@@ -198,5 +205,5 @@ export function bindControls(viewport, models) {
     }
     heat.update({dt,target:liveCooking()?(campfire.lit?1.8:0):heatTarget,visible});
   }
-  return { updateWater, updateHeat, updateMovement:movement.update,presentMovement:movement.present, updateFireState,gameVisible:()=>model.value==="character"&&environment.value==="outdoors" };
+  return { updateWater, updateHeat, updateMovement:movement.update,presentMovement:movement.present, updateFireState,gameVisible:()=>model.value==="character"&&environment.value==="outdoors"&&pose.value==="walk" };
 }

@@ -254,7 +254,7 @@ function advanceTraversal(m,dt,direction,strength,settings,view,obstacles){
       m.position.y=support.y;m.supportId=support.id;m.velocityY=0;settleFeet(m,obstacles);
       m.traversal={kind:"landing",id:a.id,elapsed:0,impact,velocityX:a.velocityX,velocityZ:a.velocityZ,
         launchSpeed:a.launchSpeed,baseY:support.y,jump:a.jump};
-      if(support.id==="ground")view?.footfall?.(m.position,forward(m.yaw),Math.max(1.5,Math.min(3,impact)));
+      view?.footfall?.(m.position,forward(m.yaw),Math.max(1.5,Math.min(3,impact)),support.id);
       view?.traverse?.(dt,m,m.traversal,obstacles);return true;
     }
   }
@@ -299,7 +299,7 @@ export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settin
       m.supportId=s.lowStep.toSupport;m.velocityY=0;
       m.next=s.swing;m.lastSpeed=s.average*.8;m.lastVelocity=scale(s.heading,m.lastSpeed);
       m.lastTurn=m.lastFlight=0;m.lastEnergy=.5;m.step=null;
-      if(m.supportId==="ground"&&s.lowStep.kind==="down")view?.footfall?.(m.position,s.heading,1.5);
+      if(s.lowStep.kind==="down")view?.footfall?.(m.position,s.heading,1.5,m.supportId);
       continue;
     }
     if(m.supportId==="ground"&&!s.turnOnly&&!s.settling&&!s.braking&&s.flight>.25&&s.average>1.45)view?.footfall?.(s.goal,s.heading,s.average);

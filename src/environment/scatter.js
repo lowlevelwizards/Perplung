@@ -91,7 +91,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
     matrix.setTranslationFromFloats(item.x,lift,item.z);
     const [rx,rz,strength]=profile.shadow,offset=height*(1-item.burial)*.16;
     return {matrix:matrix.clone(),x:item.x,z:item.z,y:lift+min+height*.76,surface,surfaceY:surface,supportId,burial:item.burial,
-      contact:[item.x-offset,item.z-offset,scale.x*rx,scale.z*rz,strength,item.rotation[1]]};
+      contact:[item.x-offset,item.z-offset,scale.x*rx,scale.z*rz,strength,item.rotation[1],supportId,surface]};
   }
   function batch(mesh, kind, itemIndices=null) {
     const items = itemIndices?itemIndices.map(i=>placements[kind][i]):placements[kind], profile = profiles[kind], collectible=profile.collectible!==false;

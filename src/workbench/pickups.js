@@ -1,4 +1,4 @@
-import { isTraversing,isHandTraversal,planHandTraversal } from "../game/motor.js";
+import { isTraversing,planHandTraversal } from "../game/motor.js";
 import { createTransferView, createTransferAction, releaseTransferGroup, poseTransferGroup, disposeTransferGroup } from "../character/transfer-view.js";
 import { createEatingPresenter } from "../character/eating.js";
 import { consuming, throwReach, pitReach } from "../game/actions.js";
@@ -8,7 +8,7 @@ import { inventorySlots, pocketSlot, planItemDrop } from "../game/items.js";
 import { angleDelta } from "../math.js";
 import { bindHotbar, itemTitle } from "./hotbar.js";
 import { createPickupAction } from "../character/pickup.js";
-import { itemViewLookup, attachHeldModel, createHeldModel, disposeHeldModel, posePotCarry, setGripScale } from "../character/held.js";
+import { itemViewLookup, attachHeldModel, createHeldModel, disposeHeldModel, posePotCarry, setGripScale, poseHeldTraversal } from "../character/held.js";
 
 export function bindPickups(viewport,character,walk,release,assets,firepit,surfaceEffects,client,foodEffects){
   const B=BABYLON,root=character.root,slots=Array(5).fill(null),counts=Array(5).fill(0);
@@ -113,7 +113,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   const flash=hotbar.flash;
   function setCandidate(item){
     candidate=item;outline(item&&item.active&&enabled?item:null);
-    hotbar.candidate(item?itemView(item.id):null,{enabled,busy:busy(),toss:!!toss,full:item?.kind!=="pot"&&emptySlot(item)<0});
+    hotbar.candidate(item?itemView(item.id):null,{enabled,busy:busy()||isTraversing(client.motion()),toss:!!toss,full:item?.kind!=="pot"&&emptySlot(item)<0});
   }
   function refresh(){
     if(isTraversing(client.motion())){if(candidate)setCandidate(null);return;}
@@ -304,8 +304,12 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     const s=toss;
     walk.update(dt,s.pot&&s.intoPit&&!s.released?B.Vector3.Zero():direction);
     if(!client.player().transfer){finishDrop();return true;}
-    if(!s.motion)s.motion=createTransferAction(character,s,releaseDrop);
-    if(!s.motionDone){
+    if(isTraversing(client.motion())&&!s.released){
+      if(client.world().tick>=s.transfer.releaseTick){releaseTransferGroup(s,character,firepit.campfire);walk.setCarrying(false);s.motionDone=true;}
+      else return true;
+    }
+    if(!s.motion&&!s.motionDone)s.motion=createTransferAction(character,s,releaseDrop);
+    if(!s.motionDone&&!isTraversing(client.motion())){
       s.motionDone=s.motion.update(dt,walk);
       if(s.motionDone&&!s.released)releaseDrop();
     }
@@ -382,6 +386,9 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(toss)return updateDrop(dt,manual);
     if(!pending)return false;
     if(isTraversing(client.motion())){
+      // A ledge can disappear beneath a reach; finish/cancel its visual
+      // overlay immediately and never start a second hand action midair.
+      if(pending.action&&!pending.requesting){cancel(null,false);walk.update(dt,manual);return true;}
       const p=pending,target=p.pit?{x:0,z:0}:p.potDrop?p.point:p.item;
       const d=target?new B.Vector3(target.x-root.position.x,0,target.z-root.position.z):B.Vector3.Zero();
       walk.update(dt,manual.lengthSquared()>.01?manual:d.length()>.05?d.normalize().scale(.36):B.Vector3.Zero(),false,p.climbToken??0);
@@ -444,25 +451,25 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(outlined?.active)outlineFor(outlined).show(outlined.displayMatrix??outlined.matrix);
     const changed=syncInventory();hotbar.update(dt);
     // Small equipped items remain in their slots while both hands mantle.
-    equipped?.setEnabled(!isHandTraversal(client.motion().traversal));
+    if(isTraversing(client.motion())&&candidate)setCandidate(null);
     if(changed){hotbar.render();if(!pending&&!toss&&!waiting)syncEquip();}
     if(slots[4]){
       const mesh=equippedSlot===4?equipped:held;
       if(potLift){potLift.age+=dt;const t=Math.min(1,potLift.age/.26);potLift.weight=t*t*(3-2*t);if(t>=1)potLift=null;}
       if(mesh)posePotCarry(character,mesh,walk,potLift);
     }
-    if(equipped&&slots[equippedSlot]&&popTime<.22){
+    if(equipped&&slots[equippedSlot]&&slots[equippedSlot].kind!=="pot"){
       popTime=Math.min(.22,popTime+dt);
       const t=popTime/.22,q=t-1;
       // Small, damped overshoot, pivoted around the actual grasp.
       const scale=.12+.88*(1+2.15*q*q*q+1.15*q*q);
-      setGripScale(B,equipped,slots[equippedSlot],scale);
+      poseHeldTraversal(equipped,slots[equippedSlot],client.motion(),scale);
     }
     const active=isEating();
     if(active!==wasEating){wasEating=active;hotbar.render();if(!active&&!pending&&!toss)syncEquip();}
-    eating.update(client.player().foodAction,client.world().tick,dt,enabled);
+    eating.update(client.player().foodAction,client.world().tick,dt,enabled&&!isTraversing(client.motion()));
     if(!pending&&!toss){check+=dt;if(check>=.10){check=0;refresh();}}
   }
   hotbar.render();
-  return {setActive,advance,update,beforePose:eating.restore,cancel:(resetRig=true)=>{hotbar.clearDrag();landingMarker?.setEnabled(false);finishDrop();if(pending)cancel(null,resetRig);},interruptApproach:()=>{if(pending&&!pending.action&&(pending.pit||pending.potDrop||distance(pending.item)>.92))cancel(null,false);},busy:()=>!!pending||!!toss};
+  return {setActive,advance,update,beforePose:eating.restore,jumpBlocked:()=>waiting||!!toss||!!pending?.action||!!pending?.requesting,cancel:(resetRig=true)=>{hotbar.clearDrag();landingMarker?.setEnabled(false);finishDrop();if(pending)cancel(null,resetRig);},interruptApproach:(all=false)=>{if(pending&&!pending.action&&!pending.requesting&&(all||pending.pit||pending.potDrop||distance(pending.item)>.92))cancel(null,false);},busy:()=>!!pending||!!toss};
 }

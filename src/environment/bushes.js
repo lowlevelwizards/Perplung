@@ -45,7 +45,7 @@ export function createBushPatches(scene,groundY,contacts,bushes){
   for(const bush of bushes){
     const random=randomStream(bush.seed);
     const {x,z,width,depth,height,layers,color,yaw}=bush;
-    const plant={...bush,contactRadius:Math.max(width,depth)*.61+.36,contactFrequency:17,contactDamping:.58};
+    const plant={...bush,displayY:terrainHeight(x,z),contactRadius:Math.max(width,depth)*.61+.36,contactFrequency:17,contactDamping:.58};
     for(let layer=0;layer<layers;layer++){
       const t=layer/(layers-1);
       // A tucked low skirt, bulbous middle, and broad rounded crown. Slight tilted,

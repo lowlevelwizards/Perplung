@@ -62,15 +62,15 @@ export function createSurfaceEffects(scene,{fireParticles},surfaceAt){
     scene.onAfterRenderObservable.add(()=>{if(system.manualEmitCount<=0){queue.length=0;current=null;}});
     return {system,started:false,queue};
   }
-  function burst(point,heading,count,heavy=false){
+  function burst(point,heading,count,heavy=false,supportId="ground"){
     if(!active)return;
-    const surface=surfaceAt(point.x,point.z),kind=surface.kind;
+    const surface=surfaceAt(point.x,point.z),kind=supportId==="ground"?surface.kind:"dirt";
     if(heavy&&kind!=="dirt")return;
     let emitter=kind==="dirt"?dust:grass;
     if(!emitter){emitter=make(kind);if(kind==="dirt")dust=emitter;else grass=emitter;}
     const s=emitter.system,dirt=kind==="dirt";
     count=Math.min(count,s.getCapacity()-Math.max(0,s.manualEmitCount));if(count<=0)return;
-    emitter.queue.push({x:point.x,y:surface.y+.035,z:point.z,heavy,remaining:count,bx:heading?-heading.x*(dirt?.25:.56):0,bz:heading?-heading.z*(dirt?.25:.56):0});
+    emitter.queue.push({x:point.x,y:(supportId==="ground"?surface.y:point.y)+.035,z:point.z,heavy,remaining:count,bx:heading?-heading.x*(dirt?.25:.56):0,bz:heading?-heading.z*(dirt?.25:.56):0});
     if(!emitter.started){s.start();emitter.started=true;}
     s.manualEmitCount=Math.max(0,s.manualEmitCount)+count;
   }
@@ -79,9 +79,9 @@ export function createSurfaceEffects(scene,{fireParticles},surfaceAt){
       if(active===on)return;active=on;
       if(!on)for(const e of [dust,grass])if(e){e.system.stop();e.system.reset();e.system.manualEmitCount=0;e.queue.length=0;e.started=false;}
     },
-    footfall(point,heading,speed){
+    footfall(point,heading,speed,supportId="ground"){
       if(!active)return;
-      burst(point,heading,speed>2.1?6:4);
+      burst(point,heading,supportId==="ground"?(speed>2.1?6:4):3,false,supportId);
     },
     potImpact(x,z){burst(new B.Vector3(x,0,z),null,13,true);}
   };

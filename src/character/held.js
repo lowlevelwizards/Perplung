@@ -1,4 +1,5 @@
 import { cookedMushroomTint } from "../game/catalog.js";
+import { traversalStow } from "../game/mantle.js";
 import { stickSize } from "../objects/stick.js";
 
 // Stable presentation records shared by local and remote actors. Item
@@ -44,6 +45,16 @@ export function setGripScale(B,mesh,item,factor=1){
   mesh.scaling.set(...s);
   const m=new B.Matrix();mesh.rotationQuaternion.toRotationMatrix(m);
   mesh.position.copyFrom(B.Vector3.TransformNormal(new B.Vector3(-grip[0]*s[0],-grip[1]*s[1],-grip[2]*s[2]),m));
+}
+
+const shownScale=new WeakMap();
+export function poseHeldTraversal(mesh,item,motion,pop=1){
+  if(!mesh||!item||item.kind==="pot")return;
+  const scale=pop*(1-traversalStow(motion.traversal));
+  if(shownScale.get(mesh)===scale)return;
+  shownScale.set(mesh,scale);
+  mesh.setEnabled(scale>.012);
+  setGripScale(BABYLON,mesh,item,Math.max(.012,scale));
 }
 
 export function attachHeldModel(character,mesh,item,side,name){

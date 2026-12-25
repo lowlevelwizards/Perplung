@@ -56,3 +56,13 @@ test("a plant can recover more gently without slowing its initial contact",()=>{
   for(let i=0;i<180;i++)update(1/60,[]);
   assert.equal(b.pushX,0);
 });
+
+test("height-only motion releases foliage below an airborne actor",()=>{
+  const plant={x:0,z:0,displayY:0,height:.25,contactRadius:1},update=plantContacts([plant]);
+  for(let i=0;i<60;i++)update(1/60,[{x:-.15,y:0,z:0}]);
+  assert(plant.pushX>.7);
+  for(let i=0;i<100;i++)update(1/60,[{x:-.15,y:.65,z:0}]);
+  assert.equal(plant.pushX,0);
+  for(let i=0;i<60;i++)update(1/60,[{x:-.15,y:0,z:0}]);
+  assert(plant.pushX>.7);
+});

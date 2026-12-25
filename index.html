@@ -62,6 +62,7 @@
       "./src/game/mantle.js",
       "./src/game/motor.js",
       "./src/game/stance.js",
+      "./src/game/traversal-preview.js",
       "./src/game/world.js",
       "./src/geometry.js",
       "./src/main.js",
@@ -167,7 +168,7 @@
     </div>
     <div class="control" id="character-pose-control" hidden>
       <label for="character-pose">Pose</label>
-      <select id="character-pose"><option value="walk" selected>Walk</option><option value="relaxed">Relaxed</option><option value="bind">T-pose</option><option value="joints">Joint test</option><option value="ik">IK test</option></select>
+      <select id="character-pose"><option value="walk" selected>Walk</option><option value="relaxed">Relaxed</option><option value="bind">T-pose</option><option value="joints">Joint test</option><option value="ik">IK test</option><option value="traversal">Traversal preview</option></select>
     </div>
     <div class="control" id="character-outfit-control" hidden>
       <label for="character-outfit">Clothing</label>
@@ -177,6 +178,10 @@
       <div class="pose-actions">
         <button type="button" id="skeleton-toggle" aria-pressed="false">Skeleton: Off</button>
         <button type="button" id="pose-reset">Reset pose</button>
+      </div>
+      <div id="traversal-controls" class="pose-grid" hidden>
+        <div class="control"><label for="traversal-preset">Motion</label><select id="traversal-preset"><option value="jump">Jump / land</option><option value="step">Step over / up</option><option value="mantle">Mantle</option><option value="climb">Climb</option></select></div>
+        <div class="control"><label for="traversal-time">Time <output id="traversal-time-value">0.00 s</output></label><input type="range" id="traversal-time" min="0" max="1000" value="0"></div>
       </div>
       <div id="joint-controls" class="pose-grid" hidden>
         <div class="control"><label for="pose-side">Side</label><select id="pose-side"><option value="L">Left</option><option value="R">Right</option></select></div>

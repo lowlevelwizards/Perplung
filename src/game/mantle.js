@@ -7,6 +7,12 @@ import { bodyRadius,hullContains,resolveMove,supportOn,sweepContact,climbContact
 export const mantleLimits={minRise:.30,maxRise:.96,maxTravel:1.12};
 export const climbLimits={minRise:.97,maxRise:1.50,maxTravel:1.42,footholdSlope:.40,handSlope:.28};
 export const isHandTraversal=a=>a?.kind==="mantle"||a?.kind==="climb";
+// The complete reservation owns both hands, including the climb seam.
+// Stow/restore is only a presentation envelope, never a slot mutation.
+export function traversalStow(a){
+  if(!isHandTraversal(a))return 0;
+  return smooth(a.elapsed/.095)*(1-smooth((a.elapsed-a.duration+.19)/.19));
+}
 export const mantlePose={spineLean:.85,chestLean:.55,palmY:.048,palmZ:.052};
 const {spineLean,chestLean,palmY,palmZ}=mantlePose;
 const {hipY,spineY,chestY,shoulderY,shoulderX}=stanceDimensions;
@@ -96,7 +102,7 @@ function segment(m,colliders,{h,entry,yaw,dir,start},options={}){
     const lead=m.next??"L",duration=clamp(.69+dy*.43+distance(start,end)*.18,.87,1.28);
     for(const hc of validHands){
       const plan={kind:"mantle",obstacleId:h.id,fromSupport:m.supportId,start,brace,end,yawStart:m.yaw,yawEnd:yaw,dir,lead,
-        fromFeet,feet,hands:hc.hands,duration:intermediate?duration*.87:duration,elapsed:0,launchSpeed:0,
+        fromFeet,feet,hands:hc.hands,duration:intermediate?duration*.80:fromLedge?duration*.94:duration,elapsed:0,launchSpeed:0,
         ...(climbing?{climbing:true,intermediate,fromLedge}:{})};
       if(contactFit(plan,colliders,h)&&(!accept||accept(plan)))return plan;
     }

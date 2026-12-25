@@ -1,12 +1,13 @@
 import { createWalkController, walkDefaults } from "../character/walk.js";
-import { planHandTraversal,isHandTraversal } from "../game/motor.js";
-import { consuming } from "../game/actions.js";
+import { planHandTraversal,isHandTraversal,isTraversing } from "../game/motor.js";
+import { traversalPreview } from "../game/traversal-preview.js";
+import { movementMode } from "../game/world.js";
 import { bindPickups } from "./pickups.js";
 
 // Touch/keyboard only describe a camera-relative desired direction.
 // The locomotion controller alone owns step placement and the character root.
 export function bindMovement(viewport,character,poseWorkbench,assets,firepit,surfaceEffects,client,foodEffects){
-  const B=BABYLON,{camera}=viewport,walk=createWalkController(character,(point,heading,speed)=>surfaceEffects?.footfall(point,heading,speed),null,viewport.colliders);
+  const B=BABYLON,{camera}=viewport,walk=createWalkController(character,(point,heading,speed,supportId)=>surfaceEffects?.footfall(point,heading,speed,supportId),null,viewport.colliders);
   const byId=id=>document.getElementById(id);
   const stick=byId("move-stick"),knob=byId("move-knob"),panel=byId("walk-controls"),preview=byId("walk-preview");
   const inputs=[...panel.querySelectorAll("input")],keys=new Set();
@@ -16,6 +17,41 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
   const jumpButton=byId("jump-button"),jumpIcon=jumpButton.querySelector("path"),jumpPath=jumpIcon.getAttribute("d");
   let cueAge=1,mantleCue=null,cueKey="";
   const options={...walkDefaults};
+  const preset=byId("traversal-preset"),scrub=byId("traversal-time"),timeValue=byId("traversal-time-value");
+  let clip=[],previewActive=false,shownFrame=-1;const clipCache=new Map();
+  function showTraversal(){
+    if(!previewActive||!clip.length)return;
+    const frame=Math.round(Number(scrub.value)/1000*(clip.length-1));
+    // A large or backward seek only needs the preceding response window.
+    // Contacts are sampled exactly; the upper-body response warms up over
+    // the prior quarter-second, without replaying the entire IK sequence.
+    if(frame<shownFrame||shownFrame<0||frame-shownFrame>16){
+      const first=Math.max(0,frame-16),start=clip[first];
+      character.root.position.set(start.position.x,start.position.y,start.position.z);character.root.rotation.y=start.yaw;
+      walk.reset();shownFrame=first-1;
+    }
+    for(let i=shownFrame+1;i<=frame;i++)walk.present(structuredClone(clip[i]),1/60,null);
+    shownFrame=frame;
+    const root=character.root.position;camera.target.set(root.x,root.y+.63,root.z);
+    viewport.moveReferenceShadow(root);poseWorkbench.updateWalkOverlay();
+    timeValue.textContent=(frame/60).toFixed(2)+" s";
+  }
+  function changeTraversal(){
+    if(!previewActive)return;
+    const key=preset.value;
+    if(!clipCache.has(key))clipCache.set(key,traversalPreview(key,viewport.colliders,viewport.referenceSpot));
+    clip=clipCache.get(key);shownFrame=-1;scrub.value=0;scrub.disabled=!clip.length;
+    if(!clip.length){timeValue.textContent="No matching surface";return;}
+    showTraversal();
+  }
+  preset.addEventListener("change",changeTraversal);scrub.addEventListener("input",showTraversal);
+  function setTraversalPreview(on){
+    if(previewActive===on){if(on){shownFrame=-1;showTraversal();}return;}
+    previewActive=on;
+    if(on){
+      walk.setTerrain(viewport.surfaceAt);walk.setCarrying(null);changeTraversal();
+    }else{shownFrame=-1;clip=[];}
+  }
   const zero=B.Vector3.Zero();
   function setStick(nx,ny){
     const length=Math.hypot(nx,ny),scale=length>1?1/length:1;
@@ -28,9 +64,10 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
   }
   function release(){pointer=null;setStick(0,0);keys.clear();shift=false;client.stop();}
   const pickups=bindPickups(viewport,character,walk,release,assets,firepit,surfaceEffects,client,foodEffects);
+  const jumpBlocked=()=>!movementMode(client.world(),client.player()).jumpAllowed||pickups.jumpBlocked()||isHandTraversal(client.motion().traversal);
   function requestJump(){
-    if(!active||!outdoors||client.player().slots[4]||client.player().transfer||consuming(client.player().foodAction,client.world().tick))return;
-    pickups.interruptApproach();if(pickups.busy())return;
+    if(!active||!outdoors||jumpBlocked())return;
+    pickups.interruptApproach(true);
     jumpId=Math.max(jumpId,client.motion().lastJumpId??0)+1;
   }
   jumpButton.addEventListener("pointerdown",e=>{e.preventDefault();requestJump();});
@@ -79,6 +116,7 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
     stick.hidden=!(active&&outdoors);panel.hidden=!active||(client.online&&outdoors);preview.hidden=outdoors;byId("preview-pace-control").hidden=outdoors;
   }
   function reset(){
+    if(previewActive){scrub.value=0;shownFrame=-1;showTraversal();return;}
     pickups.cancel(false);release();setPreview(false);if(active)walk.reset();
   }
   function update(dt){
@@ -105,14 +143,14 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
       const dx=character.root.position.x-beforeX,dy=character.root.position.y-beforeY,dz=character.root.position.z-beforeZ;
       camera.target.x+=dx;camera.target.z+=dz;
       if(outdoors){
-        const m=client.motion(),target=m.traversal?.kind==="air"?Math.max(viewport.surfaceAt(m.position.x,m.position.z).y,m.traversal.fromSupport!=="ground"?m.traversal.baseY:-Infinity):m.position.y;
+        const m=client.motion(),target=m.traversal?.kind==="air"?viewport.cameraSupportHeight(m.position):m.position.y;
         const next=cameraHeight+(target-cameraHeight)*(1-Math.exp(-dt*10));camera.target.y+=next-cameraHeight;cameraHeight=next;
       }else camera.target.y+=dy;
       if(dx||dy||dz)viewport.moveReferenceShadow(character.root.position);
       poseWorkbench.updateWalkOverlay();
     }
     pickups.update(dt);
-    const blocked=!!client.player().slots[4]||!!client.player().transfer||consuming(client.player().foodAction,client.world().tick);
+    const blocked=jumpBlocked();
     if(jumpButton.disabled!==blocked)jumpButton.disabled=blocked;
     cueAge+=dt;
     if(outdoors&&cueAge>=.12){
@@ -134,5 +172,5 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
     r.position.x=pose.x;r.position.z=pose.z;r.position.y=newY;r.rotation.y=pose.yaw;
     if(dx||dy||dz){camera.target.x+=dx;camera.target.z+=dz;viewport.moveReferenceShadow(r.position);}
   }
-  return {setActive,update,reset,present};
+  return {setActive,update,reset,present,setTraversalPreview};
 }
