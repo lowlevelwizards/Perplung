@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createWind,windFrame,sampleWind,treeWindWeight } from "../src/environment/wind.js";
+import { createWind,windFrame,sampleWind,treeWindWeight,bushWindWeights,fruitWind } from "../src/environment/wind.js";
 import { generateLayout } from "../src/game/layout.js";
 import { placedWood } from "../src/environment/wood-geometry.js";
 import { surfaceAt } from "../src/environment/terrain.js";
@@ -53,4 +53,20 @@ test("crisp wind strokes occasionally make a continuous, bounded loop",async()=>
     assert(curl.every((p,i)=>i===0||Math.hypot(p.along-curl[i-1].along,p.across-curl[i-1].across)<.15));
     if(age===.5){assert(curl.some((p,i)=>i>0&&p.along<curl[i-1].along));assert(Math.max(...curl.map(p=>p.across))>.6);}
   }
+});
+
+test("attached fruit has bounded primary and secondary motion, including contact rustle",()=>{
+  const bush={x:2,z:5,width:1.6,depth:1.4,height:.9},a={x:2.5,y:.6,z:5.2},weights=bushWindWeights(bush.width,bush.height,.74,.85);
+  let min=Infinity,max=-Infinity,previous;
+  for(let t=0;t<60;t+=.03){
+    const f=windFrame(0,t),m=fruitWind(f,a,bush,weights,null);
+    assert(Object.values(m).every(Number.isFinite));
+    assert(Math.hypot(m.x,m.z)<.35&&Math.abs(m.pitch)<.25&&Math.abs(m.roll)<.25);
+    assert.deepEqual(m,fruitWind(f,a,bush,weights,null));
+    if(previous)assert(Math.hypot(m.x-previous.x,m.z-previous.z,m.pitch-previous.pitch,m.roll-previous.roll)<.05);
+    min=Math.min(min,m.roll);max=Math.max(max,m.roll);previous=m;
+  }
+  assert(max-min>.09);
+  const f=windFrame(0,4),base=fruitWind(f,a,bush,weights,null),contact=fruitWind(f,a,bush,weights,{pushX:.7,pushZ:.2});
+  assert(contact.x>base.x&&contact.y<base.y);
 });

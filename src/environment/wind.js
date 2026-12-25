@@ -47,6 +47,28 @@ export function treeWindWeight(tree,y){
   return height*flex*t*t;
 }
 
+// The leaf card and its attached fruit sample the same primary movement.
+export function bushWindWeights(width,height,localHeight,edge){
+  const bend=clamp(localHeight/height,0,1)**2;
+  return {bend,main:width*.14*bend,flutter:width*.023*bend*edge};
+}
+// A visibly hanging fruit has delayed, smaller pendulum motion about its
+// attachment. The anchor itself follows the shared foliage wind field.
+export function fruitWind(frame,anchor,bush,weights,contact,out={},flow={}){
+  sampleWind(frame,bush.x,bush.z,flow);
+  const flutter=Math.sin(frame.time*2.15+anchor.x*2.8+anchor.z*1.7),
+    sideX=-frame.z,sideZ=frame.x,
+    phase=frame.time*2.9+anchor.x*2.1+anchor.z*1.37;
+  const px=contact?.pushX??0,pz=contact?.pushZ??0;
+  out.x=flow.x*weights.main+(frame.x*.57+sideX*.43)*flutter*weights.flutter+px*bush.width*.22*weights.bend;
+  out.z=flow.z*weights.main+(frame.z*.57+sideZ*.43)*flutter*weights.flutter+pz*bush.depth*.22*weights.bend;
+  out.y=-(flow.x*flow.x+flow.z*flow.z)*weights.main*.16+flutter*weights.flutter*.38-
+    Math.min(1,Math.hypot(px,pz))*bush.height*.14*weights.bend;
+  const along=.11*flow.pressure+.10*Math.sin(phase-.8),cross=.065*Math.sin(phase*1.27+.7);
+  out.pitch=-(frame.z*along+sideZ*cross);out.roll=frame.x*along+sideX*cross;
+  return out;
+}
+
 // One material plugin for every outdoor plant type. The static vertex
 // attribute is [world anchor x,z, shared bend amplitude, local flutter].
 // All animated displacement happens on GPU; no per-plant CPU transforms.

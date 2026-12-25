@@ -1,4 +1,4 @@
-import { placedWood,woodGeometry,woodFamilies,woodForms,treeAges,woodAtlasPanels } from "./wood-geometry.js";
+import { placedWood,woodGeometry,woodFamily,woodForms,treeAge,woodAtlasPanels } from "./wood-geometry.js";
 import { attachWind,treeWindWeight } from "./wind.js";
 import { setGloss } from "../materials.js";
 import { mossProjection, plantSurfaceTufts, applySurfaceMoss } from "./surface-moss.js";
@@ -47,6 +47,13 @@ function woodAtlas(scene){
         else if(d<1.15)tone*=.89;
       }
       if(age===2){red=.99;green=1.015;blue=1.045;}
+    }else if(panel===5){
+      // Smooth tawny hazel bark, with short horizontal lenticels.
+      tone=.985+.018*Math.sin(u*19+Math.sin(v*7));
+      for(let j=0;j<10;j++){
+        const x=(j*.618+.11)%1,y=.08+j*.087,dx=Math.abs(u-x),dy=Math.abs(v-y);
+        if(dx<.09+(j%3)*.018&&dy<.012*(1-dx/.15))tone*=.77;
+      }
     }else if(panel===4){
       // Restore the exact original deadwood pigment. Long, fine grooves
       // are suited to felled trunks and short stumps, unlike the taller
@@ -81,14 +88,14 @@ export function createWoodBatch(scene,specs,surfaceAt,contacts,tufts,mushrooms,w
   const B=BABYLON,positions=[],indices=[],normals=[],uvs=[],colors=[],mossAttributes=[],windData=[],cutawayRanges=[];
   for(const spec of specs){
     const first=indices.length;
-    const surface=surfaceAt(spec.x,spec.z).y,kind=woodForms[spec.form].kind,stump=kind==="stump",tree=kind==="tree",age=tree?(treeAges[spec.age]??treeAges.adult):null;
+    const surface=surfaceAt(spec.x,spec.z).y,kind=woodForms[spec.form].kind,stump=kind==="stump",tree=kind==="tree",age=tree?treeAge(spec):null;
     let baseline=woodBaselines.get(spec),full;
     if(!baseline||!detail){
       full=placedWood(spec,surface);
       baseline={groundLift:full.groundLift,height:full.height,projection:tree?null:mossProjection(spec,full,surface,stump?spec.height:spec.diameter)};
       woodBaselines.set(spec,baseline);
     }
-    const geo=detail?placedWood(spec,surface,woodGeometry(spec,detail),baseline.groundLift):full,family=woodFamilies[spec.family];
+    const geo=detail?placedWood(spec,surface,woodGeometry(spec,detail),baseline.groundLift):full,family=woodFamily(spec);
     const projection=baseline.projection;
     if(projection&&!detail&&decorate)plantSurfaceTufts(spec,geo,projection,mushrooms,cells,tufts,surface);
     if(!detail&&decorate)contacts.push([spec.x,spec.z,spec.diameter*(tree||stump?.86:.68),tree||stump?spec.diameter*.86:spec.length*.61,.48,spec.yaw]);
@@ -112,7 +119,7 @@ export function createWoodBatch(scene,specs,surfaceAt,contacts,tufts,mushrooms,w
       windData.push(spec.x,spec.z,tree?treeWindWeight(geo.windTree,p.y):0,0);
       const shade=kind==="cut"?1.06:kind==="rim"?.98:kind==="inner"?(tree?.40:.79+.14*t):.83+.29*t;
       const youthful=age?.bark===0,ancient=age?.bark===2;
-      const tint=kind==="bark"?(youthful?[1.055,1.08,1.015]:ancient?[.91,.95,.98]:[1,1,1]):[1,1,1];
+      const tint=kind==="bark"?(youthful?[1.045,1.055,1.025]:ancient?[.95,.96,.98]:[1,1,1]):[1,1,1];
       colors.push(Math.min(1,c.r*shade*tint[0]*(.92+.11*t)),Math.min(1,c.g*shade*tint[1]*(.96+.05*t)),Math.min(1,c.b*shade*tint[2]*(1.12-.12*t)),1);
     }
     positions.push(...local);normals.push(...n);uvs.push(...geo.uvs);indices.push(...geo.indices.map(i=>i+offset));cutawayRanges.push([first,indices.length]);

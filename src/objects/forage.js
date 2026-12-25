@@ -1,3 +1,4 @@
+import { berryShape } from "../game/catalog.js";
 import { setGloss } from "../materials.js";
 // Tiny shared meshes, no per-object materials or animation.
 export function createBerry(scene){
@@ -25,7 +26,7 @@ export function createBerry(scene){
       leaf.scaling.set(.49,.16,.29);leaf.rotation.y=-a;leaf.position.set(Math.cos(a)*.20,.49,Math.sin(a)*.20);
       parts.push(colorMesh(leaf,"#A4C65E"));
     }
-    const stalk=B.MeshBuilder.CreateTube("curved berry stem",{path:[new B.Vector3(0,.49,0),new B.Vector3(0,.62,.07),new B.Vector3(0,.34,.40)],radiusFunction:i=>i===0?.125:.105,tessellation:6,cap:B.Mesh.CAP_ALL},scene);
+    const stalk=B.MeshBuilder.CreateTube("upright berry stem",{path:[new B.Vector3(0,.49,0),new B.Vector3(0,berryShape.stemY,0)],radiusFunction:i=>i===0?.16:.135,tessellation:6,cap:B.Mesh.CAP_ALL},scene);
     parts.push(colorMesh(stalk,"#809641"));
     const mesh=B.Mesh.MergeMeshes(parts,true,true);mesh.material=material;mesh.setEnabled(false);return mesh;
   }

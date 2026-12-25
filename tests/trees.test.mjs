@@ -33,7 +33,7 @@ test("seeded tree groves share wood profiles, real roots, foliage anchors and cl
       assert(l.items.filter(p=>p.supportId==="ground").every(p=>!hullContains(h,p.x,p.z)));
     }
   }
-  assert.equal(forms.size,5);assert.equal(families.size,3);assert.equal(ages.size,5);assert(forks>20&&hollows>15);
+  assert.equal(forms.size,5);assert.deepEqual(families,new Set(["oak","hazel"]));assert.equal(ages.size,5);assert(forks>20&&hollows>15);
 });
 test("automatic traversal cannot climb a standing trunk, but doesn't block nearby open space",()=>{
   const l=generateLayout(0),h=l.treeHulls[0],actor=createMotion(h.x,h.maxZ+.75,0);

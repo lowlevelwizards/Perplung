@@ -2,10 +2,11 @@ import { distanceToBounds,descriptorBounds } from "./lod.js";
 import { partitionRegions,renderRegionAt,regionMesh } from "./regions.js";
 import { countBufferUpload } from "../performance-metrics.js";
 import { setGloss } from "../materials.js";
-import { cookedMushroomTint } from "../game/catalog.js";
+import { berryShape,cookedMushroomTint } from "../game/catalog.js";
 import { itemSurfaceNormal,groundSupport,itemSupport } from "../game/item-surfaces.js";
 import { profiles } from "../game/layout.js";
-import { seatTerrain,terrainNormal,tiltVector } from "./terrain.js";
+import { seatTerrain,terrainNormal,terrainHeight,tiltVector } from "./terrain.js";
+import { bushWindWeights,fruitWind } from "./wind.js";
 import { createWoodBatch,createWoodMaterial } from "./deadwood.js";
 import { createBoulderBatch,createRockMaterial } from "./boulders.js";
 
@@ -41,8 +42,8 @@ function clone(asset, name) {
 
 // All natural rigid props share one placement, grounding, shadow and instance-buffer path.
 // Authoring a new family only requires its mesh and placement parameters.
-export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=[],colliders=[],wind,resources,lods,onOccluder){
-  const contacts=[],collectibles=[],mossTufts=[],meshes=[],dirty=new Map(),prunePools=[],updatePools=[],dynamicFamilies=new Map();let visible=false,visibilityIn=0;
+export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=[],colliders=[],wind,resources,lods,onOccluder,bushes=[],plants){
+  const contacts=[],collectibles=[],mossTufts=[],meshes=[],dirty=new Map(),prunePools=[],updatePools=[],dynamicFamilies=new Map(),fruitPools=[],bushById=new Map(bushes.map((b,i)=>["bush:"+(b.id??"camp-"+i),b]));let visible=false,visibilityIn=0;
   // All instance edits in one world sync or presentation frame share a
   // single upload per changed buffer. Bounds need rebuilding only on relocation.
   function mark(mesh,color=false,bounds=false){
@@ -79,7 +80,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
       for(let axis=0;axis<3;axis++)m[4+axis]+=item.lean[0]*m[axis]+item.lean[1]*m[8+axis];
     }
     const supportId=itemSupport(item),elevated=supportId!==groundSupport,surface=elevated?item.surfaceY:surfaceAt(item.x,item.z).y;
-    const alignment=profile.align??0,m=matrix.m;
+    const alignment=supportId.startsWith("bush:")?0:profile.align??0,m=matrix.m;
     if(alignment){
       const n=elevated?itemSurfaceNormal(colliders,item):null;
       const raw=n?[n[0]*alignment,1+(n[1]-1)*alignment,n[2]*alignment]:null;
@@ -107,9 +108,9 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
   function family(template,kind,itemIndices){
     if(!itemIndices.length){template.dispose();return;}
     template.setEnabled(false);
-    const profile=profiles[kind],collectible=profile.collectible!==false,hasColor=profile.colors||kind==="mushroom";
+    const profile=profiles[kind],collectible=profile.collectible!==false,fruit=kind==="berry"||kind==="unripeBerry",hasColor=profile.colors||kind==="mushroom";
     const vertices=template.getVerticesData(BABYLON.VertexBuffer.PositionKind),regions=new Map(),emptyPools=new Set();
-    if(!collectible){
+    if(!collectible&&!fruit){
       for(const [key,rows] of partitionRegions(itemIndices,i=>placements[kind][i])){
         const matrices=new Float32Array(rows.length*16),colors=new Float32Array(rows.length*4);
         const prepared=rows.map((index,i)=>{
@@ -150,11 +151,11 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
       function load(){
         if(mesh||!records.length)return;
         mesh=regionMesh(template.clone(template.name,null,true),key);mesh.makeGeometryUnique();mesh.freezeWorldMatrix();
-        mesh.isPickable=true;mesh.thinInstanceEnablePicking=true;mesh.metadata={...mesh.metadata,collectibleAt:i=>records[i]};
+        mesh.isPickable=collectible;mesh.thinInstanceEnablePicking=collectible;if(collectible)mesh.metadata={...mesh.metadata,collectibleAt:i=>records[i]};
         const capacity=Math.max(4,2**Math.ceil(Math.log2(records.length)));
         matrices=new Float32Array(capacity*16);colors=hasColor?new Float32Array(capacity*4):null;
         records.forEach((r,i)=>{(r.displayMatrix??r.matrix).copyToArray(matrices,i*16);if(colors)colors.set(color(r),i*4);});
-        bind();mesh.thinInstanceRefreshBoundingInfo();meshes.push(mesh);
+        bind();mesh.thinInstanceRefreshBoundingInfo();if(fruit){const box=mesh.getBoundingInfo().boundingBox,pad=new BABYLON.Vector3(.45,.25,.45);mesh.setBoundingInfo(new BABYLON.BoundingInfo(box.minimum.subtract(pad),box.maximum.add(pad)));}meshes.push(mesh);
       }
       function unload(){
         if(!mesh)return;dirty.delete(mesh);
@@ -199,12 +200,30 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
           if(wanted){idle=0;load();mesh?.setEnabled(visible);}
           else if(mesh){mesh.setEnabled(false);idle+=dt;if(idle>1.0)unload();}
         },
+        sway(){
+          if(!mesh?.isEnabled())return;
+          for(const record of records){
+            const bush=bushById.get(record.supportId);if(!bush)continue;
+            const rest=record.matrix.m,sy=record.scale[1],tip=berryShape.stemY*sy;
+            const motion=record.windMotion??={anchor:{x:record.x,y:rest[13]+tip,z:record.z},out:{},flow:{},matrix:new BABYLON.Matrix()};
+            const a=motion.anchor,weights=motion.weights??=bushWindWeights(bush.width,bush.height,a.y-terrainHeight(a.x,a.z),.94);
+            const f=fruitWind(wind.frame,a,bush,weights,plants?.contactFor(record.supportId),motion.out,motion.flow);
+            // Rotate around the stem tip, not the fruit center, so the
+            // secondary motion never separates it from the leaf.
+            BABYLON.Quaternion.RotationYawPitchRollToRef(record.rotation[1],f.pitch,f.roll,quaternion);
+            scale.set(...record.scale);position.set(0,0,0);
+            BABYLON.Matrix.ComposeToRef(scale,quaternion,position,motion.matrix);
+            const m=motion.matrix.m;
+            motion.matrix.setTranslationFromFloats(a.x+f.x-m[4]*berryShape.stemY,a.y+f.y-m[5]*berryShape.stemY,a.z+f.z-m[6]*berryShape.stemY);
+            record.displayMatrix=motion.matrix;pool.present(record,motion.matrix);
+          }
+        },
         hide(){mesh?.setEnabled(false);},unload
       };
-      regions.set(key,pool);return pool;
+      regions.set(key,pool);if(fruit)fruitPools.push(pool);return pool;
     }
     prunePools.push(()=>{
-      while(emptyPools.size>2){const pool=emptyPools.values().next().value;emptyPools.delete(pool);regions.delete(pool.key);pool.unload();}
+      while(emptyPools.size>2){const pool=emptyPools.values().next().value;emptyPools.delete(pool);regions.delete(pool.key);if(fruit){const index=fruitPools.indexOf(pool);if(index>=0)fruitPools.splice(index,1);}pool.unload();}
     });
     updatePools.push((eye,actors,dt)=>{for(const pool of regions.values())pool.update(eye,actors,dt);});
     function register(data,id){
@@ -214,7 +233,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
       const record={id,kind,index:0,x:placement.x,z:placement.z,y:placement.y,surface:placement.surface,surfaceY:placement.surfaceY,supportId:placement.supportId,
         scale:item.scale,color:item.color,rotation:item.rotation,lean:item.lean,burial:placement.burial,active:true,contact:placement.contact,matrix:placement.matrix};
       poolFor(renderRegionAt(item.x,item.z)).add(record,placement);
-      collectibles.push(record);
+      if(collectible)collectibles.push(record);
       record.take=()=>{
         if(!record.active)return false;record.pool.remove(record);record.active=false;record.displayMatrix=null;return true;
       };
@@ -226,7 +245,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
       function apply(placement,updateColor){
         const pool=poolFor(renderRegionAt(placement.x,placement.z));
         const previous=record.pool;if(previous!==pool)previous?.remove(record);
-        Object.assign(record,{x:placement.x,z:placement.z,y:placement.y,surface:placement.surface,surfaceY:placement.surfaceY,supportId:placement.supportId,burial:placement.burial,matrix:placement.matrix,displayMatrix:null});
+        Object.assign(record,{x:placement.x,z:placement.z,y:placement.y,surface:placement.surface,surfaceY:placement.surfaceY,supportId:placement.supportId,burial:placement.burial,matrix:placement.matrix,displayMatrix:null,windMotion:null});
         if(previous!==pool)pool.add(record,placement);else{pool.write(record,placement,updateColor);pool.refreshBounds();}
         visibilityIn=0;
       }
@@ -278,5 +297,6 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
     addItem(item){return dynamicFamilies.get(item.kind)?.(item,item.id)??null;},
     updateVisibility(dt,eye,actors){visibilityIn-=dt;if(visibilityIn>0||!visible)return;visibilityIn=.12;
       for(const update of updatePools)update(eye,actors,.12);},
+    swayFruit(){if(!visible||!wind)return;for(const pool of fruitPools)pool.sway();if(dirty.size)flushUpdates();},
     setEnabled(value){visible=value;visibilityIn=0;for(const mesh of meshes)mesh.setEnabled(false);}};
 }

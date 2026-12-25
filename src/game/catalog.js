@@ -2,7 +2,7 @@
 export const stickSize={length:.53,thickness:.46,variation:.055,handScale:.83};
 export const potSize=.73;
 export const blackberryBushScale=1.28;
-export const berryShape=Object.freeze({bottom:-.522,stemY:.34,stemZ:.40});
+export const berryShape=Object.freeze({bottom:-.522,stemY:.98,stemZ:0});
 export const stonePalette = {
   gray: "#999999",
   dustyTan: "#B4A18A",

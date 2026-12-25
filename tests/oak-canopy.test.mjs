@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {generateLayout,generateCampLayout} from "../src/game/layout.js";
-import {oakGrowth,treeSpecies,woodGeometry} from "../src/environment/wood-geometry.js";
+import {oakGrowth,hazelGrowth,treeSpecies,woodGeometry,woodFamilies} from "../src/environment/wood-geometry.js";
 const canopyAt=(crowns,x,z)=>crowns.some(p=>{
   const c=Math.cos(p.yaw),s=Math.sin(p.yaw),dx=x-p.x,dz=z-p.z;
   return ((dx*c-dz*s)/(p.width*.48))**2+((dx*s+dz*c)/(p.depth*.48))**2<=1;
@@ -28,6 +28,21 @@ test("forest canopy overlaps around camp while the fire clearing and trails stay
   }
   // This is an approximate geometric footprint, not a claim about lighting.
   assert(nearCover/near>.53);assert(farCover/far>.32);
-  assert(world.trees.every(t=>t.species==="oak"));
+  assert(world.trees.filter(t=>t.species==="oak").length>world.trees.length*.5);
+  assert(world.trees.filter(t=>t.species==="hazel").length>world.trees.length*.2);
+  assert(world.trees.every(t=>t.family===t.species));
   assert(!world.treeHulls.some(h=>Math.hypot(h.x,h.z)<h.radius+3.5));
+});
+
+test("hazel grows from slender shoots into a multi-stem coppice with its own palette",()=>{
+  for(const [age,growth] of Object.entries(hazelGrowth)){
+    const height=(growth.height[0]+growth.height[1])/2,spec={species:"hazel",family:"hazel",age,form:"spreading",seed:37,height,diameter:height*growth.width[0],length:height,x:0,z:0,yaw:0,roll:0};
+    const g=woodGeometry(spec);
+    assert(g.stemCount>=growth.stems[0]&&g.stemCount<=growth.stems[1]);
+    assert(g.crowns.every(c=>c.foliage==="hazel"));
+    assert(g.collisionPositions.every(p=>p[1]<=1.80));
+    if(age==="elder")assert(g.surfaces.includes("cut"));
+  }
+  assert.equal(woodFamilies.oak.bark,"#785A3B");assert.equal(woodFamilies.hazel.bark,"#A78151");
+  assert.equal(woodFamilies.elder.bark,"#827D70");assert.equal(treeSpecies.elder.leaf,"#438A75");
 });

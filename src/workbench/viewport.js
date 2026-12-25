@@ -133,7 +133,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     }
   }
   function buildOutdoorDetails(assets, propContacts, referenceFootprint) {
-    outdoor=createOutdoorScatter(scene,assets,layout.placements,surfaceAt,[...layout.deadwood,...layout.trees],layout.solidHulls,wind,resources,lods,(mesh,detail)=>cutaway.attach(mesh,detail===0));
+    outdoor=createOutdoorScatter(scene,assets,layout.placements,surfaceAt,[...layout.deadwood,...layout.trees],layout.solidHulls,wind,resources,lods,(mesh,detail)=>cutaway.attach(mesh,detail===0),layout.bushes,plants);
     collectibles=outdoor.collectibles;flushScatter=outdoor.flushUpdates;
     for(const b of layout.bushes)contacts.push([b.x,b.z,b.width*.56,b.depth*.56,.53,b.yaw]);
     batches([...layout.bushes,...layout.treeCrowns],(rows,detail)=>createBushPatches(scene,groundY,[],rows,[],wind,resources,plants,detail).mesh,.10,
@@ -257,7 +257,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
       wind.update(dt,tick);lighting.update(dt,tick);
       cutaway.focus(actors[0]??null,dt);
       const active=terrain.isEnabled();
-      if(active){lods.update(dt,actors);outdoor?.updateVisibility(dt,camera.globalPosition,actors);shadow?.updateVisibility(dt,camera.globalPosition,actors);plants.react(dt,actors);}
+      if(active){lods.update(dt,actors);outdoor?.updateVisibility(dt,camera.globalPosition,actors);shadow?.updateVisibility(dt,camera.globalPosition,actors);plants.react(dt,actors);outdoor?.swayFruit();}
       windTrails.update(dt,actors[0],active);
     },
     createPlayerShadow(){

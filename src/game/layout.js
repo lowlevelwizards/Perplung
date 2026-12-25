@@ -4,14 +4,14 @@ import { indexHulls } from "./spatial.js";
 import { randomStream, sampleAnnulus, createAnchorSampler, footprintIndex } from "../environment/generation.js";
 import { ecologyAnchors, habitatSampler, bushRadius, createCrownSampler, reachableCrown, habitatRules, anchorPoint, weightedHabitat, resourceAnchorId, meadowPatchCandidates, quietMeadowCenters } from "../environment/ecology.js";
 import { rockWorldVertices, sampleRockTop } from "../environment/rock-geometry.js";
-import { placedWood, woodGeometry, woodForms, woodFamilies, treeAges } from "../environment/wood-geometry.js";
+import { placedWood, woodGeometry, woodForms, treeSpecies } from "../environment/wood-geometry.js";
 import { seededItemSurface } from "./item-surfaces.js";
 import { bodyRadius, rockColliders, solidHull } from "./collision.js";
 import { stickSize, potSize, stonePalette, rockShapes, blackberryBushScale } from "./catalog.js";
 
 import { groundY,clearingSize,clearingEdge,surfaceAt,campExtent,playableExtent,clearOfTrails,sampleTrail,sampleLocalTrail,trailsInBounds } from "../environment/terrain.js";
 export { groundY,clearingSize,clearingLift,clearingCoverage,surfaceAt } from "../environment/terrain.js";
-export const layoutVersion=16,defaultSeed=0;
+export const layoutVersion=17,defaultSeed=0;
 export const spawn={x:-1.55,z:-.2,yaw:0};
 export const firepitId="campfire-0",firepitScale=.66,firepitRadius=1.15*firepitScale;
 const terrain={kindAt:(x,z)=>surfaceAt(x,z).kind,edgeAt:a=>(clearingEdge(a)-.085)*clearingSize/2,edgeRadius:clearingSize/2,sampleTrail,sampleEdge:(r,max)=>sampleLocalTrail(r,trailsInBounds({minX:-max,maxX:max,minZ:-max,maxZ:max}),true)};
@@ -304,7 +304,7 @@ export function generateBoulders(clearingRadius,seed=0){
 function generateDeadwood(rocks,seed){
   const random=randomStream((83261^seed)>>>0),range=(a,b)=>a+random()*(b-a);
   const occupied=[...rocks.map(r=>[r.x,r.z,r.radius]),[...potSpot,.62]];
-  const anchor=createAnchorSampler(random,occupied,clearOfTrails),specs=[],hulls=[],families=Object.keys(woodFamilies);
+  const anchor=createAnchorSampler(random,occupied,clearOfTrails),specs=[],hulls=[],families=["oak","hazel"];
   // The stump comes first; its fallen trunk inherits the same family.
   // Broad independent length/diameter/height ranges avoid a row of clones.
   const forms=["flared","weathered","flared","weathered","hollow","fallen","hollow"];
@@ -355,22 +355,23 @@ function generateTrees(rocks,wood,seed){
   let sector=null;
   const anchor=createAnchorSampler(random,occupied,(x,z,radius)=>Math.max(Math.abs(x),Math.abs(z))+radius<campExtent-.20&&clearOfTrails(x,z,radius)&&
     (sector===null||Math.cos(Math.atan2(z,x)-sector)>.66)),specs=[],hulls=[],crowns=[],groves=[];
-  const forms=Object.keys(woodForms).filter(f=>woodForms[f].kind==="tree"),families=Object.keys(woodFamilies);
+  const forms=Object.keys(woodForms).filter(f=>woodForms[f].kind==="tree");
   // Mature perimeter oaks knit a canopy above the open camp. Younger
   // understory and mixed-age groves fill the gaps instead of a sparse ring.
   const ageMix=["adult","adolescent","elder","adult","young","adult","sapling","adolescent","adult","elder","young","adolescent"];
-  const ages=Array.from({length:66},(_,i)=>i<8?["adult","elder","adult","adult"][i%4]:ageMix[(i-8)%ageMix.length]);
+  const ages=Array.from({length:72},(_,i)=>i<8?["adult","elder","adult","adult"][i%4]:ageMix[(i-8)%ageMix.length]);
   for(let i=0;i<ages.length;i++){
     const needNear=i===8&&!specs.some(t=>Math.hypot(t.x,t.z)<10);
-    const age=needNear?"young":ages[i],growth=treeAges[age],small=age==="sapling"||age==="young";
+    const age=needNear?"young":ages[i],small=age==="sapling"||age==="young";
+    const species=i>=66||i>=8&&small?"hazel":"oak",growth=treeSpecies[species].growth[age];
     const form=small?["upright","leaning","spreading"][i%3]:forms[(i+seed%forms.length)%forms.length];
     const group=groves.at(-1),neighbor=!needNear&&i>=4&&i%4!==0?group:null;
-    const family=neighbor?.family??families[Math.floor(random()*families.length)];
+    const family=species;
     const height=range(...growth.height)*(form==="upright"?1.06:form==="crooked"?.94:1);
-    const diameter=height*range(...growth.width),spec={species:"oak",age,form,family,seed:Math.floor(random()*2**32),
+    const diameter=height*range(...growth.width),spec={species,age,form,family,seed:Math.floor(random()*2**32),
       x:0,z:0,diameter,height,length:height,yaw:range(0,Math.PI*2),roll:0};
     const local=woodGeometry(spec),rootRadius=Math.max(...local.collisionPositions.map(p=>Math.hypot(p[0],p[2])));
-    const radius=Math.max(small?.47:1.05,rootRadius*1.12+.20),min=needNear?5.1:i<18?5.1:i<42?8.5:12,max=needNear?9.85:i<8?10.6:i<18?14.8:i<42?20.5:28.5;
+    const radius=Math.max(small?.37:species==="hazel"?.55:1.05,rootRadius*1.12+.20),min=needNear?5.1:i<18?5.1:i<42?8.5:12,max=needNear?9.85:i<8?10.6:i<18?14.8:i<42?20.5:28.5;
     // The first few landmarks spread around the clearing; later ones
     // gather into irregular groves instead of forming a uniform ring.
     sector=i<4?Math.PI*.25+i*Math.PI*.5:null;
@@ -379,11 +380,7 @@ function generateTrees(rocks,wood,seed){
     spot??=anchor(min,max,radius)??anchor(6,16,radius)??anchor(8,28.5,radius);
     if(!spot)continue;
     [spec.x,spec.z]=spot;
-    // Nearby stumps retain their own matching tree color, forming a coherent grove.
-    const stump=wood.specs.filter(w=>woodForms[w.form].kind==="stump"&&Math.hypot(w.x-spec.x,w.z-spec.z)<4.8)
-      .sort((a,b)=>Math.hypot(a.x-spec.x,a.z-spec.z)-Math.hypot(b.x-spec.x,b.z-spec.z))[0];
-    if(stump)spec.family=stump.family;
-    const geo=placedWood(spec,surfaceAt(spec.x,spec.z).y,spec.family===family?local:woodGeometry(spec));
+    const geo=placedWood(spec,surfaceAt(spec.x,spec.z).y,local);
     // Store the real central trunk mesh for visual ray/support queries,
     // while movement uses only its lower, body-height cross sections.
     const hull=solidHull(geo.collisionPoints,spec.x,spec.z,{id:"tree-"+specs.length,indices:[]});
@@ -391,7 +388,7 @@ function generateTrees(rocks,wood,seed){
     hull.maxY=Math.max(...hull.surface.points.map(p=>p.y));hull.traversable=false;
     specs.push(spec);hulls.push(hull);
     if(!neighbor)groves.push({x:spec.x,z:spec.z,radius,family:spec.family});
-    const hue=range(-.095,.095)+(age==="sapling"?.065:age==="elder"?-.085:0),tone=range(.91,1.06)*(age==="sapling"?1.08:age==="elder"?.88:1);
+    const hue=range(-.035,.035)+(age==="sapling"?.025:age==="elder"?-.025:0),tone=range(.94,1.055)*(age==="sapling"?1.04:age==="elder"?.95:1);
     for(const [j,c] of geo.crowns.entries()){
       const variation=range(.95,1.07);
       crowns.push({...c,seed:(spec.seed+j*1397)>>>0,color:[tone*variation*(1+hue),tone*variation,tone*variation*(1-hue)]});

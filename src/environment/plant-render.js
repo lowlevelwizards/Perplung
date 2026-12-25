@@ -7,8 +7,10 @@ const uploaded=new WeakMap(),materials=new WeakSet(),batches=new WeakMap();
 // One contact solver and one shader per plant family. Draw-local buffers
 // use a bounded uniform array; crowns have no contact slot.
 export function createPlantMotionSystem(){
-  const update=plantContacts([]),dirty=new Set();
-  return {register:moving=>update.add(moving),unregister:moving=>update.remove(moving),
+  const update=plantContacts([]),dirty=new Set(),bySupport=new Map();
+  return {register(moving){update.add(moving);for(const p of moving)if(p.supportId)bySupport.set(p.supportId,p);},
+    unregister(moving){update.remove(moving);for(const p of moving)if(bySupport.get(p.supportId)===p)bySupport.delete(p.supportId);},
+    contactFor:id=>bySupport.get(id),
     react(dt,actors){
       const changed=update(dt,actors);dirty.clear();
       for(const p of changed){
