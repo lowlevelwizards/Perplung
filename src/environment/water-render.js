@@ -25,7 +25,7 @@ return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(
 // not a stack of short dashes. Its orientation is part of the event.
 float wake(vec4 event,vec2 flow,vec2 direction){
   float age=time-event.z;
-  if(event.w<=0.||age<0.||age>1.95)return 0.;
+  if(event.w<=0.||age<0.||age>1.80)return 0.;
   vec2 delta=vWorld.xz-event.xy-flow*age*.035;
   if(dot(delta,delta)>1.9)return 0.;
   vec2 axis=vec2(dot(delta,direction),dot(delta,vec2(-direction.y,direction.x)));
@@ -34,9 +34,9 @@ float wake(vec4 event,vec2 flow,vec2 direction){
   float taper=smoothstep(-.36,.78,along);
   float warp=.012*sin(axis.y/max(.035,r)*4.+event.x*.91+event.y*.64);
   float radius=.09+.46*age;
-  float width=mix(.028,.015,age/1.95)*taper;
+  float width=mix(.028,.015,age/1.80)*taper;
   float ring=1.-smoothstep(width,width+.012,abs(r+warp-radius));
-  return ring*taper*smoothstep(0.,.19,age)*(1.-smoothstep(.60,1.95,age))*event.w;
+  return ring*taper*smoothstep(0.,.19,age)*(1.-smoothstep(.55,1.80,age))*event.w;
 }
 void main(){
   float depth=max(0.,vData.x),speed=vData.y;
@@ -161,7 +161,7 @@ export function createWaterRenderer(scene,lighting,layout){
       if(distance<1.2)travel+=distance;else travel=0;
       // Leave space between waves instead of regenerating a busy halo at
       // each little render step. The arcs expand behind the actual stroke.
-      if(travel>.30&&elapsed-lastEmission>.34&&distance>.001){
+      if(travel>.30&&elapsed-lastEmission>.45&&distance>.001){
         const slot=nextWake++%4,i=slot*4,side=nextWake%2?1:-1;
         const dx=(actor.x-last.x)/distance,dz=(actor.z-last.z)/distance;
         wakeData[i]=actor.x-dx*.06+dz*.055*side;
