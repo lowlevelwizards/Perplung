@@ -1,3 +1,4 @@
+import { seatTerrain,terrainNormal,tiltVector } from "./terrain.js";
 import { randomStream } from "./generation.js";
 
 // Profile data is the tree-family seam: silhouettes, root flare, bark color
@@ -131,11 +132,14 @@ export function woodGeometry(spec){
 export function placedWood(spec,surface=0){
   const geo=woodGeometry(spec),c=Math.cos(spec.yaw),s=Math.sin(spec.yaw),cr=Math.cos(spec.roll??0),sr=Math.sin(spec.roll??0);
   const points=[];let min=Infinity,max=-Infinity;
+  const log=woodForms[spec.form].kind==="log",normal=log?terrainNormal(spec.x,spec.z):[0,1,0];
   for(let i=0;i<geo.positions.length;i+=3){
     const x=geo.positions[i],y=geo.positions[i+1],z=geo.positions[i+2],a=x*cr-y*sr,b=x*sr+y*cr;
-    points.push({x:spec.x+a*c+z*s,y:b,z:spec.z-a*s+z*c});min=Math.min(min,b);max=Math.max(max,b);
+    const [tx,ty,tz]=tiltVector(a*c+z*s,b,-a*s+z*c,normal);
+    points.push({x:spec.x+tx,y:ty,z:spec.z+tz});min=Math.min(min,ty);max=Math.max(max,ty);
   }
   const sink=spec.diameter*(woodForms[spec.form].kind==="log"?.07:.045);
-  for(const p of points)p.y+=surface-min-sink;
+  const {lift}=seatTerrain(points,spec.x,spec.z,surface,sink);
+  for(const p of points)p.y+=lift;
   return {...geo,points,height:max-min};
 }

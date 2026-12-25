@@ -43,7 +43,13 @@ export function habitatSampler(random,anchors,terrain,occupied=[]){
       const a=random()*Math.PI*2,r=edgeAt(a)+radius*.35+.09+random()*.36;
       return [Math.cos(a)*r,Math.sin(a)*r];
     }
-    return kind==="dirt"?sampleAnnulus(random,1.45,edgeRadius):sampleAnnulus(random,edgeRadius+.2,max);
+    if(kind==="dirt"){
+      if(max>edgeRadius&&terrain.sampleTrail&&random()<.55){
+        const trail=terrain.sampleTrail(random,max);if(trail)return trail;
+      }
+      return sampleAnnulus(random,1.45,edgeRadius);
+    }
+    return sampleAnnulus(random,edgeRadius+.2,max);
   }
   function free(x,z,radius){
     return anchors.clear(x,z,radius)&&occupied.every(([px,pz,r])=>(x-px)**2+(z-pz)**2>(r+radius)**2);

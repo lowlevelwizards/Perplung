@@ -1,18 +1,24 @@
 // A static batch of soft ground contacts, shared by vegetation and placed props.
 // Each footprint is [x, z, halfWidth, halfDepth, strength, optional yaw].
 export function createContactShadows(scene, surfaceY, contacts, sharedMaterial = null) {
-  const positions = [], normals = [], uvs = [], indices = [], colors = [];
-  for (const [x, z, rx, rz, strength, yaw = 0] of contacts) {
-    const start = positions.length / 3;
-    const cosine = Math.cos(yaw), sine = Math.sin(yaw);
-    for (const [u, v] of [[0,0], [0,1], [1,1], [1,0]]) {
-      const dx = (2*u-1)*rx, dz = (2*v-1)*rz;
-      positions.push(x + dx*cosine + dz*sine, surfaceY + 0.002, z - dx*sine + dz*cosine);
-      normals.push(0,1,0);
-      uvs.push(u,v);
-      colors.push(1,1,1,strength);
+  const positions=[],normals=[],uvs=[],indices=[],colors=[];
+  const conform=typeof surfaceY==="function",subdivisions=conform?3:1,stride=subdivisions+1,verts=stride*stride;
+  function writeContact(i,contact,opacity=true){
+    const [x,z,rx,rz,strength,yaw=0]=contact,c=Math.cos(yaw),s=Math.sin(yaw);
+    for(let row=0;row<stride;row++)for(let col=0;col<stride;col++){
+      const u=col/subdivisions,v=row/subdivisions,dx=(2*u-1)*rx,dz=(2*v-1)*rz,
+        wx=x+dx*c+dz*s,wz=z-dx*s+dz*c,k=i*verts+row*stride+col;
+      positions[k*3]=wx;positions[k*3+1]=(conform?surfaceY(wx,wz).y:surfaceY)+(conform?.018:.002);positions[k*3+2]=wz;
+      if(opacity)colors[k*4+3]=strength;
     }
-    indices.push(start,start+1,start+2,start,start+2,start+3);
+  }
+  for(let i=0;i<contacts.length;i++){
+    const start=i*verts;
+    for(let row=0;row<stride;row++)for(let col=0;col<stride;col++){
+      normals.push(0,1,0);uvs.push(col/subdivisions,row/subdivisions);colors.push(1,1,1,1);
+      if(row<subdivisions&&col<subdivisions){const a=start+row*stride+col,b=a+1,c=a+stride,d=c+1;indices.push(a,c,d,a,d,b);}
+    }
+    writeContact(i,contacts[i]);
   }
 
   const mesh = new BABYLON.Mesh("ground contact shadows", scene);
@@ -34,19 +40,12 @@ export function createContactShadows(scene, surfaceY, contacts, sharedMaterial =
   mesh.hideContact=contact=>{
     const i=contactIndices.get(contact);
     if(i===undefined)return;
-    for(let v=0;v<4;v++)colors[(i*4+v)*4+3]=0;
+    for(let v=0;v<verts;v++)colors[(i*verts+v)*4+3]=0;
     colorDirty=true;
   };
   mesh.moveContact=(contact,next)=>{
     const i=contactIndices.get(contact);if(i===undefined)return;
-    const [x,z,rx,rz,strength,yaw=0]=next;
-    const cosine=Math.cos(yaw),sine=Math.sin(yaw);
-    [[0,0],[0,1],[1,1],[1,0]].forEach(([u,v],j)=>{
-      const dx=(2*u-1)*rx,dz=(2*v-1)*rz,k=i*4+j;
-      positions[k*3]=x+dx*cosine+dz*sine;
-      positions[k*3+2]=z-dx*sine+dz*cosine;
-      colors[k*4+3]=strength;
-    });
+    writeContact(i,next);
     contact.splice(0,contact.length,...next);
     colorDirty=positionDirty=true;
   };

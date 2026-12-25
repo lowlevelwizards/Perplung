@@ -1,3 +1,4 @@
+import { surfaceAt,terrainNormal } from "./terrain.js";
 import { plantRenderer } from "./plant-render.js";
 import { randomStream } from "./generation.js";
 
@@ -8,7 +9,9 @@ export function createGrassPatches(scene,groundY,contacts,grass){
   const positions=[],normals=[],uvs=[],indices=[],colors=[],tufts=[],plantRoot=[],plantShape=[];
   for(const t of grass.tufts){
     const {x,z,width,height,bend,lean,cell,color,surfaceColor,surfaceNormal}=t,[left,top,right,bottom]=cell;
-    const start=positions.length/3,y=t.rootY??rootY;tufts.push({...t,start,contactRadius:t.rootY==null?width*contact.widthReach+contact.reach:0,
+    const start=positions.length/3,y=t.rootY??surfaceAt(x,z).y-.038;
+    const normal=t.surfaceNormal??(t.rootY==null?terrainNormal(x,z):[0,1,0]);
+    tufts.push({...t,start,displayY:y,contactRadius:t.rootY==null?width*contact.widthReach+contact.reach:0,
       contactFrequency:contact.frequency,contactRecoveryFrequency:contact.recovery});
     for (let row = 0; row <= segments; row++) {
       const t = row / segments;
@@ -22,7 +25,7 @@ export function createGrassPatches(scene,groundY,contacts,grass){
         positions.push(x + (side - 0.5) * width, y + height * t, z);
         plantRoot.push(x,z,height,(side-.5)*width);
         plantShape.push(tufts.length-1,t*t,bend,lean);
-        normals.push(...(surfaceNormal??[0,1,0]));
+        normals.push(...normal);
         uvs.push((side ? right : left) / 512, 1 - (bottom + (top - bottom) * t) / 512);
         colors.push(red, green, blue, 1);
       }
@@ -42,14 +45,14 @@ export function createGrassPatches(scene,groundY,contacts,grass){
   mesh.freezeWorldMatrix();
 
   // Conservative bounds cover every possible billboard angle and lean without per-frame scans.
-  let extent = 0, maxHeight = 0;
+  let extent = 0, maxHeight = 0,minHeight=rootY;
   for (const t of tufts) {
     extent = Math.max(extent, Math.abs(t.x) + t.width/2 + Math.abs(t.bend) + Math.abs(t.lean)+t.height*contact.bend*1.1,
       Math.abs(t.z) + t.width/2 + Math.abs(t.bend) + Math.abs(t.lean)+t.height*contact.bend*1.1);
-    maxHeight = Math.max(maxHeight, (t.rootY??rootY)+t.height-groundY);
+    maxHeight = Math.max(maxHeight,t.displayY+t.height-groundY);minHeight=Math.min(minHeight,t.displayY-.10);
   }
   mesh.setBoundingInfo(new BABYLON.BoundingInfo(
-    new BABYLON.Vector3(-extent, rootY, -extent),
+    new BABYLON.Vector3(-extent, minHeight, -extent),
     new BABYLON.Vector3(extent, groundY + maxHeight, extent)));
 
   const url = new URL("../../assets/textures/grass-tufts.png", import.meta.url);

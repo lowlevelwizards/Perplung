@@ -51,13 +51,14 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
   }
   preview.addEventListener("click",()=>setPreview(!previewing));
   function setActive(enabled,external,reset=false){
+    walk.setTerrain(enabled&&external?viewport.surfaceAt:null);
     walk.bindAuthority(enabled&&external?client:null);
     if(active!==enabled||outdoors!==external||reset){
       pickups.cancel(false);release();setPreview(false);
       if(enabled)walk.reset();
     }
     active=enabled;outdoors=external;
-    if(active&&outdoors){character.root.position.x=client.motion().position.x;character.root.position.z=client.motion().position.z;character.root.rotation.y=client.motion().yaw;}
+    if(active&&outdoors){character.root.position.x=client.motion().position.x;character.root.position.z=client.motion().position.z;character.root.position.y=viewport.surfaceAt(character.root.position.x,character.root.position.z).y;character.root.rotation.y=client.motion().yaw;}
     pickups.setActive(active&&outdoors);surfaceEffects?.setActive(active&&outdoors);if(!active||!outdoors)foodEffects?.clear();
     stick.hidden=!(active&&outdoors);panel.hidden=!active||(client.online&&outdoors);preview.hidden=outdoors;byId("preview-pace-control").hidden=outdoors;
   }
@@ -83,11 +84,11 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
     }
     if(!outdoors)client.stop();
     pickups.beforePose();
-    const beforeX=character.root.position.x,beforeZ=character.root.position.z;
+    const beforeX=character.root.position.x,beforeY=character.root.position.y,beforeZ=character.root.position.z;
     if(pickups.busy()?pickups.advance(dt,direction):walk.update(dt,direction)){
-      const dx=character.root.position.x-beforeX,dz=character.root.position.z-beforeZ;
-      if(dx||dz){
-        camera.target.x+=dx;camera.target.z+=dz;
+      const dx=character.root.position.x-beforeX,dy=character.root.position.y-beforeY,dz=character.root.position.z-beforeZ;
+      if(dx||dy||dz){
+        camera.target.x+=dx;camera.target.y+=dy;camera.target.z+=dz;
         viewport.moveReferenceShadow(character.root.position);
       }
       poseWorkbench.updateWalkOverlay();
@@ -98,9 +99,9 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
   function present(){
     if(!active||!outdoors||!client.presentation)return;
     const pose=client.presentation();if(!pose)return;
-    const r=character.root,dx=pose.x-r.position.x,dz=pose.z-r.position.z;
-    r.position.x=pose.x;r.position.z=pose.z;r.rotation.y=pose.yaw;
-    if(dx||dz){camera.target.x+=dx;camera.target.z+=dz;viewport.moveReferenceShadow(r.position);}
+    const r=character.root,dx=pose.x-r.position.x,dz=pose.z-r.position.z,newY=viewport.surfaceAt(pose.x,pose.z).y,dy=newY-r.position.y;
+    r.position.x=pose.x;r.position.z=pose.z;r.position.y=newY;r.rotation.y=pose.yaw;
+    if(dx||dy||dz){camera.target.x+=dx;camera.target.y+=dy;camera.target.z+=dz;viewport.moveReferenceShadow(r.position);}
   }
   return {setActive,update,reset,present};
 }

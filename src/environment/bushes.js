@@ -1,3 +1,4 @@
+import { terrainHeight,groundY as terrainBase } from "./terrain.js";
 import { plantRenderer } from "./plant-render.js";
 import { randomStream } from "./generation.js";
 import { foliagePalette as colors } from "../game/catalog.js";
@@ -67,7 +68,8 @@ export function createBushPatches(scene,groundY,contacts,bushes){
         const edge=Math.min(1,Math.hypot(u*2-1,v*2-1));
         const droop=height*(layer===0?.36:.35+.15*t)*edge**(2.2+1.65*t);
         const y=rise-droop+(u*2-1)*tiltX+(v*2-1)*tiltZ;
-        positions.push(cx+dx*c+dz*s,y,cz-dx*s+dz*c);
+        const wx=cx+dx*c+dz*s,wz=cz-dx*s+dz*c;
+        positions.push(wx,y+terrainHeight(wx,wz)-terrainBase,wz);
         const h=Math.max(0,Math.min(1,(y-groundY)/height)),bend=h*h;
         plantShape.push(plants.length,width*.22*bend,height*.14*bend,depth*.22*bend);
         normals.push(0,1,0);uvs.push(u,v);

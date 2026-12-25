@@ -1,13 +1,14 @@
 import { clamp, lerp, smooth, angleDelta } from "../math.js";
 import { stanceDimensions, createMotion, advanceMotion, presentMotion, paceName as motionPace, walkDefaults, gaitAt } from "../game/motor.js";
 export { walkDefaults, gaitAt };
+import { terrainNormal } from "../environment/terrain.js";
 import { heldPoses } from "./held.js";
 
 // A conservative smooth minimum avoids an abrupt kink at maximum leg reach.
 const softMin=(a,b,k=.012)=>Math.min(a,b)-Math.max(0,k-Math.abs(a-b))**2/(4*k);
 // World-space contacts remain authoritative through all paces. Only the
 // active swing and a brief running toe-off may move an airborne foot.
-export function createWalkController(character,onFootfall=null) {
+export function createWalkController(character,onFootfall=null,ground=null) {
   const B=BABYLON,{root,rig}=character,{bones,ik}=rig;
   const {Vector3:V}=B;
   const {ankleY,hipY,width}=stanceDimensions;
@@ -35,10 +36,17 @@ export function createWalkController(character,onFootfall=null) {
   }
   const horizontal=p=>new V(p.x,0,p.z);
   const rotate=(v,a)=>new V(v.x*Math.cos(a)+v.z*Math.sin(a),v.y,-v.x*Math.sin(a)+v.z*Math.cos(a));
+  function setRootHeight(x,z){if(ground)root.position.y=ground(x,z).y;}
+  function footRotation(target){
+    const q=B.Quaternion.RotationYawPitchRoll(angleDelta(motion.yaw,target.yaw),target.pitch,0);
+    if(!ground)return q;
+    const n=terrainNormal(target.point.x,target.point.z),local=rotate(new V(...n),-motion.yaw),axis=new V(local.z,0,-local.x);
+    return axis.lengthSquared()>1e-8?B.Quaternion.RotationAxis(axis,Math.acos(clamp(local.y,-1,1))).multiply(q):q;
+  }
   function solveContacts(center,pelvis,targets,blend){
     for(const side of ["L","R"]){
       const target=targets[side],local=rotate(vec(target.point).subtract(center),-motion.yaw);
-      local.y=ankleY+target.lift;
+      local.y=ankleY+target.lift+(ground?ground(target.point.x,target.point.z).y-root.position.y:0);
       const hipX=pelvis.x+(side==="L"?width:-width);
       const reach=ik.chains["foot"+side].a+ik.chains["foot"+side].b-.00008;
       const horizontalSquared=(local.x-hipX)**2+local.z**2;
@@ -48,20 +56,21 @@ export function createWalkController(character,onFootfall=null) {
     bones.pelvis.setPosition(pelvis,B.Space.LOCAL);
     for(const side of ["L","R"]){
       const target=targets[side];
-      ik.solve("foot"+side,target.local,B.Quaternion.RotationYawPitchRoll(angleDelta(motion.yaw,target.yaw),target.pitch,0));
+      ik.solve("foot"+side,target.local,footRotation(target));
     }
     resolvedFeet=targets;
   }
   function reset(){
     if(!authority)motion=createMotion(root.position.x,root.position.z,root.rotation.y);
     else {motion=authority.motion();root.position.x=motion.position.x;root.position.z=motion.position.z;root.rotation.y=motion.yaw;}
+    setRootHeight(root.position.x,root.position.z);
     resolvedFeet={L:{...motion.feet.L},R:{...motion.feet.R}};
     resetVisual();rig.setPose("relaxed");carryRest();
   }
   function configure(values){settings={...settings,...values};authority?.configure?.(values);}
   function renderStep(t,dt,lookYaw,m,targets){
     const s=m.step,yaw=m.yaw,center=vec(m.position);
-    root.position.x=center.x;root.position.z=center.z;root.rotation.y=yaw;
+    root.position.x=center.x;root.position.z=center.z;root.rotation.y=yaw;setRootHeight(center.x,center.z);
     const style=lerp(s.fromFlight,s.flight,smooth(t)),swingSign=s.swing==="L"?1:-1;
     const blend=s.settling?1-smooth(t):s.first?smooth(t):1;
     const phase=Math.PI*t,energy=lerp(s.fromEnergy,s.energy,smooth(t));
@@ -129,7 +138,7 @@ export function createWalkController(character,onFootfall=null) {
   }
   function idle(dt,m){
     const {idleTime,idleShift,yaw,feet}=m;
-    root.position.x=m.position.x;root.position.z=m.position.z;root.rotation.y=yaw;
+    root.position.x=m.position.x;root.position.z=m.position.z;root.rotation.y=yaw;setRootHeight(m.position.x,m.position.z);
     const fade=smooth(clamp(idleTime/.8,0,1));
     const sway=Math.sin(idleTime*2*Math.PI/5.8),breath=Math.sin(idleTime*2*Math.PI/3.7);
     const pelvis=new V(idleShift,hipY-(.013+.0025*breath)*fade,0);
@@ -167,5 +176,5 @@ export function createWalkController(character,onFootfall=null) {
   function paceName(){return motionPace(motion,authority?.settings?.()??settings);}
   function bindAuthority(next){if(authority===next)return;authority=next;reset();}
   reset();
-  return {update,present,reset,configure,contacts,posePelvis,paceName,bindAuthority,setCarrying:kind=>{carrying=heldPoses[kind]||kind==="pot"?kind:null;}};
+  return {update,present,reset,configure,contacts,posePelvis,paceName,bindAuthority,setTerrain:next=>{ground=next;setRootHeight(root.position.x,root.position.z);},setCarrying:kind=>{carrying=heldPoses[kind]||kind==="pot"?kind:null;}};
 }

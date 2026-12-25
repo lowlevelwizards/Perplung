@@ -44,7 +44,7 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
   function make(id){
     const character=createCharacter(scene);character.root.name="remote-player:"+id;
     character.root.position.y=viewport.referenceSpot.y;
-    const walk=createWalkController(character),shadow=viewport.createPlayerShadow();
+    const walk=createWalkController(character,null,viewport.surfaceAt),shadow=viewport.createPlayerShadow();
     const actor={id,character,walk,shadow,eating:createEatingPresenter(character,assets,itemView,foodEffects),track:motionTrack(),held:null,heldId:null,transfer:null,plan:null,slots:[],pickup:null};
     return actor;
   }
@@ -125,7 +125,7 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
         if(s.released)poseTransferGroup(s,Math.max(0,(frame.tick-s.transfer.releaseTick)/tickRate));
       }else if(a.held&&itemView(a.heldId)?.kind==="pot")posePotCarry(a.character,a.held,a.walk);
       a.eating.update(p.foodAction,frame.tick,dt,visible);
-      a.shadow.position.x=a.character.root.position.x;a.shadow.position.z=a.character.root.position.z;
+      viewport.movePlayerShadow(a.shadow,a.character.root.position);
     }
   }
   return {update,count:()=>actors.size,appendPositions(out){for(const a of actors.values())if(a.character.root.isEnabled())out.push(a.character.root.position);}};

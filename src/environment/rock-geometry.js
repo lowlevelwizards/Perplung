@@ -1,3 +1,4 @@
+import { seatTerrain } from "./terrain.js";
 const stoneOutline = [
     [-0.46, -0.06], [-0.32, -0.29], [0.07, -0.34],
     [0.40, -0.18], [0.44, 0.10], [0.15, 0.31], [-0.29, 0.25]
@@ -55,7 +56,7 @@ export function rockWorldVertices(rock,surface=0){
     points.push({x:rock.x+a*cy+c*sn,y:h,z:rock.z-a*sn+c*cy});
     min=Math.min(min,h);max=Math.max(max,h);
   }
-  const lift=surface-min-.002-(max-min)*(rock.burial??0);
+  const {lift}=seatTerrain(points,rock.x,rock.z,surface,.002+(max-min)*(rock.burial??0));
   for(const p of points)p.y+=lift;
   return points;
 }

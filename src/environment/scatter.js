@@ -1,7 +1,7 @@
 import { setGloss } from "../materials.js";
 import { cookedMushroomTint } from "../game/catalog.js";
 import { profiles } from "../game/layout.js";
-import { transformedYRange } from "../geometry.js";
+import { seatTerrain,terrainNormal,tiltVector } from "./terrain.js";
 import { createDeadwoodBatch } from "./deadwood.js";
 import { createBoulderBatch } from "./boulders.js";
 
@@ -69,11 +69,25 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
       const m=matrix.m;
       for(let axis=0;axis<3;axis++)m[4+axis]+=item.lean[0]*m[axis]+item.lean[1]*m[8+axis];
     }
-    const [minY,maxY]=transformedYRange(vertices,matrix,vertex),height=maxY-minY;
     const surface=item.surfaceY??surfaceAt(item.x,item.z).y;
-    matrix.setTranslationFromFloats(item.x,surface-minY-.002-height*item.burial,item.z);
+    const alignment=item.surfaceY!=null?0:profile.align??0,m=matrix.m;
+    if(alignment){
+      const normal=terrainNormal(item.x,item.z,alignment);
+      for(let i=0;i<12;i+=4){
+        const [x,y,z]=tiltVector(m[i],m[i+1],m[i+2],normal);
+        m[i]=x;m[i+1]=y;m[i+2]=z;
+      }
+    }
+    const points=[];let min=Infinity,max=-Infinity;
+    for(let i=0;i<vertices.length;i+=3){
+      BABYLON.Vector3.TransformCoordinatesFromFloatsToRef(vertices[i],vertices[i+1],vertices[i+2],matrix,vertex);
+      points.push({x:vertex.x,y:vertex.y,z:vertex.z});min=Math.min(min,vertex.y);max=Math.max(max,vertex.y);
+    }
+    const height=max-min,sink=.002+height*item.burial;
+    const lift=item.surfaceY!=null?surface-min-sink:seatTerrain(points,item.x,item.z,surface,sink).lift;
+    matrix.setTranslationFromFloats(item.x,lift,item.z);
     const [rx,rz,strength]=profile.shadow,offset=height*(1-item.burial)*.16;
-    return {matrix:matrix.clone(),x:item.x,z:item.z,y:surface+height*(1-item.burial)*.76,surface,burial:item.burial,
+    return {matrix:matrix.clone(),x:item.x,z:item.z,y:lift+min+height*.76,surface,burial:item.burial,
       contact:[item.x-offset,item.z-offset,scale.x*rx,scale.z*rz,strength,item.rotation[1]]};
   }
   function batch(mesh, kind, itemIndices=null) {

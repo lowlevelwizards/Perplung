@@ -1,0 +1,150 @@
+import { clamp,smooth,lerp } from "../math.js";
+
+// One renderer-independent height field. Keep the current camp level and
+// the distant backdrop flat; future chunks can use the same samples.
+export const groundY=-.225,clearingLift=.007,clearingSize=4.4*Math.sqrt(3);
+export const terrainExtent=24,terrainStep=.75,terrainCells=64;
+const stride=terrainCells+1,heights=new Float64Array(stride*stride);
+function hill(x,z){
+  const r=Math.hypot(x,z),fade=smooth((r-4.35)/3.75)*(1-smooth((r-18)/5));
+  return groundY+.85*fade*(.22+.58*Math.sin(.29*x+.17*z)+.40*Math.cos(.34*z-.12*x)+.20*Math.sin(.47*z-.12*x));
+}
+for(let j=0;j<stride;j++)for(let i=0;i<stride;i++)heights[j*stride+i]=hill(i*terrainStep-terrainExtent,j*terrainStep-terrainExtent);
+
+// Exact triangle interpolation matches the rendered mesh, including
+// positions between its vertices. The smooth slope is used for alignment.
+export function terrainHeight(x,z){
+  if(Math.abs(x)>=terrainExtent||Math.abs(z)>=terrainExtent)return groundY;
+  const gx=(x+terrainExtent)/terrainStep,gz=(z+terrainExtent)/terrainStep;
+  const i=Math.floor(gx),j=Math.floor(gz),u=gx-i,v=gz-j,k=j*stride+i;
+  const a=heights[k],b=heights[k+1],c=heights[k+stride],d=heights[k+stride+1];
+  return u>=v?a+(b-a)*u+(d-b)*v:a+(d-c)*u+(c-a)*v;
+}
+export function terrainSlope(x,z){
+  const step=.22;
+  return [(terrainHeight(x+step,z)-terrainHeight(x-step,z))/(2*step),
+    (terrainHeight(x,z+step)-terrainHeight(x,z-step))/(2*step)];
+}
+export function terrainNormal(x,z,amount=1){
+  const [sx,sz]=terrainSlope(x,z),nx=-sx*amount,nz=-sz*amount,l=Math.hypot(nx,1,nz);
+  return [nx/l,1/l,nz/l];
+}
+// Rotate a vector from world up to the surface normal without changing yaw
+// or scale. Used by shared placement geometry and presentation matrices.
+export function tiltVector(x,y,z,[nx,ny,nz]){
+  const ax=nz,az=-nx,px=-az*y,py=az*x-ax*z,pz=ax*y,k=1/(1+ny);
+  return [x+px-az*py*k,y+py+(az*px-ax*pz)*k,z+pz+ax*py*k];
+}
+
+export const clearingEdge=angle=>.84+.045*Math.sin(angle*3+.7)+.025*Math.cos(angle*7);
+export function clearingCoverage(nx,ny){
+  return smooth((clearingEdge(Math.atan2(ny,nx))-Math.hypot(nx,ny))/.17);
+}
+
+// A small network of curving, connected footpaths with variable widths,
+// not a grid of straight road strips. Sample the authored spline once.
+const routes=[
+  [[0,-2],[.6,-4.6],[-1.9,-6.7],[-3.3,-9.3],[-2.7,-13],[-4.8,-17],[-7,-23]],
+  [[2,1],[4.3,2.6],[6.6,1.8],[8.6,3.8],[10,6.3],[15,7.7],[23,10]],
+  [[-2,1],[-4.2,2.7],[-6.2,4.7],[-7.6,8],[-6.5,12],[-10,18],[-12,23]],
+  [[-3.3,-9.3],[.4,-10.4],[4.9,-8.0],[7.8,-3.6],[6.6,1.8]]
+];
+export const trailSegments=[];
+function curve(a,b,c,d,t){
+  return b.map((v,k)=>.5*((2*v)+(-a[k]+c[k])*t+(2*a[k]-5*v+4*c[k]-d[k])*t*t+(-a[k]+3*v-3*c[k]+d[k])*t*t*t));
+}
+routes.forEach((route,index)=>{
+  let previous=route[0],distance=0;
+  for(let i=0;i<route.length-1;i++)for(let j=1;j<=8;j++){
+    const next=curve(route[Math.max(0,i-1)],route[i],route[i+1],route[Math.min(route.length-1,i+2)],j/8);
+    distance+=Math.hypot(next[0]-previous[0],next[1]-previous[1]);
+    const width=(index===3?.40:.58)+.085*Math.sin(distance*.74+index)+.048*Math.cos(distance*1.61-index);
+    trailSegments.push({a:previous,b:next,width});previous=next;
+  }
+});
+function segmentDistance(x,z,{a,b}){
+  const dx=b[0]-a[0],dz=b[1]-a[1],t=clamp(((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz||1),0,1);
+  return Math.hypot(x-a[0]-dx*t,z-a[1]-dz*t);
+}
+export function sampleTrail(random,max){
+  const candidates=trailSegments.filter(s=>Math.hypot(...s.a)<max-.3);
+  if(!candidates.length)return null;
+  const s=candidates[Math.floor(random()*candidates.length)],t=random(),d=(random()-.5)*s.width;
+  const dx=s.b[0]-s.a[0],dz=s.b[1]-s.a[1],length=Math.hypot(dx,dz)||1;
+  return [lerp(s.a[0],s.b[0],t)+dz/length*d,lerp(s.a[1],s.b[1],t)-dx/length*d];
+}
+export function clearOfTrails(x,z,radius=0){
+  return trailSegments.every(s=>segmentDistance(x,z,s)>s.width+radius+.12);
+}
+export const dirtMaskSize=512;
+const maskStep=terrainExtent*2/dirtMaskSize;
+// Rasterize just each segment's bounding rectangle. This is a startup-only
+// CPU mask that both the material and ecology/surface queries consume.
+export const dirtMask=new Uint8Array(dirtMaskSize*dirtMaskSize);
+function paint(minX,maxX,minZ,maxZ,coverage){
+  const from=(x)=>Math.max(0,Math.floor((x+terrainExtent)/maskStep)),to=(x)=>Math.min(dirtMaskSize-1,Math.ceil((x+terrainExtent)/maskStep));
+  for(let j=from(minZ);j<=to(maxZ);j++)for(let i=from(minX);i<=to(maxX);i++){
+    const x=(i+.5)*maskStep-terrainExtent,z=(j+.5)*maskStep-terrainExtent,k=j*dirtMaskSize+i;
+    dirtMask[k]=Math.max(dirtMask[k],Math.round(255*coverage(x,z)));
+  }
+}
+const clearingRadius=clearingSize/2;
+paint(-clearingRadius,clearingRadius,-clearingRadius,clearingRadius,(x,z)=>clearingCoverage(x/clearingRadius,z/clearingRadius));
+for(const s of trailSegments){
+  const r=s.width+.25;
+  paint(Math.min(s.a[0],s.b[0])-r,Math.max(s.a[0],s.b[0])+r,Math.min(s.a[1],s.b[1])-r,Math.max(s.a[1],s.b[1])+r,
+    (x,z)=>smooth((s.width+.14-segmentDistance(x,z,s))/.29));
+}
+export function dirtCoverage(x,z){
+  if(Math.abs(x)>=terrainExtent||Math.abs(z)>=terrainExtent)return 0;
+  const gx=(x+terrainExtent)/maskStep-.5,gz=(z+terrainExtent)/maskStep-.5;
+  const i=clamp(Math.floor(gx),0,dirtMaskSize-1),j=clamp(Math.floor(gz),0,dirtMaskSize-1),
+    ii=Math.min(i+1,dirtMaskSize-1),jj=Math.min(j+1,dirtMaskSize-1),
+    u=clamp(gx-i,0,1),v=clamp(gz-j,0,1);
+  return lerp(lerp(dirtMask[j*dirtMaskSize+i],dirtMask[j*dirtMaskSize+ii],u),lerp(dirtMask[jj*dirtMaskSize+i],dirtMask[jj*dirtMaskSize+ii],u),v)/255;
+}
+export function surfaceAt(x,z){
+  const dirt=dirtCoverage(x,z)>=.5;
+  return {kind:dirt?"dirt":"grass",y:terrainHeight(x,z)+(dirt?clearingLift:0)};
+}
+
+// Seat rigid geometry against the ground at its actual vertex locations,
+// including slope/curvature. 'surface' can be an alternate vertical datum
+// for local geometry queries; elevated collectibles use their crown instead.
+export function seatTerrain(points,x,z,surface,burial){
+  const center=terrainHeight(x,z);let lift=-Infinity,min=Infinity,max=-Infinity;
+  for(const p of points){
+    lift=Math.max(lift,surface+terrainHeight(p.x,p.z)-center-p.y);
+    min=Math.min(min,p.y);max=Math.max(max,p.y);
+  }
+  return {lift:lift-burial,min,max,height:max-min};
+}
+
+// The near mesh is identical for grass and dirt, so the painted paths
+// follow every hill. A few wide border strips extend to the horizon.
+export function terrainMeshData(outer=false){
+  const axis=Array.from({length:stride},(_,i)=>i*terrainStep-terrainExtent);
+  if(outer)axis.unshift(-100,-40),axis.push(40,100);
+  const size=axis.length,positions=[],normals=[],uvs=[],indices=[];
+  for(const z of axis)for(const x of axis){
+    positions.push(x,terrainHeight(x,z)-groundY,z);
+    normals.push(...terrainNormal(x,z));
+    const extent=outer?100:terrainExtent;
+    uvs.push((x+extent)/(extent*2),(z+extent)/(extent*2));
+  }
+  // Only submit overlay triangles whose cells contain painted dirt.
+  // The margin preserves the filtered soft edge without drawing a second
+  // transparent surface across the whole meadow.
+  function painted(i,j){
+    const min=(v)=>Math.max(0,Math.floor((v+terrainExtent)/maskStep)-1),
+      max=(v)=>Math.min(dirtMaskSize-1,Math.ceil((v+terrainExtent)/maskStep)+1);
+    for(let y=min(axis[j]);y<=max(axis[j+1]);y++)for(let x=min(axis[i]);x<=max(axis[i+1]);x++)
+      if(dirtMask[y*dirtMaskSize+x])return true;
+    return false;
+  }
+  for(let j=0;j<size-1;j++)for(let i=0;i<size-1;i++){
+    if(!outer&&!painted(i,j))continue;
+    const a=j*size+i,b=a+1,c=a+size,d=c+1;indices.push(a,b,d,a,d,c);
+  }
+  return {positions,normals,uvs,indices};
+}

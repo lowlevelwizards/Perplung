@@ -1,5 +1,6 @@
 import { holdGestureMs } from "../game/actions.js";
-import { generateLayout, groundY, clearingSize, clearingLift, clearingCoverage, surfaceAt, spawn } from "../game/layout.js";
+import { generateLayout,spawn } from "../game/layout.js";
+import { groundY,clearingLift,surfaceAt,terrainMeshData,terrainExtent,dirtMask,dirtMaskSize,terrainNormal } from "../environment/terrain.js";
 import { createOutlines } from "./outline.js";
 import { createGrassPatches, createGrassGroundTexture } from "../environment/grass.js";
 import { createBushPatches } from "../environment/bushes.js";
@@ -65,11 +66,15 @@ export function createViewport(canvas,layout=generateLayout()) {
     const base = BABYLON.Color3.FromHexString(baseline);
     return new BABYLON.Color3(color.r / base.r, color.g / base.g, color.b / base.b);
   }
-  const ground = BABYLON.MeshBuilder.CreateGround("study ground", {width: 200, height: 200}, scene);
-  ground.position.y = groundY;
-  ground.isPickable = false;
+  function terrainMesh(name,outer){
+    const mesh=new BABYLON.Mesh(name,scene),data=new BABYLON.VertexData();
+    Object.assign(data,terrainMeshData(outer));data.applyToMesh(mesh);
+    mesh.position.y=groundY;mesh.freezeWorldMatrix();return mesh;
+  }
+  const ground=terrainMesh("study ground",true);
+  ground.isPickable=true;
   const grass = new BABYLON.StandardMaterial("study grass", scene);
-  grass.specularColor = BABYLON.Color3.Black();
+  grass.specularColor = BABYLON.Color3.Black();grass.backFaceCulling=false;
   const tile = terrainTexture("grass", 12.5);
   grass.diffuseTexture = tile;
   ground.material = grass;
@@ -111,16 +116,15 @@ export function createViewport(canvas,layout=generateLayout()) {
     if(x<r.left||x>r.right||y<r.top||y>r.bottom)return null;
     const ray=scene.createPickingRay(x-r.left,y-r.top,BABYLON.Matrix.Identity(),camera);
     if(ray.direction.y>=-.001)return null;
-    const t=(ground.position.y-ray.origin.y)/ray.direction.y;
-    if(t<0)return null;
-    return ray.origin.add(ray.direction.scale(t));
+    const hit=scene.pickWithRay(ray,m=>m===ground);
+    return hit?.hit?hit.pickedPoint:null;
   }
   function pickCollectible(x,y){
     const r=canvas.getBoundingClientRect();
-    const occluder=m=>!!m.metadata?.solidOccluder&&m.isEnabled();
+    const occluder=m=>(m===ground||!!m.metadata?.solidOccluder)&&m.isEnabled();
     const pick=scene.pick(x-r.left,y-r.top,m=>m.isEnabled()&&(!!m.metadata?.collectibleAt||occluder(m)));
-    if(pick?.hit&&occluder(pick.pickedMesh))return null;
-    const exact=pick?.hit?pick.pickedMesh.metadata.collectibleAt(pick.thinInstanceIndex):null;
+    if(pick?.hit&&occluder(pick.pickedMesh)&&pick.pickedMesh!==ground)return null;
+    const exact=pick?.hit?pick.pickedMesh.metadata?.collectibleAt?.(pick.thinInstanceIndex):null;
     if(exact?.active)return exact;
     let best=15,found=null;
     const {project}=projection(r);
@@ -139,26 +143,21 @@ export function createViewport(canvas,layout=generateLayout()) {
   }
   let grassPatches,grassReaction,tuftColor;
   const bushes=createBushPatches(scene,ground.position.y,contacts,layout.bushes),bushPatches=bushes.mesh;
-  // One painted clearing overlay, with a soft irregular alpha boundary.
-  const clearing = BABYLON.MeshBuilder.CreateGround("bare earth clearing", {width: clearingSize, height: clearingSize}, scene);
-  clearing.position.y = ground.position.y + clearingLift;
-  const referenceSpot = new BABYLON.Vector3(spawn.x, clearing.position.y, spawn.z);
-  clearing.isPickable = false;
-  const dirt = new BABYLON.StandardMaterial("study dirt", scene);
-  dirt.specularColor = BABYLON.Color3.Black();
-  const dirtSize = 256;
-  const dirtTile = terrainTexture("dirt", 0.25 * clearingSize / 4.4);
-  const mask = new Uint8Array(dirtSize*dirtSize*4);
-  for(let y=0;y<dirtSize;y++) for(let x=0;x<dirtSize;x++) {
-    const nx=(x+0.5-dirtSize/2)/(dirtSize/2), ny=(y+0.5-dirtSize/2)/(dirtSize/2);
-    const i=(y*dirtSize+x)*4;
-    mask.set([255,255,255,Math.round(255*clearingCoverage(nx,ny))],i);
-  }
-  const dirtMask = BABYLON.RawTexture.CreateRGBATexture(mask,dirtSize,dirtSize,scene,true,false,BABYLON.Texture.BILINEAR_SAMPLINGMODE);
-  dirtMask.hasAlpha=true;
-  dirtMask.wrapU=dirtMask.wrapV=BABYLON.Texture.CLAMP_ADDRESSMODE;
+  // One continuous dirt mask follows exactly the same terrain triangles.
+  const clearing=terrainMesh("bare earth clearing and paths",false);
+  clearing.unfreezeWorldMatrix();clearing.position.y=groundY+clearingLift;clearing.freezeWorldMatrix();
+  const referenceSpot=new BABYLON.Vector3(spawn.x,surfaceAt(spawn.x,spawn.z).y,spawn.z);
+  clearing.isPickable=false;
+  const dirt=new BABYLON.StandardMaterial("study dirt",scene);
+  dirt.specularColor=BABYLON.Color3.Black();dirt.backFaceCulling=false;
+  const dirtTile=terrainTexture("dirt",.25*terrainExtent*2/4.4);
+  const mask=new Uint8Array(dirtMaskSize*dirtMaskSize*4);
+  for(let i=0;i<dirtMask.length;i++){mask[i*4]=mask[i*4+1]=mask[i*4+2]=255;mask[i*4+3]=dirtMask[i];}
+  const dirtTexture=BABYLON.RawTexture.CreateRGBATexture(mask,dirtMaskSize,dirtMaskSize,scene,true,false,BABYLON.Texture.BILINEAR_SAMPLINGMODE);
+  dirtTexture.hasAlpha=true;
+  dirtTexture.wrapU=dirtTexture.wrapV=BABYLON.Texture.CLAMP_ADDRESSMODE;
   dirt.diffuseTexture=dirtTile;
-  dirt.opacityTexture=dirtMask;
+  dirt.opacityTexture=dirtTexture;
   dirt.transparencyMode=BABYLON.Material.MATERIAL_ALPHABLEND;
   clearing.material=dirt;
   clearing.alphaIndex=0;
@@ -172,11 +171,11 @@ export function createViewport(canvas,layout=generateLayout()) {
     grassPatches.setEnabled(ground.isEnabled());
     records=new Map(collectibles.map(record=>[record.id,record]));lastItemRevision=-1;
     // One shadow receiver above both ground layers; no dirt overlay can cover the shadows.
-    shadow = createContactShadows(scene, ground.position.y + clearingLift, [...contacts, ...propContacts, ...outdoor.contacts]);
+    shadow = createContactShadows(scene, surfaceAt, [...contacts, ...propContacts, ...outdoor.contacts]);
     if (referenceFootprint) {
-      referenceShadow = createContactShadows(scene, ground.position.y + clearingLift, [[referenceSpot.x,referenceSpot.z,...referenceFootprint]], shadow.material);
+      referenceShadow = createContactShadows(scene, 0, [[0,0,...referenceFootprint]], shadow.material);
       referenceShadow.name = "character contact shadow";
-      referenceShadow.unfreezeWorldMatrix();
+      referenceShadow.unfreezeWorldMatrix();movePlayerShadow(referenceShadow,referenceSpot);
       referenceShadow.setEnabled(false);
     }
     for (const mesh of [shadow, ...scatter]) mesh.setEnabled(ground.isEnabled());
@@ -238,19 +237,22 @@ export function createViewport(canvas,layout=generateLayout()) {
     }
     flushScatter();shadow?.flushContacts();
   }
+  function movePlayerShadow(mesh,point){
+    if(!mesh)return;
+    const {x,z}=point,y=surfaceAt(x,z).y+.013;
+    if(mesh.position.x===x&&mesh.position.y===y&&mesh.position.z===z)return;
+    const normal=terrainNormal(x,z),axis=new BABYLON.Vector3(normal[2],0,-normal[0]);
+    mesh.position.set(x,y,z);
+    mesh.rotationQuaternion=axis.lengthSquared()>1e-8?BABYLON.Quaternion.RotationAxis(axis,Math.acos(normal[1])):BABYLON.Quaternion.Identity();
+  }
   setEnvironment(false, "#AAED71", "#7FD4E9");
   return { engine, scene, camera, projection,surfaceAt,groundAt,outlines,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,
     getCollectibles:()=>collectibles,getRecord:id=>records.get(id),syncWorld,
     reactVegetation(dt,actors){if(ground.isEnabled()){grassReaction?.(dt,actors);bushes.react(dt,actors);}},
     createPlayerShadow(){
-      const mesh=createContactShadows(scene,ground.position.y+clearingLift,[[0,0,.44,.32,.34]],shadow.material);
+      const mesh=createContactShadows(scene,0,[[0,0,.44,.32,.34]],shadow.material);
       mesh.unfreezeWorldMatrix();mesh.name="remote character shadow";return mesh;
     },
     setReferenceVisible: visible => referenceShadow?.setEnabled(visible),
-    moveReferenceShadow: point => {
-      if(referenceShadow){
-        referenceShadow.position.x=point.x-referenceSpot.x;
-        referenceShadow.position.z=point.z-referenceSpot.z;
-      }
-    } };
+    movePlayerShadow,moveReferenceShadow:point=>movePlayerShadow(referenceShadow,point) };
 }

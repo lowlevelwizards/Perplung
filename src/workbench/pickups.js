@@ -1,3 +1,4 @@
+import { terrainNormal } from "../environment/terrain.js";
 import { createTransferView, createTransferAction, releaseTransferGroup, poseTransferGroup, disposeTransferGroup } from "../character/transfer-view.js";
 import { createEatingPresenter } from "../character/eating.js";
 import { consuming, pickupReach, throwReach, pitReach } from "../game/actions.js";
@@ -90,6 +91,8 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     }
     const p=pileTarget(client.world(),client.world().items[item.id],target).point;
     landingMarker.position.set(p.x,viewport.surfaceAt(p.x,p.z).y+.025,p.z);
+    const n=terrainNormal(p.x,p.z),axis=new B.Vector3(n[2],0,-n[0]);
+    landingMarker.rotationQuaternion=axis.lengthSquared()>1e-8?B.Quaternion.RotationAxis(axis,Math.acos(n[1])):B.Quaternion.Identity();
     landingMarker.scaling.setAll(all?1.45:1);landingMarker.setEnabled(true);
   }
   function distance(item){return Math.hypot(item.x-root.position.x,item.z-root.position.z);}

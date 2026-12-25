@@ -109,7 +109,7 @@ export function bindControls(viewport, models) {
     document.getElementById("dirt-control").hidden = !active;
     viewport.setEnvironment(active, groundColor.value, skyColor.value, dirtColor.value, person);
     if(resetCamera){
-      if(reference){character.root.position.copyFrom(viewport.referenceSpot);character.root.position.x=client.motion().position.x;character.root.position.z=client.motion().position.z;}
+      if(reference){character.root.position.copyFrom(viewport.referenceSpot);character.root.position.x=client.motion().position.x;character.root.position.z=client.motion().position.z;character.root.position.y=viewport.surfaceAt(character.root.position.x,character.root.position.z).y;}
       else character.root.position.set(0,-characterHeight/2,0);
       character.root.rotation.setAll(0);if(reference)character.root.rotation.y=client.motion().yaw;
       viewport.moveReferenceShadow(character.root.position);
@@ -126,7 +126,7 @@ export function bindControls(viewport, models) {
     camera.fovMode=reference ? BABYLON.Camera.FOVMODE_HORIZONTAL_FIXED : BABYLON.Camera.FOVMODE_VERTICAL_FIXED;
     if(person && resetCamera) {
       camera.radius=reference ? 4.0 : 3.2;
-      camera.target.set(reference ? character.root.position.x+.50 : 0,reference ? .55 : 0,reference ? character.root.position.z : 0);
+      camera.target.set(reference ? character.root.position.x+.50 : 0,reference ? .55+character.root.position.y-viewport.referenceSpot.y : 0,reference ? character.root.position.z : 0);
     } else if(!person && resetCamera) camera.target.setAll(0);
     engine.resize();
   }
