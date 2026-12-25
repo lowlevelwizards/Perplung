@@ -12,7 +12,10 @@ export const woodForms={
   flared:{kind:"stump",sides:10,roots:3,irregular:.08},
   weathered:{kind:"stump",sides:10,roots:4,irregular:.17},
   hollow:{kind:"log",sides:10,hollow:true,curve:.14,irregular:.13},
-  fallen:{kind:"log",sides:10,hollow:false,curve:.07,irregular:.08}
+  fallen:{kind:"log",sides:10,hollow:false,curve:.07,irregular:.08},
+  spreading:{kind:"tree",sides:10,roots:4,irregular:.10,branches:5,spread:.34},
+  upright:{kind:"tree",sides:10,roots:3,irregular:.075,branches:4,spread:.25},
+  crooked:{kind:"tree",sides:10,roots:4,irregular:.16,branches:4,spread:.32}
 };
 const add=(a,b)=>a.map((x,i)=>x+b[i]),scale=(a,s)=>a.map(x=>x*s);
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
@@ -74,16 +77,7 @@ export function woodGeometry(spec){
     phase=random()*Math.PI*2,radial=Array.from({length:n},()=>1+(random()-.5)*shape.irregular*2),
     rough=Array.from({length:n},()=>((random()-.5)*.17+(random()<.20?.08:0))*r*(shape.hollow?2:1));
   const radii=(factor=1)=>radial.map(a=>a*r*factor);
-  if(shape.kind==="stump"){
-    const tilt=(random()-.5)*r*.12;
-    const rows=[[0,1.15],[.12,1.11],[.40,.98],[.84,family.taper],[1,family.taper]].map(([t,taper])=>
-      ring([tilt*t,h*t,-tilt*t*.5],[1,0,0],[0,0,1],radii(taper),phase,
-        [0,1,0],t>.9?rough:null));
-    out.strip(rows);out.cap(rows[0],"bark",true);
-    const top=rows.at(-1),lip=smaller(top,.90,[0,-r*.075,0]);
-    out.rim(top,lip);out.cap(lip);
-    // Buttress roots are blunt tapered lobes rather than a spiky polygon
-    // skirt. The high root shoulder overlaps the flared trunk naturally.
+  function roots(h){
     for(let k=0;k<shape.roots;k++){
       const angle=phase+k/shape.roots*Math.PI*2+(random()-.5)*.38;
       const axis=[Math.cos(angle),0,Math.sin(angle)],u=[-axis[2],0,axis[0]],v=[0,1,0];
@@ -94,6 +88,47 @@ export function woodGeometry(spec){
       });
       out.strip(sections);out.cap(sections.at(-1),"bark");
     }
+  }
+  if(shape.kind==="stump"){
+    const tilt=(random()-.5)*r*.12;
+    const rows=[[0,1.15],[.12,1.11],[.40,.98],[.84,family.taper],[1,family.taper]].map(([t,taper])=>
+      ring([tilt*t,h*t,-tilt*t*.5],[1,0,0],[0,0,1],radii(taper),phase,
+        [0,1,0],t>.9?rough:null));
+    out.strip(rows);out.cap(rows[0],"bark",true);
+    const top=rows.at(-1),lip=smaller(top,.90,[0,-r*.075,0]);
+    out.rim(top,lip);out.cap(lip);
+    // Buttress roots are blunt tapered lobes rather than a spiky polygon
+    // skirt. The high root shoulder overlaps the flared trunk naturally.
+    roots(h);
+  }else if(shape.kind==="tree"){
+    // The same loft, bark and buttress roots as the stump, growing upward.
+    // Keep roots and the trunk's lower silhouette separate from branches:
+    // overhead foliage must never become an invisible ground collision.
+    const bend=(shape===woodForms.crooked?.34:.17)*r*(random()<.5?-1:1);
+    const center=t=>[bend*Math.sin(t*Math.PI*.75),h*t,bend*.58*Math.sin(t*Math.PI*1.4)];
+    const rows=[[0,1.15],[.07,1.04],[.22,.91],[.46,.76],[.68,.59],[.85,.38],[1,.12]].map(([t,f])=>
+      ring(center(t),[1,0,0],[0,0,1],radii(f),phase));
+    out.strip(rows);out.cap(rows[0],"bark",true);out.cap(rows.at(-1),"bark");
+    roots(Math.min(r*1.3,.55));
+    out.trunkVertices=out.positions.length/3;out.trunkIndices=out.indices.length;
+    out.crowns=[];
+    // Distinct tiers and angled, tapered limbs rather than a pole with a ball.
+    // Foliage starts above head height and covers the natural branch tips.
+    const branchPhase=random()*Math.PI*2;
+    for(let i=0;i<shape.branches;i++){
+      const t=.48+i*.31/(shape.branches-1),a=branchPhase+i*2.40+(random()-.5)*.30;
+      const reach=h*shape.spread*(.68+random()*.25)*(1-.30*i/(shape.branches-1));
+      const rise=h*(.16+random()*.06),axis=unit([Math.cos(a)*reach,rise,Math.sin(a)*reach]);
+      const base=center(t),mid=add(base,[Math.cos(a)*reach*.58,rise*.33,Math.sin(a)*reach*.58]);
+      const end=add(base,[Math.cos(a)*reach,rise,Math.sin(a)*reach]);
+      const u=unit(cross([0,1,0],axis)),v=cross(u,axis),radius=r*(.33-.12*i/(shape.branches-1));
+      const sections=[[base,1],[mid,.66],[end,.18]].map(([p,f])=>ring(p,u,v,Array(6).fill(radius*f),phase));
+      out.strip(sections);out.cap(sections.at(-1),"bark");
+      const width=h*(.40+random()*.09)*(1-.14*i/(shape.branches-1));
+      out.crowns.push({center:end,width,depth:width*(.83+random()*.23),height:width*(.52+random()*.11),yaw:a});
+    }
+    const width=h*(shape===woodForms.upright?.46:.48);
+    out.crowns.push({center:center(.93),width,depth:width*.92,height:width*.68,yaw:branchPhase});
   }else{
     const curve=(random()<.5?-1:1)*L*shape.curve,taper=.74+random()*.15;
     const rows=Array.from({length:5},(_,k)=>{
@@ -133,13 +168,18 @@ export function placedWood(spec,surface=0){
   const geo=woodGeometry(spec),c=Math.cos(spec.yaw),s=Math.sin(spec.yaw),cr=Math.cos(spec.roll??0),sr=Math.sin(spec.roll??0);
   const points=[];let min=Infinity,max=-Infinity;
   const log=woodForms[spec.form].kind==="log",normal=log?terrainNormal(spec.x,spec.z):[0,1,0];
+  const transform=([x,y,z])=>{
+    const a=x*cr-y*sr,b=x*sr+y*cr,[tx,ty,tz]=tiltVector(a*c+z*s,b,-a*s+z*c,normal);
+    return {x:spec.x+tx,y:ty,z:spec.z+tz};
+  };
   for(let i=0;i<geo.positions.length;i+=3){
-    const x=geo.positions[i],y=geo.positions[i+1],z=geo.positions[i+2],a=x*cr-y*sr,b=x*sr+y*cr;
-    const [tx,ty,tz]=tiltVector(a*c+z*s,b,-a*s+z*c,normal);
-    points.push({x:spec.x+tx,y:ty,z:spec.z+tz});min=Math.min(min,ty);max=Math.max(max,ty);
+    const p=transform(geo.positions.slice(i,i+3));points.push(p);min=Math.min(min,p.y);max=Math.max(max,p.y);
   }
   const sink=spec.diameter*(woodForms[spec.form].kind==="log"?.07:.045);
   const {lift}=seatTerrain(points,spec.x,spec.z,surface,sink);
   for(const p of points)p.y+=lift;
-  return {...geo,points,height:max-min};
+  const crowns=geo.crowns?.map(({center,...crown})=>{
+    const p=transform(center);return {...crown,x:p.x,y:p.y+lift,z:p.z,yaw:crown.yaw+spec.yaw};
+  });
+  return {...geo,points,height:max-min,...(crowns?{crowns}:{})};
 }

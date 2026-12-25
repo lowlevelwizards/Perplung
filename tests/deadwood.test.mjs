@@ -29,7 +29,7 @@ test("wood forms share one deterministic grounded loft and reserve ecology footp
       checked++;
     }
   }
-  assert.equal(seen.size,Object.keys(woodForms).length);assert(checked>=180);
+  assert.equal(seen.size,Object.values(woodForms).filter(f=>f.kind!=="tree").length);assert(checked>=180);
 });
 test("logs and stumps use the same solid motor collision as boulders",()=>{
   const l=generateLayout(0);

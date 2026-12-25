@@ -12,7 +12,7 @@ test("seeded habitats favor their anchors without spawning props inside them",()
   const counts={};let topped=0,edge=0,meadow=0,grassTop=0;
   for(let seed=0;seed<40;seed++){
     const layout=generateLayout(seed),{placements,bushes,grass,rockHulls}=layout;
-    const anchors=ecologyAnchors(placements.boulder,bushes,rockHulls,layout.woodHulls);
+    const anchors=ecologyAnchors(placements.boulder,bushes,rockHulls,layout.woodHulls,layout.treeHulls);
     assert.equal(placements.stick.length,profiles.stick.count);
     assert.equal(placements.stone.length,profiles.stone.count);
     for(const [kind,rows] of [...Object.entries(placements),["grass",grass.tufts]]){
@@ -40,14 +40,14 @@ test("seeded habitats favor their anchors without spawning props inside them",()
     }
   }
   for(const kind of ["stone","pebble"])assert(counts[kind].rock+counts[kind].dirt>counts[kind].meadow*4);
-  assert(counts.stick.bush+counts.stick.wood>counts.stick.dirt+counts.stick.meadow);
+  assert(counts.stick.bush+counts.stick.wood+counts.stick.tree>counts.stick.dirt+counts.stick.meadow);
   assert(counts.stick.wood>counts.stick.meadow*3);
   assert(counts.mushroom.wood>counts.mushroom.rock&&counts.mushroom.wood>counts.mushroom.bush);
   assert(topped>10&&grassTop>10&&edge>100&&meadow>100);
 });
 test("rock-top mushrooms have a reachable face and keep their ordinary item identity",()=>{
   const layout=generateLayout(0),w=createWorld(0,layout),player=joinPlayer(w,"forager");
-  const anchors=ecologyAnchors(layout.placements.boulder,layout.bushes,layout.rockHulls,layout.woodHulls);
+  const anchors=ecologyAnchors(layout.placements.boulder,layout.bushes,layout.rockHulls,layout.woodHulls,layout.treeHulls);
   const i=layout.placements.mushroom.findIndex(p=>p.habitat==="rockTop");
   assert(i>=0);
   const p=layout.placements.mushroom[i],r=anchors.rock.find(r=>r.edges.every(e=>p.x*e.nx+p.z*e.nz<e.offset));
@@ -63,7 +63,7 @@ test("rock-top mushrooms have a reachable face and keep their ordinary item iden
 test("deadwood crowns grow reachable mushrooms on the real exterior mesh",()=>{
   const kinds=new Set();let count=0;
   for(let seed=0;seed<40;seed++){
-    const l=generateLayout(seed),anchors=ecologyAnchors(l.placements.boulder,l.bushes,l.rockHulls,l.woodHulls);
+    const l=generateLayout(seed),anchors=ecologyAnchors(l.placements.boulder,l.bushes,l.rockHulls,l.woodHulls,l.treeHulls);
     const crowns=l.placements.mushroom.filter(p=>p.habitat==="woodTop");
     assert(crowns.length>0);
     for(const p of crowns){

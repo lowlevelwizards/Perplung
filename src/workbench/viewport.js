@@ -148,7 +148,7 @@ export function createViewport(canvas,layout=generateLayout()) {
     return found;
   }
   let grassPatches,grassReaction,tuftColor;
-  const bushes=createBushPatches(scene,ground.position.y,contacts,layout.bushes),bushPatches=bushes.mesh;
+  const bushes=createBushPatches(scene,ground.position.y,contacts,layout.bushes,layout.treeCrowns),bushPatches=bushes.mesh;
   // One continuous dirt mask follows exactly the same terrain triangles.
   const clearing=terrainMesh("bare earth clearing and paths",false);
   clearing.unfreezeWorldMatrix();clearing.position.y=groundY+clearingLift;clearing.freezeWorldMatrix();
@@ -169,7 +169,7 @@ export function createViewport(canvas,layout=generateLayout()) {
   clearing.alphaIndex=0;
   let shadow, referenceShadow, scatter = [],collectibles=[],records=new Map(),lastItemRevision=-1,flushScatter=()=>{};
   function buildOutdoorDetails(assets, propContacts, referenceFootprint) {
-    const outdoor = createOutdoorScatter(scene, assets, layout.placements, surfaceAt,layout.deadwood,layout.solidHulls);
+    const outdoor = createOutdoorScatter(scene, assets, layout.placements, surfaceAt,[...layout.deadwood,...layout.trees],layout.solidHulls);
     scatter = outdoor.meshes;collectibles=outdoor.collectibles;flushScatter=outdoor.flushUpdates;
     const grass=createGrassPatches(scene,ground.position.y,contacts,{...layout.grass,tufts:[...layout.grass.tufts,...outdoor.mossTufts]});
     grassPatches=grass.mesh;grassReaction=grass.react;

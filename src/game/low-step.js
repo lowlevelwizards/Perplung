@@ -113,7 +113,7 @@ export function planLowStep(m,yaw,requested,colliders,speed,carrying){
     return reachable(plan,h)?plan:null;
   }
   const blockers=colliders.filter(h=>h.id!==source),contact=sweepContact(blockers,start,requested);
-  if(isRaised&&contact&&contact.hull.surface&&direction.x*contact.nx+direction.z*contact.nz<-.48){
+  if(isRaised&&contact&&contact.hull.surface&&contact.hull.traversable!==false&&direction.x*contact.nx+direction.z*contact.nz<-.48){
     const h=contact.hull,span=interval(h,start,direction,bodyRadius);
     if(span)for(let d=Math.max(.10,span.entry+.10);d<=.66;d+=.035){
       const p=attempt("up",h,along(start,direction,d),h.id);if(p)return p;
@@ -133,7 +133,7 @@ export function planLowStep(m,yaw,requested,colliders,speed,carrying){
     return null;
   }
   if(!contact||contact.t*dist(start,requested)>.16||direction.x*contact.nx+direction.z*contact.nz>-.48)return null;
-  const h=contact.hull;if(!h.id||!h.surface||h.minY-start.y>maxRise+.015)return null;
+  const h=contact.hull;if(!h.id||!h.surface||h.traversable===false||h.minY-start.y>maxRise+.015)return null;
   const span=interval(h,start,direction,bodyRadius),raw=interval(h,start,direction,0);
   if(!span||!raw)return null;
   // Narrow low objects favor a continuous passage to the far side.

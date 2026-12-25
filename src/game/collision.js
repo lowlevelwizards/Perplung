@@ -86,7 +86,7 @@ export function climbContact(h,x,z,minSlope=.44){
 }
 export function supportOn(colliders,id,x,z,stable=false){
   if(id==="ground"||!id)return {id:"ground",y:surfaceAt(x,z).y,normal:terrainNormal(x,z)};
-  const h=colliders?.find(row=>row.id===id),p=crownAt(h,x,z,.60);
+  const h=colliders?.find(row=>row.id===id),p=h?.traversable===false?null:crownAt(h,x,z,.60);
   if(!p||p.slope<.60)return null;
   if(stable){
     for(const [dx,dz] of [[.085,0],[-.085,0],[0,.085],[0,-.085]]){

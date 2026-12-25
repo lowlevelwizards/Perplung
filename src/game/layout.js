@@ -8,12 +8,12 @@ import { stickSize, potSize, stonePalette, rockShapes } from "./catalog.js";
 
 import { groundY,clearingSize,clearingEdge,surfaceAt,clearOfTrails,sampleTrail } from "../environment/terrain.js";
 export { groundY,clearingSize,clearingLift,clearingCoverage,surfaceAt } from "../environment/terrain.js";
-export const layoutVersion=6,defaultSeed=0;
+export const layoutVersion=7,defaultSeed=0;
 export const spawn={x:-1.55,z:-.2,yaw:0};
 export const firepitId="campfire-0",firepitScale=.66,firepitRadius=1.15*firepitScale;
 const terrain={kindAt:(x,z)=>surfaceAt(x,z).kind,edgeAt:a=>(clearingEdge(a)-.085)*clearingSize/2,edgeRadius:clearingSize/2,sampleTrail};
 const potSpot=[-2.25,2.75];
-const grassHabitats=[["rock",25],["bush",25],["wood",12],["meadow",25],["edge",13]];
+const grassHabitats=[["rock",25],["bush",25],["wood",12],["tree",10],["meadow",20],["edge",13]];
 
 // Atlas pixel bounds include a small transparent margin; the lower edge anchors each tuft.
 export const cells = [
@@ -70,9 +70,9 @@ export function generateGrass(anchors,placements,seed=0){
 // Habitat weights are authored per family; other fields describe grounding and appearance.
 export const profiles = {
   pebble:   { align:1, collectible: false, count: 18, habitats: [["rock",53],["dirt",37],["meadow",10]], bury: [0,0],       shadow: [0.80,0.85,0.25], colors: true },
-  stick:    { align:1, count: 17, habitats: [["bush",40],["wood",42],["dirt",12],["meadow",6]], bury: [0.12,0.28], shadow: [1.02,0.58,0.34] },
+  stick:    { align:1, count: 17, habitats: [["bush",29],["wood",37],["tree",20],["dirt",10],["meadow",4]], bury: [0.12,0.28], shadow: [1.02,0.58,0.34] },
   stone:    { align:.65, count: 17, habitats: [["rock",57],["dirt",33],["meadow",10]], bury: [0.23,0.43], shadow: [0.86,0.80,0.37], colors: true },
-  mushroom: { align:.12, count: 13, habitats: [["rock",24],["bush",20],["wood",52],["meadow",4]], bury: [0.05,0.15], shadow: [0.86,0.83,0.33] },
+  mushroom: { align:.12, count: 13, habitats: [["rock",19],["bush",16],["wood",43],["tree",19],["meadow",3]], bury: [0.05,0.15], shadow: [0.86,0.83,0.33] },
   pot: {align:.78,count:1,bury:[0,0],shadow:[.80,.65,.36]},
   boulder: {collectible:false,count:12,bury:[.12,.28],shadow:[.66,.62,.50],colors:true}
 };
@@ -279,18 +279,62 @@ function generateDeadwood(rocks,seed){
   return {specs,hulls};
 }
 
+// Seeded groves use existing wood families. Reserve trunk/root footprints
+// separately from their leafy overhang, keeping paths and the camp open.
+function generateTrees(rocks,wood,seed){
+  const random=randomStream((47193^seed)>>>0),range=(a,b)=>a+random()*(b-a);
+  const occupied=[...rocks,...wood.hulls].map(h=>[h.x,h.z,h.radius]);
+  let sector=null;
+  const anchor=createAnchorSampler(random,occupied,(x,z,radius)=>clearOfTrails(x,z,radius)&&
+    (sector===null||Math.cos(Math.atan2(z,x)-sector)>.66)),specs=[],hulls=[],crowns=[],groves=[];
+  const forms=Object.keys(woodForms).filter(f=>woodForms[f].kind==="tree"),families=Object.keys(woodFamilies);
+  for(let i=0;i<29;i++){
+    const form=forms[i%forms.length],group=groves.at(-1),neighbor=i>=4&&i%4!==0?group:null;
+    const family=neighbor?.family??families[Math.floor(random()*families.length)];
+    const height=range(3.7,5.7)*(form==="upright"?1.08:form==="crooked"?.91:1);
+    const diameter=height*range(.135,.195),spec={form,family,seed:Math.floor(random()*2**32),
+      x:0,z:0,diameter,height,length:height,yaw:range(0,Math.PI*2),roll:0};
+    const radius=Math.max(1.12,diameter*1.20),min=i<14?4.9:10,max=i<7?9.6:i<14?13.2:21.3;
+    // The first few landmarks spread around the clearing; later ones
+    // gather into irregular groves instead of forming a uniform ring.
+    sector=i<4?Math.PI*.25+i*Math.PI*.5:null;
+    let spot=(neighbor?anchor(min,max,radius,neighbor):null)??anchor(min,max,radius);
+    sector=null;
+    spot??=anchor(min,max,radius)??anchor(6,13.2,radius)??anchor(7,21.3,radius);
+    if(!spot)continue;
+    [spec.x,spec.z]=spot;
+    // Nearby stumps retain their own matching tree color, forming a coherent grove.
+    const stump=wood.specs.filter(w=>woodForms[w.form].kind==="stump"&&Math.hypot(w.x-spec.x,w.z-spec.z)<4.8)
+      .sort((a,b)=>Math.hypot(a.x-spec.x,a.z-spec.z)-Math.hypot(b.x-spec.x,b.z-spec.z))[0];
+    if(stump)spec.family=stump.family;
+    const geo=placedWood(spec,surfaceAt(spec.x,spec.z).y),hull=solidHull(geo.points.slice(0,geo.trunkVertices),spec.x,spec.z,
+      {id:"tree-"+specs.length,indices:geo.indices.slice(0,geo.trunkIndices)});
+    hull.traversable=false;
+    specs.push(spec);hulls.push(hull);
+    if(!neighbor)groves.push({x:spec.x,z:spec.z,radius,family:spec.family});
+    const hue=range(-.095,.095),tone=range(.91,1.06);
+    for(const [j,c] of geo.crowns.entries()){
+      const variation=range(.95,1.07);
+      crowns.push({...c,seed:(spec.seed+j*1397)>>>0,layers:4,color:[tone*variation*(1+hue),tone*variation,tone*variation*(1-hue)]});
+    }
+  }
+  return {specs,hulls,crowns};
+}
+
 export function generateLayout(seed=defaultSeed){
   const rocks=generateBoulders(clearingSize/2,seed);
   const rockHulls=rockColliders(rocks);
   // Reserve matched deadwood groves before filling their gaps with bushes.
   const wood=generateDeadwood(rockHulls,seed);
-  const bushes=generateBushes(clearingSize/2,[...rockHulls,...wood.hulls],seed),anchors=ecologyAnchors(rocks,bushes,rockHulls,wood.hulls);
+  const trees=generateTrees(rockHulls,wood,seed);
+  const bushes=generateBushes(clearingSize/2,[...rockHulls,...wood.hulls,...trees.hulls],seed);
+  const anchors=ecologyAnchors(rocks,bushes,rockHulls,wood.hulls,trees.hulls);
   const placements=generateScatter(rocks,anchors,seed,wood.specs);
   const grass=generateGrass(anchors,placements,seed);
-  const solidHulls=[...rockHulls,...wood.hulls];
+  const solidHulls=[...rockHulls,...wood.hulls,...trees.hulls];
   const items=Object.entries(placements).filter(([kind])=>profiles[kind].collectible!==false).flatMap(([kind,rows])=>rows.map((p,i)=>{
     const support=seededItemSurface(solidHulls,p);p.supportId=support.supportId;const {habitat,...row}=p;
     return {...row,...support,id:kind+"-"+i,kind};
   }));
-  return {seed,version:layoutVersion,grass,placements,items,bushes,rockHulls,deadwood:wood.specs,woodHulls:wood.hulls,solidHulls};
+  return {seed,version:layoutVersion,grass,placements,items,bushes,rockHulls,deadwood:wood.specs,woodHulls:wood.hulls,trees:trees.specs,treeHulls:trees.hulls,treeCrowns:trees.crowns,solidHulls};
 }

@@ -43,7 +43,7 @@ function approach(m,direction,colliders,air=false){
   const hit=sweepContact(colliders.filter(c=>c.id!==(air?m.traversal?.fromSupport:m.supportId)),start,probe);
   if(!hit||dir.x*hit.nx+dir.z*hit.nz>-.52)return null;
   const h=hit.hull,entry=hit.t*(air?.34:.25);
-  if(!h.id||!h.surface||h.maxY-start.y<(air?.12:mantleLimits.minRise))return null;
+  if(!h.id||!h.surface||h.traversable===false||h.maxY-start.y<(air?.12:mantleLimits.minRise))return null;
   return {h,entry,yaw,dir,start};
 }
 export function planMantle(m,direction,colliders){

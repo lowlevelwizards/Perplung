@@ -3,7 +3,7 @@ import { cookedMushroomTint } from "../game/catalog.js";
 import { itemSurfaceNormal,groundSupport,itemSupport } from "../game/item-surfaces.js";
 import { profiles } from "../game/layout.js";
 import { seatTerrain,terrainNormal,tiltVector } from "./terrain.js";
-import { createDeadwoodBatch } from "./deadwood.js";
+import { createWoodBatch } from "./deadwood.js";
 import { createBoulderBatch } from "./boulders.js";
 
 function createPebble(scene, material) {
@@ -169,7 +169,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
     batch(clone(assets.stick,"scattered sticks"), "stick"),
     batch(stones, "stone"),
     createBoulderBatch(scene,placements.boulder,(item,vertices)=>buildPlacement(item,vertices,profiles.boulder),contacts,mossTufts),
-    createDeadwoodBatch(scene,deadwood,surfaceAt,contacts,mossTufts,placements.mushroom),
+    createWoodBatch(scene,deadwood,surfaceAt,contacts,mossTufts,placements.mushroom),
     ...assets.mushroom.variants.map((variant,index)=>{
       const itemIndices=placements.mushroom.flatMap((_,i)=>assets.mushroom.profileIndex("mushroom-"+i)===index?[i]:[]);
       return batch(clone(variant,"scattered mushrooms "+index),"mushroom",itemIndices);

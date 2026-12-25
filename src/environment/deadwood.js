@@ -34,7 +34,7 @@ function woodAtlas(scene){
   tex.wrapU=tex.wrapV=BABYLON.Texture.CLAMP_ADDRESSMODE;return tex;
 }
 
-export function createDeadwoodBatch(scene,specs,surfaceAt,contacts,tufts,mushrooms){
+export function createWoodBatch(scene,specs,surfaceAt,contacts,tufts,mushrooms){
   if(!specs.length)return null;
   const B=BABYLON,positions=[],indices=[],normals=[],uvs=[],colors=[],mossAttributes=[];
   for(const spec of specs){
@@ -45,24 +45,28 @@ export function createDeadwoodBatch(scene,specs,surfaceAt,contacts,tufts,mushroo
       const i=a*3,j=b*3,x=n[i]+n[j],y=n[i+1]+n[j+1],z=n[i+2]+n[j+2],l=Math.hypot(x,y,z)||1;
       for(const k of [i,j]){n[k]=x/l;n[k+1]=y/l;n[k+2]=z/l;}
     }
-    const stump=woodForms[spec.form].kind==="stump";
-    const projection=mossProjection(spec,geo,surface,stump?spec.height:spec.diameter);
-    plantSurfaceTufts(spec,geo,projection,mushrooms,cells,tufts,surface);
+    const kind=woodForms[spec.form].kind,stump=kind==="stump",tree=kind==="tree";
+    const projection=tree?null:mossProjection(spec,geo,surface,stump?spec.height:spec.diameter);
+    if(projection)plantSurfaceTufts(spec,geo,projection,mushrooms,cells,tufts,surface);
     const offset=positions.length/3,tints=Object.fromEntries(Object.entries({
       bark:family.bark,cut:family.cut,rim:family.cut,inner:family.inner
     }).map(([key,hex])=>[key,B.Color3.FromHexString(hex)]));
     for(let i=0;i<geo.points.length;i++){
       const p=geo.points[i],kind=geo.surfaces[i],c=tints[kind],t=Math.max(0,Math.min(1,(p.y-surface)/Math.max(.01,geo.height)));
-      mossAttributes.push(...projection.attribute(p,kind==="inner"));
+      mossAttributes.push(...(projection?projection.attribute(p,kind==="inner"):[0,0,0,0]));
       const shade=kind==="cut"?1.06:kind==="rim"?.98:kind==="inner"?.79+.14*t:.83+.29*t;
       colors.push(Math.min(1,c.r*shade*(.92+.11*t)),Math.min(1,c.g*shade*(.96+.05*t)),Math.min(1,c.b*shade*(1.12-.12*t)),1);
     }
     positions.push(...local);normals.push(...n);uvs.push(...geo.uvs);indices.push(...geo.indices.map(i=>i+offset));
-    contacts.push([spec.x,spec.z,spec.diameter*(stump?.86:.68),stump?spec.diameter*.86:spec.length*.61,.48,spec.yaw]);
+    contacts.push([spec.x,spec.z,spec.diameter*(tree||stump?.86:.68),tree||stump?spec.diameter*.86:spec.length*.61,.48,spec.yaw]);
+    if(tree){
+      // Soft canopy shade and root contact share the existing terrain batch.
+      contacts.push([spec.x-spec.height*.14,spec.z-spec.height*.14,spec.height*.43,spec.height*.37,.33,spec.yaw]);
+    }
   }
-  const mesh=new B.Mesh("deadwood",scene),data=new B.VertexData();
+  const mesh=new B.Mesh("woodland trunks and deadwood",scene),data=new B.VertexData();
   Object.assign(data,{positions,indices,normals,uvs,colors});data.applyToMesh(mesh);
-  const material=setGloss(new B.StandardMaterial("shared deadwood",scene));
+  const material=setGloss(new B.StandardMaterial("shared woodland bark",scene));
   material.diffuseTexture=woodAtlas(scene);material.diffuseColor=B.Color3.White();
   applySurfaceMoss(mesh,material,mossAttributes);
   mesh.material=material;mesh.isPickable=false;mesh.metadata={staticEnvironment:true,solidOccluder:true};mesh.freezeWorldMatrix();
