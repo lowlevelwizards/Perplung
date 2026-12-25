@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {generateLayout,generateCampLayout} from "../src/game/layout.js";
-import {oakGrowth,hazelGrowth,treeSpecies,woodGeometry,woodFamilies} from "../src/environment/wood-geometry.js";
+import {oakGrowth,hazelGrowth,treeSpecies,woodGeometry,woodFamilies,treeDimensions} from "../src/environment/wood-geometry.js";
 const canopyAt=(crowns,x,z)=>crowns.some(p=>{
   const c=Math.cos(p.yaw),s=Math.sin(p.yaw),dx=x-p.x,dz=z-p.z;
   return ((dx*c-dz*s)/(p.width*.48))**2+((dx*s+dz*c)/(p.depth*.48))**2<=1;
@@ -43,6 +43,14 @@ test("hazel grows from slender shoots into a multi-stem coppice with its own pal
     assert(g.collisionPositions.every(p=>p[1]<=1.80));
     if(age==="elder")assert(g.surfaces.includes("cut"));
   }
-  assert.equal(woodFamilies.oak.bark,"#785A3B");assert.equal(woodFamilies.hazel.bark,"#A78151");
+  assert.equal(woodFamilies.oak.bark,"#BB7849");assert.equal(woodFamilies.hazel.bark,"#C29B67");
   assert.equal(woodFamilies.elder.bark,"#827D70");assert.equal(treeSpecies.elder.leaf,"#438A75");
+});
+
+test("hazel form creates stout low stools and distinctly narrow tall silhouettes",()=>{
+  const wide=treeDimensions("hazel","adult","spreading",()=>.5),tall=treeDimensions("hazel","adult","upright",()=>.5);
+  assert(wide.height<tall.height*.80&&wide.diameter/wide.height>tall.diameter/tall.height*1.35);
+  const spec={species:"hazel",age:"adult",form:"spreading",seed:19,...wide,length:wide.height,x:0,z:0,yaw:0,roll:0};
+  const g=woodGeometry(spec);assert(g.stemCount>=5);assert(g.crowns.length>=5);
+  const heights=g.crowns.map(c=>c.center[1]);assert(Math.max(...heights)-Math.min(...heights)>.3);
 });

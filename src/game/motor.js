@@ -4,7 +4,8 @@ import { planLowStep,sampleLowStep } from "./low-step.js";
 import { planHandTraversal,planAirGrab,planLower,handTraversalSample,isHandTraversal } from "./mantle.js";
 export { planMantle,planHandTraversal,isHandTraversal } from "./mantle.js";
 import { nearRock, resolveMove, supportOn, supportBelow, walkingObstacles, resolveAirMove, clearLanding, hullContains, bodyRadius, canCrossInFlight, sweepContact } from "./collision.js";
-import { surfaceAt,playableExtent } from "../environment/terrain.js";
+import { surfaceAt,playableExtent,terrainSlope } from "../environment/terrain.js";
+import { hullById } from "./spatial.js";
 import { clamp, lerp, smooth, angleDelta } from "../math.js";
 
 // One height-aware motor: planted strides and airborne traversal share the same state.
@@ -30,8 +31,25 @@ export function gaitAt(input,settings=walkDefaults){
     name:strength<.32?"Relaxed walk":strength<.60?"Steady walk":strength<.86?"Jog":"Run"};
 }
 const forward=a=>v(-Math.sin(a),-Math.cos(a));
-const lateral=(a,side)=>v(Math.cos(a)*width*(side==="L"?1:-1),-Math.sin(a)*width*(side==="L"?1:-1));
-const absoluteFoot=(center,a,side)=>add(center,lateral(a,side));
+const lateral=(a,side,stance=1)=>v(Math.cos(a)*width*stance*(side==="L"?1:-1),-Math.sin(a)*width*stance*(side==="L"?1:-1));
+const absoluteFoot=(center,a,side,stance=1)=>add(center,lateral(a,side,stance));
+// Balance depends on authoritative support, never nearby scenery.
+export const logSupport=(m,obstacles)=>m.supportId!=="ground"&&hullById(obstacles,m.supportId)?.kind==="log";
+export const slopeRun={downhill:.30,uphill:.16,build:.60,release:.38};
+// A bounded, continuously accumulating speed bonus only while actively
+// running with the actual grade. Turns, stops, carries and traversal shed it.
+export function updateSlopeMomentum(m,dt,direction,strength,faceOnly,carrying){
+  const aligned=strength>.06?dot(forward(m.yaw),direction)/Math.max(.001,length(direction)):0;
+  let target=0,grade=0;
+  if(!faceOnly&&m.supportId==="ground"&&!m.traversal&&!m.step?.lowStep&&carrying!=="pot"&&strength>.66&&aligned>.70&&(m.lastSpeed>.9||(m.step?.average??0)>.9)){
+    const [sx,sz]=terrainSlope(m.position.x,m.position.z);
+    grade=(sx*direction.x+sz*direction.z)/Math.max(.001,length(direction));
+    target=clamp(-grade*1.65,-slopeRun.uphill,slopeRun.downhill)*smooth((m.pace-.58)/.38);
+  }
+  const prior=m.slopeMomentum??0,rate=target>prior&&target>0?slopeRun.build:slopeRun.release;
+  m.slopeMomentum=lerp(prior,target,1-Math.exp(-dt/rate));
+  m.runGrade=grade;return m.slopeMomentum;
+}
 function footPivot(anchor,a,pitch){
   const z=pitch>=0?.081:-.193;
   const lift=-ankleY*(1-Math.cos(pitch))+z*Math.sin(pitch);
@@ -45,7 +63,7 @@ export function createMotion(x=0,z=0,yaw=0){
     feet[side]={point,supportId:"ground",yaw,lift:0,pitch:0,heel:0,grounded:true};
   }
   return {position,yaw,feet,supportId:"ground",velocityY:0,traversal:null,traversalSerial:0,lastJumpId:0,jumpBuffer:0,
-    step:null,next:"L",walking:false,pace:0,lastSpeed:0,lastFlight:0,lastEnergy:0,lastTurn:0,lastVelocity:v(),idleTime:0,idleShift:0};
+    step:null,next:"L",walking:false,pace:0,slopeMomentum:0,runGrade:0,lastSpeed:0,lastFlight:0,lastEnergy:0,lastTurn:0,lastVelocity:v(),idleTime:0,idleShift:0};
 }
 // Reserve once, then commit. The motor remains the sole movement owner.
 function beginHand(m,plan){
@@ -68,9 +86,14 @@ function begin(m,direction,strength,faceOnly,settings,obstacles,carrying,lowStep
   const desired=stopping?yaw:targetYaw,change=angleDelta(yaw,desired);
   const braking=lastSpeed>1.65&&(stopping||Math.abs(change)>Math.PI/4),settling=stopping&&!braking;
   const swing=m.next,support=other(swing),gait=gaitAt(Math.max(.06,strength),settings);
+  const log=logSupport(m,allObstacles),stance=log?.34:1;
+  const momentum=log||stopping||faceOnly||Math.abs(change)>.55?0:(m.slopeMomentum??0);
+  if(log){gait.speed=Math.min(gait.speed,1.18);gait.stride=Math.min(gait.stride,.24);gait.flight=0;gait.height=Math.min(gait.height,.047);gait.energy=Math.min(gait.energy,.78);}
+  else{gait.speed*=1+momentum;gait.stride*=1+Math.max(0,momentum)*.12;}
+  const balance=log?1:momentum>0?smooth((momentum-.015)/.10)*smooth((strength-.66)/.21):0;
   let end,yawEnd=yaw,goal,stepDistance=0,turnOnly=false,flight=gait.flight,energy=gait.energy;
   if(settling){
-    yawEnd=feet[support].yaw;end=sub(feet[support].point,lateral(yawEnd,support));goal=absoluteFoot(end,yawEnd,swing);flight=0;energy=0;
+    yawEnd=feet[support].yaw;end=sub(feet[support].point,lateral(yawEnd,support,stance));goal=absoluteFoot(end,yawEnd,swing,stance);flight=0;energy=0;
   }else{
     const limit=braking?Math.PI/6:Math.PI/3;
     yawEnd=yaw+clamp(change,-limit,limit);turnOnly=faceOnly||Math.abs(change)>Math.PI/3;
@@ -78,10 +101,10 @@ function begin(m,direction,strength,faceOnly,settings,obstacles,carrying,lowStep
     if(braking){flight=0;energy=.65;}
     stepDistance=braking?clamp(lastSpeed*.115,.12,.30):turnOnly?0:gait.stride*(first?.5:1)*(1-Math.abs(change)*.45);
     end=add(start,scale(forward(braking?yaw:yawEnd),stepDistance));
-    const supportOffset=sub(add(end,lateral(yawEnd,support)),feet[support].point);
+    const supportOffset=sub(add(end,lateral(yawEnd,support,stance)),feet[support].point);
     const supportRange=.22+.025*flight+.055*flight*flight,n=length(supportOffset);
     if(n>supportRange)end=sub(end,scale(supportOffset,1-supportRange/n));
-    goal=add(absoluteFoot(end,yawEnd,swing),scale(forward(yawEnd),braking?.045:turnOnly?0:Math.min(stepDistance,distance(start,end))*(.5-.08*flight)));
+    goal=add(absoluteFoot(end,yawEnd,swing,stance),scale(forward(yawEnd),braking?.045:turnOnly?0:Math.min(stepDistance,distance(start,end))*(.5-.08*flight)));
   }
   if(lowStepAllowed&&!settling&&!braking&&!turnOnly&&!faceOnly&&strength>.06&&Math.abs(change)<.60){
     const stepProbe=automatic&&stepDistance<.24?add(start,scale(forward(yawEnd),.24)):end;
@@ -123,7 +146,14 @@ function begin(m,direction,strength,faceOnly,settings,obstacles,carrying,lowStep
     }
     goal=resolveMove(obstacles,end,goal,.075,false);
   }
-  const duration=settling?(faceOnly?.20:.28):braking?clamp(2*distance(start,end)/lastSpeed,.18,.30):turnOnly?.19:clamp(gait.stride/gait.speed,.16,.58);
+  // If a narrow support ends under the swing goal, plant closer to
+  // the center when that contact is valid. Otherwise the existing edge
+  // departure/lowering logic remains the owner.
+  if(log&&!supportOn(allObstacles,m.supportId,goal.x,goal.z)){
+    const centered=add(end,scale(forward(yawEnd),settling?0:.025));
+    if(supportOn(allObstacles,m.supportId,centered.x,centered.z))goal=centered;
+  }
+  const duration=settling?(faceOnly?.20:.28):braking?clamp(2*distance(start,end)/lastSpeed,.18,.30):turnOnly?.19:clamp(gait.stride/gait.speed,momentum>0?.138:.16,.64);
   const move=sub(end,start),dist=length(move),average=dist/duration,heading=dist>1e-6?scale(move,1/dist):v();
   const along=dot(lastVelocity,heading);
   let curve=dist>1e-6?scale(sub(lastVelocity,scale(heading,along)),duration):v();
@@ -137,7 +167,7 @@ function begin(m,direction,strength,faceOnly,settings,obstacles,carrying,lowStep
   const heelPitch=settling?0:turnOnly?.025:.13*(1-.62*flight),landing=footPivot(goal,yawEnd,heelPitch);
   m.step={start,end,yawStart:yaw,yawEnd,swing,support,from:{...feet[swing].point},fromYaw:feet[swing].yaw,fromLift:feet[swing].lift,fromPitch:feet[swing].pitch,
     goal,landing,heelPitch,elapsed:0,duration,first,settling,braking,turnOnly,flight,energy,initialShift:idleShift,acceleration:(average*endSlope-lastSpeed)/duration,
-    fromFlight:lastFlight,fromEnergy:lastEnergy,gait,average,startSlope,endSlope,heading,curve,turnAngle,angularSpeed,turnStart,turnEnd,fromTurn:lastTurn};
+    fromFlight:lastFlight,fromEnergy:lastEnergy,gait,average,stance,balance,logBalance:log,startSlope,endSlope,heading,curve,turnAngle,angularSpeed,turnStart,turnEnd,fromTurn:lastTurn};
   m.walking=true;m.idleTime=0;
 }
 // Sample the actual root and contacts. The renderer merely layers body pose.
@@ -157,7 +187,7 @@ function sample(m,t,settings,obstacles){
   const yaw=m.yaw=s.yawStart+s.turnAngle*cubic(t,s.turnStart,s.turnEnd);
   const flight=s.flight,style=lerp(s.fromFlight,flight,smooth(t)),delay=.08*(1-flight),land=.90+.10*Math.sqrt(flight);
   const swingT=clamp((t-delay)/(land-delay),0,1),swingBlend=smooth(swingT),arc=Math.sin(Math.PI*swingT)**2;
-  const swingPoint=add(mix(s.from,s.landing.point,swingBlend),scale(lateral(yaw,s.swing),(.012+.013*style)*arc/width));
+  const swingPoint=add(mix(s.from,s.landing.point,swingBlend),scale(lateral(yaw,s.swing),(.012+.013*style)*arc*(s.stance??1)/width));
   const liftArc=Math.sin(Math.PI*swingT**(.94-.08*style))**2;
   const pitch=lerp(s.fromPitch,s.heelPitch,swingBlend)-.16*Math.sin(Math.PI*2*swingT)*Math.sin(Math.PI*swingT);
   const lift=Math.max(footPivot(v(),0,pitch).lift,lerp(s.fromLift,s.landing.lift,swingBlend)+(s.settling?settings.height*.45:s.turnOnly?.032:s.gait.height)*liftArc);
@@ -176,7 +206,7 @@ export const jumpSettings={velocity:3.15,gravity:10.5,landingTime:.15,buffer:.13
 export const isTraversing=m=>!!(m.traversal||m.step?.lowStep);
 function settleFeet(m,obstacles){
   for(const side of ["L","R"]){
-    let point=absoluteFoot(m.position,m.yaw,side),contact=supportOn(obstacles,m.supportId,point.x,point.z);
+    let point=absoluteFoot(m.position,m.yaw,side,logSupport(m,obstacles)?.34:1),contact=supportOn(obstacles,m.supportId,point.x,point.z);
     if(!contact){point=add(m.position,scale(lateral(m.yaw,side),.50));contact=supportOn(obstacles,m.supportId,point.x,point.z);}
     point.y=contact?.y??m.position.y;
     m.feet[side]={point,supportId:m.supportId,yaw:m.yaw,lift:0,pitch:0,heel:0,grounded:true};
@@ -334,6 +364,7 @@ function advanceTraversal(m,dt,direction,strength,settings,view,obstacles,automa
 export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settings=walkDefaults,view=null,obstacles=null,jumpId=0,jumpAllowed=true,lowStepAllowed=true,automatic=false){
   const strength=clamp(Math.hypot(direction.x,direction.z),0,carrying==="pot"?.48:1);
   m.pace=lerp(m.pace,strength,1-Math.exp(-dt/.16));
+  updateSlopeMomentum(m,dt,direction,strength,faceOnly,carrying);
   if(strength<.10)m.autoLaunch=null;
   const lookYaw=strength>.06?Math.atan2(-direction.x,-direction.z):null;
   if(jumpId>(m.lastJumpId??0)){m.lastJumpId=jumpId;m.jumpBuffer=jumpAllowed&&carrying!=="pot"?jumpSettings.buffer:0;}
@@ -382,7 +413,7 @@ export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settin
     m.next=other(s.swing);m.lastSpeed=s.average*s.endSlope;m.lastVelocity=scale(s.heading,m.lastSpeed);
     m.lastTurn=s.angularSpeed*s.turnEnd;m.lastFlight=s.flight;m.lastEnergy=s.energy;m.step=null;
     if(s.settling){
-      Object.assign(m,{walking:false,idleTime:0,idleShift:0,pace:0,lastSpeed:0,lastFlight:0,lastEnergy:0,lastTurn:0,lastVelocity:v()});
+      Object.assign(m,{walking:false,idleTime:0,idleShift:0,pace:0,slopeMomentum:0,runGrade:0,lastSpeed:0,lastFlight:0,lastEnergy:0,lastTurn:0,lastVelocity:v()});
       view?.settled?.();
     }
   }

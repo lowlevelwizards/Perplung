@@ -5,8 +5,8 @@ import { randomStream } from "./generation.js";
 // Profile data is the tree-family seam: silhouettes, root flare, bark color
 // and exposed wood can evolve together without different prop renderers.
 export const woodFamilies={
-  oak:{bark:"#785A3B",cut:"#E2B582",inner:"#80583D",taper:.91,roots:1.0},
-  hazel:{bark:"#A78151",cut:"#F0CDA0",inner:"#A37C50",taper:.86,roots:.82},
+  oak:{bark:"#BB7849",cut:"#F0C28B",inner:"#A9633E",taper:.91,roots:1.0},
+  hazel:{bark:"#C29B67",cut:"#F0CDA0",inner:"#A37C50",taper:.86,roots:.82},
   elder:{bark:"#827D70",cut:"#D9C9A5",inner:"#71685A",taper:.94,roots:.80}
 };
 export const woodFamily=spec=>woodFamilies[spec.species??spec.family]??woodFamilies[{amber:"oak",honey:"hazel",russet:"elder"}[spec.family]]??woodFamilies.oak;
@@ -35,12 +35,21 @@ export const oakGrowth={
 // Hazel is a coppicing understory tree: a shared low stool and slender
 // stems with individual crowns. More stems and width, not simply taller.
 export const hazelGrowth={
-  sapling:{height:[.95,1.50],width:[.10,.14],stems:[1,1],spread:.16,crown:.45,bark:0,sides:6,layers:3},
-  young:{height:[1.75,2.55],width:[.14,.19],stems:[2,3],spread:.20,crown:.44,bark:0,sides:6,layers:3},
-  adolescent:{height:[2.65,3.45],width:[.19,.23],stems:[3,4],spread:.23,crown:.43,bark:0,sides:7,layers:4},
-  adult:{height:[3.50,4.55],width:[.21,.25],stems:[4,6],spread:.25,crown:.41,bark:1,sides:7,layers:4},
-  elder:{height:[3.35,4.45],width:[.27,.32],stems:[5,7],spread:.31,crown:.42,bark:2,sides:7,layers:4}
+  sapling:{height:[1.05,1.60],width:[.13,.20],stems:[1,2],spread:.17,crown:.62,bark:0,sides:6,layers:3},
+  young:{height:[1.45,2.40],width:[.21,.30],stems:[3,5],spread:.24,crown:.57,bark:0,sides:6,layers:3},
+  adolescent:{height:[2.15,3.40],width:[.24,.34],stems:[4,6],spread:.28,crown:.51,bark:0,sides:7,layers:3},
+  adult:{height:[2.80,4.25],width:[.27,.35],stems:[5,7],spread:.32,crown:.48,bark:1,sides:7,layers:4},
+  elder:{height:[2.65,4.05],width:[.31,.39],stems:[6,8],spread:.38,crown:.49,bark:2,sides:7,layers:4}
 };
+// One seeded form adjustment for both world-generation paths. Hazel's
+// silhouettes deliberately include narrow shoots, a broad spreading fan,
+// low ancient stools and irregular clumps with a dominant leader.
+export function treeDimensions(species,age,form,random){
+  const g=treeSpecies[species].growth[age],hazel=species==="hazel",a=g.height,b=g.width;
+  const height=(a[0]+random()*(a[1]-a[0]))*(hazel?({upright:1.12,spreading:.82,leaning:.94,crooked:.86,forked:.94}[form]??1):(form==="upright"?1.06:form==="crooked"?.94:1));
+  const diameter=height*(b[0]+random()*(b[1]-b[0]))*(hazel?({upright:.83,spreading:1.18,crooked:1.12}[form]??1):1);
+  return {height,diameter};
+}
 export const treeSpecies={
   oak:{growth:oakGrowth,foliage:"oak",leaf:"#5D8B43",leafColors:["#4E7946","#5D8B43","#76A34B","#8DB34F","#537F42"]},
   hazel:{growth:hazelGrowth,foliage:"hazel",leaf:"#9BB64B",leafColors:["#668A3E","#87A441","#9BB64B","#B6C95A","#8CA840"]},
@@ -171,7 +180,9 @@ export function woodGeometry(spec,detail=0){
     roots(h);
   }else if(shape.kind==="tree"&&spec.species==="hazel"){
     const range=(a,b)=>a+random()*(b-a),integer=([a,b])=>Math.floor(range(a,b+1));
-    const count=integer(age.stems),ancient=spec.age==="elder",stoolH=Math.min(.42,h*.115),stoolR=count===1?r*.79:r*.84;
+    const count=integer(age.stems),ancient=spec.age==="elder",
+      wide=spec.form==="spreading"?1.22:spec.form==="upright"?.79:spec.form==="crooked"?1.10:1,
+      stoolH=Math.min(.45,h*.16),stoolR=count===1?r*.82:r*.91;
     const stoolRows=[[0,1.02],[stoolH*.32,1.12],[stoolH,.76]].map(([y,w])=>ring([0,y,0],[1,0,0],[0,0,1],radial.map(v=>v*stoolR*w),phase));
     out.strip(stoolRows);out.cap(stoolRows[0],"bark",true);out.cap(stoolRows.at(-1),"bark");
     out.collisionPositions=stoolRows.flat();out.crowns=[];out.stemCount=count;out.forked=count>1;out.hollow=false;
@@ -179,7 +190,7 @@ export function woodGeometry(spec,detail=0){
       const dx=Math.cos(a),dz=Math.sin(a),curve=range(-.09,.09)*h;
       const levels=[0,.19,.43,.71,1,Math.min(1,(1.65-stoolH*.38)/top)].sort((a,b)=>a-b).filter((v,i,all)=>!i||v-all[i-1]>.008);
       const rows=levels.map(t=>{
-        const spread=offset+reach*t**1.55,bend=curve*Math.sin(t*Math.PI);
+        const spread=offset+reach*t**1.22,bend=curve*Math.sin(t*Math.PI);
         const center=[dx*spread-dz*bend,stoolH*.38+top*t,dz*spread+dx*bend];
         return ring(center,[1,0,0],[0,0,1],Array(n).fill(radius*(broken?1-.40*t:Math.max(.09,(1-t)**.69))),phase);
       });
@@ -187,16 +198,16 @@ export function woodGeometry(spec,detail=0){
       out.collisionPositions.push(...rows.filter((_,i)=>stoolH*.38+levels[i]*top<=1.66).flat());
       return average(rows.at(-1));
     }
-    const mainRadius=r*(count===1?.77:count<=3?.51:.39);
+    const mainRadius=r*(count===1?.85:count<=3?.59:.52);
     for(let i=0;i<count;i++){
-      const a=phase+i/count*6.283+range(-.22,.22),reach=h*age.spread*range(.65,1.10),top=h*range(.72,1.02);
-      const end=stem(a,reach,top,mainRadius*range(.85,1.12),false,count===1?0:r*.20);
-      const width=h*age.crown*range(.84,1.10),height=width*range(.48,.64);
-      out.crowns.push({center:add(end,[0,height*.12,0]),width,depth:width*range(.83,1.10),height,yaw:a,layers:age.layers,foliage:"hazel"});
+      const a=phase+i/count*6.283+range(-.22,.22),reach=h*age.spread*wide*range(.55,1.20),top=h*range(spec.age==="sapling"?.80:spec.form==="upright"?.76:.61,1.04);
+      const end=stem(a,reach,top,mainRadius*range(.76,1.25),false,count===1?0:r*.23);
+      const width=h*age.crown*wide*range(.86,1.14),height=width*range(.63,.82);
+      out.crowns.push({center:add(end,[0,height*.06,0]),width,depth:width*range(.83,1.10),height,yaw:a,layers:age.layers,foliage:"hazel"});
     }
     if(count===1){
       const a=phase+2.2,end=stem(a,h*.20,h*.62,mainRadius*.50);
-      const width=h*age.crown*.72;out.crowns.push({center:end,width,depth:width*.85,height:width*.54,yaw:a,layers:age.layers,foliage:"hazel"});
+      const width=h*age.crown*.79;out.crowns.push({center:end,width,depth:width*.85,height:width*.67,yaw:a,layers:age.layers,foliage:"hazel"});
     }
     if(ancient)stem(phase+1.8,r*.85,h*.21,mainRadius*1.32,true,r*.35);
     out.trunkVertices=out.positions.length/3;out.trunkIndices=out.indices.length;

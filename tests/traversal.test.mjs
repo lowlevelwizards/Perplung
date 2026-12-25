@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {createMotion,advanceMotion,jumpSettings,presentMotion} from "../src/game/motor.js";
+import {createMotion,advanceMotion,jumpSettings,presentMotion,logSupport} from "../src/game/motor.js";
 import {sampleLowStep} from "../src/game/low-step.js";
 import {solidHull,hullContains,bodyRadius,supportOn} from "../src/game/collision.js";
 import {surfaceAt} from "../src/environment/terrain.js";
@@ -297,4 +297,30 @@ test("flow: an automatic hop is reserved only when a reachable ledge catch is pr
     }
     assert.equal(hopped,height<2);assert.equal(caught,height<2);assert.equal(m.lastJumpId,0);
   }
+});
+
+test("running builds downhill momentum, slows uphill, and releases the gain on stop",()=>{
+  const run=sign=>{
+    const m=createMotion(-4,7,sign===1?-Math.PI/2:Math.PI/2),d={x:sign,z:0};let bonus=0,arms=0;
+    for(let i=0;i<120;i++){tick(m,d);bonus=Math.max(bonus,m.slopeMomentum);arms=Math.max(arms,m.step?.balance??0);}
+    return {m,d,dist:Math.abs(m.position.x+4),bonus,arms};
+  };
+  const down=run(-1),up=run(1);assert(down.dist>up.dist*1.15);
+  assert(down.bonus>.10&&down.bonus<=.30&&down.arms>.70);assert(up.m.slopeMomentum<0&&up.arms===0);
+  for(let i=0;i<90;i++)tick(down.m,{x:0,z:0});
+  assert(!down.m.walking&&Math.abs(down.m.slopeMomentum)<.001);
+  const copy=structuredClone(up.m);for(let i=0;i<90;i++){tick(up.m,up.d);tick(copy,up.d);}assert.deepEqual(up.m,copy);
+});
+test("a fallen log uses actual support, a narrower planted gait and free-arm balance",()=>{
+  const h=platform(0,0,.37,2.5,.28);h.kind="log";h.yaw=0;
+  const m=createMotion(0,1,0);m.position.y=h.maxY;m.supportId=h.id;
+  for(const f of Object.values(m.feet)){f.point.y=h.maxY;f.supportId=h.id;}
+  let plans=0,goalWidth=Infinity;
+  for(let i=0;i<85;i++){
+    tick(m,{x:0,z:-1},0,[h],null,true,false);
+    if(m.step&&!m.step.lowStep&&m.supportId===h.id){assert(logSupport(m,[h]));assert.equal(m.step.balance,1);assert(m.step.flight===0);assert(m.step.stance<.5);goalWidth=Math.min(goalWidth,Math.abs(m.step.goal.x-m.step.end.x));plans++;}
+    assert(!m.traversal);
+  }
+  assert(plans>20&&goalWidth<.06);assert(m.position.z<.1&&m.supportId===h.id);
+  const beside=createMotion(.85,0,0);tick(beside,{x:0,z:-1},0,[h]);assert(!logSupport(beside,[h])&&beside.step?.balance===0);
 });

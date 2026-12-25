@@ -120,7 +120,7 @@ export function createWoodBatch(scene,specs,surfaceAt,contacts,tufts,mushrooms,w
       const shade=kind==="cut"?1.06:kind==="rim"?.98:kind==="inner"?(tree?.40:.79+.14*t):.83+.29*t;
       const youthful=age?.bark===0,ancient=age?.bark===2;
       const tint=kind==="bark"?(youthful?[1.045,1.055,1.025]:ancient?[.95,.96,.98]:[1,1,1]):[1,1,1];
-      colors.push(Math.min(1,c.r*shade*tint[0]*(.92+.11*t)),Math.min(1,c.g*shade*tint[1]*(.96+.05*t)),Math.min(1,c.b*shade*tint[2]*(1.12-.12*t)),1);
+      colors.push(Math.min(1,c.r*shade*tint[0]*(.85+.27*t)),Math.min(1,c.g*shade*tint[1]*(.94+.12*t)),Math.min(1,c.b*shade*tint[2]*(1.16-.23*t)),1);
     }
     positions.push(...local);normals.push(...n);uvs.push(...geo.uvs);indices.push(...geo.indices.map(i=>i+offset));cutawayRanges.push([first,indices.length]);
 

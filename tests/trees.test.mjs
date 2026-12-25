@@ -22,7 +22,7 @@ test("seeded tree groves share wood profiles, real roots, foliage anchors and cl
       assert(treeAges[t.age]);
       assert(g.crowns.length>=2&&g.crowns.length<=9);
       assert(g.crowns.every(c=>c.y-c.height*.65>surfaceAt(c.x,c.z).y+.25));
-      assert(h.traversable===false&&h.radius<t.height*.44);
+      assert(h.traversable===false&&h.radius<t.height*(t.species==="hazel"?.63:.44));
       assert(g.uvs.every(v=>Number.isFinite(v)&&v>=0&&v<=1));
       if(g.hollow)assert(g.surfaces.includes("inner"));
       assert(clearOfTrails(t.x,t.z,h.radius));

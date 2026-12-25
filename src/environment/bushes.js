@@ -59,6 +59,8 @@ function leafTexture(scene){
     leaf(64,64,2.1,41,33,palette[2]);ctx.restore();
   }
   swatch("oak");swatch("berry");swatch("hazel");
+  // Solid white atlas cell: internal canopy volumes share the exact card material.
+  ctx.fillStyle="#FFFFFF";ctx.fillRect(tile,tile,tile,tile);
   const pixels=ctx.getImageData(0,0,size,size).data;
   for(let i=0;i<pixels.length;i+=4)if(!pixels[i+3]){pixels[i]=99;pixels[i+1]=159;pixels[i+2]=81;}
   const tex=BABYLON.RawTexture.CreateRGBATexture(new Uint8Array(pixels),size,size,scene,true,false,BABYLON.Texture.TRILINEAR_SAMPLINGMODE);
@@ -73,26 +75,52 @@ export function createBushPatches(scene,groundY,contacts,bushes,crowns=[],wind,r
     const crown=bush.y!=null;
     const {x,z,width,depth,height,layers,color,yaw}=bush;
     const plant={...bush,displayY:crown?bush.y:terrainHeight(x,z),contactRadius:crown||detail?0:Math.max(width,depth)*.61+.36,contactFrequency:17,contactDamping:.58};
+    const tree=bush.windTree,kind=crown?bush.foliage:"berry",baseHex=crown?treeSpecies[kind].leaf:"#639F51";
+    const pigment=[parseInt(baseHex.slice(1,3),16)/255,parseInt(baseHex.slice(3,5),16)/255,parseInt(baseHex.slice(5,7),16)/255];
+    const bottom=crown?bush.y-height*.64:groundY,top=crown?bush.y+height*.62:groundY+height;
+    function addVertex(wx,wy,wz,localY,edge,uv,normal,card){
+      positions.push(wx,wy,wz);normals.push(...normal);uvs.push(...uv);
+      const {bend,main,flutter}=bushWindWeights(width,height,localY-groundY,edge);
+      plantShape.push(plants.length,width*.22*bend,height*.14*bend,depth*.22*bend);
+      const local=card?(crown?width*.028*(.28+.72*edge):flutter):0;
+      windData.push(tree?.x??x,tree?.z??z,tree?treeWindWeight(tree,wy):main,detail>=2?0:local);
+      const t=Math.max(0,Math.min(1,(localY-bottom)/(top-bottom))),shade=.84+.22*t;
+      // Cool, quiet lower foliage and golden sun-facing tips: hue and
+      // value are both continuous, even across adjoining leaf cards.
+      const tint=[shade*(.86+.23*t),shade*(.96+.10*t),shade*(1.16-.23*t)];
+      for(let k=0;k<3;k++)colors.push(Math.min(1,color[k]*tint[k]*(card?1:pigment[k]*(.96+.09*t))));
+      colors.push(1);
+    }
+    // A tiny closed, rounded inner volume per leaf bunch. It bridges the
+    // cards without replacing the leaf silhouette or adding a material,
+    // draw call, collider or separate mesh. Lower tip overlaps the branch.
+    const n=detail===0?7:detail===1?6:5,base=positions.length/3,c=Math.cos(yaw),s=Math.sin(yaw);
+    const cy=crown?bush.y-height*.06:groundY+height*.47,
+      rx=width*(crown?.34:.35),rz=depth*(crown?.34:.35),ry=height*(crown?.48:.52);
+    const coreVertex=(dx,dy,dz)=>{
+      const wx=x+dx*c+dz*s,wz=z-dx*s+dz*c,localY=cy+dy,wy=crown?localY:localY+terrainHeight(wx,wz)-groundY;
+      const ny=dy/ry,normal=[(dx/rx*c+dz/rz*s)*.53,Math.max(.25,.68+ny*.32),(-dx/rx*s+dz/rz*c)*.53];
+      const l=Math.hypot(...normal);
+      addVertex(wx,wy,wz,localY,0,[.75,.75],normal.map(v=>v/l),false);
+    };
+    const rings=detail===0?[[-.38,.91],[.46,.81]]:[[.02,.94]];
+    coreVertex(0,-ry,0);
+    for(const [v,r] of rings)for(let j=0;j<n;j++){const a=j/n*Math.PI*2;coreVertex(Math.cos(a)*rx*r,v*ry,Math.sin(a)*rz*r);}
+    const tip=positions.length/3;coreVertex(0,ry*.92,0);
+    for(let j=0;j<n;j++){
+      const a=base+1+j,b=base+1+(j+1)%n;
+      indices.push(base,b,a);
+      if(rings.length===2){indices.push(a,b,b+n,a,b+n,a+n,a+n,b+n,tip);}
+      else indices.push(a,b,tip);
+    }
     for(const shape of foliageLayers(bush,groundY)){
       const {layer,t}=shape;
-      const shade=crown?.75+.32*t:.77+.29*t;
-      const selected=detail===0||detail===1&&(layer===0||layer===Math.floor(layers/2)||layer===layers-1)||
-        detail===2&&(layer===Math.floor(layers/2)||layer===layers-1)||detail===3&&layer===Math.floor(layers/2);
+      const selected=detail===0||detail===1&&(layer===Math.floor(layers/2)||layer===layers-1)||detail>=2&&layer===layers-1;
       if(!selected)continue;
-      const start=positions.length/3;
-      // Round off the crown and turn the edges down far enough to overlap
-      // the next tier, even at ground-level camera angles. Bury the bottom skirt.
-      const segments=detail||bush.foliage==="hazel"?2:crown?3:4,stride=segments+1;
+      const start=positions.length/3,segments=detail||crown?2:4,stride=segments+1;
       for(let row=0;row<=segments;row++)for(let col=0;col<=segments;col++){
-        const u=col/segments,v=row/segments;
-        const {x:wx,y:wy,z:wz,localY:y,edge}=foliagePoint(shape,u,v);
-        positions.push(wx,wy,wz);
-        const {bend,main,flutter}=bushWindWeights(width,height,y-groundY,edge);
-        plantShape.push(plants.length,width*.22*bend,height*.14*bend,depth*.22*bend);
-        const tree=bush.windTree,local=crown?width*.044*(.28+.72*edge):flutter;
-        windData.push(tree?.x??x,tree?.z??z,tree?treeWindWeight(tree,wy):main,detail>=2?0:local);
-        normals.push(0,1,0);uvs.push(((crown?0:128)+.5+u*127)/256,((bush.foliage==="hazel"?128:0)+.5+v*127)/256);
-        colors.push(color[0]*shade,color[1]*(shade+.04),color[2]*(shade+(crown?.09:.11)),1);
+        const u=col/segments,v=row/segments,{x:wx,y:wy,z:wz,localY:y,edge}=foliagePoint(shape,u,v);
+        addVertex(wx,wy,wz,y,edge,[((crown?0:128)+.5+u*127)/256,((bush.foliage==="hazel"?128:0)+.5+v*127)/256],[0,1,0],true);
         if(row<segments&&col<segments){const n=start+row*stride+col;indices.push(n,n+stride,n+stride+1,n,n+stride+1,n+1);}
       }
     }

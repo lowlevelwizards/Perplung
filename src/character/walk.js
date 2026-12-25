@@ -1,5 +1,5 @@
 import { clamp, lerp, smooth, angleDelta } from "../math.js";
-import { stanceDimensions, createMotion, advanceMotion, presentMotion, paceName as motionPace, walkDefaults, gaitAt, jumpSettings, airbornePose } from "../game/motor.js";
+import { stanceDimensions, createMotion, advanceMotion, presentMotion, paceName as motionPace, walkDefaults, gaitAt, jumpSettings, airbornePose,logSupport } from "../game/motor.js";
 export { walkDefaults, gaitAt, jumpSettings, airbornePose };
 import { supportOn } from "../game/collision.js";
 import { terrainNormal } from "../environment/terrain.js";
@@ -15,7 +15,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
   const {Vector3:V}=B;
   const {ankleY,hipY,width}=stanceDimensions;
   let motion=createMotion(),settings={...walkDefaults},resolvedFeet={},carrying=null,carry=0;
-  let vitality=null,restBlend=0,fatigue=0;
+  let vitality=null,restBlend=0,fatigue=0,balanceBlend=0;
   let authority=null,handEntry=null,handEntryId=null;
   const armNames=["shoulderL","elbowL","wristL","shoulderR","elbowR","wristR"];
   const vec=p=>new V(p.x,p.y??0,p.z);
@@ -24,10 +24,13 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
   // One time-based response per upper-body bone; no competing rig or animation.
   const visual={pelvisY:hipY,spineScale:1,headScale:1,spine:V.Zero(),chest:V.Zero(),head:V.Zero()};
   function resetVisual(){
-    visual.pelvisY=hipY;visual.spineScale=visual.headScale=1;
+    visual.pelvisY=hipY;visual.spineScale=visual.headScale=1;balanceBlend=0;
     for(const name of ["spine","chest","head"])visual[name].setAll(0);
   }
   const response=(dt,tau)=>1-Math.exp(-dt/tau);
+  function updateBalance(target,dt){
+    balanceBlend=lerp(balanceBlend,carrying==="pot"||restBlend>.12?0:target,response(dt,target>balanceBlend?.085:.15));return balanceBlend;
+  }
   function armRotation(name,target,dt,tau=.045){
     const bone=bones[name],q=B.Quaternion.RotationYawPitchRoll(target.y,target.x,target.z);
     bone.setRotationQuaternion(B.Quaternion.Slerp(bone.getRotationQuaternion(B.Space.LOCAL),q,response(dt,tau)),B.Space.LOCAL);
@@ -77,7 +80,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
   }
   function configure(values){settings={...settings,...values};authority?.configure?.(values);}
   function renderLowStep(t,dt,m,targets){
-    handEntry=null;motion=m;const s=m.step,sign=s.swing==="L"?1:-1,phase=Math.sin(Math.PI*t),
+    handEntry=null;motion=m;updateBalance(0,dt);const s=m.step,sign=s.swing==="L"?1:-1,phase=Math.sin(Math.PI*t),
       cycle=Math.sin(Math.PI*2*t),rise=s.lowStep.kind==="up"?1:s.lowStep.kind==="down"?-.55:.7;
     root.position.x=m.position.x;root.position.z=m.position.z;root.rotation.y=m.yaw;
     setRootHeight(m.position.x,m.position.z);
@@ -102,6 +105,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
   function renderStep(t,dt,lookYaw,m,targets){
     if(m.step.lowStep){renderLowStep(t,dt,m,targets);return;}
     handEntry=null;motion=m;const s=m.step,yaw=m.yaw,center=vec(m.position);
+    const balance=updateBalance(s.balance??0,dt),log=!!s.logBalance;
     root.position.x=center.x;root.position.z=center.z;root.rotation.y=yaw;setRootHeight(center.x,center.z);
     const style=lerp(s.fromFlight,s.flight,smooth(t)),swingSign=s.swing==="L"?1:-1;
     const blend=s.settling?1-smooth(t):s.first?smooth(t):1;
@@ -109,7 +113,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     // At high cadence, smaller vertical excursions preserve the sense of
     // travel rather than making the torso oscillate at the running foot rate.
     const elasticity=1-.65*style;
-    const shift=-swingSign*.024*Math.sin(phase)*blend*(1-.55*style)+(s.first?s.initialShift*(1-smooth(t)):0);
+    const shift=-swingSign*.024*Math.sin(phase)*blend*(1-.55*style)*(log?.42:1)+(s.first?s.initialShift*(1-smooth(t)):0);
     const spring=Math.sin(phase)**2;
     const nominalY=hipY+(-.048-.013*style+(.030-.018*style)*spring)*blend;
     visual.pelvisY=lerp(visual.pelvisY,nominalY,response(dt,.045));
@@ -123,7 +127,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     const turnRate=lerp(s.fromTurn,s.angularSpeed*s.turnEnd,smooth(t))+
       Math.sin(phase)*s.angularSpeed*(1-s.turnEnd);
     const bank=clamp(turnRate*.019,-.065,.065)*blend;
-    const bodyRoll=.045*shift/.024+bank+fatigue*.025*Math.sin(phase)*swingSign;
+    const bodyRoll=.045*shift/.024+bank+fatigue*.025*Math.sin(phase)*swingSign+balance*.025*Math.sin(phase)*swingSign;
     const impact=Math.cos(2*phase-.42);
     // Tiny volume-preserving deformation follows a continuous time response.
     // At a run, it is deliberately quieter than at a walk.
@@ -137,7 +141,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
       lookDelta=Math.sign(s.turnAngle)*Math.abs(lookDelta);
     const look=clamp(lookDelta,-.64,.64);
     const inertia=clamp(-s.acceleration*.012,-.075,.075)*Math.sin(phase);
-    smoothRotation("spine",new V((.018-.15*style-.055*fatigue)*blend+inertia,.055*cycle*energy*elasticity+look*.11,bodyRoll),dt,.075,settlingFade);
+    smoothRotation("spine",new V((.018-.15*style-.055*fatigue)*blend+inertia+balance*(log?.015:.07),.055*cycle*energy*elasticity+look*.11,bodyRoll),dt,.075,settlingFade);
     smoothRotation("chest",new V((.01-.08*style)*blend+.021*Math.sin(2*phase-.42)*blend*energy*elasticity,
       .046*armCycle*energy*elasticity+look*.18,bank*.28),dt,.095,settlingFade);
     smoothRotation("head",new V((.06*style+.025*Math.sin(2*phase-1)*elasticity)*blend*energy,
@@ -145,21 +149,25 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     for(const side of ["L","R"]){
       const sign=side==="L"?1:-1;
       const held=side==="R"?carry:0;
-      const shoulderX=(.30+.04*style)*sign*armCycle*energy;
-      armRotation("shoulder"+side,new V(lerp(shoulderX,carryPose.pitch+shoulderX*.43,held),0,
-        sign*lerp(-.98+(.07-.29*style)*blend+.025*armCycle*sign*energy,-carryPose.shoulder,held)),dt);
-      armRotation("elbow"+side,new V(0,sign*lerp(.12+(.12+.62*style)*energy+
-        .09*handCycle*sign*energy,carryPose.elbow+.07*handCycle*sign*energy,held),0),dt);
-      armRotation("wrist"+side,new V(0,sign*(.065*handCycle*energy*(1-.5*style)*(1-held)+(carryPose.wrist+.04*handCycle*energy)*held),.02*cycle*energy*(1-.65*held)),dt);
+      const shoulderX=(.30+.04*style)*sign*armCycle*energy,freeBalance=balance*(1-held);
+      // The free arms spread toward horizontal with a tiny seesaw
+      // correction. A held object keeps its authored grip and trajectory.
+      const balancingRoll=-.13+.065*sign*armCycle;
+      const normalRoll=-.98+(.07-.29*style)*blend+.025*armCycle*sign*energy;
+      armRotation("shoulder"+side,new V(lerp(lerp(shoulderX,.045*sign*armCycle,freeBalance),carryPose.pitch+shoulderX*.43,held),0,
+        sign*lerp(lerp(normalRoll,balancingRoll,freeBalance),-carryPose.shoulder,held)),dt,.075);
+      const normalElbow=.12+(.12+.62*style)*energy+.09*handCycle*sign*energy;
+      armRotation("elbow"+side,new V(0,sign*lerp(lerp(normalElbow,.14+.045*sign*armCycle,freeBalance),carryPose.elbow+.07*handCycle*sign*energy,held),0),dt,.075);
+      armRotation("wrist"+side,new V(0,sign*(.065*handCycle*energy*(1-.5*style)*(1-held)*(1-freeBalance)+(carryPose.wrist+.04*handCycle*energy)*held),.02*cycle*energy*(1-.65*held)),dt,.09);
     }
   }
-  function carryRest(dt=0){
+  function carryRest(dt=0,balancing=0){
     const alpha=dt>0?response(dt,.085):1;
     // The motor restores both arms, even following a two-handed action.
     for(const side of ["L","R"]){
       const sign=side==="L"?1:-1,held=side==="R"?carry:0;
       for(const [name,target] of [
-        ["shoulder",new V(carryPose.pitch*held,0,-sign*lerp(.98,carryPose.shoulder,held))],
+        ["shoulder",new V(carryPose.pitch*held,0,-sign*lerp(lerp(.98,.18,balancing),carryPose.shoulder,held))],
         ["elbow",new V(0,sign*lerp(.12,carryPose.elbow,held),0)],
         ["wrist",new V(0,sign*carryPose.wrist*held,0)]
       ]){
@@ -186,7 +194,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     smoothRotation("spine",new V(.007*breath*fade-.19*restBlend-.06*fatigue,.018*sway*fade,.028*sway*fade),dt,.12,1);
     smoothRotation("chest",new V(.012*breath*fade+.055*restBlend,glance*.18,0),dt,.14,1);
     smoothRotation("head",new V(.008*breath*fade,glance,-.016*sway*fade),dt,.14,1);
-    carryRest(dt);
+    carryRest(dt,updateBalance(logSupport(m,obstacles)?1:0,dt));
     if(restBlend>.01)for(const side of ["L","R"]){
       const sign=side==="L"?1:-1;
       ik.blendHand(side,new V(sign*.16,.29,-.15),restBlend,new V(sign*.75,-.55,.15));
@@ -195,7 +203,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
   // Traversal is a pose sampled from the same authoritative motion, never
   // another position controller. Body leads; limbs follow in smooth arcs.
   function renderMantle(dt,m,a){
-    motion=m;const p=handTraversalSample(a),{stage,t}=p;
+    motion=m;updateBalance(0,dt);const p=handTraversalSample(a),{stage,t}=p;
     if(handEntryId!==a.id||!handEntry){
       handEntryId=a.id;handEntry=Object.fromEntries(armNames.map(n=>[n,bones[n].getRotationQuaternion(B.Space.LOCAL).clone()]));
       handEntry.spine=visual.spine.clone();handEntry.chest=visual.chest.clone();
@@ -242,7 +250,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
   }
   function renderTraversal(dt,m,a){
     if(isHandTraversal(a)){renderMantle(dt,m,a);return;}
-    handEntry=null;motion=m;root.position.set(m.position.x,m.position.y,m.position.z);root.rotation.y=m.yaw;
+    handEntry=null;motion=m;updateBalance(0,dt);root.position.set(m.position.x,m.position.y,m.position.z);root.rotation.y=m.yaw;
     const air=a.kind==="air",sample=air?airbornePose(m,a):null,
       t=air?sample.t:clamp(a.elapsed/jumpSettings.landingTime,0,1),
       take=sample?.take??1,reach=sample?.reach??0,arc=sample?.arc??Math.sin(Math.PI*t),

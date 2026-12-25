@@ -4,7 +4,7 @@ import { coordinateSeed,chunkRandom,woodlandDensity,landscapeNoise } from "./lan
 import { campExtent,terrainExtent,playableExtent,surfaceAt,clearOfTrails,trailsInBounds,sampleLocalTrail,terrainSlope } from "./terrain.js";
 import { chunkSize,chunkBounds,chunkEntityId,createSpatialIndex,around,indexHulls } from "../game/spatial.js";
 import { rockWorldVertices,rockGeometry } from "./rock-geometry.js";
-import { placedWood,woodGeometry,woodForms,treeSpecies } from "./wood-geometry.js";
+import { placedWood,woodGeometry,woodForms,treeDimensions } from "./wood-geometry.js";
 import { ecologyAnchors,bushRadius,habitatRules,weightedHabitat,anchorPoint } from "./ecology.js";
 import { stonePalette,rockShapes,blackberryBushScale } from "../game/catalog.js";
 import { solidHull } from "../game/collision.js";
@@ -43,9 +43,9 @@ function proposals(seed,chunk){
     const priority=coordinateSeed(seed,cx,cz,Math.imul(i+1,0x51a)^(kind.charCodeAt(0)*0x7f31)),spec={id,x,z};let radius,geo;
     if(kind==="tree"){
       const age=habitat==="woodland"?pick(["sapling","young","adolescent","adult","adult","adult","elder","elder"]):pick(ages),
-        species=(i%7===6||(age==="sapling"||age==="young")&&i%3!==0)?"hazel":"oak",growth=treeSpecies[species].growth[age],form=age==="sapling"||age==="young"?pick(["upright","leaning","spreading"]):pick(forms);
-      const height=range(...growth.height)*(form==="upright"?1.06:form==="crooked"?.94:1);
-      Object.assign(spec,{species,age,form,family:species,seed:Math.floor(r()*2**32),diameter:height*range(...growth.width),height,length:height,yaw:range(0,Math.PI*2),roll:0});
+        species=(i%7===6||(age==="sapling"||age==="young")&&i%3!==0)?"hazel":"oak",form=age==="sapling"||age==="young"?pick(["upright","leaning","spreading"]):pick(forms);
+      const {height,diameter}=treeDimensions(species,age,form,r);
+      Object.assign(spec,{species,age,form,family:species,seed:Math.floor(r()*2**32),diameter,height,length:height,yaw:range(0,Math.PI*2),roll:0});
       geo=woodGeometry(spec);
       radius=Math.max(...geo.collisionPositions.map(p=>Math.hypot(p[0],p[2])))*1.14+.23;
     }else if(kind==="rock"){
@@ -96,7 +96,7 @@ function hullFor(row){
     return h;
   }
   const indices=geo.indices.filter((_,i)=>!geo.indices.slice(i-i%3,i-i%3+3).some(j=>geo.surfaces[j]==="inner"));
-  return solidHull(geo.points,spec.x,spec.z,{id,indices});
+  const h=solidHull(geo.points,spec.x,spec.z,{id,indices});h.kind=woodForms[spec.form].kind;h.yaw=spec.yaw;return h;
 }
 
 export function expandLandscape(seed,core,{generateScatter,generateGrass,profiles}){

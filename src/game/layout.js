@@ -4,14 +4,14 @@ import { indexHulls } from "./spatial.js";
 import { randomStream, sampleAnnulus, createAnchorSampler, footprintIndex } from "../environment/generation.js";
 import { ecologyAnchors, habitatSampler, bushRadius, createCrownSampler, reachableCrown, habitatRules, anchorPoint, weightedHabitat, resourceAnchorId, meadowPatchCandidates, quietMeadowCenters } from "../environment/ecology.js";
 import { rockWorldVertices, sampleRockTop } from "../environment/rock-geometry.js";
-import { placedWood, woodGeometry, woodForms, treeSpecies } from "../environment/wood-geometry.js";
+import { placedWood, woodGeometry, woodForms, treeDimensions } from "../environment/wood-geometry.js";
 import { seededItemSurface } from "./item-surfaces.js";
 import { bodyRadius, rockColliders, solidHull } from "./collision.js";
 import { stickSize, potSize, stonePalette, rockShapes, blackberryBushScale } from "./catalog.js";
 
 import { groundY,clearingSize,clearingEdge,surfaceAt,campExtent,playableExtent,clearOfTrails,sampleTrail,sampleLocalTrail,trailsInBounds } from "../environment/terrain.js";
 export { groundY,clearingSize,clearingLift,clearingCoverage,surfaceAt } from "../environment/terrain.js";
-export const layoutVersion=17,defaultSeed=0;
+export const layoutVersion=18,defaultSeed=0;
 export const spawn={x:-1.55,z:-.2,yaw:0};
 export const firepitId="campfire-0",firepitScale=.66,firepitRadius=1.15*firepitScale;
 const terrain={kindAt:(x,z)=>surfaceAt(x,z).kind,edgeAt:a=>(clearingEdge(a)-.085)*clearingSize/2,edgeRadius:clearingSize/2,sampleTrail,sampleEdge:(r,max)=>sampleLocalTrail(r,trailsInBounds({minX:-max,maxX:max,minZ:-max,maxZ:max}),true)};
@@ -340,7 +340,7 @@ function generateDeadwood(rocks,seed){
       const a=i-i%3;
       return !geo.indices.slice(a,a+3).some(j=>geo.surfaces[j]==="inner");
     });
-    const hull=solidHull(geo.points,spec.x,spec.z,{id:"wood-"+hulls.length,indices});
+    const hull=solidHull(geo.points,spec.x,spec.z,{id:"wood-"+hulls.length,indices});hull.kind=woodForms[spec.form].kind;hull.yaw=spec.yaw;
     hulls.push(hull);
     if(stump)stumps.push({spec,hull});
   }
@@ -363,12 +363,11 @@ function generateTrees(rocks,wood,seed){
   for(let i=0;i<ages.length;i++){
     const needNear=i===8&&!specs.some(t=>Math.hypot(t.x,t.z)<10);
     const age=needNear?"young":ages[i],small=age==="sapling"||age==="young";
-    const species=i>=66||i>=8&&small?"hazel":"oak",growth=treeSpecies[species].growth[age];
+    const species=i>=66||i>=8&&small?"hazel":"oak";
     const form=small?["upright","leaning","spreading"][i%3]:forms[(i+seed%forms.length)%forms.length];
     const group=groves.at(-1),neighbor=!needNear&&i>=4&&i%4!==0?group:null;
     const family=species;
-    const height=range(...growth.height)*(form==="upright"?1.06:form==="crooked"?.94:1);
-    const diameter=height*range(...growth.width),spec={species,age,form,family,seed:Math.floor(random()*2**32),
+    const {height,diameter}=treeDimensions(species,age,form,random),spec={species,age,form,family,seed:Math.floor(random()*2**32),
       x:0,z:0,diameter,height,length:height,yaw:range(0,Math.PI*2),roll:0};
     const local=woodGeometry(spec),rootRadius=Math.max(...local.collisionPositions.map(p=>Math.hypot(p[0],p[2])));
     const radius=Math.max(small?.37:species==="hazel"?.55:1.05,rootRadius*1.12+.20),min=needNear?5.1:i<18?5.1:i<42?8.5:12,max=needNear?9.85:i<8?10.6:i<18?14.8:i<42?20.5:28.5;
