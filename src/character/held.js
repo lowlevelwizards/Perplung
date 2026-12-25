@@ -22,7 +22,7 @@ export function itemViewLookup(world,recordFor,assets){
 // moves with the same character socket; no separate item animation rig.
 export const heldPoses={
   stick:{pitch:.29,shoulder:1.06,elbow:.92,wrist:.08,grip:[-.57,-.025,0]},
-  berry:{pitch:.24,shoulder:1.10,elbow:.78,wrist:0,grip:[0,-.24,0]},
+  berry:{pitch:.24,shoulder:1.10,elbow:.78,wrist:0,grip:[0,.51,.05]},
   mushroom:{pitch:.27,shoulder:1.10,elbow:.78,wrist:0,grip:[-.025,-.31,0]},
   stone:{pitch:.18,shoulder:1.16,elbow:.45,wrist:0,grip:[0,-.12,0]}
 };

@@ -6,7 +6,7 @@ import { chunkSize,chunkBounds,chunkEntityId,createSpatialIndex,around,indexHull
 import { rockWorldVertices,rockGeometry } from "./rock-geometry.js";
 import { placedWood,woodGeometry,woodFamilies,woodForms,treeAges } from "./wood-geometry.js";
 import { ecologyAnchors,bushRadius,habitatRules,weightedHabitat,anchorPoint } from "./ecology.js";
-import { stonePalette,rockShapes } from "../game/catalog.js";
+import { stonePalette,rockShapes,blackberryBushScale } from "../game/catalog.js";
 import { solidHull } from "../game/collision.js";
 import { seededItemSurface } from "../game/item-surfaces.js";
 
@@ -59,7 +59,7 @@ function proposals(seed,chunk){
       const placed=placedWood(spec,surfaceAt(x,z).y);
       radius=Math.max(...placed.points.map(p=>Math.hypot(p.x-x,p.z-z)))+.17;
     }else{
-      const width=range(.91,1.72),depth=width*range(.78,1.06),hue=range(-.13,.13);
+      const width=range(.91,1.72)*blackberryBushScale,depth=width*range(.78,1.06),hue=range(-.13,.13);
       Object.assign(spec,{width,depth,height:width*range(.46,.60),yaw:range(0,Math.PI*2),layers:4+Math.floor(r()*2),seed:Math.floor(r()*2**32),color:[1+hue,range(.92,1.03),1-hue]});
       radius=bushRadius(spec)+.06;
     }

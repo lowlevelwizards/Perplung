@@ -12,7 +12,7 @@ const exec=(w,p,c)=>execute(w,p.id,p.lastSequence+1,c);
 function put(p,x,z,y=surfaceAt(x,z).y,id="ground"){Object.assign(p.motion,createMotion(x,z));p.motion.position.y=y;p.motion.supportId=id;}
 function stablePoint(h,kind="stick"){for(let x=h.minX+.10;x<h.maxX-.10;x+=.06)for(let z=h.minZ+.10;z<h.maxZ-.10;z+=.06){const q=resolveItemSurface(hulls,{x,z,supportId:h.id},kind);if(q&&q.surfaceY-surfaceAt(x,z).y>.18)return q;}throw Error("No surface "+h.id);}
 test("seeded perched mushrooms keep exactly the authored support in world checkpoints",()=>{
-  const w=createWorld(0,l),perched=l.items.filter(i=>i.supportId!=="ground");assert(perched.length>=5);
+  const w=createWorld(0,l),perched=l.items.filter(i=>i.kind==="mushroom"&&i.supportId!=="ground");assert(perched.length>=5);
   for(const i of perched){const h=hulls.find(h=>h.id===i.supportId);assert(h);assert.equal(w.items[i.id].surfaceY,i.surfaceY);assert(Math.abs(climbContact(h,i.x,i.z,.10).y-i.surfaceY)<.001);}
   assert.deepEqual(restoreWorld(snapshot(w)),snapshot(w));
 });
@@ -60,4 +60,19 @@ test("a ground-level toss onto a real low rock keeps the exact accepted elevated
   const endpoint=result.transfer.landings.find(l=>l.id===item.id);assert(endpoint.surfaceY>surfaceAt(endpoint.x,endpoint.z).y+.15);
   for(let i=0;i<100;i++)s.tick();
   assert.equal(item.supportId,h.id);assert.equal(item.surfaceY,endpoint.surfaceY);assert.equal(item.x,endpoint.x);assert.equal(item.z,endpoint.z);
+});
+
+test("bush fruit cannot be used as a landing support and a picked berry drops as an ordinary item",()=>{
+  const w=createWorld(0,l),a=joinPlayer(w,"picker"),s=createSession(w),berry=l.items.find(i=>i.kind==="berry");
+  assert(berry.supportId.startsWith("bush:"));
+  assert.equal(resolveItemSurface(hulls,berry,"berry"),null);
+  put(a,berry.x,berry.z);assert(exec(w,a,{type:"pickup",id:berry.id}).ok);
+  // Picked fruit uses the existing physical item drop action, not a new
+  // object or a new bush attachment.
+  put(a,-1.55,-.2);
+  const r=exec(w,a,{type:"drop",id:berry.id,slot:a.selected,point:{x:-1.75,z:-.4,supportId:"ground"}});
+  assert(r.ok,r.reason);for(let i=0;i<120;i++)s.tick();
+  assert.equal(w.items[berry.id].location.type,"ground");
+  assert.equal(w.items[berry.id].supportId,"ground");
+  assert.deepEqual(restoreWorld(snapshot(w)),snapshot(w));
 });

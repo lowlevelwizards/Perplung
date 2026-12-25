@@ -99,7 +99,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
     matrix.setTranslationFromFloats(item.x,lift,item.z);
     const [rx,rz,strength]=profile.shadow,offset=height*(1-item.burial)*.16;
     return {matrix:matrix.clone(),x:item.x,z:item.z,y:lift+min+height*.76,surface,surfaceY:surface,supportId,burial:item.burial,
-      contact:[item.x-offset,item.z-offset,scale.x*rx,scale.z*rz,strength,item.rotation[1],supportId,surface]};
+      contact:[item.x-offset,item.z-offset,scale.x*rx,scale.z*rz,supportId.startsWith("bush:")?0:strength,item.rotation[1],supportId,surface]};
   }
   // Each family has one immutable source geometry/material and sparse
   // regional instance pools. Meshes own their instance buffers, never IDs
@@ -266,7 +266,8 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
   assets.mushroom.variants.forEach((variant,index)=>{
     family(clone(variant,"scattered mushrooms "+index),"mushroom",all("mushroom").filter(i=>assets.mushroom.profileIndex(placements.mushroom[i].id??"mushroom-"+i)===index));
   });
-  family(clone(assets.berry,"scattered berries"),"berry",all("berry"));
+  family(clone(assets.berry,"blackberries"),"berry",all("berry"));
+  family(assets.berry.unripe.clone("unripe blackberries",null,true),"unripeBerry",all("unripeBerry"));
   if(assets.brambles&&all("brambles").length)family(clone(assets.brambles,"bramble patches"),"brambles",all("brambles"));
   family(clone(assets.pot,"scattered pot"),"pot",all("pot"));
   flushUpdates();

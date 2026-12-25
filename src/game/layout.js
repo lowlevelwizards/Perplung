@@ -1,3 +1,4 @@
+import { addForage } from "../environment/forage.js";
 import { expandLandscape } from "../environment/landscape-ecology.js";
 import { indexHulls } from "./spatial.js";
 import { randomStream, sampleAnnulus, createAnchorSampler, footprintIndex } from "../environment/generation.js";
@@ -6,11 +7,11 @@ import { rockWorldVertices, sampleRockTop } from "../environment/rock-geometry.j
 import { placedWood, woodGeometry, woodForms, woodFamilies, treeAges } from "../environment/wood-geometry.js";
 import { seededItemSurface } from "./item-surfaces.js";
 import { bodyRadius, rockColliders, solidHull } from "./collision.js";
-import { stickSize, potSize, stonePalette, rockShapes } from "./catalog.js";
+import { stickSize, potSize, stonePalette, rockShapes, blackberryBushScale } from "./catalog.js";
 
 import { groundY,clearingSize,clearingEdge,surfaceAt,campExtent,playableExtent,clearOfTrails,sampleTrail,sampleLocalTrail,trailsInBounds } from "../environment/terrain.js";
 export { groundY,clearingSize,clearingLift,clearingCoverage,surfaceAt } from "../environment/terrain.js";
-export const layoutVersion=13,defaultSeed=0;
+export const layoutVersion=14,defaultSeed=0;
 export const spawn={x:-1.55,z:-.2,yaw:0};
 export const firepitId="campfire-0",firepitScale=.66,firepitRadius=1.15*firepitScale;
 const terrain={kindAt:(x,z)=>surfaceAt(x,z).kind,edgeAt:a=>(clearingEdge(a)-.085)*clearingSize/2,edgeRadius:clearingSize/2,sampleTrail,sampleEdge:(r,max)=>sampleLocalTrail(r,trailsInBounds({minX:-max,maxX:max,minZ:-max,maxZ:max}),true)};
@@ -110,6 +111,7 @@ export function generateGrass(anchors,placements,seed=0,options=null){
 // Habitat weights are authored per family; other fields describe grounding and appearance.
 export const profiles = {
   berry:{align:.4,shadow:[.85,.8,.27],bury:[.04,.04]},
+  unripeBerry:{align:0,collectible:false,shadow:[0,0,0],bury:[0,0]},
   brambles:{align:.16,collectible:false,shadow:[.72,.66,.30],bury:[.015,.015]},
   pebble:   { align:1, collectible: false, count: 18, habitats: habitatRules.pebble.weights, bury: [0,0],       shadow: [0.80,0.85,0.25], colors: true },
   stick:    { align:1, count: 8, habitats: habitatRules.stick.weights, bury: [0.12,0.28], shadow: [1.02,0.58,0.34] },
@@ -252,7 +254,7 @@ export function generateBushes(clearingRadius,rockHulls,seed=0,trees=[],rocks=[]
   const occupied=[...rockHulls.map(r=>[r.x,r.z,r.radius]),[...potSpot,.62]];
   const anchor=createAnchorSampler(random,occupied,clearOfTrails), bushes=[];
   for(let i=0;i<23;i++){
-    const size=(.68+random()*.50)*1.4, depth=size*(.78+random()*.28);
+    const size=(.68+random()*.50)*1.4*blackberryBushScale, depth=size*(.78+random()*.28);
     const radius=bushRadius({width:size,depth});
     const habitat=weightedHabitat(random,habitatRules.bush.weights),near=habitat==="tree"?trees:habitat==="rock"?rocks:[];
     const candidates=near.filter(h=>Math.hypot(h.x,h.z)<12.6);
@@ -416,7 +418,5 @@ export function generateCampLayout(seed=defaultSeed){
 
 export function generateLayout(seed=defaultSeed){
   const core=generateCampLayout(seed);
-  // Hold the experimental loose berries and bare brambles out of the
-  // world until their visual designs are ready. Keep the food rules intact.
-  return expandLandscape(seed,core,{generateScatter,generateGrass,profiles});
+  return addForage(expandLandscape(seed,core,{generateScatter,generateGrass,profiles}));
 }

@@ -22,6 +22,10 @@ test("seeded habitats favor their anchors without spawning props inside them",()
       const count=counts[kind]??={};
       for(const p of rows){
         count[p.habitat]=(count[p.habitat]??0)+1;
+        if(p.habitat==="bushFruit"){
+          assert(["berry","unripeBerry"].includes(kind));assert(p.supportId.startsWith("bush:"));
+          assert(p.surfaceY>surfaceAt(p.x,p.z).y);continue;
+        }
         if(p.habitat==="rockTop"||p.habitat==="woodTop"){
           assert(["mushroom","grass"].includes(kind));
           assert((p.habitat==="woodTop"?layout.woodHulls:rockHulls).some(r=>r.edges.every(e=>p.x*e.nx+p.z*e.nz<e.offset)));

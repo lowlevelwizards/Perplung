@@ -1,14 +1,35 @@
 import { setGloss } from "../materials.js";
 // Tiny shared meshes, no per-object materials or animation.
 export function createBerry(scene){
-  const B=BABYLON,parts=[];
-  for(const [x,y,z,s] of [[-.21,-.15,0,.59],[.20,-.12,.04,.64],[0,.05,-.22,.63],[.02,.28,.10,.65]]){
-    const m=B.MeshBuilder.CreateSphere("berry lobe",{diameter:s,segments:5},scene);
-    m.position.set(x,y,z);parts.push(m);
+  const B=BABYLON,material=new B.StandardMaterial("blackberry",scene);
+  material.diffuseColor=B.Color3.White();setGloss(material);
+  const colorMesh=(mesh,hex)=>{
+    const c=B.Color3.FromHexString(hex),colors=[];
+    for(let i=0;i<mesh.getTotalVertices();i++)colors.push(c.r,c.g,c.b,1);
+    mesh.setVerticesData(B.VertexBuffer.ColorKind,colors);return mesh;
+  };
+  function model(red){
+    const parts=[],lobes=[];
+    for(const [count,rad,y,d,phase] of [[5,.25,.24,.46,.35],[5,.26,-.025,.46,.95],[3,.15,-.29,.43,.50]]){
+      for(let i=0;i<count;i++){const a=phase+i*2*Math.PI/count;lobes.push([Math.cos(a)*rad,y,Math.sin(a)*rad,d]);}
+    }
+    lobes.push([0,.37,0,.36]);
+    for(const [i,[x,y,z,d]] of lobes.entries()){
+      const m=B.MeshBuilder.CreateSphere("berry lobe",{diameter:d,segments:5},scene);
+      m.position.set(x,y,z);m.scaling.y=1.08;
+      parts.push(colorMesh(m,i===0||i===3||i===7?(red?"#CD6A64":"#60445F"):(red?"#B25957":"#48354C")));
+    }
+    // Oversized five-leaved calyx, bigger again than the approved model.
+    for(let j=0;j<5;j++){
+      const a=j*Math.PI*2/5,leaf=B.MeshBuilder.CreateSphere("berry calyx",{diameter:1,segments:4},scene);
+      leaf.scaling.set(.49,.16,.29);leaf.rotation.y=-a;leaf.position.set(Math.cos(a)*.20,.49,Math.sin(a)*.20);
+      parts.push(colorMesh(leaf,"#A4C65E"));
+    }
+    const stalk=B.MeshBuilder.CreateTube("curved berry stem",{path:[new B.Vector3(0,.49,0),new B.Vector3(0,.74,.12),new B.Vector3(0,.24,.78)],radiusFunction:i=>i===0?.09:.075,tessellation:6,cap:B.Mesh.CAP_ALL},scene);
+    parts.push(colorMesh(stalk,"#809641"));
+    const mesh=B.Mesh.MergeMeshes(parts,true,true);mesh.material=material;mesh.setEnabled(false);return mesh;
   }
-  const mesh=B.Mesh.MergeMeshes(parts,true,true);
-  const material=new B.StandardMaterial("berry",scene);material.diffuseColor=B.Color3.FromHexString("#98516c");setGloss(material);mesh.material=material;mesh.setEnabled(false);
-  return {mesh,material,shade(){}};
+  return {mesh:model(false),unripe:model(true),material,shade(){}};
 }
 export function createBrambles(scene){
   const B=BABYLON,positions=[],indices=[],colors=[];

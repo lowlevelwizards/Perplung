@@ -45,13 +45,22 @@ test("live authority spends only committed motion, preserves vitality through ch
   p.vitality.current=60;assert(command({type:"eatFood",id:item.id}).ok);assert.equal(p.vitality.current,80);
   assert(!command({type:"eatFood",id:item.id}).ok);assert.equal(item.location.type,"consumed");
 });
-test("experimental forage does not spawn until its art is ready",()=>{
-  const w=createWorld(),s=createSession(w);
-  s.join("walker");
-  assert(!Object.values(w.items).some(i=>i.kind==="berry"));
-  assert.equal(layoutForWorld(w).brambles?.length??0,0);
-  assert.equal(new Set(Object.keys(w.items)).size,Object.keys(w.items).length);
-  assert.deepEqual(restoreWorld(s.checkpoint()).items,w.items);
+test("ripe blackberries spawn on bush attachments, pluck once into inventory, and persist through checkpoints",()=>{
+  const w=createWorld(),s=createSession(w),p=s.join("walker"),other=s.join("other");
+  const layout=layoutForWorld(w),berries=Object.values(w.items).filter(i=>i.kind==="berry");
+  assert(berries.length>10&&berries.length<65);
+  assert(berries.every(i=>i.supportId.startsWith("bush:")&&i.location.type==="ground"));
+  assert(layout.placements.unripeBerry.every(i=>!w.items[i.id]));
+  assert.equal(layout.brambles?.length??0,0);
+  const berry=berries[0];
+  assert(!s.command(p.id,1,{type:"pickup",id:berry.id}).ok);
+  Object.assign(p.motion,createMotion(berry.x,berry.z));Object.assign(other.motion,createMotion(berry.x,berry.z));
+  assert(s.command(p.id,2,{type:"pickup",id:berry.id}).ok);
+  assert(!s.command(other.id,1,{type:"pickup",id:berry.id}).ok);
+  const saved=restoreWorld(s.checkpoint());
+  assert.equal(saved.items[berry.id].location.playerId,p.id);
+  p.vitality.current=60;assert(s.command(p.id,3,{type:"eatFood",id:berry.id}).ok);
+  assert.equal(p.vitality.current,72);assert.equal(berry.location.type,"consumed");
 });
 
 test("steady running does not drain vitality or prepared reserves while traversal still costs",()=>{
