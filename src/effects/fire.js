@@ -1,7 +1,7 @@
 import { clamp, lerp, smooth } from "../math.js";
 import { fireColor } from "./particles.js";
 
-export function createFire(scene, composition, { circle, fireParticles }) {
+export function createFire(scene, composition, { circle, fireParticles },wind=null) {
   const campfire=composition.root,scale=composition.scale;
   const particles=(...args)=>fireParticles(...args,scale);
   const cookingInterior = composition.cooking.interior;
@@ -21,7 +21,7 @@ export function createFire(scene, composition, { circle, fireParticles }) {
   flame.addColorGradient(1, fireColor("#E94C1B", 0));
 
   const smoke = particles("drifting smoke circles", 32, 0.88, 0.10, open.smokeRate, [1.5, 2.4],
-    [[0.12, 0.43, -0.12], [0.31, 0.68, 0.12]]);
+    [[-0.065, 0.43, -0.065], [0.065, 0.68, 0.065]]);
   smoke.addSizeGradient(0, 0.15, 0.26);
   smoke.addSizeGradient(0.48, 0.26, 0.43);
   smoke.addSizeGradient(1, 0.42, 0.61);
@@ -165,6 +165,7 @@ export function createFire(scene, composition, { circle, fireParticles }) {
       burstTime=0;
     }
   }
+  const smokeWind={};
   function updateFire(dt){
     const visible=campfire.isEnabled(),ember=visible?composition.ember:0;
     if(!visible){
@@ -179,6 +180,10 @@ export function createFire(scene, composition, { circle, fireParticles }) {
     if(glow.isEnabled()!==glowOn)glow.setEnabled(glowOn);
     if(firelight.isEnabled()!==glowOn)firelight.setEnabled(glowOn);
     if(!glowOn)return;
+    if(wind&&fireActive){
+      const flow=wind.sample(campfire.position.x,campfire.position.z,smokeWind);
+      smoke.gravity.set(flow.x*.48,0,flow.z*.48);
+    }
     fireTime+=dt;
     const pulse=1+.14*Math.sin(fireTime*9)+.08*Math.sin(fireTime*23);
     const ignition=fireActive?smooth(fireTime/.15)*(1+.78*Math.exp(-fireTime/.26)):0;

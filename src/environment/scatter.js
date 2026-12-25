@@ -38,7 +38,7 @@ function clone(asset, name) {
 
 // All natural rigid props share one placement, grounding, shadow and instance-buffer path.
 // Authoring a new family only requires its mesh and placement parameters.
-export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=[],colliders=[]){
+export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=[],colliders=[],wind){
   const contacts=[],collectibles=[],mossTufts=[],dirty=new Map();
   // All instance edits in one world sync or presentation frame share a
   // single upload per changed buffer. Bounds need rebuilding only on relocation.
@@ -169,7 +169,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
     batch(clone(assets.stick,"scattered sticks"), "stick"),
     batch(stones, "stone"),
     createBoulderBatch(scene,placements.boulder,(item,vertices)=>buildPlacement(item,vertices,profiles.boulder),contacts,mossTufts),
-    createWoodBatch(scene,deadwood,surfaceAt,contacts,mossTufts,placements.mushroom),
+    createWoodBatch(scene,deadwood,surfaceAt,contacts,mossTufts,placements.mushroom,wind),
     ...assets.mushroom.variants.map((variant,index)=>{
       const itemIndices=placements.mushroom.flatMap((_,i)=>assets.mushroom.profileIndex("mushroom-"+i)===index?[i]:[]);
       return batch(clone(variant,"scattered mushrooms "+index),"mushroom",itemIndices);

@@ -8,11 +8,14 @@ import { createGrassPatches, createGrassGroundTexture } from "../environment/gra
 import { createBushPatches } from "../environment/bushes.js";
 import { createContactShadows } from "../environment/contact-shadows.js";
 import { createOutdoorScatter } from "../environment/scatter.js";
+import { createWind } from "../environment/wind.js";
+import { createWindTrails } from "../effects/wind-trails.js";
 import { createItemSettling } from "../environment/settle.js";
 
 export function createViewport(canvas,layout=generateLayout()) {
   const engine = new BABYLON.Engine(canvas, true);
   const scene = new BABYLON.Scene(engine);
+  const wind=createWind(layout.seed),windTrails=createWindTrails(scene,wind,layout.seed);
   const outlines=createOutlines(scene);
   scene.skipPointerMovePicking=true; // Only explicit taps need collectible picking.
   scene.clearColor = new BABYLON.Color4(0.2, 0.2, 0.2, 1);
@@ -148,7 +151,7 @@ export function createViewport(canvas,layout=generateLayout()) {
     return found;
   }
   let grassPatches,grassReaction,tuftColor;
-  const bushes=createBushPatches(scene,ground.position.y,contacts,layout.bushes,layout.treeCrowns),bushPatches=bushes.mesh;
+  const bushes=createBushPatches(scene,ground.position.y,contacts,layout.bushes,layout.treeCrowns,wind),bushPatches=bushes.mesh;
   // One continuous dirt mask follows exactly the same terrain triangles.
   const clearing=terrainMesh("bare earth clearing and paths",false);
   clearing.unfreezeWorldMatrix();clearing.position.y=groundY+clearingLift;clearing.freezeWorldMatrix();
@@ -169,9 +172,9 @@ export function createViewport(canvas,layout=generateLayout()) {
   clearing.alphaIndex=0;
   let shadow, referenceShadow, scatter = [],collectibles=[],records=new Map(),lastItemRevision=-1,flushScatter=()=>{};
   function buildOutdoorDetails(assets, propContacts, referenceFootprint) {
-    const outdoor = createOutdoorScatter(scene, assets, layout.placements, surfaceAt,[...layout.deadwood,...layout.trees],layout.solidHulls);
+    const outdoor = createOutdoorScatter(scene, assets, layout.placements, surfaceAt,[...layout.deadwood,...layout.trees],layout.solidHulls,wind);
     scatter = outdoor.meshes;collectibles=outdoor.collectibles;flushScatter=outdoor.flushUpdates;
-    const grass=createGrassPatches(scene,ground.position.y,contacts,{...layout.grass,tufts:[...layout.grass.tufts,...outdoor.mossTufts]});
+    const grass=createGrassPatches(scene,ground.position.y,contacts,{...layout.grass,tufts:[...layout.grass.tufts,...outdoor.mossTufts]},wind);
     grassPatches=grass.mesh;grassReaction=grass.react;
     tuftColor=grassPatches.material.diffuseColor.clone();
     grassPatches.setEnabled(ground.isEnabled());
@@ -191,6 +194,7 @@ export function createViewport(canvas,layout=generateLayout()) {
     clearing.setEnabled(active);
     dirt.diffuseColor = terrainTint(dirtColor, "#D4BA8E");
     ground.setEnabled(active);
+    if(!active)windTrails.clear();
     grassPatches?.setEnabled(active);
     bushPatches.setEnabled(active);
     shadow?.setEnabled(active);
@@ -260,9 +264,14 @@ export function createViewport(canvas,layout=generateLayout()) {
     mesh.rotationQuaternion=axis.lengthSquared()>1e-8?BABYLON.Quaternion.RotationAxis(axis,Math.acos(normal[1])):BABYLON.Quaternion.Identity();
   }
   setEnvironment(false, "#AAED71", "#7FD4E9");
-  return { engine, scene, camera, colliders:layout.solidHulls, projection,surfaceAt,groundAt,outlines,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,
+  return { engine, scene, camera, wind, colliders:layout.solidHulls, projection,surfaceAt,groundAt,outlines,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,
     getCollectibles:()=>collectibles,getRecord:id=>records.get(id),syncWorld,
-    reactVegetation(dt,actors){if(ground.isEnabled()){grassReaction?.(dt,actors);bushes.react(dt,actors);}},
+    reactVegetation(dt,actors,tick){
+      wind.update(dt,tick);
+      const active=ground.isEnabled();
+      if(active){grassReaction?.(dt,actors);bushes.react(dt,actors);}
+      windTrails.update(dt,actors[0],active);
+    },
     createPlayerShadow(){
       const mesh=createContactShadows(scene,0,[[0,0,.44,.32,.34]],shadow.material);
       mesh.unfreezeWorldMatrix();mesh.name="remote character shadow";return mesh;

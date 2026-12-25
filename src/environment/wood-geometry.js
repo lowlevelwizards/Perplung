@@ -277,9 +277,10 @@ export function placedWood(spec,surface=0,geo=woodGeometry(spec)){
   const sink=spec.diameter*(woodForms[spec.form].kind==="log"?.07:.045);
   const {lift}=seatTerrain(points,spec.x,spec.z,surface,sink);
   for(const p of points)p.y+=lift;
+  const windTree=tree?{x:spec.x,z:spec.z,base:lift,height:spec.height,diameter:spec.diameter}:null;
   const crowns=geo.crowns?.map(({center,...crown})=>{
-    const p=transform(center);return {...crown,x:p.x,y:p.y+lift,z:p.z,yaw:crown.yaw+spec.yaw};
+    const p=transform(center);return {...crown,x:p.x,y:p.y+lift,z:p.z,yaw:crown.yaw+spec.yaw,windTree};
   });
   const collisionPoints=geo.collisionPositions?.map(p=>{const q=transform(p);q.y+=lift;return q;});
-  return {...geo,points,height:max-min,...(crowns?{crowns,collisionPoints}:{})};
+  return {...geo,points,height:max-min,...(crowns?{crowns,collisionPoints,windTree}:{})};
 }

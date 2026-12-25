@@ -1,5 +1,6 @@
 import { terrainHeight,groundY as terrainBase } from "./terrain.js";
 import { plantRenderer } from "./plant-render.js";
+import { attachWind,treeWindWeight } from "./wind.js";
 import { randomStream } from "./generation.js";
 import { foliagePalette as colors } from "../game/catalog.js";
 
@@ -40,8 +41,8 @@ function leafTexture(scene){
   return tex;
 }
 
-export function createBushPatches(scene,groundY,contacts,bushes,crowns=[]){
-  const positions=[],normals=[],uvs=[],indices=[],colors=[],plants=[],plantShape=[];
+export function createBushPatches(scene,groundY,contacts,bushes,crowns=[],wind){
+  const positions=[],normals=[],uvs=[],indices=[],colors=[],plants=[],plantShape=[],windData=[];
   for(const bush of [...bushes,...crowns]){
     const crown=bush.y!=null;
     const random=randomStream(bush.seed);
@@ -70,9 +71,12 @@ export function createBushPatches(scene,groundY,contacts,bushes,crowns=[]){
         const droop=height*(crown?.23+.09*t:layer===0?.36:.35+.15*t)*edge**(2.2+1.65*t);
         const y=rise-droop+(u*2-1)*tiltX+(v*2-1)*tiltZ;
         const wx=cx+dx*c+dz*s,wz=cz-dx*s+dz*c;
-        positions.push(wx,crown?y:y+terrainHeight(wx,wz)-terrainBase,wz);
+        const wy=crown?y:y+terrainHeight(wx,wz)-terrainBase;
+        positions.push(wx,wy,wz);
         const h=Math.max(0,Math.min(1,(y-groundY)/height)),bend=h*h;
         plantShape.push(plants.length,width*.22*bend,height*.14*bend,depth*.22*bend);
+        const tree=bush.windTree,local=crown?width*.044*(.28+.72*edge):width*.023*bend*edge;
+        windData.push(tree?.x??x,tree?.z??z,tree?treeWindWeight(tree,wy):width*.14*bend,local);
         normals.push(0,1,0);uvs.push(u,v);
         colors.push(color[0]*shade,color[1]*(shade+.04),color[2]*(shade+.09),1);
         if(row<segments&&col<segments){const n=start+row*stride+col;indices.push(n,n+stride,n+stride+1,n,n+stride+1,n+1);}
@@ -98,5 +102,6 @@ export function createBushPatches(scene,groundY,contacts,bushes,crowns=[]){
     vec3 push=plantMotionAt(plantShape.x);
     positionUpdated+=vec3(push.x*plantShape.y,-push.z*plantShape.z,push.y*plantShape.w);
   `);
+  attachWind(mesh,material,wind,windData);
   return {mesh,react};
 }

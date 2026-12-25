@@ -1,12 +1,13 @@
 import { surfaceAt,terrainNormal } from "./terrain.js";
 import { plantRenderer } from "./plant-render.js";
 import { randomStream } from "./generation.js";
+import { attachWind } from "./wind.js";
 
 const segments=4,baseColor=[105/255,173/255,66/255];
 const contact={reach:.44,widthReach:.65,bend:.90,drop:.37,frequency:16,recovery:10};
-export function createGrassPatches(scene,groundY,contacts,grass){
+export function createGrassPatches(scene,groundY,contacts,grass,wind){
   const rootY=groundY-.028;
-  const positions=[],normals=[],uvs=[],indices=[],colors=[],tufts=[],plantRoot=[],plantShape=[];
+  const positions=[],normals=[],uvs=[],indices=[],colors=[],tufts=[],plantRoot=[],plantShape=[],windData=[];
   for(const t of grass.tufts){
     const {x,z,width,height,bend,lean,cell,color,surfaceColor,surfaceNormal}=t,[left,top,right,bottom]=cell;
     const start=positions.length/3,y=t.rootY??surfaceAt(x,z).y-.038;
@@ -25,6 +26,7 @@ export function createGrassPatches(scene,groundY,contacts,grass){
         positions.push(x + (side - 0.5) * width, y + height * t, z);
         plantRoot.push(x,z,height,(side-.5)*width);
         plantShape.push(tufts.length-1,t*t,bend,lean);
+        windData.push(x,z,height*.35*t*t,height*.055*t*t);
         normals.push(...normal);
         uvs.push((side ? right : left) / 512, 1 - (bottom + (top - bottom) * t) / 512);
         colors.push(red, green, blue, 1);
@@ -82,6 +84,7 @@ export function createGrassPatches(scene,groundY,contacts,grass){
       (facing*plantShape.z+tangent*plantShape.w+push.xy*plantRoot.z*${contact.bend.toFixed(2)})*plantShape.y;
     positionUpdated.y-=plantRoot.z*${contact.drop.toFixed(2)}*push.z*plantShape.y;
   `,true);
+  attachWind(mesh,material,wind,windData);
   return {mesh,react};
 }
 

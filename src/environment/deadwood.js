@@ -1,4 +1,5 @@
 import { placedWood,woodFamilies,woodForms,treeAges } from "./wood-geometry.js";
+import { attachWind,treeWindWeight } from "./wind.js";
 import { setGloss } from "../materials.js";
 import { mossProjection, plantSurfaceTufts, applySurfaceMoss } from "./surface-moss.js";
 import { randomStream } from "./generation.js";
@@ -59,9 +60,9 @@ function woodAtlas(scene){
   tex.wrapU=tex.wrapV=BABYLON.Texture.CLAMP_ADDRESSMODE;return tex;
 }
 
-export function createWoodBatch(scene,specs,surfaceAt,contacts,tufts,mushrooms){
+export function createWoodBatch(scene,specs,surfaceAt,contacts,tufts,mushrooms,wind){
   if(!specs.length)return null;
-  const B=BABYLON,positions=[],indices=[],normals=[],uvs=[],colors=[],mossAttributes=[];
+  const B=BABYLON,positions=[],indices=[],normals=[],uvs=[],colors=[],mossAttributes=[],windData=[];
   for(const spec of specs){
     const surface=surfaceAt(spec.x,spec.z).y,geo=placedWood(spec,surface),family=woodFamilies[spec.family];
     const local=geo.points.flatMap(p=>[p.x,p.y,p.z]),n=[];B.VertexData.ComputeNormals(local,geo.indices,n);
@@ -79,6 +80,7 @@ export function createWoodBatch(scene,specs,surfaceAt,contacts,tufts,mushrooms){
     for(let i=0;i<geo.points.length;i++){
       const p=geo.points[i],kind=geo.surfaces[i],c=tints[kind],t=Math.max(0,Math.min(1,(p.y-surface)/Math.max(.01,geo.height)));
       mossAttributes.push(...(projection?projection.attribute(p,kind==="inner"):[0,0,0,0]));
+      windData.push(spec.x,spec.z,tree?treeWindWeight(geo.windTree,p.y):0,0);
       const shade=kind==="cut"?1.06:kind==="rim"?.98:kind==="inner"?(tree?.40:.79+.14*t):.83+.29*t;
       const youthful=age?.bark===0,ancient=age?.bark===2;
       const tint=kind==="bark"?(youthful?[1.055,1.08,1.015]:ancient?[.96,1.00,1.015]:[1,1,1]):[1,1,1];
@@ -97,6 +99,6 @@ export function createWoodBatch(scene,specs,surfaceAt,contacts,tufts,mushrooms){
   const material=setGloss(new B.StandardMaterial("shared woodland bark",scene));
   material.diffuseTexture=woodAtlas(scene);material.diffuseColor=B.Color3.White();
   applySurfaceMoss(mesh,material,mossAttributes);
-  mesh.material=material;mesh.isPickable=false;mesh.metadata={staticEnvironment:true,solidOccluder:true};mesh.freezeWorldMatrix();
+  mesh.material=material;attachWind(mesh,material,wind,windData);mesh.isPickable=false;mesh.metadata={staticEnvironment:true,solidOccluder:true};mesh.freezeWorldMatrix();
   return mesh;
 }

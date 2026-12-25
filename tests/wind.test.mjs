@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createWind,windFrame,sampleWind,treeWindWeight } from "../src/environment/wind.js";
+import { generateLayout } from "../src/game/layout.js";
+import { placedWood } from "../src/environment/wood-geometry.js";
+import { surfaceAt } from "../src/environment/terrain.js";
+
+test("ambient wind has coherent, bounded moving gusts in world space",()=>{
+  let min=Infinity,max=0,diverse=0,previous;
+  for(let t=0;t<90;t+=.05){
+    const f=windFrame(17,t),a=sampleWind(f,2,3),b=sampleWind(f,2.1,3),c=sampleWind(f,7,6);
+    assert(Math.abs(Math.hypot(f.x,f.z)-1)<1e-9);
+    assert(a.pressure>0&&a.pressure<1.1);
+    min=Math.min(min,a.pressure);max=Math.max(max,a.pressure);
+    assert(Math.hypot(a.x-b.x,a.z-b.z)<.075);
+    if(Math.abs(a.pressure-c.pressure)>.12)diverse++;
+    if(previous)assert(Math.hypot(a.x-previous.x,a.z-previous.z)<.12);
+    previous=a;
+    assert.deepEqual(a,sampleWind(windFrame(17,t),2,3));
+  }
+  assert(max-min>.35&&diverse>200);
+});
+test("a late join shares the world wind phase and packet jitter does not snap motion",()=>{
+  const a=createWind(23),b=createWind(23);
+  a.update(1/60,600);b.update(1/60,600);
+  assert.deepEqual(a.frame,b.frame);
+  const start=a.frame.time;
+  a.update(1/60,598);assert(a.frame.time>start&&a.frame.time-start<.02);
+  a.update(1/60,610);assert(a.frame.time-start<.04);
+});
+test("tree roots remain planted and crowns share their own stem's flex envelope",()=>{
+  const layout=generateLayout(0);
+  for(const spec of layout.trees){
+    const geo=placedWood(spec,surfaceAt(spec.x,spec.z).y),tree=geo.windTree;
+    assert.equal(treeWindWeight(tree,tree.base),0);
+    assert(treeWindWeight(tree,tree.base+spec.height)>0);
+    assert(treeWindWeight(tree,tree.base+spec.height)<.65);
+    for(const crown of geo.crowns){
+      assert.deepEqual(crown.windTree,tree);
+      assert.equal(treeWindWeight(crown.windTree,crown.y),treeWindWeight(tree,crown.y));
+    }
+  }
+});
