@@ -1,6 +1,8 @@
 import { randomStream } from "./generation.js";
 import { terrainHeight,groundY as terrainBase } from "./terrain.js";
 
+export const berryFoliage={leaf:"#79B968",leafColors:["#599D64","#6BB06A","#79B968","#9DCF79","#69AA68"]};
+
 // The same deterministic layered geometry serves tree crowns, bushes and
 // attached fruit. Fruit anchors are sampled from the cards, not estimated
 // from an unrelated invisible sphere.

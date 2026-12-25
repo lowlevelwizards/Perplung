@@ -3,8 +3,8 @@ import { characterHeight, headDepthScale, createCharacterRig, joints } from "./r
 
 import { createLimbProfiles } from "./limbs.js";
 
-const skin = "#F6C2A9";
-const tunic = "#719E97", belt = "#BD624A", trousers = "#BCCAC2", boot = "#BB604A";
+const skin = "#EFB09F";
+const tunic = "#64B6AE", belt = "#BD624A", trousers = "#BCCAC2", boot = "#BB604A";
 const one = name => [[name,1]];
 const mix = (a,b,t=.5) => [[a,1-t],[b,t]];
 

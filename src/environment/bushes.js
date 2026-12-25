@@ -1,5 +1,5 @@
 import { terrainHeight } from "./terrain.js";
-import { foliageLayers,foliagePoint,foliageSurface } from "./foliage-shape.js";
+import { foliageLayers,foliagePoint,foliageSurface,berryFoliage } from "./foliage-shape.js";
 import { plantRenderer } from "./plant-render.js";
 import { attachWind,treeWindWeight,bushWindWeights } from "./wind.js";
 import { randomStream } from "./generation.js";
@@ -16,10 +16,10 @@ const solidUV=atlasUV("solid",.5,.5);
 function leafTexture(scene){
   const canvas=document.createElement("canvas");
   canvas.width=atlasWidth;canvas.height=atlasHeight;
-  const ctx=canvas.getContext("2d"),berryColors=["#518C55","#619F55","#70AC54","#8CC25A","#639D56"];
+  const ctx=canvas.getContext("2d");
   function swatch(kind){
     const berry=kind==="berry",hazel=kind==="hazel",elder=kind==="elder",[cx,cy]=atlasCells[kind],ox=cx*tile,oy=cy*tile;
-    const random=randomStream(40217),palette=berry?berryColors:treeSpecies[kind].leafColors;
+    const random=randomStream(40217),palette=berry?berryFoliage.leafColors:treeSpecies[kind].leafColors;
     ctx.save();ctx.translate(ox,oy);ctx.beginPath();ctx.rect(0,0,tile,tile);ctx.clip();
     function leaf(x,y,angle,length,width,color){
       ctx.save();ctx.translate(x,y);ctx.rotate(angle);
@@ -100,7 +100,7 @@ export function createBushPatches(scene,groundY,contacts,bushes,crowns=[],wind,r
     const crown=bush.y!=null;
     const {x,z,width,depth,height,layers,color,yaw}=bush;
     const plant={...bush,displayY:crown?bush.y:terrainHeight(x,z),contactRadius:crown||detail?0:Math.max(width,depth)*.61+.36,contactFrequency:17,contactDamping:.58};
-    const tree=bush.windTree,kind=crown?bush.foliage:"berry",baseHex=crown?treeSpecies[kind].leaf:"#639F51";
+    const tree=bush.windTree,kind=crown?bush.foliage:"berry",baseHex=crown?treeSpecies[kind].leaf:berryFoliage.leaf;
     const pigment=[parseInt(baseHex.slice(1,3),16)/255,parseInt(baseHex.slice(3,5),16)/255,parseInt(baseHex.slice(5,7),16)/255];
     const bottom=crown?bush.y-height*.64:groundY,top=crown?bush.y+height*.62:groundY+height;
     function addVertex(wx,wy,wz,localY,edge,uv,normal,card,accent=null,tier=null){

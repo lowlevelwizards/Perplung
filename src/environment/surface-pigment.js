@@ -31,7 +31,7 @@ export function mineralPatches(seed){
 
 // Paint a coherent living carpet. Each cushion is one scalloped silhouette
 // with nested pigment levels; light always sits inside and uphill of shadow.
-const mossColors=["#61965D","#79B053","#95C560","#B8D975"].map(rgb);
+const mossColors=["#65A36D","#79BA72","#9DD182","#BCE39A"].map(rgb);
 // The color sample is reused; copy it if it needs to survive another query.
 export function mossPattern(seed){
   const random=randomStream(seed+87),clumps=[],phase=random()*Math.PI*2;

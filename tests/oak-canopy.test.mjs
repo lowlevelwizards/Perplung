@@ -46,7 +46,7 @@ test("hazel grows from slender shoots into a multi-stem coppice with its own pal
     if(age==="elder")assert(g.surfaces.includes("cut"));
   }
   assert.equal(woodFamilies.oak.bark,"#C9824D");assert.equal(woodFamilies.hazel.bark,"#C29B67");
-  assert.equal(woodFamilies.elder.bark,"#827D70");assert.equal(treeSpecies.elder.leaf,"#438A75");
+  assert.equal(woodFamilies.elder.bark,"#918B80");assert.equal(treeSpecies.elder.leaf,"#529F89");
 });
 
 test("hazel form creates stout low stools and distinctly narrow tall silhouettes",()=>{

@@ -7,7 +7,7 @@ import { randomStream } from "./generation.js";
 export const woodFamilies={
   oak:{bark:"#C9824D",cut:"#F0C28B",inner:"#A9633E",taper:.91,roots:1.0},
   hazel:{bark:"#C29B67",cut:"#F0CDA0",inner:"#A37C50",taper:.86,roots:.82},
-  elder:{bark:"#827D70",cut:"#D9C9A5",inner:"#71685A",taper:.94,roots:.80}
+  elder:{bark:"#918B80",cut:"#E2D2B1",inner:"#7D7466",taper:.94,roots:.80}
 };
 export const woodFamily=spec=>woodFamilies[spec.species??spec.family]??woodFamilies[{amber:"oak",honey:"hazel",russet:"elder"}[spec.family]]??woodFamilies.oak;
 export const woodForms={
@@ -62,7 +62,7 @@ export function treeDimensions(species,age,form,random){
 export const treeSpecies={
   oak:{growth:oakGrowth,foliage:"oak",leaf:"#54A45F",leafColors:["#418D65","#55A05A","#69B76B","#86C96D","#4B9968"]},
   hazel:{growth:hazelGrowth,foliage:"hazel",leaf:"#9BB64B",leafColors:["#668A3E","#87A441","#9BB64B","#B6C95A","#8CA840"]},
-  elder:{growth:elderGrowth,foliage:"elder",leaf:"#438A75",leafColors:["#376F62","#438A75","#519D84","#72B39B","#3F8570"]}
+  elder:{growth:elderGrowth,foliage:"elder",leaf:"#529F89",leafColors:["#427F72","#529F89","#61B095","#83C7AB","#4F9884"]}
 };
 export const treeAges=oakGrowth;
 export const treeAge=spec=>{const ages=treeSpecies[spec.species]?.growth??oakGrowth;return ages[spec.age]??ages.adult;};

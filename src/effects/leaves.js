@@ -1,13 +1,13 @@
 import { fireColor } from "./particles.js";
 import { vegetationForLayout,bushContactAmount } from "../environment/vegetation-query.js";
-import { foliageLayers,foliageSurface } from "../environment/foliage-shape.js";
+import { foliageLayers,foliageSurface,berryFoliage } from "../environment/foliage-shape.js";
 import { treeWindWeight } from "../environment/wind.js";
 import { treeSpecies } from "../environment/wood-geometry.js";
 import { terrainHeight } from "../environment/terrain.js";
 
 // One small, lazy pool per leaf silhouette, shared by all bushes of that
 // kind and all tree crowns. No emitter, timer or update per tree.
-const settings={berry:{color:"#659F62",life:[.85,1.6],gravity:-1.7},oak:{color:treeSpecies.oak.leaf,life:[3.4,5.5],gravity:-.17},hazel:{color:treeSpecies.hazel.leaf,life:[3.1,5.1],gravity:-.18},elder:{color:treeSpecies.elder.leaf,life:[3.4,5.4],gravity:-.17}};
+const settings={berry:{color:berryFoliage.leaf,life:[.85,1.6],gravity:-1.7},oak:{color:treeSpecies.oak.leaf,life:[3.4,5.5],gravity:-.17},hazel:{color:treeSpecies.hazel.leaf,life:[3.1,5.1],gravity:-.18},elder:{color:treeSpecies.elder.leaf,life:[3.4,5.4],gravity:-.17}};
 const rand=(a,b)=>a+Math.random()*(b-a);
 export function createLeafEffects(scene,factory,layout,wind){
   const B=BABYLON,vegetation=vegetationForLayout(layout),pools=new Map(),last=[],lastBurst=new WeakMap();
