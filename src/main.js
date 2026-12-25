@@ -1,3 +1,4 @@
+import { createPerformanceCapture } from "./workbench/performance.js";
 import { createRoomUI } from "./network/room-ui.js";
 import { createRemotePlayers } from "./network/remote-players.js";
 import { createSession, createWorld, tickSeconds } from "./game/world.js";
@@ -29,7 +30,7 @@ for(const type of ["gesturestart","gesturechange","gestureend"])
 
 try {
   const roomUI=createRoomUI(),online=await roomUI.connect();
-  const layout=generateLayout(online?.world().seed??0);
+  const started=performance.now(),layout=generateLayout(online?.world().seed??0),layoutMs=performance.now()-started;
   const client=online??createLocalClient(createSession(createWorld(layout.seed,layout)));
   const viewport = createViewport(canvas,layout);
   const { engine, scene } = viewport;
@@ -49,21 +50,26 @@ try {
   const remotes=online?createRemotePlayers(viewport,client,{stick,stone,mushroom,pot},campfire,surfaceEffects,foodEffects):null;
   const controls = bindControls(viewport, { stick, stone, mushroom, pot, campfire, fire, water, heat, character, surfaceEffects,foodEffects,client });
 
+  const perf=createPerformanceCapture(scene,{seed:layout.seed,layoutMs,setupMs:performance.now()-started-layoutMs,solids:layout.solidHulls.length,items:layout.items.length});
   let accumulator=0;const vegetationActors=[];
   engine.runRenderLoop(() => {
     const dt = Math.min(engine.getDeltaTime() / 1000, 0.05);
-    const now=performance.now();
+    const now=performance.now();let syncMs=0;
     accumulator=Math.min(.05,accumulator+dt);
     let steps=online?online.frame(now):Math.floor((accumulator+1e-8)/tickSeconds);
     while(steps-->0){
       controls.updateMovement(tickSeconds);
       client.tick();
+      const syncStart=perf?performance.now():0;
       viewport.syncWorld(client.world());
+      if(perf)syncMs+=performance.now()-syncStart;
       campfire.update(tickSeconds,foodEffects);
       if(!online)accumulator-=tickSeconds;
     }
+    const simEnd=perf?performance.now():0;
     controls.presentMovement();
     remotes?.update(dt,now,controls.gameVisible());roomUI.update(remotes?.count()??0);
+    const presentEnd=perf?performance.now():0;
     vegetationActors.length=0;
     if(controls.gameVisible()){vegetationActors.push(character.root.position);remotes?.appendPositions(vegetationActors);}
     viewport.reactVegetation(dt,vegetationActors,client.world().tick);
@@ -71,7 +77,9 @@ try {
     fire.update(dt);
     controls.updateWater(dt);
     controls.updateHeat(dt);
+    const environmentEnd=perf?performance.now():0;
     scene.render();
+    if(perf)perf.frame(now,simEnd-now,presentEnd-simEnd,environmentEnd-presentEnd,performance.now()-environmentEnd,syncMs);
   });
   window.addEventListener("resize", () => engine.resize());
 } catch (error) {

@@ -1,3 +1,4 @@
+import { indexHulls,createSpatialIndex,around } from "../game/spatial.js";
 import { holdGestureMs } from "../game/actions.js";
 import { generateLayout,spawn } from "../game/layout.js";
 import { groundY,clearingLift,surfaceAt,terrainMeshData,terrainExtent,dirtMask,dirtMaskSize,terrainNormal } from "../environment/terrain.js";
@@ -14,6 +15,8 @@ import { createCutaway } from "../environment/cutaway.js";
 import { createItemSettling } from "../environment/settle.js";
 
 export function createViewport(canvas,layout=generateLayout()) {
+  indexHulls(layout.solidHulls);
+  const itemSpatial=createSpatialIndex(3);
   const engine = new BABYLON.Engine(canvas, true);
   const scene = new BABYLON.Scene(engine);
   const wind=createWind(layout.seed),windTrails=createWindTrails(scene,wind,layout.seed);
@@ -185,7 +188,7 @@ export function createViewport(canvas,layout=generateLayout()) {
     cutaway.attach(grassPatches,false);
     tuftColor=grassPatches.material.diffuseColor.clone();
     grassPatches.setEnabled(ground.isEnabled());
-    records=new Map(collectibles.map(record=>[record.id,record]));lastItemRevision=-1;
+    records=new Map(collectibles.map((record,order)=>{record.spatialOrder=order;return [record.id,record];}));lastItemRevision=-1;
     // One shadow receiver above both ground layers; no dirt overlay can cover the shadows.
     const receivers=new Map(layout.solidHulls.map(h=>[h.id,h]));
     shadow = createContactShadows(scene,(x,z,c)=>c[6]&&c[6]!==groundSupport?climbContact(receivers.get(c[6]),x,z,.15):surfaceAt(x,z), [...contacts, ...propContacts, ...outdoor.contacts]);
@@ -216,7 +219,7 @@ export function createViewport(canvas,layout=generateLayout()) {
     if (active) camera.beta = Math.min(camera.beta, camera.upperBetaLimit);
   }
   const settling=createItemSettling(scene,()=>flushScatter());
-  function hideCollectible(item){settling.stop(item.id);if(!item.take())return false;shadow?.hideContact(item.contact);return true;}
+  function hideCollectible(item){itemSpatial.remove(item.id);settling.stop(item.id);if(!item.take())return false;shadow?.hideContact(item.contact);return true;}
   function showCollectible(item,placement,changedCook){
     settling.stop(item.id);
     const placed=item.active?item.relocate(placement,changedCook):item.restore(placement,ground.isEnabled());
@@ -250,6 +253,7 @@ export function createViewport(canvas,layout=generateLayout()) {
         showCollectible(record,record.prepareDrop(state.x,state.z,state.rotation[1],state.burial,state),changedCook);
         record.rotation=[...state.rotation];
       }
+      if(record.active&&(changed||initial))itemSpatial.set(record.id,record,around(record.x,record.z),record.spatialOrder);
       if(animate&&record.active)settling.start(record,from??record.matrix);
       record.pendingLanding=null;
     }
@@ -272,7 +276,7 @@ export function createViewport(canvas,layout=generateLayout()) {
   }
   setEnvironment(false, "#AAED71", "#7FD4E9");
   return { engine, scene, camera, wind, fireReceivers:[ground,clearing], colliders:layout.solidHulls, projection,surfaceAt,groundAt,outlines,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,
-    getCollectibles:()=>collectibles,getRecord:id=>records.get(id),syncWorld,
+    getCollectibles:()=>collectibles,nearbyCollectibles:(x,z,r)=>itemSpatial.query(around(x,z,r)),getRecord:id=>records.get(id),syncWorld,
     reactVegetation(dt,actors,tick){
       wind.update(dt,tick);
       cutaway.focus(actors[0]??null,dt);

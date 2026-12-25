@@ -1,3 +1,4 @@
+import { nearbyHulls,hullById,around,sweptBounds } from "./spatial.js";
 import { rockWorldVertices,rockGeometry } from "../environment/rock-geometry.js";
 import { surfaceAt,terrainNormal } from "../environment/terrain.js";
 import { createCrownSampler } from "../environment/surface-query.js";
@@ -28,7 +29,7 @@ export function rockColliders(rocks){
 function hit(colliders,start,end,radius){
   const dx=end.x-start.x,dz=end.z-start.z;
   let best=null;
-  for(const c of colliders){
+  for(const c of nearbyHulls(colliders,sweptBounds(start,end,radius*1.5))){
     if(Math.max(start.x,end.x)<c.minX-radius*1.5||Math.min(start.x,end.x)>c.maxX+radius*1.5||
        Math.max(start.z,end.z)<c.minZ-radius*1.5||Math.min(start.z,end.z)>c.maxZ+radius*1.5)continue;
     let entry=0,exit=1,normal=null,inside=true,nearest=null,deepest=-Infinity;
@@ -51,8 +52,7 @@ function hit(colliders,start,end,radius){
 }
 export const sweepContact=(colliders,start,end,radius=bodyRadius)=>hit(colliders??[],start,end,radius);
 export function nearRock(colliders,start,end,margin=bodyRadius+.12){
-  return colliders.some(c=>Math.max(start.x,end.x)>=c.minX-margin&&Math.min(start.x,end.x)<=c.maxX+margin&&
-    Math.max(start.z,end.z)>=c.minZ-margin&&Math.min(start.z,end.z)<=c.maxZ+margin);
+  return nearbyHulls(colliders,sweptBounds(start,end,margin)).length>0;
 }
 export function resolveMove(colliders,start,end,radius=bodyRadius,slide=true){
   if(!colliders?.length)return end;
@@ -86,7 +86,7 @@ export function climbContact(h,x,z,minSlope=.44){
 }
 export function supportOn(colliders,id,x,z,stable=false){
   if(id==="ground"||!id)return {id:"ground",y:surfaceAt(x,z).y,normal:terrainNormal(x,z)};
-  const h=colliders?.find(row=>row.id===id),p=h?.traversable===false?null:crownAt(h,x,z,.60);
+  const h=hullById(colliders,id),p=h?.traversable===false?null:crownAt(h,x,z,.60);
   if(!p||p.slope<.60)return null;
   if(stable){
     for(const [dx,dz] of [[.085,0],[-.085,0],[0,.085],[0,-.085]]){
@@ -101,7 +101,7 @@ export function supportOn(colliders,id,x,z,stable=false){
 export function supportBelow(colliders,x,z,maxY=Infinity,stable=true,minSlope=null){
   let best=supportOn(colliders,"ground",x,z);
   if(best.y>maxY)best=null;
-  for(const h of colliders??[]){
+  for(const h of nearbyHulls(colliders,around(x,z))){
     if(!h.id||h.minY>maxY||!hullContains(h,x,z))continue;
     const p=!stable&&minSlope!==null?climbContact(h,x,z,minSlope):supportOn(colliders,h.id,x,z,stable);
     if(p&&p.y<=maxY&&(!best||p.y>best.y))best=p;

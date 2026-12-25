@@ -118,7 +118,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   function refresh(){
     if(isTraversing(client.motion())){if(candidate)setCandidate(null);return;}
     let nearest=null,best=range;
-    for(const item of viewport.getCollectibles()){
+    for(const item of viewport.nearbyCollectibles(root.position.x,root.position.z,range)){
       if(!item.active)continue;
       const d=distance(item);if(d<best&&reachable(item)){best=d;nearest=item;}
     }

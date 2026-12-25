@@ -1,3 +1,4 @@
+import { itemIndex,inventoryMembers,itemsChanged } from "./item-index.js";
 import { resolveItemSurface,itemSupport,itemSurfaceY,dropReachable } from "./item-surfaces.js";
 import { dropProfile } from "./actions.js";
 // IDs stay individual: a pocket slot points to its leading item, while all
@@ -6,14 +7,11 @@ export const stackLimit=4;
 export const sameItem=(a,b)=>!!a&&!!b&&a.kind===b.kind&&!!a.cooked===!!b.cooked;
 const ground=i=>i?.location.type==="ground";
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
-// A derived snapshot, not a second inventory authority. Scan once per
-// transaction/revision and keep the representative first in each pocket.
+// Derive from the shared item index, keeping the representative first.
 export function inventorySlots(state,player){
   const slots=player.slots.map(id=>state.items[id]?[state.items[id]]:[]);
-  for(const item of Object.values(state.items)){
-    const l=item.location;
-    if(l.type==="inventory"&&l.playerId===player.id&&Number.isInteger(l.slot)&&l.slot>=0&&l.slot<4&&item.id!==player.slots[l.slot])slots[l.slot].push(item);
-  }
+  for(let slot=0;slot<4;slot++)for(const item of inventoryMembers(state,player.id,slot))
+    if(item.id!==player.slots[slot])slots[slot].push(item);
   return slots;
 }
 export const slotItems=(state,player,slot)=>inventorySlots(state,player)[slot];
@@ -39,13 +37,13 @@ export function pileMembers(state,item){
   if(!ground(item))return [];
   const id=item.location.containerId;
   if(!id||!id.startsWith("pile:"))return [item];
-  return [item,...Object.values(state.items).filter(i=>i.id!==item.id&&ground(i)&&i.location.containerId===id&&sameItem(i,item))];
+  return [item,...itemIndex(state).members(id).filter(i=>i.id!==item.id&&ground(i)&&i.location.containerId===id&&sameItem(i,item))];
 }
 export function pileTarget(state,item,point){
   if(item.kind==="pot")return {point,existing:[]};
   const radius=item.kind==="stick"?.56:.43;
   let near=null,best=radius;
-  for(const i of Object.values(state.items)){
+  for(const i of itemIndex(state).near(point.x,point.z,radius)){
     if(!ground(i)||!sameItem(i,item)||itemSupport(i)!==itemSupport(point)||Math.abs(itemSurfaceY(i)-itemSurfaceY(point))>.24)continue;
     const d=distance(i,point);if(d<best){best=d;near=i;}
   }
@@ -93,7 +91,7 @@ export function commitGroundDrop(state,plan){
   for(const l of plan.landings){
     const item=state.items[l.id];Object.assign(item,{x:l.x,z:l.z,supportId:l.supportId,surfaceY:l.surfaceY,rotation:[item.rotation[0],l.yaw,item.rotation[2]],burial:l.burial,location:plan.pileId?{type:"ground",containerId:plan.pileId}:{type:"ground"}});
   }
-  state.itemRevision++;
+  itemsChanged(state,plan.landings.map(l=>l.id));
 }
 
 // Both drag preview and the authoritative command choose the same support,

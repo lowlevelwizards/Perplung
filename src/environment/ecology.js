@@ -1,4 +1,4 @@
-import { sampleAnnulus } from "./generation.js";
+import { sampleAnnulus,footprintIndex } from "./generation.js";
 import { rockColliders } from "../game/collision.js";
 
 // A bush's rotated, layered crown (including offset leaves) fits this
@@ -31,7 +31,7 @@ export function ecologyAnchors(rocks,bushes,rock=rockColliders(rocks),wood=[],tr
 // Habitat preferences are weights, not hard quotas. Choose once, try a
 // bounded number of safe locations, then fall back to another valid habitat.
 export function habitatSampler(random,anchors,terrain,occupied=[]){
-  const {kindAt,edgeAt,edgeRadius}=terrain;
+  const {kindAt,edgeAt,edgeRadius}=terrain,footprints=footprintIndex(occupied);
   function choose(options){
     let roll=random()*options.reduce((sum,[,weight])=>sum+weight,0);
     for(const [kind,weight] of options){roll-=weight;if(roll<=0)return kind;}
@@ -52,7 +52,7 @@ export function habitatSampler(random,anchors,terrain,occupied=[]){
     return sampleAnnulus(random,edgeRadius+.2,max);
   }
   function free(x,z,radius){
-    return anchors.clear(x,z,radius)&&occupied.every(([px,pz,r])=>(x-px)**2+(z-pz)**2>(r+radius)**2);
+    return anchors.clear(x,z,radius)&&footprints.near(x,z,radius).every(([px,pz,r])=>(x-px)**2+(z-pz)**2>(r+radius)**2);
   }
   function sample(options,radius,max=12,gap=[.07,.72],reserve=true){
     const first=choose(options),order=[first,...options.map(([kind])=>kind).filter(k=>k!==first)];
@@ -62,7 +62,7 @@ export function habitatSampler(random,anchors,terrain,occupied=[]){
       if(Math.hypot(x,z)>max||!free(x,z,radius))continue;
       if(kind==="dirt"?surface!=="dirt":surface!=="grass")continue;
       if(kind==="meadow"&&!anchors.clear(x,z,radius+.55))continue;
-      if(reserve)occupied.push([x,z,radius]);
+      if(reserve)footprints.reserve([x,z,radius]);
       return {x,z,habitat:kind};
     }
     return null;

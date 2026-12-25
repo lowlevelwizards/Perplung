@@ -1,3 +1,4 @@
+import { countBufferUpload } from "../performance-metrics.js";
 import { smooth } from "../math.js";
 import { randomStream } from "../environment/generation.js";
 import { terrainHeight } from "../environment/terrain.js";
@@ -97,8 +98,8 @@ export function createWindTrails(scene,wind,seed=0){
     }
     if(!living){if(visible){visible=false;mesh.setEnabled(false);}return;}
     if(!visible){visible=true;mesh.setEnabled(true);}
-    mesh.updateVerticesData(B.VertexBuffer.PositionKind,positions,true);
-    mesh.updateVerticesData(B.VertexBuffer.ColorKind,colors);
+    mesh.updateVerticesData(B.VertexBuffer.PositionKind,positions,true);countBufferUpload();
+    mesh.updateVerticesData(B.VertexBuffer.ColorKind,colors);countBufferUpload();
   }
   return {update,clear};
 }

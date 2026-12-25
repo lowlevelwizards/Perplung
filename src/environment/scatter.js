@@ -1,3 +1,4 @@
+import { countBufferUpload } from "../performance-metrics.js";
 import { setGloss } from "../materials.js";
 import { cookedMushroomTint } from "../game/catalog.js";
 import { itemSurfaceNormal,groundSupport,itemSupport } from "../game/item-surfaces.js";
@@ -49,8 +50,8 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
   }
   function flushUpdates(){
     for(const [mesh,flags] of dirty){
-      mesh.thinInstanceBufferUpdated("matrix");
-      if(flags.color)mesh.thinInstanceBufferUpdated("color");
+      mesh.thinInstanceBufferUpdated("matrix");countBufferUpload();
+      if(flags.color){mesh.thinInstanceBufferUpdated("color");countBufferUpload();}
       if(flags.bounds&&mesh.thinInstanceCount)mesh.thinInstanceRefreshBoundingInfo();
     }
     dirty.clear();

@@ -1,3 +1,4 @@
+import { createSpatialIndex,sweptBounds } from "../game/spatial.js";
 // Visual-only foreground clearance. First test the player's actual silhouette
 // against nearby opaque triangles, then open a generous view corridor. No
 // per-object draws, moving cameras, or world/collision changes.
@@ -72,21 +73,21 @@ function rayHits(group,o,d){
   }
   return false;
 }
-export function playerObstructed(groups,eye,feet){
+export function playerObstructed(groups,eye,feet,index=null){
   if(!feet)return false;
   const o=[eye.x,eye.y,eye.z];
   // Central head and torso probes, not a large sphere around the actor.
   // Leaves/rocks beside the silhouette should never trigger a cutaway.
   for(const height of [1.29,.70]){
     const d=[feet.x-eye.x,feet.y+height-eye.y,feet.z-eye.z];
-    for(const group of groups)if(rayHits(group,o,d))return true;
+    for(const group of index?index.query(sweptBounds(eye,feet)):groups)if(rayHits(group,o,d))return true;
   }
   return false;
 }
 
 export function createCutaway(scene,camera){
   let focus=null,frame=null,dt=1/60,probeIn=0,hold=0,amount=0,blocked=false,lastProbe=null;
-  const B=BABYLON,attached=new WeakSet(),groups=[];
+  const B=BABYLON,attached=new WeakSet(),groups=[],index=createSpatialIndex();
   scene.onBeforeCameraRenderObservable.add(active=>{
     if(active!==camera)return;
     if(!focus){frame=null;amount=hold=0;probeIn=0;blocked=false;lastProbe=null;return;}
@@ -97,7 +98,7 @@ export function createCutaway(scene,camera){
     if(probeIn<=0&&(!lastProbe||Math.hypot(eye.x-lastProbe[0],eye.y-lastProbe[1],eye.z-lastProbe[2],
       focus.x-lastProbe[3],focus.y-lastProbe[4],focus.z-lastProbe[5])>.018)){
       probeIn=.055;
-      blocked=playerObstructed(groups,eye,focus);
+      blocked=playerObstructed(groups,eye,focus,index);
       lastProbe=[eye.x,eye.y,eye.z,focus.x,focus.y,focus.z];
     }
     hold=blocked?.14:Math.max(0,hold-dt);
@@ -112,8 +113,10 @@ export function createCutaway(scene,camera){
       const material=mesh?.material;if(!material||attached.has(material))return;
       attached.add(material);
       if(detect&&mesh.metadata?.cutawayRanges){
-        groups.push(...occlusionRanges(mesh.getVerticesData(B.VertexBuffer.PositionKind),mesh.getIndices(),
-          mesh.metadata.cutawayRanges,mesh.getVerticesData(B.VertexBuffer.UVKind),mesh.metadata.cutawayAlpha));
+        for(const group of occlusionRanges(mesh.getVerticesData(B.VertexBuffer.PositionKind),mesh.getIndices(),
+          mesh.metadata.cutawayRanges,mesh.getVerticesData(B.VertexBuffer.UVKind),mesh.metadata.cutawayAlpha)){
+          groups.push(group);index.set(group,group,{minX:group.min[0],maxX:group.max[0],minZ:group.min[2],maxZ:group.max[2]});
+        }
       }
       class ForegroundCutaway extends B.MaterialPluginBase{
         constructor(){super(material,"foreground cutaway",230,{},true,true);}

@@ -1,3 +1,4 @@
+import { createSpatialIndex,around } from "../game/spatial.js";
 // Independent deterministic streams let placement and appearance evolve without rerolling a scene.
 export function randomStream(seed) {
   return () => {
@@ -12,8 +13,15 @@ export function sampleAnnulus(random, min, max) {
   return [Math.cos(angle) * distance, Math.sin(angle) * distance];
 }
 
-// The study is small: bounded startup-only rejection beats maintaining a spatial index.
+// One shared spatial reservation grid for authored and habitat scatter.
+export function footprintIndex(occupied){
+  const index=createSpatialIndex(3);
+  function add(p){index.set(p,p,around(p[0],p[1],p[2]));}
+  for(const p of occupied)add(p);
+  return {near:(x,z,r)=>index.query(around(x,z,r)),reserve(p){occupied.push(p);add(p);}};
+}
 export function createAnchorSampler(random, occupied, allowed = ()=>true) {
+  const footprints=footprintIndex(occupied);
   return (min, max, radius, near = null) => {
     if (max < min) return null;
     for (let attempt = 0; attempt < (near?90:60); attempt++) {
@@ -21,8 +29,8 @@ export function createAnchorSampler(random, occupied, allowed = ()=>true) {
         near ? near.radius+radius+1.20 : max);
       const x=dx+(near?.x??0),z=dz+(near?.z??0);
       if(near&&(Math.hypot(x,z)<min||Math.hypot(x,z)>max))continue;
-      if (!allowed(x,z,radius)||occupied.some(([px,pz,r]) => (x-px)**2 + (z-pz)**2 < (r+radius)**2)) continue;
-      occupied.push([x,z,radius]);
+      if (!allowed(x,z,radius)||footprints.near(x,z,radius).some(([px,pz,r]) => (x-px)**2 + (z-pz)**2 < (r+radius)**2)) continue;
+      footprints.reserve([x,z,radius]);
       return [x,z];
     }
     return null;

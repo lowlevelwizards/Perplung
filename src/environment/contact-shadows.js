@@ -1,3 +1,4 @@
+import { countBufferUpload } from "../performance-metrics.js";
 // A static batch of soft ground contacts, shared by vegetation and placed props.
 // Each footprint is [x, z, halfWidth, halfDepth, strength, optional yaw, optional support ID and height].
 export function createContactShadows(scene, surfaceY, contacts, sharedMaterial = null) {
@@ -33,8 +34,8 @@ export function createContactShadows(scene, surfaceY, contacts, sharedMaterial =
   const contactIndices=new Map(contacts.map((contact,i)=>[contact,i]));
   let colorDirty=false,positionDirty=false;
   mesh.flushContacts=()=>{
-    if(positionDirty)mesh.updateVerticesData(BABYLON.VertexBuffer.PositionKind,positions,true);
-    if(colorDirty)mesh.updateVerticesData(BABYLON.VertexBuffer.ColorKind,colors);
+    if(positionDirty){mesh.updateVerticesData(BABYLON.VertexBuffer.PositionKind,positions,true);countBufferUpload();}
+    if(colorDirty){mesh.updateVerticesData(BABYLON.VertexBuffer.ColorKind,colors);countBufferUpload();}
     colorDirty=positionDirty=false;
   };
   // Remove one collected object's contact without rebuilding the shared batch.

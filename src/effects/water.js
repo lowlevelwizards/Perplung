@@ -1,3 +1,4 @@
+import { countBufferUpload } from "../performance-metrics.js";
 import { innerProfile, potFloorY, potSides } from "../objects/pot.js";
 
 const inner = innerProfile.slice().reverse();
@@ -67,7 +68,7 @@ export function createWater(scene) {
     // Subtle moving sheen, without moving the boundary or simulating fluid.
     normals[0] = 0.035 * Math.sin(waterTime * 1.5);
     normals[2] = 0.035 * Math.cos(waterTime * 1.2);
-    water.updateVerticesData(BABYLON.VertexBuffer.NormalKind, normals);
+    water.updateVerticesData(BABYLON.VertexBuffer.NormalKind, normals);countBufferUpload();
   }
   return { mesh: water, update };
 }

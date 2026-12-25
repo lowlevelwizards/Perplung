@@ -1,3 +1,5 @@
+import { itemsChanged } from "./item-index.js";
+import { indexHulls } from "./spatial.js";
 import { dropProfile, consuming, pitReach } from "./actions.js";
 import { createMotion, advanceMotion, walkDefaults, isTraversing } from "./motor.js";
 import { generateLayout, layoutVersion, spawn, firepitId, firepitRadius } from "./layout.js";
@@ -19,12 +21,12 @@ const ground=item=>item?.location.type==="ground";
 const ticks=seconds=>Math.ceil(seconds*tickRate);
 const collisionCache=new WeakMap();
 function obstacles(state){
-  if(!collisionCache.has(state))collisionCache.set(state,generateLayout(state.seed).solidHulls);
+  if(!collisionCache.has(state))collisionCache.set(state,indexHulls(generateLayout(state.seed).solidHulls));
   return collisionCache.get(state);
 }
 export function createWorld(seed=0,layout=generateLayout(seed)){
   const state={version:protocolVersion,layoutVersion,seed,tick:0,itemRevision:0,players:{},items:Object.fromEntries(layout.items.map(item=>[item.id,{...item,location:{type:"ground"}}])),campfire:{...fire.createCampfireState(),id:firepitId,x:0,z:0}};
-  collisionCache.set(state,layout.solidHulls??layout.rockHulls??rockColliders(layout.placements.boulder));return state;
+  collisionCache.set(state,indexHulls(layout.solidHulls??layout.rockHulls??rockColliders(layout.placements.boulder)));return state;
 }
 export function joinPlayer(state,id){
   if(typeof id!=="string"||!id||id.length>128||["__proto__","constructor","prototype"].includes(id))throw Error("Invalid player identifier");
@@ -35,7 +37,7 @@ export function joinPlayer(state,id){
 }
 function receive(state,p,item,slot){
   p.slots[slot]??=item.id;if(slot===4&&p.selected<4)p.lastPocket=p.selected;
-  p.selected=slot;p.equipped=true;item.location={type:"inventory",playerId:p.id,slot};state.itemRevision++;
+  p.selected=slot;p.equipped=true;item.location={type:"inventory",playerId:p.id,slot};itemsChanged(state,[item.id]);
   return accept({id:item.id,slot});
 }
 function setSelection(p,i){
@@ -106,7 +108,7 @@ function beginDrop(state,p,cmd){
   p.transfer=transfer;p.slots[cmd.slot]=members.find(i=>!ids.includes(i.id))?.id??null;
   if(p.selected===cmd.slot)p.equipped=!!p.slots[cmd.slot];
   if(pot){p.selected=Number.isInteger(cmd.nextSlot)&&cmd.nextSlot>=0&&cmd.nextSlot<4?cmd.nextSlot:p.lastPocket;p.equipped=cmd.nextSlot===p.selected&&!!p.slots[p.selected];}
-  for(const id of ids)state.items[id].location={type:"transfer",playerId:p.id};state.itemRevision++;
+  for(const id of ids)state.items[id].location={type:"transfer",playerId:p.id};itemsChanged(state,ids);
   return accept({transfer:clone(transfer)});
 }
 // Commit accepted items at contact, then let the rejected ones finish
@@ -115,7 +117,7 @@ function beginDrop(state,p,cmd){
 function impactPit(state,p){
   const t=p.transfer,camp=state.campfire;
   t.impacted=true;
-  let changed=false;
+  const changed=[];
   for(const entry of t.pitItems){
     if(entry.destination==="bounce")continue;
     const item=state.items[entry.id],available=fire.dropAvailability(camp,item);
@@ -127,10 +129,10 @@ function impactPit(state,p){
     }
     if(ok){
       item.location=entry.destination==="soup"?{type:"consumed"}:{type:entry.destination,containerId:t.pitId};
-      changed=true;
+      changed.push(item.id);
     }else entry.destination="bounce";
   }
-  if(changed)state.itemRevision++;
+  if(changed.length)itemsChanged(state,changed);
   if(!t.pitItems.some(e=>e.destination==="bounce")){p.transfer=null;return;}
   t.finishTick=state.tick+ticks(t.bounceFlight);
 }
@@ -199,7 +201,7 @@ export function execute(state,id,sequence,cmd){
     case "eatMushroom":{
       const item=state.items[p.slots[p.selected]];
       if(!p.equipped||!item||item.id!==cmd.id||item.kind!=="mushroom"||!item.cooked)return reject("Equip a cooked mushroom");
-      const remaining=slotItems(state,p,p.selected).filter(i=>i.id!==item.id);item.location={type:"consumed"};p.slots[p.selected]=remaining[0]?.id??null;p.equipped=!!p.slots[p.selected];p.foodAction={kind:"mushroom",id:item.id,startTick:state.tick};state.itemRevision++;return accept();
+      const remaining=slotItems(state,p,p.selected).filter(i=>i.id!==item.id);item.location={type:"consumed"};p.slots[p.selected]=remaining[0]?.id??null;p.equipped=!!p.slots[p.selected];p.foodAction={kind:"mushroom",id:item.id,startTick:state.tick};itemsChanged(state,[item.id]);return accept();
     }
     case "light":case "toggleFire":{
       if(cmd.pitId!==firepitId)return reject("Unknown firepit");
@@ -242,9 +244,9 @@ export function advanceWorld(state){
     if(p.retiring&&!p.transfer)retirePlayer(state,p.id);
   }
   const consumed=fire.advance(state.campfire,tickSeconds);
-  if(consumed!==null){state.items[consumed].location={type:"consumed"};state.itemRevision++;}
+  if(consumed!==null){state.items[consumed].location={type:"consumed"};itemsChanged(state,[consumed]);}
   for(const r of fire.advanceCooking(state.campfire,state.tick)){
-    const item=state.items[r.id];Object.assign(item,{cooked:r.cooked,x:r.x,z:r.z,supportId:groundSupport,surfaceY:surfaceAt(r.x,r.z).y,burial:.025,location:{type:"ground"}});state.itemRevision++;
+    const item=state.items[r.id];Object.assign(item,{cooked:r.cooked,x:r.x,z:r.z,supportId:groundSupport,surfaceY:surfaceAt(r.x,r.z).y,burial:.025,location:{type:"ground"}});itemsChanged(state,[item.id]);
   }
 }
 export function snapshot(state){return clone(state);}

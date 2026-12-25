@@ -1,3 +1,4 @@
+import { nearbyHulls,hullById,around,sweptBounds } from "./spatial.js";
 // One support contract for collectible generation, drop previews and authority.
 // The renderer can decorate a contact, but never choose a different landing.
 import { surfaceAt,terrainNormal } from "../environment/terrain.js";
@@ -14,14 +15,14 @@ const contact=(x,z,supportId,y,normal)=>({x,z,supportId,surfaceY:y,normal});
 export function seededItemSurface(colliders,p){
   if(p.surfaceY!=null){
     let best=null,error=.08;
-    for(const h of colliders){const q=climbContact(h,p.x,p.z,.10);if(q&&Math.abs(q.y-p.surfaceY)<error){best=q;error=Math.abs(q.y-p.surfaceY);}}
+    for(const h of nearbyHulls(colliders,around(p.x,p.z))){const q=climbContact(h,p.x,p.z,.10);if(q&&Math.abs(q.y-p.surfaceY)<error){best=q;error=Math.abs(q.y-p.surfaceY);}}
     if(best)return {supportId:best.id,surfaceY:p.surfaceY};
   }
   return {supportId:groundSupport,surfaceY:surfaceAt(p.x,p.z).y};
 }
 export function itemSurfaceNormal(colliders,p){
   if(itemSupport(p)===groundSupport)return terrainNormal(p.x,p.z);
-  return climbContact(colliders.find(h=>h.id===p.supportId),p.x,p.z,.01)?.normal??[0,1,0];
+  return climbContact(hullById(colliders,p.supportId),p.x,p.z,.01)?.normal??[0,1,0];
 }
 function exactSurface(colliders,p,kind,id){
   const r=rules[kind]??rules.stone;
@@ -30,7 +31,7 @@ function exactSurface(colliders,p,kind,id){
     const n=terrainNormal(p.x,p.z);if(n[1]<r.slope)return null;
     return contact(p.x,p.z,id,surfaceAt(p.x,p.z).y,n);
   }
-  const h=colliders.find(h=>h.id===id),q=h&&climbContact(h,p.x,p.z,r.slope);
+  const h=hullById(colliders,id),q=h&&climbContact(h,p.x,p.z,r.slope);
   if(!q||q.y<surfaceAt(p.x,p.z).y+.015)return null;
   // Both small items and pots require actual surrounding material; pots
   // need a much broader, flatter base. Never "support" a hole or an edge.
@@ -46,7 +47,7 @@ export function resolveItemSurface(colliders,p,kind,snap=false){
   if(id==null){
     // Legacy callers that supplied only XZ get the visible upper surface.
     let top=null;
-    for(const h of colliders){const q=climbContact(h,p.x,p.z,.01);if(q&&(!top||q.y>top.y))top=q;}
+    for(const h of nearbyHulls(colliders,around(p.x,p.z))){const q=climbContact(h,p.x,p.z,.01);if(q&&(!top||q.y>top.y))top=q;}
     id=top?.id??groundSupport;
   }
   const attempt=q=>{
@@ -74,7 +75,7 @@ function rayBounds(h,o,d,max){
 }
 export function rayItemSurface(colliders,o,d,max=Infinity,visible=null){
   let best=null;
-  for(const h of colliders){
+  for(const h of Number.isFinite(max)?nearbyHulls(colliders,sweptBounds(o,{x:o.x+d.x*max,z:o.z+d.z*max})):colliders){
     if(!h.surface||!rayBounds(h,o,d,max))continue;
     const {points,indices}=h.surface;
     for(let i=0;i<indices.length;i+=3){
@@ -102,7 +103,7 @@ export function pickupReachable(position,item,colliders=[]){
   const y0=position.y+.66,y1=y+.13;
   for(let i=1;i<6;i++){
     const t=i/6,x=position.x+(item.x-position.x)*t,z=position.z+(item.z-position.z)*t,hand=y0+(y1-y0)*t;
-    for(const h of colliders){const q=climbContact(h,x,z,.01);if(q&&hand<q.y-.07)return false;}
+    for(const h of nearbyHulls(colliders,around(x,z))){const q=climbContact(h,x,z,.01);if(q&&hand<q.y-.07)return false;}
   }
   return true;
 }
@@ -116,7 +117,7 @@ export function dropReachable(position,point,kind,profile,colliders){
   for(let i=1;i<12;i++){
     const t=i/12,x=position.x+(point.x-position.x)*t,z=position.z+(point.z-position.z)*t,y=startY+(endY-startY)*t+arc*4*t*(1-t);
     if(y<surfaceAt(x,z).y-.04)return false;
-    for(const h of colliders){const q=climbContact(h,x,z,.01);if(q&&y<q.y-.04)return false;}
+    for(const h of nearbyHulls(colliders,around(x,z))){const q=climbContact(h,x,z,.01);if(q&&y<q.y-.04)return false;}
   }
   return true;
 }
