@@ -122,11 +122,24 @@ test("scarce resources have one colony per anchor while open grass spans the wor
       assert([...counts.values()].every(n=>n<=(kind==="mushroom"?2:1)));
     }
     assert(l.items.length<220&&l.items.length>65);
-    assert(l.grass.tufts.length>4000&&l.grass.tufts.length<7500);
+    assert(l.grass.tufts.length>4400&&l.grass.tufts.length<5800);
     assert(l.grass.contacts.length<l.grass.tufts.length*.42);
-    for(const [x,z] of [[-17,-17],[-17,17],[17,-17],[17,17],[30,30],[-30,-30]]){
-      const count=l.grass.tufts.filter(p=>p.rootY==null&&Math.abs(p.x-x)<4&&Math.abs(p.z-z)<4).length;
-      assert(count>13,"Open hillside should have persistent ground cover");
+    const grass=l.grass.tufts,skirts=grass.filter(p=>["tree","wood","rock","bush"].includes(p.habitat)).length/grass.length;
+    const meadow=grass.filter(p=>p.habitat==="meadow"),edge=grass.filter(p=>p.habitat==="edge").length/grass.length;
+    assert(skirts>.43&&skirts<.65,"Most grass should be associated with real props");
+    assert(meadow.length/grass.length>.25&&edge>.06&&edge<.18);
+    // A meadow can have quiet gaps; check broad regional coverage and
+    // measurable small-scale clumping, not universal one-per-cell fill.
+    const regions=new Map();
+    for(const p of meadow){
+      const key=Math.floor((p.x+48)/24)+":"+Math.floor((p.z+48)/24);
+      regions.set(key,(regions.get(key)??0)+1);
     }
+    assert.equal(regions.size,16);
+    assert([...regions.values()].every(n=>n>=25),"All broad landscape regions retain meadow growth");
+    const cells=new Map();
+    for(const p of meadow){const key=Math.floor(p.x/2)+":"+Math.floor(p.z/2);cells.set(key,(cells.get(key)??0)+1);}
+    assert([...cells.values()].filter(n=>n>=5).length>70,"Meadow tufts should form dense pockets");
+    assert(cells.size<1100,"Leave space between colonies");
   }
 });

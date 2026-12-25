@@ -1,4 +1,5 @@
-import { sampleAnnulus,footprintIndex } from "./generation.js";
+import { sampleAnnulus,footprintIndex,randomStream } from "./generation.js";
+import { coordinateSeed,landscapeNoise } from "./landscape.js";
 import { rockColliders } from "../game/collision.js";
 
 // A bush's rotated, layered crown (including offset leaves) fits this
@@ -7,7 +8,14 @@ export const bushRadius=b=>Math.max(b.width,b.depth)*.72;
 // Gaps are measured from the actual projected silhouette, after reserving
 // the small object's footprint. These are shared by camp and outer chunks.
 export const habitatRules=Object.freeze({
-  grass:{weights:[["rock",22],["bush",7],["wood",22],["tree",25],["meadow",12],["edge",12]],gap:[.015,.12],coverSpacing:1.2,coverChance:.87,coverShadowChance:.20},
+  grass:{
+    // [occupancy, base tufts, additional tufts per metre of hull radius].
+    skirts:{tree:[.95,6,6],rock:[.91,5,6],wood:[.93,5,5],bush:[.68,2,2.5]},
+    gap:[.015,.12],skirtShadowChance:.41,edgeShadowChance:.32,
+    edgePatchSpacing:3.0,patchCell:6,meadowShadowChance:.21,
+    // Small, medium and large patches: [weight, minimum count, maximum count, radius range].
+    quietCell:4.3,quietSpacing:2.5,patches:[[.34,4,8,.52,.90],[.44,10,18,.95,1.65],[.22,24,40,1.7,2.9]]
+  },
   mushroom:{weights:[["rock",27],["wood",43],["tree",30]],gap:[.015,.13]},
   stick:{weights:[["bush",28],["wood",38],["tree",30],["dirt",3],["meadow",1]],gap:[.02,.18]},
   stone:{weights:[["rock",68],["dirt",20],["edge",10],["meadow",2]],gap:[.015,.14]},
@@ -16,6 +24,41 @@ export const habitatRules=Object.freeze({
   bush:{weights:[["tree",76],["rock",19],["meadow",5]],gap:[.08,.55]},
   log:{gap:[.12,.38]}
 });
+// Patch cells only choose irregular colony centres, never one tuft per cell.
+// Their world-coordinate stream is independent of which chunk owns a member.
+export function* meadowPatchCandidates(bounds,worldSeed){
+  const rule=habitatRules.grass,cell=rule.patchCell,pad=5;
+  for(let gx=Math.floor((bounds.minX-pad)/cell);gx<Math.ceil((bounds.maxX+pad)/cell);gx++)
+    for(let gz=Math.floor((bounds.minZ-pad)/cell);gz<Math.ceil((bounds.maxZ+pad)/cell);gz++){
+      const r=randomStream(coordinateSeed(worldSeed,gx,gz,0x6a19)),x=(gx+.15+r()*.7)*cell,z=(gz+.15+r()*.7)*cell;
+      // A broad continuous field leaves quieter meadows and lush swathes.
+      if(r()>.43+.48*landscapeNoise(worldSeed^0x871,x,z,17))continue;
+      let roll=r(),profile=rule.patches.at(-1);
+      for(const p of rule.patches){roll-=p[0];if(roll<=0){profile=p;break;}}
+      const n=Math.floor(profile[1]+r()*(profile[2]-profile[1]+1)),radius=profile[3]+r()*(profile[4]-profile[3]),
+        aspect=.60+r()*.65,turn=r()*Math.PI*2,c=Math.cos(turn),s=Math.sin(turn),phase=r()*Math.PI*2,points=[];
+      for(let attempt=0;attempt<n*8&&points.length<n;attempt++){
+        const a=r()*Math.PI*2,t=Math.sqrt(r()),edge=1+.16*Math.cos(a*3+phase)+.11*Math.sin(a*5-phase),
+          dx=Math.cos(a)*radius*t*edge,dz=Math.sin(a)*radius*t*edge*aspect,px=x+dx*c-dz*s,pz=z+dx*s+dz*c;
+        if(points.some(p=>(p.x-px)**2+(p.z-pz)**2<.21**2))continue;
+        const height=.19+.16*(1-t)+r()*.11,shadow=r()<rule.meadowShadowChance;
+        points.push({x:px,z:pz});
+        if(px>=bounds.minX&&px<bounds.maxX&&pz>=bounds.minZ&&pz<bounds.maxZ)
+          yield {x:px,z:pz,height,shadow};
+      }
+    }
+}
+// Very quiet open stretches receive little colonies, not single evenly
+// spaced tufts. The caller checks actual already-planted grass first.
+export function* quietMeadowCenters(bounds,worldSeed){
+  const cell=habitatRules.grass.quietCell;
+  for(let gx=Math.floor(bounds.minX/cell);gx<Math.ceil(bounds.maxX/cell);gx++)
+    for(let gz=Math.floor(bounds.minZ/cell);gz<Math.ceil(bounds.maxZ/cell);gz++){
+      const r=randomStream(coordinateSeed(worldSeed,gx,gz,0x368a)),x=(gx+.25+r()*.5)*cell,z=(gz+.25+r()*.5)*cell;
+      if(x>=bounds.minX&&x<bounds.maxX&&z>=bounds.minZ&&z<bounds.maxZ)
+        yield {x,z,count:2+Math.floor(r()*3),phase:r()*Math.PI*2};
+    }
+}
 export function weightedHabitat(random,options){
   let roll=random()*options.reduce((sum,[,weight])=>sum+weight,0);
   for(const [kind,weight] of options){roll-=weight;if(roll<=0)return kind;}

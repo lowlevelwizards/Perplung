@@ -1,7 +1,7 @@
 import { expandLandscape } from "../environment/landscape-ecology.js";
 import { indexHulls } from "./spatial.js";
 import { randomStream, sampleAnnulus, createAnchorSampler, footprintIndex } from "../environment/generation.js";
-import { ecologyAnchors, habitatSampler, bushRadius, createCrownSampler, reachableCrown, habitatRules, anchorPoint, weightedHabitat, resourceAnchorId } from "../environment/ecology.js";
+import { ecologyAnchors, habitatSampler, bushRadius, createCrownSampler, reachableCrown, habitatRules, anchorPoint, weightedHabitat, resourceAnchorId, meadowPatchCandidates, quietMeadowCenters } from "../environment/ecology.js";
 import { rockWorldVertices, sampleRockTop } from "../environment/rock-geometry.js";
 import { placedWood, woodGeometry, woodForms, woodFamilies, treeAges } from "../environment/wood-geometry.js";
 import { seededItemSurface } from "./item-surfaces.js";
@@ -15,7 +15,6 @@ export const spawn={x:-1.55,z:-.2,yaw:0};
 export const firepitId="campfire-0",firepitScale=.66,firepitRadius=1.15*firepitScale;
 const terrain={kindAt:(x,z)=>surfaceAt(x,z).kind,edgeAt:a=>(clearingEdge(a)-.085)*clearingSize/2,edgeRadius:clearingSize/2,sampleTrail,sampleEdge:(r,max)=>sampleLocalTrail(r,trailsInBounds({minX:-max,maxX:max,minZ:-max,maxZ:max}),true)};
 const potSpot=[-2.25,2.75];
-const grassHabitats=habitatRules.grass.weights;
 
 // Atlas pixel bounds include a small transparent margin; the lower edge anchors each tuft.
 export const cells = [
@@ -29,7 +28,7 @@ export function generateGrass(anchors,placements,seed=0,options=null){
   const random=randomStream((1739^seed)>>>0),variety=randomStream((9137^seed)>>>0);
   const occupied=propFootprints(placements);
   const sampler=habitatSampler(random,anchors,options?{...terrain,domain:options.domain}:terrain,occupied);
-  function tuft(x, z, height, cell,habitat,rootY=null,edgeAnchor=null,angle=0,shadow=true) {
+  function tuft(x, z, height, cell,habitat,rootY=null,edgeAnchor=null,angle=0,shadow=true,gap=null) {
     const [left, top, right, bottom] = cell;
     // Independent width and height, both centered on the requested 18% increase.
     const width = height * (right - left) / (bottom - top) * (1.18 + (variety() - 0.5) * 0.24);
@@ -37,9 +36,9 @@ export function generateGrass(anchors,placements,seed=0,options=null){
     const bend = height * (variety() - 0.5) * 0.28;
     const lean = width * (variety() - 0.5) * 0.20;
     const clearance=width*.50+Math.abs(bend)+Math.abs(lean);
-    if(edgeAnchor)[x,z]=anchorPoint(edgeAnchor,angle,clearance,.015+random()*.10);
-    if(rootY==null&&(options&&!options.domain.contains(x,z,clearance)||surfaceAt(x,z).kind!=="grass"||!sampler.free(x,z,clearance)||
-       tuftIndex.near(x,z,.14).some(([px,pz])=>(px-x)**2+(pz-z)**2<.14**2)))return false;
+    if(edgeAnchor)[x,z]=anchorPoint(edgeAnchor,angle,clearance,gap??(.015+random()*.10));
+    if(rootY==null&&(!options&&Math.max(Math.abs(x),Math.abs(z))>=campExtent||options&&!options.domain.contains(x,z,clearance)||surfaceAt(x,z).kind!=="grass"||!sampler.free(x,z,clearance)||
+       tuftIndex.near(x,z,.18).some(([px,pz])=>(px-x)**2+(pz-z)**2<.18**2)))return false;
 
     const hue = variety() * 2 - 1;
     const brightness = 1 + (variety() - 0.5) * 0.14 + hue * 0.055;
@@ -47,33 +46,56 @@ export function generateGrass(anchors,placements,seed=0,options=null){
     tufts.push({x,z,width,height,bend,lean,cell,color,habitat,...(rootY==null?{}:{rootY})});
     if(rootY==null){tuftIndex.reserve([x,z,.07]);if(shadow)contacts.push([x,z,width*.77,width*.62,.32]);}return true;
   }
-  // A mixture of open meadow patches, prop skirts and smaller grass
-  // at the actual painted dirt boundary. Individual tufts still clear props.
-  const used=new Map(),patchBudget=Math.ceil((options?.grassPatches??28)*1.4);
-  for(let patch=0;patch<patchBudget;patch++){
-    const center=sampler.sample(grassHabitats,.15,!options&&patch>=Math.floor(patchBudget*.76)?21.8:11.4,habitatRules.grass.gap,false,used);if(!center)continue;
-    const edge=center.habitat==="edge",count=center.anchor?2+Math.floor(random()*2):edge?3+Math.floor(random()*2):4+Math.floor(random()*3);
+  const rules=habitatRules.grass,bounds=options?.domain.bounds??{minX:-campExtent,maxX:campExtent,minZ:-campExtent,maxZ:campExtent};
+  const inBounds=(x,z)=>x>=bounds.minX&&x<bounds.maxX&&z>=bounds.minZ&&z<bounds.maxZ&&Math.max(Math.abs(x),Math.abs(z))<playableExtent;
+  // Build irregular skirts around actual silhouettes. Each prop normally
+  // receives one or two arcs, never a mechanically complete circular ring.
+  for(const [kind,[chance,base,perMetre]] of Object.entries(rules.skirts))for(const a of anchors[kind]){
+    if(options?.ownsAnchor&&!options.ownsAnchor.has(resourceAnchorId(a)))continue;
+    if(random()>chance)continue;
+    const count=Math.max(2,Math.round((base+a.radius*perMetre)*(.66+random()*.51)));
+    const start=random()*Math.PI*2,span=1.9+random()*1.65,second=random()<.66,other=start+Math.PI+(random()-.5)*.8;
     let placed=0;
-    for(let attempt=0;attempt<count*9&&placed<count;attempt++){
-      const [dx,dz]=sampleAnnulus(random,0,edge?.24:.63);
-      const angle=center.angle==null?0:center.angle+(random()-.5)*1.8;
-      const height=edge?.17+random()*.11:.30+random()*.20;
-      if(tuft(center.x+dx,center.z+dz,height,cells[Math.floor(random()*cells.length)],center.habitat,null,center.anchor,angle))placed++;
+    for(let attempt=0;attempt<count*12&&placed<count;attempt++){
+      const main=!second||random()<.65,angle=(main?start:other)+(random()-.5)*(main?span:1.25+random()*.65);
+      // Vary distance within a shallow strip so roots remain visible and
+      // the skirt is not a single outline of evenly spaced grass blades.
+      const gap=.015+random()*.20,height=.25+random()*.19+(1-gap/.24)*.045;
+      if(tuft(a.x,a.z,height,cells[Math.floor(random()*cells.length)],kind,null,a,angle,random()<rules.skirtShadowChance,gap))placed++;
     }
-    if(placed&&center.anchor)used.set(center.anchor,(used.get(center.anchor)??0)+placed);
   }
-  // Continuous, jittered low-cost cover across the whole playable grass
-  // surface (including the previously unpopulated outer campsite corners).
-  // Only a fraction of these tiny cards need their own contact decal.
-  const coverRandom=randomStream((seed^0x863fd27)>>>0),bounds=options?.domain.bounds??{minX:-campExtent,maxX:campExtent,minZ:-campExtent,maxZ:campExtent};
-  const {coverSpacing:spacing,coverChance,coverShadowChance}=habitatRules.grass;
-  for(let gx=Math.floor(bounds.minX/spacing);gx<Math.ceil(bounds.maxX/spacing);gx++)
-    for(let gz=Math.floor(bounds.minZ/spacing);gz<Math.ceil(bounds.maxZ/spacing);gz++){
-      const x=(gx+.21+coverRandom()*.58)*spacing,z=(gz+.21+coverRandom()*.58)*spacing;
-      if(x<bounds.minX+.24||x>=bounds.maxX-.24||z<bounds.minZ+.24||z>=bounds.maxZ-.24||Math.max(Math.abs(x),Math.abs(z))>playableExtent-.25)continue;
-      if(coverRandom()<1-coverChance||surfaceAt(x,z).kind!=="grass")continue;
-      tuft(x,z,.24+coverRandom()*.19,cells[Math.floor(coverRandom()*cells.length)],"meadow",null,null,0,coverRandom()<coverShadowChance);
+  // Short, intermittent trail-side colonies. Derive budget from the local
+  // path length, including the painted clearing edge in the starting camp.
+  const length=trailsInBounds(bounds).reduce((sum,s)=>sum+Math.hypot(s.a[0]-s.b[0],s.a[1]-s.b[1]),0);
+  const edgeBudget=Math.round(length/rules.edgePatchSpacing)+(options?0:12);
+  for(let patch=0;patch<edgeBudget;patch++){
+    const center=sampler.sample([["edge",1]],.10,options?12:21.8,rules.gap,false);if(!center)continue;
+    const count=2+Math.floor(random()*4);let placed=0;
+    for(let attempt=0;attempt<count*6&&placed<count;attempt++){
+      const [dx,dz]=sampleAnnulus(random,0,.36);
+      if(!inBounds(center.x+dx,center.z+dz))continue;
+      if(tuft(center.x+dx,center.z+dz,.15+random()*.13,cells[Math.floor(random()*cells.length)],"edge",null,null,0,random()<rules.edgeShadowChance))placed++;
     }
+  }
+  // World-seeded, lumpy meadow patches are reproduced on both sides of a
+  // chunk border. The owner domain accepts each root at most once.
+  for(const p of meadowPatchCandidates(bounds,options?.worldSeed??seed)){
+    if(!inBounds(p.x,p.z))continue;
+    tuft(p.x,p.z,p.height,cells[Math.floor(random()*cells.length)],"meadow",null,null,0,p.shadow);
+  }
+  const spacing=rules.quietSpacing;
+  for(const p of quietMeadowCenters(bounds,options?.worldSeed??seed)){
+    if(!inBounds(p.x,p.z)||tuftIndex.near(p.x,p.z,spacing).some(([x,z])=>(x-p.x)**2+(z-p.z)**2<spacing**2))continue;
+    // In a very open stretch make a coherent medium colony, not isolated
+    // specks. Smaller gaps only receive a few tufts.
+    const open=!tuftIndex.near(p.x,p.z,3.5).some(([x,z])=>(x-p.x)**2+(z-p.z)**2<3.5**2);
+    const count=p.count+(open?4+Math.floor(random()*3):0);
+    for(let i=0;i<count;i++){
+      const a=p.phase+i/count*Math.PI*2+(random()-.5)*.75,d=.13+random()*(open?.78:.38);
+      const x=p.x+Math.cos(a)*d,z=p.z+Math.sin(a)*d;
+      if(inBounds(x,z))tuft(x,z,.22+random()*.15,cells[Math.floor(random()*cells.length)],"meadow",null,null,0,random()<rules.meadowShadowChance);
+    }
+  }
   // Non-mossy stones occasionally get a small crown tuft too. Mossy
   // stones already get color-matched shoots from their pigment renderer.
   for(const rock of placements.boulder)if(!rock.moss&&random()<.30){

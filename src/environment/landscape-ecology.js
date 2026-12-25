@@ -194,10 +194,9 @@ export function expandLandscape(seed,core,{generateScatter,generateGrass,profile
     const group=kind=>local.filter(r=>r.kind===kind),ownedHere=kind=>group(kind).filter(r=>r.chunk===chunk.key);
     const localRocks=group("rock"),localWood=group("wood"),localTrees=group("tree");
     const anchors=ecologyAnchors(localRocks.map(r=>r.spec),group("bush").map(r=>r.spec),localRocks.map(r=>r.hull),localWood.map(r=>r.hull),localTrees.map(r=>r.hull));
-    const r=chunkRandom(seed,chunk.x,chunk.z,0x51ba),options={domain,id:(kind,i)=>chunkEntityId(kind,chunk.x,chunk.z,i),
+    const r=chunkRandom(seed,chunk.x,chunk.z,0x51ba),options={domain,worldSeed:seed,id:(kind,i)=>chunkEntityId(kind,chunk.x,chunk.z,i),
       ownsAnchor:new Set(local.filter(row=>row.chunk===chunk.key).map(row=>row.id)),
-      counts:{stick:Math.floor(r()*2.2),stone:Math.floor(r()*1.8),mushroom:+(r()<.55),pebble:Math.floor(1+r()*2)},
-      grassPatches:habitat==="meadow"?Math.floor(3+r()*4):Math.floor(2+r()*3)};
+      counts:{stick:Math.floor(r()*2.2),stone:Math.floor(r()*1.8),mushroom:+(r()<.55),pebble:Math.floor(1+r()*2)}};
     const localSeed=coordinateSeed(seed,chunk.x,chunk.z,0x9315);
     const placements=generateScatter(ownedHere("rock").map(r=>r.spec),anchors,localSeed,ownedHere("wood").map(r=>r.spec),options);
     const grass=generateGrass(anchors,placements,localSeed,options);
