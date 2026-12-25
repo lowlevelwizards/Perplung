@@ -1,4 +1,4 @@
-import { smallBatchVisible } from "./lod.js";
+import { distanceToBounds } from "./lod.js";
 import { partitionRegions,renderRegionAt,regionMesh } from "./regions.js";
 import { countBufferUpload } from "../performance-metrics.js";
 // A static batch of soft ground contacts, shared by vegetation and placed props.
@@ -98,39 +98,55 @@ export function createContactMaterial(scene){
 // regional pool grows only when no free slot remains; its shared texture
 // and material survive a local geometry replacement.
 export function createRegionalContactShadows(scene,surfaceY,contacts,material=createContactMaterial(scene)){
-  const regions=new Map(),owners=new Map(),dirty=new Set(),empty=new Set();
-  let visible=false,visibilityIn=0;
-  function create(key,rows,capacity){
-    const mesh=regionMesh(createContactShadows(scene,surfaceY,rows,material,capacity),key);
-    mesh.setEnabled(visible);const region={key,mesh,capacity,rows:new Set(rows)};
-    regions.set(key,region);for(const row of rows)owners.set(row,region);return region;
+  const regions=new Map(),owners=new Map(),dirty=new Set(),empty=new Set();let visible=false,visibilityIn=0;
+  function refreshBounds(region){
+    if(!region.rows.size){region.bounds=null;return;}
+    const minimum={x:Infinity,y:-4,z:Infinity},maximum={x:-Infinity,y:8,z:-Infinity};
+    for(const c of region.rows){const r=Math.max(c[2],c[3]);minimum.x=Math.min(minimum.x,c[0]-r);minimum.z=Math.min(minimum.z,c[1]-r);maximum.x=Math.max(maximum.x,c[0]+r);maximum.z=Math.max(maximum.z,c[1]+r);}
+    region.bounds={minimum,maximum};
   }
+  function create(key,rows,capacity){
+    const region={key,mesh:null,capacity,rows:new Set(rows),idle:0,bounds:null};
+    regions.set(key,region);for(const row of rows)owners.set(row,region);refreshBounds(region);return region;
+  }
+  function load(region){
+    if(region.mesh||!region.rows.size)return;
+    region.capacity=room(region.rows.size);
+    region.mesh=regionMesh(createContactShadows(scene,surfaceY,[...region.rows],material,region.capacity),region.key);
+  }
+  function unload(region){if(region.mesh){dirty.delete(region);region.mesh.dispose(false,false);region.mesh=null;}}
   const room=n=>Math.max(4,n+Math.min(8,Math.ceil(n*.1)));
   for(const [key,rows] of partitionRegions(contacts,row=>({x:row[0],z:row[1]})))create(key,rows,room(rows.length));
   function remove(contact){
     const region=owners.get(contact);if(!region)return;
-    region.mesh.removeContact(contact);region.rows.delete(contact);owners.delete(contact);dirty.add(region);
-    if(!region.rows.size){region.mesh.setEnabled(false);empty.add(region);}
+    region.mesh?.removeContact(contact);region.rows.delete(contact);owners.delete(contact);refreshBounds(region);
+    if(region.mesh)dirty.add(region);
+    if(!region.rows.size){unload(region);empty.add(region);}
   }
   function move(contact,next){
     const key=renderRegionAt(next[0],next[1]),old=owners.get(contact);
-    if(old?.key===key){old.mesh.moveContact(contact,next);dirty.add(old);return;}
+    if(old?.key===key){if(old.mesh){old.mesh.moveContact(contact,next);dirty.add(old);}else contact.splice(0,contact.length,...next);refreshBounds(old);visibilityIn=0;return;}
     remove(contact);contact.splice(0,contact.length,...next);
     let region=regions.get(key);
     if(!region)region=create(key,[contact],4);
-    else if(region.mesh.addContact(contact)){empty.delete(region);region.rows.add(contact);owners.set(contact,region);region.mesh.setEnabled(visible);dirty.add(region);}
     else{
-      const rows=[...region.rows,contact];dirty.delete(region);region.mesh.dispose(false,false);
-      region=create(key,rows,room(rows.length));
+      region.rows.add(contact);owners.set(contact,region);empty.delete(region);
+      if(region.mesh){if(region.mesh.addContact(contact))dirty.add(region);else{unload(region);load(region);region.mesh?.setEnabled(visible);}}
+      refreshBounds(region);
     }
+    visibilityIn=0;
   }
   return {material,regions,hideContact:remove,moveContact:move,
-    setEnabled(value){visible=value;visibilityIn=0;for(const r of regions.values())r.mesh.setEnabled(value&&r.rows.size>0);},
+    setEnabled(value){visible=value;visibilityIn=0;for(const r of regions.values())r.mesh?.setEnabled(false);},
     updateVisibility(dt,eye,actors){visibilityIn-=dt;if(visibilityIn>0||!visible)return;visibilityIn=.12;
-      for(const r of regions.values())r.mesh.setEnabled(r.rows.size>0&&smallBatchVisible(r.mesh,eye,actors,14));},
+      for(const r of regions.values()){
+        if(!r.bounds)continue;
+        const near=actors.some((p,i)=>(i===0||Math.hypot(p.x-eye.x,p.z-eye.z)<24)&&distanceToBounds(p,r.bounds,true)<=8);
+        const wanted=near||distanceToBounds(eye,r.bounds)<14*(r.mesh?.isEnabled()?1.14:.9);
+        if(wanted){r.idle=0;load(r);r.mesh?.setEnabled(true);}else if(r.mesh){r.mesh.setEnabled(false);r.idle+=.12;if(r.idle>1)unload(r);}
+      }},
     flushContacts(){
-      if(!dirty.size)return;
-      for(const r of dirty)r.mesh.flushContacts();dirty.clear();
-      while(empty.size>2){const r=empty.values().next().value;empty.delete(r);regions.delete(r.key);r.mesh.dispose(false,false);}
+      for(const r of dirty)r.mesh?.flushContacts();dirty.clear();
+      while(empty.size>2){const r=empty.values().next().value;empty.delete(r);regions.delete(r.key);unload(r);}
     }};
 }

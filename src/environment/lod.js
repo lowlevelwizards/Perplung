@@ -30,7 +30,7 @@ export function densityKeep(x,z,level){
   return (h%100)<(level===1?72:34);
 }
 
-export function createDetailManager(scene,camera){
+export function createDetailManager(scene,camera,start={x:0,z:0,y:0}){
   const B=BABYLON,entries=[],materials=new WeakSet();let enabled=false,elapsed=0,queue=[],fading=0;
   const duration=.18;
   function materialPlugin(material){
@@ -58,64 +58,80 @@ export function createDetailManager(scene,camera){
   }
   const show=(mesh,value)=>{if(mesh)mesh.setEnabled(value);};
   const fade=(mesh,t,sign)=>{if(mesh){mesh.metadata??={};mesh.metadata.detailFade=[t,sign];}};
+  const dispose=mesh=>{if(mesh&&!mesh.isDisposed())mesh.dispose(false,false);};
   function finish(entry){
     const old=entry.from;entry.from=null;entry.transition=false;fade(entry.mesh,1,0);
-    if(old&&old!==entry.mesh){show(old,false);fade(old,1,0);}
-    // Keep only the detailed mesh and the selected alternate. No pile-up
-    // of obsolete variants across a long walk or repeated zoom.
-    for(const [level,mesh] of entry.variants)if(level!==entry.level&&level!==0){
-      entry.variants.delete(level);if(mesh&&mesh!==entry.full&&mesh!==entry.mesh)mesh.dispose(false,false);
-    }
+    if(old&&old!==entry.mesh){if(old===entry.fallback){show(old,false);fade(old,1,0);}else dispose(old);}
+  }
+  function unload(entry){
+    if(entry.from&&entry.from!==entry.mesh&&entry.from!==entry.fallback)dispose(entry.from);
+    if(entry.mesh!==entry.fallback)dispose(entry.mesh);
+    entry.mesh=entry.fallback??null;entry.from=null;entry.transition=false;entry.level=entry.fallback?3:-1;
+    fade(entry.mesh,1,0);show(entry.mesh,enabled);
   }
   function switchTo(entry,level,instant=false){
     if(entry.level===level)return;
     if(entry.transition)finish(entry);
-    let mesh=entry.variants.get(level);
-    if(!entry.variants.has(level)){
-      mesh=entry.build(level);
-      if(mesh){materialPlugin(mesh.material);mesh.metadata??={};mesh.metadata.detailLevel=level;}
-      entry.variants.set(level,mesh);
-    }
-    const old=entry.mesh;entry.level=level;entry.mesh=mesh;if(mesh)mesh.metadata.detailLevel=level;entry.from=old;entry.time=0;entry.transition=old!==mesh;
-    if(instant||!enabled||old===mesh){finish(entry);show(mesh,enabled);return;}
+    const old=entry.mesh,mesh=level===3&&entry.fallback?entry.fallback:entry.build(level);
+    if(mesh){materialPlugin(mesh.material);mesh.metadata??={};mesh.metadata.detailLevel=level;entry.onBuild?.(mesh,level);}
+    entry.level=level;entry.mesh=mesh;entry.from=old;entry.time=0;entry.transition=old!==mesh&&!!(old||mesh);
+    if(instant||!enabled||!entry.transition){finish(entry);show(mesh,enabled);return;}
     show(old,true);show(mesh,true);fade(old,0,-1);fade(mesh,0,1);
   }
-  function register(full,build,{size=.10,protect=8,max=3}={}){
-    full.metadata??={};full.metadata.detailLevel=0;materialPlugin(full.material);
-    const bounds=full.getBoundingInfo().boundingBox;
-    const entry={full,build,size,protect,max,bounds,mesh:full,level:0,target:0,variants:new Map([[0,full]]),transition:false,from:null,time:0};
-    entries.push(entry);show(full,enabled);
-    full.onDisposeObservable.addOnce(()=>{
-      const at=entries.indexOf(entry);if(at>=0)entries.splice(at,1);
-      queue=queue.filter(job=>job.e!==entry);
-      for(const mesh of new Set(entry.variants.values()))if(mesh&&mesh!==full&&!mesh.isDisposed())mesh.dispose(false,false);
-    });
+  function registerDescriptor(bounds,build,{size=.10,protect=8,max=3,onBuild=null,initial=null,key=null,fallback=null}={}){
+    const info=bounds instanceof B.BoundingInfo?bounds:new B.BoundingInfo(new B.Vector3(...bounds.min),new B.Vector3(...bounds.max));
+    const entry={build,size,protect,max,info,bounds:info.boundingBox,onBuild,key,fallback,mesh:initial??fallback,level:initial?0:fallback?3:-1,target:0,transition:false,from:null,time:0,idle:0};
+    entries.push(entry);
+    if(fallback){fallback.metadata??={};fallback.metadata.detailLevel=3;materialPlugin(fallback.material);show(fallback,enabled);}
+    if(initial){initial.metadata??={};initial.metadata.detailLevel=0;materialPlugin(initial.material);onBuild?.(initial,0);show(initial,enabled);}
+    const distance=distanceToBounds(start,entry.bounds,true);
+    if(distance<=protect+3&&entry.level!==0)switchTo(entry,0,true);
+    else if(distance>24&&initial)unload(entry);
     return entry;
+  }
+  function register(full,build,options={}){
+    const b=full.getBoundingInfo().boundingBox,min=b.minimumWorld??b.minimum,max=b.maximumWorld??b.maximum;
+    return registerDescriptor({min:[min.x,min.y,min.z],max:[max.x,max.y,max.z]},build,{...options,initial:full,key:full.metadata?.renderRegion});
   }
   function setEnabled(value){
     enabled=value;queue=[];elapsed=0;
-    for(const e of entries){if(e.transition)finish(e);show(e.mesh,value);if(e.mesh!==e.full)show(e.full,false);}
+    for(const e of entries){if(e.transition)finish(e);show(e.mesh,value);if(e.fallback&&e.fallback!==e.mesh)show(e.fallback,false);}
   }
   function update(dt,actors){
     if(!enabled)return;
     const eye=camera.globalPosition,focal=scene.getEngine().getRenderHeight()/(2*Math.tan(camera.fov/2));
     elapsed-=dt;
     if(elapsed<=0){
-      elapsed=.10;queue=[];
+      const span=.10;elapsed=span;queue=[];
       const planes=B.Frustum.GetPlanes(scene.getTransformMatrix());
+      // Only nearby remote actors need visual detail. Their authority and
+      // full collision surfaces remain independent of this camera.
+      const relevant=actors.filter((p,i)=>i===0||Math.hypot(p.x-eye.x,p.z-eye.z)<28);
       for(const e of entries){
-        const distance=distanceToBounds(eye,e.bounds),near=actors.some(p=>distanceToBounds(p,e.bounds,true)<=e.protect);
+        const distance=distanceToBounds(eye,e.bounds),actorDistance=relevant.reduce((n,p)=>Math.min(n,distanceToBounds(p,e.bounds,true)),Infinity);
+        const near=actorDistance<=e.protect,prewarm=actorDistance<=e.protect+3;
+        const inView=e.info.isInFrustum(planes),wanted=inView||prewarm||distance<12;
+        if(!wanted){
+          e.idle+=span;if(e.idle>1.1&&e.level>=0&&e.mesh!==e.fallback)unload(e);continue;
+        }
+        e.idle=0;
         const projected=e.size*focal/Math.max(.1,distance);
-        e.target=Math.min(e.max,chooseDetail(distance,projected,near,e.level));
+        e.target=prewarm?0:Math.min(e.max,chooseDetail(distance,projected,near,Math.max(0,e.level)));
         if(e.target===e.level)continue;
-        if(e.variants.has(e.target)){switchTo(e,e.target,near);continue;}
-        if(e.full.getBoundingInfo().isInFrustum(planes))queue.push({e,distance});
+        // A sudden teleport or a remote join inside interaction range
+        // must never leave collision or an interactable visually absent.
+        if(near&&actorDistance<=5){switchTo(e,0,true);continue;}
+        queue.push({e,distance:prewarm?actorDistance-100:distance});
       }
       queue.sort((a,b)=>a.distance-b.distance);
     }
-    // Only one newly authored batch per frame. Near upgrades are already
-    // resident and immediate; distant work never stalls gameplay authority.
-    if(queue.length){const {e}=queue.shift();if(e.target!==e.level)switchTo(e,e.target);}
+    // Bounded visible-region generation, prioritized ahead of the player.
+    // Cold geometry is rebuilt directly at its desired detail, never
+    // through a full-resolution intermediate.
+    const started=performance.now();let built=0;
+    while(queue.length&&built<2&&(built===0||performance.now()-started<3)){
+      const {e}=queue.shift();if(e.target!==e.level){switchTo(e,e.target);built++;}
+    }
     fading=0;
     for(const e of entries)if(e.transition){
       e.time+=dt;const t=Math.min(1,e.time/duration);fade(e.from,t,-1);fade(e.mesh,t,1);
@@ -124,10 +140,15 @@ export function createDetailManager(scene,camera){
   }
   function metrics(){
     const byLevel=[0,0,0,0],active=scene.getActiveMeshes();
-    for(const e of entries)if(e.mesh&&active.contains(e.mesh))byLevel[e.level]++;
-    return {byLevel,fading,queued:queue.length};
+    let resident=0;const regions=new Set();
+    for(const e of entries)if(e.mesh){
+      resident++;if(e.key!=null)regions.add(e.key);
+      if(active.contains(e.mesh))byLevel[e.level]++;
+    }
+    return {byLevel,fading,queued:queue.length,resident,total:entries.length,regions:[...regions]};
   }
-  return {register,setEnabled,update,metrics};
+  return {register,registerDescriptor,setEnabled,update,metrics};
+
 }
 
 
@@ -137,4 +158,10 @@ export function smallBatchVisible(mesh,eye,actors,viewDistance=15,interactionDis
   const bounds=mesh.getBoundingInfo().boundingBox;
   if(actors.some(p=>distanceToBounds(p,bounds,true)<=interactionDistance))return true;
   return distanceToBounds(eye,bounds)<=viewDistance*(mesh.isEnabled()?1.14:.90);
+}
+
+export function descriptorBounds(rows,extent){
+  const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+  for(const row of rows){const {x,y,z,rx,ry,rz}=extent(row);min[0]=Math.min(min[0],x-rx);max[0]=Math.max(max[0],x+rx);min[1]=Math.min(min[1],y-ry);max[1]=Math.max(max[1],y+ry);min[2]=Math.min(min[2],z-rz);max[2]=Math.max(max[2],z+rz);}
+  return {min,max};
 }

@@ -112,7 +112,7 @@ export function createCutaway(scene,camera){
     attach(mesh,detect=true){
       const material=mesh?.material;if(!material)return;
       if(detect&&!registered.has(mesh)&&mesh.metadata?.cutawayRanges){
-        registered.add(mesh);
+        registered.add(mesh);lastProbe=null;
         for(const group of occlusionRanges(mesh.getVerticesData(B.VertexBuffer.PositionKind),mesh.getIndices(),
           mesh.metadata.cutawayRanges,mesh.getVerticesData(B.VertexBuffer.UVKind),mesh.metadata.cutawayAlpha)){
           groups.push(group);index.set(group,group,{minX:group.min[0],maxX:group.max[0],minZ:group.min[2],maxZ:group.max[2]});

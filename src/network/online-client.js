@@ -1,4 +1,4 @@
-import { advancePlayerMotion, movementMode, restoreWorld } from "../game/world.js";
+import { advancePlayerMotion, movementMode } from "../game/world.js";
 import { walkDefaults } from "../game/motor.js";
 
 // Decode schema patches into the same plain view-model as offline play. Item
@@ -38,7 +38,7 @@ export function mirrorState(world,state,localId){
   for(let i=0;i<state.fuel.length;i++)camp.fuel[i]={id:state.fuel[i].id,remaining:state.fuel[i].remaining,exposure:state.fuel[i].exposure};
 }
 export async function createOnlineClient(connection,Predict,onStatus=()=>{}){
-  const {room,id,inputHandle}=connection,world=restoreWorld(await connection.checkpoint()),player=world.players[id];
+  const {room,id,inputHandle}=connection,world=await connection.checkpoint(),player=world.players[id];
   let connected=true,sent=false,liveView=null,lastMoving=false;
   const predictor=Predict.get(room,{mode:"lerp",delay:100});
   const reconcile=predictor.sim({

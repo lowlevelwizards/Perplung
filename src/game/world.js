@@ -1,3 +1,4 @@
+import { rememberSeededItems,compactWorld,applyWorldChanges,changedSeededItems } from "./world-checkpoint.js";
 import { itemsChanged } from "./item-index.js";
 import { indexHulls } from "./spatial.js";
 import { dropProfile, consuming, pitReach } from "./actions.js";
@@ -10,7 +11,7 @@ import { rockColliders } from "./collision.js";
 import * as fire from "./campfire-state.js";
 import { inventorySlots, slotItems, pocketSlot, planPickup, pileMembers, planItemDrop, planGroundDrop, commitGroundDrop } from "./items.js";
 
-export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=23;
+export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=24;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),origin={x:0,z:0};
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=terrainExtent&&Math.abs(p.z)<=terrainExtent;
@@ -19,14 +20,19 @@ const reject=reason=>({ok:false,reason});
 const accept=(extra={})=>({ok:true,...extra});
 const ground=item=>item?.location.type==="ground";
 const ticks=seconds=>Math.ceil(seconds*tickRate);
-const collisionCache=new WeakMap();
+const layoutCache=new WeakMap(),collisionCache=new WeakMap();
+export function layoutForWorld(state){
+  let layout=layoutCache.get(state);
+  if(!layout){layout=generateLayout(state.seed);layoutCache.set(state,layout);rememberSeededItems(state,layout);}
+  return layout;
+}
 function obstacles(state){
-  if(!collisionCache.has(state))collisionCache.set(state,indexHulls(generateLayout(state.seed).solidHulls));
+  if(!collisionCache.has(state))collisionCache.set(state,indexHulls(layoutForWorld(state).solidHulls));
   return collisionCache.get(state);
 }
 export function createWorld(seed=0,layout=generateLayout(seed)){
-  const state={version:protocolVersion,layoutVersion,seed,tick:0,itemRevision:0,players:{},items:Object.fromEntries(layout.items.map(item=>[item.id,{...item,location:{type:"ground"}}])),campfire:{...fire.createCampfireState(),id:firepitId,x:0,z:0}};
-  collisionCache.set(state,indexHulls(layout.solidHulls??layout.rockHulls??rockColliders(layout.placements.boulder)));return state;
+  const state={version:protocolVersion,layoutVersion,seed,tick:0,itemRevision:0,players:{},items:Object.fromEntries(layout.items.map(item=>[item.id,{...clone(item),location:{type:"ground"}}])),campfire:{...fire.createCampfireState(),id:firepitId,x:0,z:0}};
+  layoutCache.set(state,layout);rememberSeededItems(state,layout);collisionCache.set(state,indexHulls(layout.solidHulls??layout.rockHulls??rockColliders(layout.placements.boulder)));return state;
 }
 export function joinPlayer(state,id){
   if(typeof id!=="string"||!id||id.length>128||["__proto__","constructor","prototype"].includes(id))throw Error("Invalid player identifier");
@@ -250,8 +256,16 @@ export function advanceWorld(state){
   }
 }
 export function snapshot(state){return clone(state);}
+export function persistentCheckpoint(state){layoutForWorld(state);return compactWorld(state);}
+export function persistentItemChanges(state){layoutForWorld(state);return changedSeededItems(state);}
 export function restoreWorld(data){
   if(data?.version!==protocolVersion||data.layoutVersion!==layoutVersion)throw Error("Incompatible world version");
+  if(data.format==="seed+changes"){
+    const state=createWorld(data.seed);
+    applyWorldChanges(state,data.changes);
+    Object.assign(state,{tick:data.tick,itemRevision:data.itemRevision,players:clone(data.players),campfire:clone(data.campfire)});
+    return state;
+  }
   return clone(data);
 }
 // A local session is the same authority a Colyseus room will own. The browser
@@ -269,7 +283,7 @@ export function createSession(state=createWorld()){
       for(const p of Object.values(state.players))if(!moved.has(p.id))movePlayer(state,p);
       advanceWorld(state);moved.clear();
     },
-    snapshot:()=>snapshot(state)
+    snapshot:()=>snapshot(state),checkpoint:()=>persistentCheckpoint(state)
   };
 }
 

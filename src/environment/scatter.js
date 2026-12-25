@@ -1,4 +1,4 @@
-import { smallBatchVisible } from "./lod.js";
+import { distanceToBounds,descriptorBounds } from "./lod.js";
 import { partitionRegions,renderRegionAt,regionMesh } from "./regions.js";
 import { countBufferUpload } from "../performance-metrics.js";
 import { setGloss } from "../materials.js";
@@ -41,8 +41,8 @@ function clone(asset, name) {
 
 // All natural rigid props share one placement, grounding, shadow and instance-buffer path.
 // Authoring a new family only requires its mesh and placement parameters.
-export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=[],colliders=[],wind,resources,lods){
-  const contacts=[],collectibles=[],mossTufts=[],meshes=[],dirty=new Map(),prunePools=[];let visible=false,visibilityIn=0;
+export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=[],colliders=[],wind,resources,lods,onOccluder){
+  const contacts=[],collectibles=[],mossTufts=[],meshes=[],dirty=new Map(),prunePools=[],updatePools=[];let visible=false,visibilityIn=0;
   // All instance edits in one world sync or presentation frame share a
   // single upload per changed buffer. Bounds need rebuilding only on relocation.
   function mark(mesh,color=false,bounds=false){
@@ -111,77 +111,102 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
     const vertices=template.getVerticesData(BABYLON.VertexBuffer.PositionKind),regions=new Map(),emptyPools=new Set();
     if(!collectible){
       for(const [key,rows] of partitionRegions(itemIndices,i=>placements[kind][i])){
-        const mesh=regionMesh(template.clone(template.name,null,true),key);mesh.makeGeometryUnique();
         const matrices=new Float32Array(rows.length*16),colors=new Float32Array(rows.length*4);
-        rows.forEach((index,i)=>{
+        const prepared=rows.map((index,i)=>{
           const item=placements[kind][index],placement=buildPlacement(item,vertices,profile),base=BABYLON.Color3.FromHexString(item.color);
           placement.matrix.copyToArray(matrices,i*16);contacts.push(placement.contact);
-          const pigment=BABYLON.Color3.Lerp(base,dust,.65);colors.set([pigment.r,pigment.g,pigment.b,1],i*4);
+          const pigment=BABYLON.Color3.Lerp(base,dust,.65);colors.set([pigment.r,pigment.g,pigment.b,1],i*4);return placement;
         });
-        mesh.thinInstanceSetBuffer("matrix",matrices,16,true);mesh.thinInstanceSetBuffer("color",colors,4,true);
-        mesh.isPickable=false;mesh.freezeWorldMatrix();mesh.setEnabled(visible);meshes.push(mesh);
-        lods.register(mesh,()=>null,{size:.035,protect:6,max:1});
+        const bounds=descriptorBounds(prepared,p=>({x:p.x,y:p.y,z:p.z,rx:.3,ry:.3,rz:.3}));
+        lods.registerDescriptor(bounds,level=>{
+          if(level)return null;
+          const mesh=regionMesh(template.clone(template.name,null,true),key);mesh.makeGeometryUnique();
+          mesh.thinInstanceSetBuffer("matrix",matrices,16,true);mesh.thinInstanceSetBuffer("color",colors,4,true);
+          mesh.isPickable=false;mesh.freezeWorldMatrix();return mesh;
+        },{size:.035,protect:6,max:1,key});
       }
-      template.dispose(false,false);return;
+      return;
     }
     function color(record){
       return kind==="mushroom"?[...(record.cooked?cookedMushroomTint:[1,1,1]),1]:record.color?[record.color.r,record.color.g,record.color.b,1]:[1,1,1,1];
     }
     function poolFor(key){
       if(regions.has(key)){const pool=regions.get(key);emptyPools.delete(pool);return pool;}
-      // Empty buffers are reusable. They have no authoritative records.
-      for(const pool of emptyPools){
-        emptyPools.delete(pool);regions.delete(pool.key);pool.key=key;pool.mesh.name=template.name+" ["+key+"]";pool.mesh.metadata.renderRegion=key;
-        regions.set(key,pool);return pool;
+      const records=[];let matrices=null,colors=null,mesh=null,bounds=null,idle=0;
+      function refreshBounds(){
+        if(!records.length){bounds=null;return;}
+        const min={x:Infinity,y:Infinity,z:Infinity},max={x:-Infinity,y:-Infinity,z:-Infinity};
+        for(const r of records){
+          min.x=Math.min(min.x,r.x-.8);min.y=Math.min(min.y,r.y-.8);min.z=Math.min(min.z,r.z-.8);
+          max.x=Math.max(max.x,r.x+.8);max.y=Math.max(max.y,r.y+.8);max.z=Math.max(max.z,r.z+.8);
+        }
+        bounds={minimum:min,maximum:max};
       }
-      const mesh=regionMesh(template.clone(template.name,null,true),key);
-      mesh.makeGeometryUnique();mesh.freezeWorldMatrix();mesh.isPickable=collectible;
-      mesh.thinInstanceEnablePicking=collectible;
-      let matrices=new Float32Array(4*16),colors=hasColor?new Float32Array(4*4):null;
-      const records=[];
       function bind(){
         mesh.thinInstanceSetBuffer("matrix",matrices,16,false);
         if(colors)mesh.thinInstanceSetBuffer("color",colors,4,false);
         mesh.thinInstanceCount=records.length;
       }
-      bind();mesh.setEnabled(false);
-      mesh.metadata={...mesh.metadata,collectibleAt:collectible?i=>records[i]:undefined};
-      const pool={key,mesh,get count(){return records.length;},
+      function load(){
+        if(mesh||!records.length)return;
+        mesh=regionMesh(template.clone(template.name,null,true),key);mesh.makeGeometryUnique();mesh.freezeWorldMatrix();
+        mesh.isPickable=true;mesh.thinInstanceEnablePicking=true;mesh.metadata={...mesh.metadata,collectibleAt:i=>records[i]};
+        const capacity=Math.max(4,2**Math.ceil(Math.log2(records.length)));
+        matrices=new Float32Array(capacity*16);colors=hasColor?new Float32Array(capacity*4):null;
+        records.forEach((r,i)=>{(r.displayMatrix??r.matrix).copyToArray(matrices,i*16);if(colors)colors.set(color(r),i*4);});
+        bind();mesh.thinInstanceRefreshBoundingInfo();meshes.push(mesh);
+      }
+      function unload(){
+        if(!mesh)return;dirty.delete(mesh);
+        const i=meshes.indexOf(mesh);if(i>=0)meshes.splice(i,1);
+        mesh.dispose(false,false);mesh=null;matrices=colors=null;
+      }
+      const pool={key,get mesh(){return mesh;},get count(){return records.length;},
         add(record,placement){
-          const i=records.length;
-          if(i*16===matrices.length){
-            const next=new Float32Array(matrices.length*2);next.set(matrices);matrices=next;
-            if(colors){const nextColors=new Float32Array(colors.length*2);nextColors.set(colors);colors=nextColors;}
-            bind();
+          const i=records.length;records.push(record);record.index=i;record.pool=pool;emptyPools.delete(pool);
+          if(mesh){
+            if(i*16===matrices.length){
+              const next=new Float32Array(matrices.length*2);next.set(matrices);matrices=next;
+              if(colors){const nextColors=new Float32Array(colors.length*2);nextColors.set(colors);colors=nextColors;}
+              bind();
+            }
+            mesh.thinInstanceCount=records.length;pool.write(record,placement,true);
           }
-          records.push(record);record.index=i;record.pool=pool;mesh.thinInstanceCount=records.length;
-          pool.write(record,placement,true);mesh.setEnabled(visible);
+          refreshBounds();
         },
         remove(record){
           const i=record.index,last=records.length-1;
           if(i!==last){
-            mesh.thinInstanceSetMatrixAt(i,BABYLON.Matrix.FromArray(matrices,last*16),false);
-            if(colors)colors.copyWithin(i*4,last*4,last*4+4);
+            if(mesh){mesh.thinInstanceSetMatrixAt(i,BABYLON.Matrix.FromArray(matrices,last*16),false);if(colors)colors.copyWithin(i*4,last*4,last*4+4);}
             records[i]=records[last];records[i].index=i;
           }
-          records.pop();record.pool=null;mesh.thinInstanceCount=records.length;
-          if(!records.length){mesh.setEnabled(false);emptyPools.add(pool);}
-          mark(mesh,!!colors,true);
+          records.pop();record.pool=null;refreshBounds();
+          if(mesh){mesh.thinInstanceCount=records.length;mark(mesh,!!colors,true);}
+          if(!records.length){unload();emptyPools.add(pool);}
         },
         write(record,placement,updateColor){
+          if(!mesh)return;
           mesh.thinInstanceSetMatrixAt(record.index,placement.matrix,false);
           if(colors&&updateColor)colors.set(color(record),record.index*4);
           mark(mesh,!!colors&&updateColor,true);
         },
-        present(record,matrix){mesh.thinInstanceSetMatrixAt(record.index,matrix,false);mark(mesh);},
+        present(record,matrix){if(mesh){mesh.thinInstanceSetMatrixAt(record.index,matrix,false);mark(mesh);}},
+        refreshBounds,
+        update(eye,actors,dt){
+          if(!bounds)return;
+          const near=actors.some((p,i)=>(i===0||Math.hypot(p.x-eye.x,p.z-eye.z)<24)&&distanceToBounds(p,bounds,true)<=8);
+          const wanted=near||distanceToBounds(eye,bounds)<(kind==="pot"?28:14)*(mesh?.isEnabled()?1.14:.90);
+          if(wanted){idle=0;load();mesh?.setEnabled(visible);}
+          else if(mesh){mesh.setEnabled(false);idle+=dt;if(idle>1.0)unload();}
+        },
+        hide(){mesh?.setEnabled(false);},unload
       };
-      regions.set(key,pool);meshes.push(mesh);return pool;
+      regions.set(key,pool);return pool;
     }
     prunePools.push(()=>{
-      while(emptyPools.size>2){
-        const pool=emptyPools.values().next().value;emptyPools.delete(pool);regions.delete(pool.key);meshes.splice(meshes.indexOf(pool.mesh),1);pool.mesh.dispose(false,false);
-      }
+      while(emptyPools.size>2){const pool=emptyPools.values().next().value;emptyPools.delete(pool);regions.delete(pool.key);pool.unload();}
     });
+    updatePools.push((eye,actors,dt)=>{for(const pool of regions.values())pool.update(eye,actors,dt);});
     for(const i of itemIndices){
       const data=placements[kind][i],base=data.color?BABYLON.Color3.FromHexString(data.color):null;
       const item={...data,color:kind==="pebble"?BABYLON.Color3.Lerp(base,dust,.65):base};
@@ -195,19 +220,20 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
         if(!record.active)return false;record.pool.remove(record);record.active=false;record.displayMatrix=null;return true;
       };
       record.present=(matrix,settling=true)=>{
-        if(!record.active)return null;record.pool.present(record,matrix);record.displayMatrix=settling?matrix:null;return true;
+        if(!record.active)return null;record.displayMatrix=settling?matrix:null;record.pool.present(record,matrix);return true;
       };
       record.prepareDrop=(x,z,yaw,burial=.025,support=null)=>buildPlacement({x,z,supportId:support?.supportId??groundSupport,surfaceY:support?.surfaceY,scale:record.scale,
         rotation:[record.rotation[0],yaw,record.rotation[2]],lean:record.lean,burial},vertices,profile);
       function apply(placement,updateColor){
         const pool=poolFor(renderRegionAt(placement.x,placement.z));
-        if(record.pool!==pool){record.pool?.remove(record);pool.add(record,placement);}
-        else pool.write(record,placement,updateColor);
+        const previous=record.pool;if(previous!==pool)previous?.remove(record);
         Object.assign(record,{x:placement.x,z:placement.z,y:placement.y,surface:placement.surface,surfaceY:placement.surfaceY,supportId:placement.supportId,burial:placement.burial,matrix:placement.matrix,displayMatrix:null});
+        if(previous!==pool)pool.add(record,placement);else{pool.write(record,placement,updateColor);pool.refreshBounds();}
+        visibilityIn=0;
       }
       record.restore=(placement,show)=>{
         if(record.active)return false;
-        record.active=true;apply(placement,true);record.pool.mesh.setEnabled(show);return true;
+        record.active=true;apply(placement,true);return true;
       };
       record.relocate=(placement,updateColor=false)=>{
         if(!record.active)return false;apply(placement,updateColor);return true;
@@ -223,15 +249,18 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
   if(placements.boulder.length){
     const material=resources.get("rocks",()=>createRockMaterial(scene,placements.boulder));
     for(const [key,rows] of partitionRegions(placements.boulder)){
-      const make=detail=>regionMesh(createBoulderBatch(scene,rows,(item,vertices)=>buildPlacement(item,vertices,profiles.boulder),contacts,mossTufts,material,detail),key);
-      const mesh=make(0);meshes.push(mesh);lods.register(mesh,make,{size:.12});
+      const place=(item,vertices)=>buildPlacement(item,vertices,profiles.boulder);
+      createBoulderBatch(scene,rows,place,contacts,mossTufts,material,0,true,true);
+      const make=detail=>regionMesh(createBoulderBatch(scene,rows,place,[],[],material,detail,false),key);
+      lods.registerDescriptor(descriptorBounds(rows,r=>{const radius=Math.max(...r.scale)*1.1;return {x:r.x,z:r.z,y:surfaceAt(r.x,r.z).y,rx:radius,rz:radius,ry:radius};}),make,{size:.12,key,onBuild:onOccluder});
     }
   }
   if(deadwood.length){
     const material=resources.get("wood",()=>createWoodMaterial(scene));
     for(const [key,rows] of partitionRegions(deadwood)){
-      const make=detail=>regionMesh(createWoodBatch(scene,rows,surfaceAt,contacts,mossTufts,placements.mushroom,wind,material,detail),key);
-      const mesh=make(0);meshes.push(mesh);lods.register(mesh,make,{size:.10});
+      createWoodBatch(scene,rows,surfaceAt,contacts,mossTufts,placements.mushroom,wind,material,0,true,true);
+      const make=detail=>regionMesh(createWoodBatch(scene,rows,surfaceAt,[],[],placements.mushroom,wind,material,detail,false),key);
+      lods.registerDescriptor(descriptorBounds(rows,w=>{const r=w.age?w.height*.8+w.diameter:w.length*.65+w.diameter;return {x:w.x,z:w.z,y:surfaceAt(w.x,w.z).y+w.height*.5,rx:r,rz:r,ry:w.height+1};}),make,{size:.10,key,onBuild:onOccluder});
     }
   }
   assets.mushroom.variants.forEach((variant,index)=>{
@@ -241,6 +270,6 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
   flushUpdates();
   return {contacts,collectibles,mossTufts,flushUpdates,meshes,
     updateVisibility(dt,eye,actors){visibilityIn-=dt;if(visibilityIn>0||!visible)return;visibilityIn=.12;
-      for(const mesh of meshes)if(mesh.metadata?.collectibleAt)mesh.setEnabled(mesh.thinInstanceCount>0&&smallBatchVisible(mesh,eye,actors,mesh.name.includes("pot")?28:14));},
-    setEnabled(value){visible=value;visibilityIn=0;for(const mesh of meshes)mesh.setEnabled(value&&(mesh.metadata?.staticEnvironment||mesh.thinInstanceCount>0));}};
+      for(const update of updatePools)update(eye,actors,.12);},
+    setEnabled(value){visible=value;visibilityIn=0;for(const mesh of meshes)mesh.setEnabled(false);}};
 }

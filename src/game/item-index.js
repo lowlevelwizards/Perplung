@@ -3,7 +3,7 @@ import { createSpatialIndex,around } from "./spatial.js";
 // Derived, disposable view of the authoritative item table. Transactions
 // update only changed items; snapshot restores and network revision jumps
 // rebuild from plain state. Never serialize buckets or duplicate ownership.
-const caches=new WeakMap();
+const caches=new WeakMap(),journals=new WeakMap();
 const keyOf=l=>l.type==="inventory"?JSON.stringify([l.playerId,l.slot]):l.type==="ground"&&l.containerId?l.containerId:null;
 function create(state){
   const grid=createSpatialIndex(3),groups=new Map(),entries=new Map();let order=0;
@@ -28,8 +28,20 @@ export function itemIndex(state){
 export function itemsChanged(state,ids){
   const cache=caches.get(state),current=state.itemRevision;
   state.itemRevision++;
+  let journal=journals.get(state);if(!journal||journal.last!==current){journal={last:current,rows:[]};journals.set(state,journal);}
+  journal.rows.push({revision:state.itemRevision,ids:[...ids]});journal.last=state.itemRevision;
+  if(journal.rows.length>256)journal.rows.shift();
   if(cache?.revision!==current)return;
   for(const id of ids)cache.update(state.items[id]);
   cache.revision=state.itemRevision;
 }
 export const inventoryMembers=(state,playerId,slot)=>itemIndex(state).members(JSON.stringify([playerId,slot]));
+
+// A bounded journal avoids rescanning the entire world during routine
+// replication. A checkpoint or a gap falls back to a seed comparison.
+export function changedItemIdsSince(state,revision){
+  if(revision===state.itemRevision)return [];
+  const j=journals.get(state);
+  if(!j||j.last!==state.itemRevision||!j.rows.length||revision<j.rows[0].revision-1)return null;
+  return [...new Set(j.rows.filter(row=>row.revision>revision).flatMap(row=>row.ids))];
+}

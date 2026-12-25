@@ -1,7 +1,7 @@
 import { createPerformanceCapture } from "./workbench/performance.js";
 import { createRoomUI } from "./network/room-ui.js";
 import { createRemotePlayers } from "./network/remote-players.js";
-import { createSession, createWorld, tickSeconds } from "./game/world.js";
+import { createSession, createWorld, tickSeconds,layoutForWorld } from "./game/world.js";
 import { createLocalClient } from "./game/local-client.js";
 import { generateLayout } from "./game/layout.js";
 import { createViewport } from "./workbench/viewport.js";
@@ -30,9 +30,9 @@ for(const type of ["gesturestart","gesturechange","gestureend"])
 
 try {
   const roomUI=createRoomUI(),online=await roomUI.connect();
-  const started=performance.now(),layout=generateLayout(online?.world().seed??0),layoutMs=performance.now()-started;
+  const started=performance.now(),layout=online?layoutForWorld(online.world()):generateLayout(0),layoutMs=performance.now()-started;
   const client=online??createLocalClient(createSession(createWorld(layout.seed,layout)));
-  const viewport = createViewport(canvas,layout);
+  const viewport = createViewport(canvas,layout,client.motion().position);
   const { engine, scene } = viewport;
   const stick = createStick(scene);
   const stone = createStone(scene);

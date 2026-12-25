@@ -140,7 +140,7 @@ export function createRockMaterial(scene,rocks){
   const material=setGloss(new BABYLON.StandardMaterial("shared rock surfaces",scene));
   material.diffuseTexture=mineralAtlas(scene,new Set(rocks.map(r=>slot(r.color,r.bands,r.moss))));return material;
 }
-export function createBoulderBatch(scene,rocks,place,contacts,tufts,material,detail=0){
+export function createBoulderBatch(scene,rocks,place,contacts,tufts,material,detail=0,decorate=true,collectOnly=false){
   if(!rocks.length)return null;
   const positions=[],normals=[],uvs=[],colors=[],indices=[],cutawayRanges=[],point=new BABYLON.Vector3();
   for(const rock of rocks){
@@ -158,7 +158,8 @@ export function createBoulderBatch(scene,rocks,place,contacts,tufts,material,det
     for(let i=1;i<world.length;i+=3)topY=Math.max(topY,world[i]);
     const visibleHeight=Math.max(.01,topY-placement.surface),index=slot(rock.color,rock.bands,rock.moss);
     const sideCount=(rings.length-1)*sides*6,topStart=(rings.length-1)*sides;
-    if(rock.moss&&!detail)plantMossTufts(rock,geo,world,smooth,placement,visibleHeight,mossAtFor(Math.floor(index/4)),tufts);
+    if(rock.moss&&!detail&&decorate)plantMossTufts(rock,geo,world,smooth,placement,visibleHeight,mossAtFor(Math.floor(index/4)),tufts);
+    if(collectOnly)continue;
     // Keep the authored index buffer; only duplicate the UV island
     // boundaries, not every triangle corner. Normal/color/UV interpolation
     // and the original triangle order stay unchanged.
@@ -186,6 +187,7 @@ export function createBoulderBatch(scene,rocks,place,contacts,tufts,material,det
     }
     cutawayRanges.push([first,indices.length]);
   }
+  if(collectOnly)return null;
   const mesh=new BABYLON.Mesh("scattered boulders",scene),data=new BABYLON.VertexData();
   Object.assign(data,{positions,normals,uvs,colors,indices});data.applyToMesh(mesh);
   mesh.material=material;

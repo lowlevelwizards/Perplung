@@ -65,27 +65,31 @@ export function createTerrainRenderer(scene,lods){
     }
   }
   new TerrainSurface();
+  const meshes=[];
   function make(name,data){
     const mesh=new B.Mesh(name,scene),vertexData=new B.VertexData();
     Object.assign(vertexData,data);vertexData.applyToMesh(mesh);
     mesh.position.y=groundY;mesh.material=material;mesh.isPickable=true;mesh.freezeWorldMatrix();
-    mesh.metadata={terrain:true};return mesh;
+    mesh.metadata={terrain:true};meshes.push(mesh);
+    const light=scene.getLightByName("firelight");if(light)light.includedOnlyMeshes.push(mesh);
+    mesh.onDisposeObservable.addOnce(()=>{
+      const i=meshes.indexOf(mesh);if(i>=0)meshes.splice(i,1);
+      const fire=scene.getLightByName("firelight"),j=fire?.includedOnlyMeshes.indexOf(mesh)??-1;if(j>=0)fire.includedOnlyMeshes.splice(j,1);
+    });
+    return mesh;
   }
   const tiles=terrainTileDescriptors().map(tile=>{
-    const mesh=make("terrain "+tile.key,terrainTileData(tile));
-    const entry=lods.register(mesh,level=>{
-      const alternate=make("terrain "+tile.key+" L"+level,terrainTileData(tile,2**level));
-      const light=scene.getLightByName("firelight");if(light){light.includedOnlyMeshes.push(alternate);alternate.onDisposeObservable.addOnce(()=>{const i=light.includedOnlyMeshes.indexOf(alternate);if(i>=0)light.includedOnlyMeshes.splice(i,1);});}
-      return alternate;
-    },{size:.07,protect:9});
-    return {tile,mesh,entry};
+    const b=tile.bounds;
+    const fallback=make("terrain "+tile.key+" distant",terrainTileData(tile,8));
+    const entry=lods.registerDescriptor({min:[b.minX,-4,b.minZ],max:[b.maxX,4,b.maxZ]},
+      level=>make("terrain "+tile.key+(level?" L"+level:""),terrainTileData(tile,2**level)),{size:.07,protect:9,fallback});
+    return {tile,entry};
   });
   const backdrop=make("terrain horizon",terrainBackdropData());
-  const meshes=[...tiles.map(t=>t.mesh),backdrop];
   // Keep terrain geometry and appearance ownership here. Gameplay's plain
   // height/surface functions remain independent of camera and rendering.
   return {meshes,tiles,material,isMesh:m=>m?.metadata?.terrain===true,isEnabled:()=>active,
-    setEnabled(value){active=value;for(const mesh of meshes)mesh.setEnabled(value);},
+    setEnabled(value){active=value;backdrop.setEnabled(value);},
     setTint(grassColor,dirtColor){grassTint=grassColor;dirtTint=dirtColor;},
-    metrics:()=>({resident:tiles.length,visible:tiles.filter(t=>t.entry.mesh&&scene.getActiveMeshes().contains(t.entry.mesh)).length})};
+    metrics:()=>({resident:tiles.filter(t=>t.entry.mesh!==t.entry.fallback).length,baseline:tiles.length,total:tiles.length,visible:tiles.filter(t=>t.entry.mesh&&scene.getActiveMeshes().contains(t.entry.mesh)).length})};
 }

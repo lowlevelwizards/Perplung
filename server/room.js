@@ -1,8 +1,9 @@
+import { changedItemIdsSince } from "../src/game/item-index.js";
 import { Room } from "@colyseus/core";
 import { schema, t, StateView, Encoder } from "@colyseus/schema";
-import { createSession, createWorld, tickSeconds, protocolVersion, disconnectPlayer, retirePlayer } from "../src/game/world.js";
+import { createSession, createWorld, tickSeconds, protocolVersion, disconnectPlayer, retirePlayer,persistentItemChanges } from "../src/game/world.js";
 
-// Larger initial snapshots fit a bounded buffer; interest-based replication comes in S6.
+// A bounded encoder buffer also handles many accumulated item changes.
 Encoder.BUFFER_SIZE=64*1024;
 
 // Colyseus is only the transport/synchronization adapter. Stable IDs and
@@ -21,7 +22,7 @@ export class PerplungRoom extends Room {
   maxClients=8;
   async onCreate(options){
     const seed=Number.isInteger(options?.seed)?options.seed>>>0:0;
-    this.sim=createSession(createWorld(seed));this.state=new RoomView();this.plans=new Map();
+    this.sim=createSession(createWorld(seed));this.state=new RoomView();this.plans=new Map();this.projectedItemRevision=-1;
     this.project();
     if(options?.inviteOnly)await this.setPrivate(true);
     this.setPatchRate(50); // 20 state patches/s; the simulation runs at 60 Hz.
@@ -49,7 +50,7 @@ export class PerplungRoom extends Room {
       const last=client.userData?.snapshotTick??-Infinity;
       if(this.sim.state.tick-last<30)throw Error("Wait before requesting another checkpoint");
       client.userData={...client.userData,snapshotTick:this.sim.state.tick};
-      return this.sim.snapshot();
+      return this.sim.checkpoint();
     });
   }
   onJoin(client,options){
@@ -93,13 +94,15 @@ export class PerplungRoom extends Room {
         foodKind:p.foodAction?.kind??"",foodId:p.foodAction?.id??"",foodTick:p.foodAction?.startTick??0});
       for(let i=0;i<5;i++)if(row.slots[i]!== (p.slots[i]??""))row.slots[i]=p.slots[i]??"";
     }
-    if(view.items.size===0||view.itemRevision!==s.itemRevision){
-      for(const item of Object.values(s.items)){
+    if(this.projectedItemRevision!==s.itemRevision){
+      const ids=changedItemIdsSince(s,this.projectedItemRevision)??Object.keys(persistentItemChanges(s));
+      for(const id of ids){
+        const item=s.items[id];if(!item)continue;
         let row=view.items.get(item.id);if(!row){row=new ItemView();view.items.set(item.id,row);}
         const loc=item.location;
         Object.assign(row,{kind:item.kind,location:loc.type,playerId:loc.playerId??"",containerId:loc.containerId??"",slot:loc.slot??-1,x:item.x,z:item.z,supportId:item.supportId??"ground",surfaceY:item.surfaceY??0,yaw:item.rotation[1],burial:item.burial,cooked:!!item.cooked});
       }
-      view.itemRevision=s.itemRevision;
+      view.itemRevision=s.itemRevision;this.projectedItemRevision=s.itemRevision;
     }
     const camp=s.campfire;
     view.campfireId=camp.id;view.lit=camp.lit;view.ember=camp.ember;view.potId=camp.potId??"";view.potYaw=camp.potYaw;

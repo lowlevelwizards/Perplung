@@ -11,6 +11,6 @@ export function createLocalClient(session,id="local"){
       session.input(id,{x:direction.x,z:direction.z,faceOnly,jumpId});
       return session.move(id,view);
     },
-    tick:()=>session.tick(),snapshot:()=>session.snapshot()
+    tick:()=>session.tick(),snapshot:()=>session.snapshot(),checkpoint:()=>session.checkpoint()
   };
 }

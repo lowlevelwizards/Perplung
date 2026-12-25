@@ -2,7 +2,7 @@ async function sdkModule(){
   if(typeof window!=="undefined"){if(!globalThis.Colyseus)throw Error("Colyseus SDK not loaded");return globalThis.Colyseus;}
   return import("@colyseus/sdk");
 }
-import { protocolVersion } from "../game/world.js";
+import { protocolVersion,restoreWorld } from "../game/world.js";
 
 // Transport adapter; callers consume confirmed results, schema updates and
 // explicit checkpoints. No client message can set a position or grant an item.
@@ -23,7 +23,7 @@ async function bindRoom(room){
   async function checkpoint(){
     const state=await room.request("snapshot");
     sequence=Math.max(sequence,state.players[room.sessionId]?.lastSequence??0);
-    return state;
+    return restoreWorld(state);
   }
   async function command(command){
     sequence=Math.max(sequence,room.state?.players?.get(room.sessionId)?.sequence??0)+1;
