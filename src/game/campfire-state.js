@@ -50,9 +50,11 @@ export function toggle(state){
 }
 // Advance by simulation elapsed time. Return the exact consumed item ID so
 // the world can remove it and the presentation can settle the remaining stack.
+export const emberSeconds=20;
 export function advance(state,dt){
   if(!state.lit){
-    state.ember=Math.max(0,state.ember-dt/9);return null;
+    state.ember=Math.max(0,state.ember-dt/emberSeconds);
+    if(state.ember<1e-8)state.ember=0;return null;
   }
   for(const f of state.fuel)f.exposure=Math.min(1,f.exposure+dt/45);
   const first=state.fuel[0];
@@ -62,7 +64,12 @@ export function advance(state,dt){
   if(!state.fuel.length){state.lit=false;state.ember=1;}
   return first.id;
 }
-export const strength=state=>Math.min(1.4,Math.pow(state.fuel.reduce((n,f)=>n+f.remaining,0)/3,.66));
+// A full stick contributes exactly one third of the three-stick
+// reference fire. Consumption is linear, including at stick boundaries.
+export const strength=state=>Math.max(0,state.fuel.reduce((n,f)=>n+f.remaining,0)/3);
+// Coals stay warm even as the last flame dwindles; their heat then
+// decays on the same serialized twenty-second ember clock.
+export const coalStrength=state=>state.lit?.58+.42*Math.min(1,strength(state)):.58*state.ember;
 
 // A small shared recipe, not a crafting tree. Times are authoritative ticks.
 export const recipe={mushrooms:3,servings:4,roastTicks:180,popTicks:32,stirTicks:54,maxRoasts:3};

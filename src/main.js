@@ -42,7 +42,7 @@ try {
   viewport.buildOutdoorDetails({stick, stone, mushroom, pot}, campfire.groundContacts, [.44,.32,.34]);
   const water = createWater(scene);
   const particles = createParticleFactory(scene, campfire.root.position.y);
-  const fire = createFire(scene, campfire, particles,viewport.wind);
+  const fire = createFire(scene, campfire, particles,viewport.wind,viewport.fireReceivers);
   const heat = createHeat(scene, particles.fireParticles, water.mesh);
   const surfaceEffects=createSurfaceEffects(scene,particles,viewport.surfaceAt),foodEffects=createFoodEffects(scene,particles);
   viewport.syncWorld(client.world());

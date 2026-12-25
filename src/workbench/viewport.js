@@ -264,7 +264,7 @@ export function createViewport(canvas,layout=generateLayout()) {
     mesh.rotationQuaternion=axis.lengthSquared()>1e-8?BABYLON.Quaternion.RotationAxis(axis,Math.acos(normal[1])):BABYLON.Quaternion.Identity();
   }
   setEnvironment(false, "#AAED71", "#7FD4E9");
-  return { engine, scene, camera, wind, colliders:layout.solidHulls, projection,surfaceAt,groundAt,outlines,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,
+  return { engine, scene, camera, wind, fireReceivers:[ground,clearing], colliders:layout.solidHulls, projection,surfaceAt,groundAt,outlines,pickCollectible,onTap:fn=>tapHandlers.push(fn),setEnvironment, buildOutdoorDetails, referenceSpot,
     getCollectibles:()=>collectibles,getRecord:id=>records.get(id),syncWorld,
     reactVegetation(dt,actors,tick){
       wind.update(dt,tick);

@@ -1,4 +1,4 @@
-import { lerp, smooth } from "../math.js";
+import { lerp, smooth, clamp } from "../math.js";
 import { fireColor } from "./particles.js";
 
 // One whole-fire ignition envelope, not a repeated effect on each birth.
@@ -12,55 +12,59 @@ export function steadyFirePulse(elapsed){
   return 1+.045*Math.sin(elapsed*3.8)+.025*Math.sin(elapsed*6.15+.7);
 }
 export const fireVisualProfiles={
-  open:{flameRate:34,smokeRate:3.8,sparkRate:5,lightColor:"#FFAA53",lightHeight:.48,intensity:.85,glowHeight:.30,glowAlpha:.12},
-  covered:{flameRate:12,smokeRate:2.4,sparkRate:3,lightColor:"#FF862F",lightHeight:.23,intensity:2.4,glowHeight:.18,glowAlpha:.07}
+  open:{flameRate:34,smokeRate:3.8,sparkRate:5,lightColor:"#FF7828",lightHeight:.48,intensity:1.48,glowHeight:.15,glowAlpha:.60},
+  covered:{flameRate:12,smokeRate:2.4,sparkRate:3,lightColor:"#FF651E",lightHeight:.23,intensity:2.70,glowHeight:.15,glowAlpha:.52}
 };
-export function createFire(scene, composition, { circle, fireParticles },wind=null) {
+export function createFire(scene, composition, { circle, flameCircle, fireParticles },wind=null,extraReceivers=[]) {
   const campfire=composition.root,scale=composition.scale;
   const particles=(...args)=>fireParticles(...args,scale);
   const cookingInterior = composition.cooking.interior;
   const {open,covered}=fireVisualProfiles;
   let profile = open;
-  const flame = particles("flame circles",64,.44,.17,open.flameRate,[.60,.85],
-    [[-.12,.75,-.12],[.12,1.04,.12]]);
+  const flame = particles("flame circles",64,.44,.17,open.flameRate,[.72,1.02],
+    [[-.12,.83,-.12],[.12,1.16,.12]]);
   // Birth starts completely transparent and small; the warm core grows
   // in smoothly and shrinks/cools as it rises. No white flash per circle.
+  flame.particleTexture=flameCircle??circle;
   flame.color1=fireColor("#FFCB65",0);flame.color2=fireColor("#FFB54C",0);
   flame.minSize=.17;flame.maxSize=.24;
   flame.addSizeGradient(0,.17,.24);
-  flame.addSizeGradient(.15,.38,.49);
+  flame.addSizeGradient(.13,.40,.51);
   flame.addSizeGradient(.43,.31,.41);
   flame.addSizeGradient(.76,.18,.26);
   flame.addSizeGradient(1,.065,.10);
   flame.addColorGradient(0,fireColor("#FFC561",0),fireColor("#FFB851",0));
-  flame.addColorGradient(.13,fireColor("#FFE293",.78),fireColor("#FFC46B",.73));
-  flame.addColorGradient(.34,fireColor("#FFCC62",.82),fireColor("#FFAF46",.77));
-  flame.addColorGradient(.66,fireColor("#FF963D",.63),fireColor("#F77A31",.58));
-  flame.addColorGradient(.86,fireColor("#F36A2A",.26));
+  flame.addColorGradient(.12,fireColor("#FFF2AC",.97),fireColor("#FFE18B",.95));
+  flame.addColorGradient(.34,fireColor("#FFD367",.96),fireColor("#FFB84F",.92));
+  flame.addColorGradient(.66,fireColor("#FF9C3C",.80),fireColor("#FA802D",.72));
+  flame.addColorGradient(.86,fireColor("#F36A2A",.39));
   flame.addColorGradient(1,fireColor("#E94C1B",0));
 
-  const smoke = particles("drifting smoke circles",24,.88,.10,open.smokeRate,[2.8,3.8],
+  const smoke = particles("drifting smoke circles",24,.88,.10,open.smokeRate,[3.0,4.1],
     [[-.065,.39,-.065],[.065,.60,.065]]);
-  smoke.color1=fireColor("#403A37",0);smoke.color2=fireColor("#403A37",0);
+  smoke.color1=fireColor("#282320",0);smoke.color2=fireColor("#282320",0);
   smoke.addSizeGradient(0,.13,.20);
   smoke.addSizeGradient(.40,.29,.42);
   smoke.addSizeGradient(1,.50,.68);
   // Cool, dark smoke near the fire becomes lighter and more diffuse as
   // it gradually rises and disperses with the shared breeze.
-  smoke.addColorGradient(0,fireColor("#403A37",0));
-  smoke.addColorGradient(.11,fireColor("#4D4742",.45),fireColor("#5D554F",.39));
-  smoke.addColorGradient(.36,fireColor("#776F67",.34),fireColor("#847B72",.30));
-  smoke.addColorGradient(.73,fireColor("#A59C92",.22),fireColor("#B0A69B",.18));
+  smoke.addColorGradient(0,fireColor("#282320",0));
+  smoke.addColorGradient(.11,fireColor("#2E2826",.56),fireColor("#3B3330",.50));
+  smoke.addColorGradient(.36,fireColor("#615952",.46),fireColor("#6E655D",.42));
+  smoke.addColorGradient(.73,fireColor("#9E948A",.31),fireColor("#ADA397",.28));
+  smoke.addColorGradient(.90,fireColor("#B8ADA2",.17));
   smoke.addColorGradient(1,fireColor("#C3BCB2",0));
 
-  const sparks = particles("rising ember sparks",32,.43,.14,open.sparkRate,[1.0,1.8],
-    [[-.21,.95,-.19],[.25,1.4,.19]]);
+  const sparks = particles("rising ember sparks",40,.83,.17,open.sparkRate,[2.2,3.6],
+    [[-.14,.30,-.13],[.15,.51,.14]]);
+  sparks.particleTexture=flameCircle??circle;
   sparks.color1=fireColor("#FFD16D",0);sparks.color2=fireColor("#FF9B39",0);
   sparks.addSizeGradient(0,.032,.065);
   sparks.addSizeGradient(1,.012,.026);
   sparks.addColorGradient(0,fireColor("#FFD16D",0),fireColor("#FF9B39",0));
   sparks.addColorGradient(.08,fireColor("#FFD16D",.94),fireColor("#FF9B39",.9));
-  sparks.addColorGradient(.55,fireColor("#FF7B25",.75));
+  sparks.addColorGradient(.55,fireColor("#FF8A2B",.82));
+  sparks.addColorGradient(.86,fireColor("#F96924",.48));
   sparks.addColorGradient(1,fireColor("#E95A21",0));
   const fireSystems = [flame, smoke, sparks];
   // Draw after the blended ground, retaining the opaque scene depth.
@@ -76,13 +80,15 @@ export function createFire(scene, composition, { circle, fireParticles },wind=nu
   const glow = BABYLON.MeshBuilder.CreatePlane("base glow", { size: 0.92 }, scene);
   glow.parent = campfire;
   glow.position.y = open.glowHeight;
-  glow.billboardMode = BABYLON.Mesh.BILLBOARDMODE_ALL;
+  // Seat the red glow on the ash bed, never facing into the camera.
+  glow.rotation.x=Math.PI/2;
   glow.isPickable = false;
   glow.renderingGroupId=1;
   const glowMaterial = new BABYLON.StandardMaterial("base glow", scene);
   glowMaterial.disableLighting = true;
   glowMaterial.diffuseColor = BABYLON.Color3.Black();
-  glowMaterial.emissiveColor = BABYLON.Color3.FromHexString("#FF9B39");
+  glowMaterial.emissiveColor = BABYLON.Color3.FromHexString("#FF4515");
+  glowMaterial.disableDepthWrite=true;
   glowMaterial.opacityTexture = circle;
   glowMaterial.alphaMode = BABYLON.Engine.ALPHA_ADD;
   glowMaterial.backFaceCulling = false;
@@ -92,15 +98,16 @@ export function createFire(scene, composition, { circle, fireParticles },wind=nu
   const firelight = new BABYLON.PointLight("firelight",
     new BABYLON.Vector3(0, campfire.position.y+open.lightHeight*scale, 0), scene);
   // One explicit receiver list; the iron cavity receives only studio lighting.
-  firelight.includedOnlyMeshes = campfire.getChildMeshes().filter(mesh => mesh !== cookingInterior && mesh !== glow);
+  firelight.includedOnlyMeshes = [...campfire.getChildMeshes().filter(mesh => mesh !== cookingInterior && mesh !== glow),...extraReceivers];
   firelight.diffuse = BABYLON.Color3.FromHexString(open.lightColor);
-  firelight.specular = firelight.diffuse.clone();
-  firelight.range=2.1*scale;
+  firelight.specular = firelight.diffuse.scale(.18);
+  firelight.range=3.2*scale;
   firelight.intensity = open.intensity;
   glow.setEnabled(false);
   firelight.setEnabled(false);
 
-  let potOn=false,fireActive=false,wasLit=false,fireTime=0,burstTime=0,visualStrength=0,wasVisible=false;
+  let potOn=false,fireActive=false,wasLit=false,fireTime=0,burstTime=0,visualStrength=0,wasVisible=false,sparkRunning=false,coalVisual=0;
+  const openColor=BABYLON.Color3.FromHexString(open.lightColor),coveredColor=BABYLON.Color3.FromHexString(covered.lightColor),coalColor=BABYLON.Color3.FromHexString("#FF4518");
   // Keep the same emitters; redirect births around the pot when present.
   const openEmission = fireSystems.map(system => ({ position: system.startPositionFunction, direction: system.startDirectionFunction }));
   const openFlameUpdate = flame.updateFunction;
@@ -121,7 +128,7 @@ export function createFire(scene, composition, { circle, fireParticles },wind=nu
       const rise = Math.max(0, (t - 0.50) / 0.50);
       const r = 0.10 + 0.64 * Math.sin(outward * Math.PI / 2);
       const base=composition.cooking.mesh.position.y-.28*composition.cooking.mesh.scaling.y;
-      p.position.set(Math.cos(path.angle)*r*scale,campfire.position.y+(0.17+base*.34+.12*outward+.64*rise)*scale,Math.sin(path.angle)*r*scale);
+      p.position.set(Math.cos(path.angle)*r*scale,campfire.position.y+(0.17+base*.34+.12*outward+.78*rise*visualStrength)*scale,Math.sin(path.angle)*r*scale);
       p.scale.set(.72*visualStrength,.72*visualStrength);
     }
   };
@@ -136,23 +143,23 @@ export function createFire(scene, composition, { circle, fireParticles },wind=nu
         const angle = Math.random() * Math.PI * 2;
         const radius = (index === 0 ? 0.10 : 0.78) + Math.random() * 0.09;
         const base=composition.cooking.mesh.position.y-.28*composition.cooking.mesh.scaling.y;
-        const height=campfire.position.y+(index===0?.24:index===1?Math.max(.75,base+.45):.38+base*.25)*scale;
+        const height=campfire.position.y+(index===0?.24:index===1?Math.max(.75,base+.45):.80+base*.25)*scale;
         result.set(Math.cos(angle)*radius*scale,height,Math.sin(angle)*radius*scale);
       } : openEmission[index].position;
       system.startDirectionFunction = potOn ? (world, result, particle, local) => {
         const x = particle.position.x, z = particle.position.z;
         const radius = Math.hypot(x, z) || 1;
-        const outward = index === 0 ? 0.14 : index === 1 ? 0.28 : 0.38;
-        result.set(x/radius*outward*scale,(index===0?.85:index===1?.56:1.22)*scale,z/radius*outward*scale);
+        const outward = index === 0 ? 0.14 : index === 1 ? 0.28 : 0.20;
+        result.set(x/radius*outward*scale,(index===0?.85:index===1?.56:.43)*scale,z/radius*outward*scale);
       } : openEmission[index].direction;
     });
     // Keep the glow below the vessel, rather than projecting through its opening.
-    flame.minLifeTime = potOn ? 0.85 : openFlameLifetime[0];
-    flame.maxLifeTime = potOn ? 1.25 : openFlameLifetime[1];
+    flame.minLifeTime = potOn ? .95 : openFlameLifetime[0];
+    flame.maxLifeTime = potOn ? 1.36 : openFlameLifetime[1];
     smoke.emitRate = profile.smokeRate;
     sparks.emitRate = profile.sparkRate;
-    firelight.diffuse = BABYLON.Color3.FromHexString(profile.lightColor);
-    firelight.specular = firelight.diffuse.clone();
+    firelight.diffuse.copyFrom(potOn?coveredColor:openColor);
+    firelight.specular.copyFrom(firelight.diffuse).scaleInPlace(.18);
     firelight.position.y = campfire.position.y+profile.lightHeight*scale;
     glow.position.y = profile.glowHeight;
     glowMaterial.alpha = profile.glowAlpha;
@@ -194,47 +201,74 @@ export function createFire(scene, composition, { circle, fireParticles },wind=nu
     fireActive=active;
     if(active){
       // Returning to view an existing lit fire isn't a fresh ignition.
-      if(!igniting){fireTime=Math.max(1.3,fireTime);visualStrength=Math.sqrt(composition.strength);}
-      for(const system of fireSystems){system.emitRate=0;system.start();}
+      if(!igniting){fireTime=Math.max(1.3,fireTime);visualStrength=composition.strength;}
+      for(const system of [flame,smoke]){system.emitRate=0;system.start();}
     }else{
-      for(const system of fireSystems){system.emitRate=0;system.stop();}
+      for(const system of [flame,smoke]){system.emitRate=0;system.stop();}
       burstTime=0;
     }
   }
   const smokeWind={};
+  function runSparks(on){
+    if(sparkRunning===on)return;
+    sparkRunning=on;sparks.emitRate=0;
+    if(on)sparks.start();else sparks.stop();
+  }
   function updateFire(dt){
     const visible=campfire.isEnabled(),ember=visible?composition.ember:0;
     if(!visible){
-      if(wasVisible){for(const system of fireSystems)system.reset();wasVisible=false;}
+      if(wasVisible){runSparks(false);for(const system of fireSystems)system.reset();wasVisible=false;}
       if(glow.isEnabled())glow.setEnabled(false);
       if(firelight.isEnabled())firelight.setEnabled(false);
       return;
     }
+    if(!wasVisible){coalVisual=composition.coalStrength;}
     wasVisible=true;
-    const heat=fireActive?composition.strength:0;
-    const glowOn=fireActive||ember>0;
+    const heat=fireActive?composition.strength:0,glowOn=fireActive||ember>0;
+    runSparks(glowOn);
     if(glow.isEnabled()!==glowOn)glow.setEnabled(glowOn);
     if(firelight.isEnabled()!==glowOn)firelight.setEnabled(glowOn);
-    if(!glowOn)return;
-    if(wind&&fireActive){
-      const flow=wind.sample(campfire.position.x,campfire.position.z,smokeWind);
-      smoke.gravity.set(flow.x*.28,0,flow.z*.28);
-    }
+    // Continue fading existing flame circles and smoke after extinction.
     fireTime+=dt;
     const pulse=steadyFirePulse(fireTime);
     const ignition=fireActive?ignitionEnvelope(fireTime):0;
-    const target=fireActive?Math.max(.14,Math.sqrt(heat)*ignition):.12;
-    visualStrength=lerp(visualStrength,target,1-Math.exp(-dt*9));
-    const brightness=fireActive?heat*ignition*pulse:.28*ember*ember;
+    visualStrength=lerp(visualStrength,heat*ignition,1-Math.exp(-dt*9));
+    coalVisual=lerp(coalVisual,composition.coalStrength,1-Math.exp(-dt*5));
+    if(!glowOn)return;
+    if(wind){
+      const flow=wind.sample(campfire.position.x,campfire.position.z,smokeWind);
+      smoke.gravity.set(flow.x*.24,0,flow.z*.24);
+      sparks.gravity.set(flow.x*.13,0,flow.z*.13);
+    }
+    // Fuel changes scale both the circles and their rise, rather than
+    // leaving tiny late-stage flames floating at full-fire height.
+    const strength=clamp(visualStrength,0,2.15),spread=.17*strength;
+    if(!potOn){
+      flame.emitter.y=campfire.position.y+(.10+.34*strength)*scale;
+      flame.direction1.set(-.12*scale*strength,.83*scale*strength,-.12*scale*strength);
+      flame.direction2.set(.12*scale*strength,1.16*scale*strength,.12*scale*strength);
+      flame.minEmitBox.set(-spread*scale,-.025*scale,-spread*scale);
+      flame.maxEmitBox.set(spread*scale,.025*scale,spread*scale);
+      smoke.emitter.y=campfire.position.y+(.35+.66*strength)*scale;
+      sparks.emitter.y=campfire.position.y+(.64+.38*strength)*scale;
+    }
+    // The coals contribute the same light just before and just after
+    // the last bit of fuel disappears. No brightness jump on extinction.
+    const brightness=heat*ignition*pulse+.56*coalVisual;
+    BABYLON.Color3.LerpToRef(coalColor,potOn?coveredColor:openColor,clamp(heat*1.8,0,1),firelight.diffuse);
+    firelight.specular.copyFrom(firelight.diffuse).scaleInPlace(.18);
     firelight.intensity=profile.intensity*brightness;
-    glowMaterial.alpha=fireActive?profile.glowAlpha*brightness:.15*ember*ember;
-    const size=fireActive?(.55+.45*visualStrength)*pulse:.66+.18*ember;
-    glow.scaling.setAll(size);
+    glowMaterial.alpha=profile.glowAlpha*coalVisual;
+    glow.scaling.setAll(.84+.20*coalVisual);
     if(fireActive){
       flame.emitRate=profile.flameRate*heat*Math.min(1.18,ignition)*pulse;
       smoke.emitRate=profile.smokeRate*heat*smooth((fireTime-.28)/1.9);
       sparks.emitRate=profile.sparkRate*heat+(burstTime>0?95:0);
       burstTime=Math.max(0,burstTime-dt);
+    }else{
+      // The same emitter sheds a few slow embers from the cooling bed.
+      // There are no separate post-fire emitters or new physics objects.
+      sparks.emitRate=2.2*ember;
     }
   }
   return {configureCookingFire:configure,setFireActive,update:updateFire};

@@ -24,7 +24,7 @@ test("serialized state advances identically through all fuel and embers",()=>{
   assert(fire.placePot(state,"pot-0",1.2));
   assert(fire.light(state));
   const replica=JSON.parse(JSON.stringify(state)),consumed=[];
-  for(let i=0;i<82*60;i++){
+  for(let i=0;i<93*60;i++){
     const id=fire.advance(state,1/60);
     assert.equal(id,fire.advance(replica,1/60));
     if(id!==null)consumed.push(id);
@@ -52,4 +52,28 @@ test("firepit hints share the actual drop availability rules",()=>{
   fire.placePot(state,"pot",0);assert(!fire.dropAvailability(state,pot).ok);
   assert.equal(fire.dropAvailability(state,raw).destination,"soup");
   state.ingredients=2;assert(!fire.dropAvailability(state,raw,[{destination:"soup"}]).ok);
+});
+
+
+test("flame size follows remaining fuel linearly and coals glow for twenty seconds",()=>{
+  const state=fire.createCampfireState();
+  for(let i=0;i<5;i++)fire.addFuel(state,"s"+i);
+  assert(fire.light(state));
+  const duration=5*24,initial=fire.strength(state);
+  assert(Math.abs(initial-5/3)<1e-9);
+  let previous=initial;
+  for(let tick=1;tick<=duration*60;tick++){
+    fire.advance(state,1/60);
+    const heat=fire.strength(state);
+    assert(Math.abs(heat-(initial-tick/(60*72)))<2e-6);
+    assert(heat<=previous+1e-9);previous=heat;
+  }
+  assert.equal(state.lit,false);assert.equal(state.fuel.length,0);
+  assert.equal(fire.strength(state),0);assert.equal(state.ember,1);
+  const warm=fire.coalStrength(state);assert(warm>.5);
+  for(let i=0;i<10*60;i++)fire.advance(state,1/60);
+  assert(Math.abs(state.ember-.5)<1e-6);
+  assert(Math.abs(fire.coalStrength(state)-warm*.5)<1e-6);
+  for(let i=0;i<10*60;i++)fire.advance(state,1/60);
+  assert.equal(state.ember,0);assert.equal(fire.coalStrength(state),0);
 });

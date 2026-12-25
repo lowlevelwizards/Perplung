@@ -134,6 +134,7 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
   function resetLog(i){
     const [pos,rot]=stack[i],part=firewood[i];
     part.position.set(...pos);part.rotation.set(...rot);part.scaling.set(...canonical);
+    part.material.emissiveColor.set(0,0,0);
     animation[i]=null;
   }
   function nextFuel(){
@@ -205,8 +206,15 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
     if(!campfire.isEnabled()){for(const {mesh} of roastViews.values())mesh.setEnabled(false);return;}
     if(study)rules.advance(state,dt);
     syncState();syncRoasts();
+    const warmTarget=rules.coalStrength(state);
+    let warm=lerp(Math.max(0,lastWarm),warmTarget,1-Math.exp(-dt*8));
+    if(Math.abs(warm-warmTarget)<.0001)warm=warmTarget;
     for(let i=0;i<fuel.length;i++){
       const f=fuel[i],part=firewood[i],a=animation[i];
+      // The visible wood itself glows, independent of the point light.
+      // The consumed/charred base is hottest, upper sticks still readable.
+      const inner=warm*(.54+.26*(1-f.remaining)+.11*f.exposure)*(1-.075*i);
+      part.material.emissiveColor.set(.86*inner,.17*inner,.018*inner);
       if(!state.lit&&!a)continue;
       supportDirty=true;
       const dark=clamp((1-f.remaining)*.88+f.exposure*.23,0,1);
@@ -233,8 +241,7 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
       cookingPot.scaling.setAll(potScale*(1+.055*Math.sin(Math.PI*t)*decay));
       if(t===1){cookingPot.rotation.set(0,state.potYaw,0);cookingPot.scaling.setAll(potScale);potMotion=null;}
     }
-    const warm=state.lit?.6:state.ember*state.ember;
-    if(warm!==lastWarm){lastWarm=warm;ashMaterial.emissiveColor.set(.20*warm,.048*warm,.006*warm);}
+    if(warm!==lastWarm){lastWarm=warm;ashMaterial.emissiveColor.set(.62*warm,.070*warm,.008*warm);}
     if(showPot())seatPot();
     if(showPot())clip.d=-(campfire.position.y+scale*(cookingPot.position.y+potFloorY*potScale)-.015);
   }
@@ -243,5 +250,5 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
   return {id:liveState.id,root:campfire,outlineParts:[...ring,ash,...firewood,cookingPot],scale,radius:firepitRadius,cooking,groundContacts,
     nextFuel,nextPot,nextDrop,setStudy,update,syncState,lightPreview,togglePreview,
     get ingredients(){return state.ingredients;},get servings(){return state.servings;},get stirring(){return !!state.stirUntil;},get roastCount(){return state.roasts.length;},
-    get potItem(){return resolveItem(state.potId)??null;},get potVisible(){return showPot();},get fuelCount(){return fuel.length;},get lit(){return state.lit;},get strength(){return rules.strength(state);},get ember(){return state.ember;}};
+    get potItem(){return resolveItem(state.potId)??null;},get potVisible(){return showPot();},get fuelCount(){return fuel.length;},get lit(){return state.lit;},get strength(){return rules.strength(state);},get ember(){return state.ember;},get coalStrength(){return rules.coalStrength(state);}};
 }

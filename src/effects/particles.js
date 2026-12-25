@@ -4,22 +4,20 @@ export function fireColor(hex, alpha) {
 }
 
 export function createParticleFactory(scene, originY) {
-  // One soft-edged circular billboard texture shared by every fire effect.
-  const circleSize = 32;
-  const circlePixels = new Uint8Array(circleSize * circleSize * 4);
-  for (let y = 0; y < circleSize; y++) {
-    for (let x = 0; x < circleSize; x++) {
-      const distance = Math.hypot(x + 0.5 - circleSize / 2, y + 0.5 - circleSize / 2) / (circleSize / 2);
-      const alpha = Math.max(0, Math.min(1, (1 - distance) / 0.18));
-      circlePixels.set([255, 255, 255, Math.round(alpha * 255)], (y * circleSize + x) * 4);
+  // Shared circular coverage textures: soft smoke/dust and a crisp,
+  // antialiased disc for the denser flame and bright ember sparks.
+  function disc(feather,name){
+    const size=32,pixels=new Uint8Array(size*size*4);
+    for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+      const distance=Math.hypot(x+.5-size/2,y+.5-size/2)/(size/2);
+      const alpha=Math.max(0,Math.min(1,(1-distance)/feather));
+      pixels.set([255,255,255,Math.round(alpha*255)],(y*size+x)*4);
     }
+    const texture=BABYLON.RawTexture.CreateRGBATexture(pixels,size,size,scene,false,false,BABYLON.Texture.BILINEAR_SAMPLINGMODE);
+    texture.name=name;texture.hasAlpha=true;texture.wrapU=texture.wrapV=BABYLON.Texture.CLAMP_ADDRESSMODE;
+    return texture;
   }
-  const circle = BABYLON.RawTexture.CreateRGBATexture(
-    circlePixels, circleSize, circleSize, scene, false, false, BABYLON.Texture.BILINEAR_SAMPLINGMODE
-  );
-  circle.name = "fire particle circle";
-  circle.hasAlpha = true;
-  circle.wrapU = circle.wrapV = BABYLON.Texture.CLAMP_ADDRESSMODE;
+  const circle=disc(.18,"fire particle circle"),flameCircle=disc(.065,"crisp flame circle");
 
   function fireParticles(name, capacity, height, spread, rate, lifetime, direction, scale=1) {
     const system = new BABYLON.ParticleSystem(name, capacity, scene);
@@ -41,5 +39,5 @@ export function createParticleFactory(scene, originY) {
     return system;
   }
 
-  return { circle, fireParticles };
+  return { circle, flameCircle, fireParticles };
 }
