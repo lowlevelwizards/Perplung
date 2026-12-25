@@ -1,10 +1,10 @@
 import { stanceDimensions,standingLegReach } from "./stance.js";
 import { clamp,lerp,smooth,angleDelta } from "../math.js";
-import { bodyRadius,hullContains,supportOn,resolveMove,sweepContact } from "./collision.js";
+import { bodyRadius,hullContains,supportOn,resolveMove,sweepContact,climbContact } from "./collision.js";
 
 // A bounded extension of the ordinary step plan. Contacts are world-space,
 // serialized exactly like a stride; no secondary motor or physics body.
-export const lowStepLimits={rise:.29,drop:.30,over:.24,narrow:.28,reach:standingLegReach,hip:stanceDimensions.hipY,ankle:stanceDimensions.ankleY,width:stanceDimensions.width};
+export const lowStepLimits={rise:.43,drop:.42,over:.37,narrow:.44,reach:standingLegReach,hip:stanceDimensions.hipY,ankle:stanceDimensions.ankleY,width:stanceDimensions.width};
 const sides=["L","R"],other=s=>s==="L"?"R":"L";
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const along=(p,dir,d)=>({x:p.x+dir.x*d,z:p.z+dir.z*d});
@@ -35,8 +35,8 @@ function stand(colliders,id,p,yaw,lead,leadOffset=0){
 function makePlan(m,yaw,kind,h,destination,fromFeet,speed,carrying,start){
   const lead=m.next,trail=other(lead),distance=dist(start,destination.point),dir={x:(destination.point.x-start.x)/distance,z:(destination.point.z-start.z)/distance};
   const dy=destination.point.y-start.y;
-  const duration=clamp(.34+distance*.34+Math.abs(dy)*.14+(carrying==="pot"?.09:0)-.025*clamp(speed-1,0,1),.44,.76);
-  const top=Math.max(h.maxY,start.y,destination.point.y);
+  const duration=clamp(.26+distance*.30+Math.abs(dy)*.18+(carrying==="pot"?.09:0)-.04*clamp(speed-1,0,1),.36,.66);
+  const top=kind==="over"?Math.max(h.maxY,start.y,destination.point.y):Math.max(start.y,destination.point.y);
   return {lowStep:{kind,fromSupport:m.supportId,toSupport:destination.feet[lead].supportId,obstacleId:h.id,top,fromFeet,toFeet:destination.feet},
     start,end:destination.point,yawStart:m.yaw,yawEnd:yaw,swing:lead,support:trail,heading:dir,
     duration,elapsed:0,average:distance/duration,flight:0,energy:.65,settling:false,braking:false,turnOnly:false};
@@ -60,7 +60,7 @@ export function sampleLowStep(plan,t){
   const dx=lerp(plan.start.x,plan.end.x,travel),dz=lerp(plan.start.z,plan.end.z,travel);
   const shift=kind==="down"?smooth((t-.08)/.48):smooth((t-.20)/.64);
   const y=kind==="over"?lerp(plan.start.y,plan.end.y,travel)+
-    (.028+.028*clamp(top-Math.max(plan.start.y,plan.end.y),0,.24))*Math.sin(Math.PI*t)**1.6:lerp(plan.start.y,plan.end.y,shift);
+    (.035+.35*clamp(top-Math.max(plan.start.y,plan.end.y)-.14,0,.24))*Math.sin(Math.PI*t)**1.6:lerp(plan.start.y,plan.end.y,shift);
   const yaw=plan.yawStart+angleDelta(plan.yawStart,plan.yawEnd)*turn;
   const trailingStart={...fromFeet[trail],lift:0,pitch:0};
   const feet={
@@ -75,17 +75,19 @@ export function sampleLowStep(plan,t){
 }
 // Check the actual world-space contacts throughout the reserved movement,
 // not just the final top. Account for the character's unusually short legs.
-function reachable(plan){
+function reachable(plan,h){
   for(let i=0;i<=20;i++){
     const p=sampleLowStep(plan,i/20);
     let maxPelvis=p.position.y+lowStepLimits.hip+.025;
     for(const side of sides){
       const hip=foot(p.position,p.yaw,side),target=p.feet[side],r=dist(hip,target.point);
       if(r>lowStepLimits.reach-.006)return false;
+      const hit=climbContact(h,target.point.x,target.point.z,.12);
+      if(hit&&!target.grounded&&target.point.y+target.lift<hit.y-.025)return false;
       const ankle=target.point.y+lowStepLimits.ankle+target.lift;
       maxPelvis=Math.min(maxPelvis,ankle+Math.sqrt(lowStepLimits.reach**2-r*r));
     }
-    if(maxPelvis<p.position.y+lowStepLimits.hip-.17)return false;
+    if(maxPelvis<p.position.y+lowStepLimits.hip-.23)return false;
   }
   return true;
 }
@@ -108,7 +110,14 @@ export function planLowStep(m,yaw,requested,colliders,speed,carrying){
     if(id==="ground"&&hullContains(h,target.x,target.z,bodyRadius))return null;
     if(id==="ground"&&Object.values(destination.feet).some(f=>hullContains(h,f.point.x,f.point.z,.055)))return null;
     const plan=makePlan(m,yaw,kind,h,destination,fromFeet,speed,carrying,start);
-    return reachable(plan)?plan:null;
+    return reachable(plan,h)?plan:null;
+  }
+  const blockers=colliders.filter(h=>h.id!==source),contact=sweepContact(blockers,start,requested);
+  if(isRaised&&contact&&contact.hull.surface&&direction.x*contact.nx+direction.z*contact.nz<-.48){
+    const h=contact.hull,span=interval(h,start,direction,bodyRadius);
+    if(span)for(let d=Math.max(.10,span.entry+.10);d<=.66;d+=.035){
+      const p=attempt("up",h,along(start,direction,d),h.id);if(p)return p;
+    }
   }
   if(isRaised&&!supportOn(colliders,source,requested.x,requested.z,true)){
     const h=colliders.find(c=>c.id===source),span=h&&interval(h,start,direction,bodyRadius);
@@ -123,16 +132,18 @@ export function planLowStep(m,yaw,requested,colliders,speed,carrying){
     }
     return null;
   }
-  const blockers=colliders.filter(h=>h.id!==source),contact=sweepContact(blockers,start,requested);
   if(!contact||contact.t*dist(start,requested)>.16||direction.x*contact.nx+direction.z*contact.nz>-.48)return null;
-  const h=contact.hull;if(!h.id||!h.surface||h.maxY-start.y>maxRise+.015)return null;
+  const h=contact.hull;if(!h.id||!h.surface||h.minY-start.y>maxRise+.015)return null;
   const span=interval(h,start,direction,bodyRadius),raw=interval(h,start,direction,0);
   if(!span||!raw)return null;
   // Narrow low objects favor a continuous passage to the far side.
-  if(!isRaised&&raw.exit-raw.entry<=lowStepLimits.narrow&&h.maxY-start.y<Math.min(maxRise,lowStepLimits.over)&&span.exit<.80){
-    for(const offset of [-.12,-.08,0]){
+  if(!isRaised&&raw.exit-raw.entry<=lowStepLimits.narrow&&h.maxY-start.y<Math.min(maxRise,lowStepLimits.over)){
+    if(span.exit<.80)for(const offset of [-.12,-.08,0]){
       const p=attempt("over",h,along(start,direction,span.exit+.012),"ground",offset);if(p)return p;
     }
+    // A short approach can make a single step-over possible; do not climb
+    // onto a narrow object merely because the first long reach fails.
+    if(span.entry>.045)return null;
   }
   // Actual broad top, not an arbitrary bounding-box height. Try the
   // nearest viable crown patch and stop before exhausting leg reach.

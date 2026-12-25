@@ -4,9 +4,9 @@ import { clamp,lerp,smooth,angleDelta } from "../math.js";
 import { stanceDimensions,standingLegReach,armReach } from "./stance.js";
 import { bodyRadius,hullContains,resolveMove,supportOn,sweepContact,climbContact } from "./collision.js";
 
-export const mantleLimits={minRise:.30,maxRise:.96,maxTravel:1.12};
-export const climbLimits={minRise:.97,maxRise:1.50,maxTravel:1.42,footholdSlope:.40,handSlope:.28};
-export const isHandTraversal=a=>a?.kind==="mantle"||a?.kind==="climb";
+export const mantleLimits={minRise:.28,maxRise:1.13,maxTravel:1.18};
+export const climbLimits={minRise:.48,maxRise:2.5,maxTravel:1.85,footholdSlope:.40,handSlope:.28};
+export const isHandTraversal=a=>a?.kind==="mantle"||a?.kind==="climb"||a?.kind==="lower";
 // The complete reservation owns both hands, including the climb seam.
 // Stow/restore is only a presentation envelope, never a slot mutation.
 export function traversalStow(a){
@@ -34,16 +34,16 @@ function contacts(colliders,h,center,dir,width,minSlope=null){
 }
 function footState(p,yaw,id,grounded){return {point:p,yaw,supportId:id,grounded,lift:0,pitch:0,...(p.normal?{normal:p.normal}:{})};}
 
-function approach(m,direction,colliders){
-  if(!colliders?.length||m.traversal||m.step?.lowStep||!m.supportId)return null;
+function approach(m,direction,colliders,air=false){
+  if(!colliders?.length||(!air&&(m.traversal||!m.supportId))||m.step?.lowStep)return null;
   const strength=Math.hypot(direction?.x??0,direction?.z??0),wanted=strength>.10?Math.atan2(-direction.x,-direction.z):m.yaw;
   if(Math.abs(angleDelta(m.yaw,wanted))>.68)return null;
   const yaw=m.yaw+clamp(angleDelta(m.yaw,wanted),-.38,.38),dir=forward(yaw),start={...m.position};
-  const probe=point(start,dir,0,.25);
-  const hit=sweepContact(colliders.filter(c=>c.id!==m.supportId),start,probe);
+  const probe=point(start,dir,0,air?.34:.25);
+  const hit=sweepContact(colliders.filter(c=>c.id!==(air?m.traversal?.fromSupport:m.supportId)),start,probe);
   if(!hit||dir.x*hit.nx+dir.z*hit.nz>-.52)return null;
-  const h=hit.hull,entry=hit.t*.25;
-  if(!h.id||!h.surface||h.maxY-start.y<mantleLimits.minRise)return null;
+  const h=hit.hull,entry=hit.t*(air?.34:.25);
+  if(!h.id||!h.surface||h.maxY-start.y<(air?.12:mantleLimits.minRise))return null;
   return {h,entry,yaw,dir,start};
 }
 export function planMantle(m,direction,colliders){
@@ -54,7 +54,7 @@ export function planMantle(m,direction,colliders){
 // first stage ends on a qualified pair of intermediate footholds, and the
 // second stage proves a complete exit before either stage is committed.
 function segment(m,colliders,{h,entry,yaw,dir,start},options={}){
-  const {intermediate=false,fromLedge=false,maxTravel=mantleLimits.maxTravel,minRise=mantleLimits.minRise,maxRise=mantleLimits.maxRise,accept=null}=options;
+  const {intermediate=false,fromLedge=false,fromAir=false,maxTravel=mantleLimits.maxTravel,minRise=mantleLimits.minRise,maxRise=mantleLimits.maxRise,accept=null,exactEnd=null}=options;
   const climbing=intermediate||fromLedge;
   const sample=(p,slope)=>climbContact(h,p.x,p.z,slope);
 
@@ -66,21 +66,28 @@ function segment(m,colliders,{h,entry,yaw,dir,start},options={}){
   for(let d=entry+(fromLedge?.07:.13);d<=Math.min(entry+.70,.90);d+=.045){
     const center=point(start,dir,0,d);
     for(const width of [.20,.16,.125]){
-      const hands=contacts(colliders,h,center,dir,width,climbing?climbLimits.handSlope:null);
+      const hands=contacts(colliders,h,center,dir,width,climbLimits.handSlope);
       if(!hands)continue;
       const height=(hands.L.y+hands.R.y)*.5-start.y;
-      if(height<(fromLedge?.12:mantleLimits.minRise-.07)||height>mantleLimits.maxRise+.06||distance(brace,center)>.65)continue;
+      if(height<(fromAir?.08:fromLedge?.12:mantleLimits.minRise-.07)||height>mantleLimits.maxRise+.06||distance(brace,center)>.72)continue;
       handCandidates.push({hands,d});
       break;
     }
   }
   if(!handCandidates.length)return null;
-  for(let d=entry+(fromLedge?.16:.24);d<=maxTravel;d+=.045){
-    const p=point(start,dir,0,d),centerHit=intermediate?sample(p,climbLimits.footholdSlope):supportOn(colliders,h.id,p.x,p.z,true);
+  const distances=[];
+  if(exactEnd){const d=distance(start,exactEnd);if(d>maxTravel+.005)return null;distances.push(d);}
+  else for(let d=entry+(fromLedge?.16:.24);d<=maxTravel;d+=.045)distances.push(d);
+  for(const d of distances){
+    const p=exactEnd??point(start,dir,0,d),centerHit=intermediate?sample(p,climbLimits.footholdSlope):supportOn(colliders,h.id,p.x,p.z,true);
     if(!centerHit)continue;
     const dy=centerHit.y-start.y;
     if(dy<minRise||dy>maxRise)continue;
-    const feet=contacts(colliders,h,p,dir,stanceDimensions.width,intermediate?climbLimits.footholdSlope:null);
+    let feet=null;
+    for(const width of [stanceDimensions.width,.085,.065]){
+      feet=contacts(colliders,h,p,dir,width,intermediate?climbLimits.footholdSlope:null);
+      if(feet&&sides.every(s=>Math.abs(feet[s].y-centerHit.y)<=.13))break;
+    }
     if(!feet||sides.some(s=>Math.abs(feet[s].y-centerHit.y)>.13))continue;
     if(intermediate&&Object.values(feet).some(f=>{
       // A boot needs an actual small supporting patch, not a single vertex.
@@ -99,10 +106,11 @@ function segment(m,colliders,{h,entry,yaw,dir,start},options={}){
       const p=(active?s?.swingPoint:s?.supportPoint)??f.point;
       fromFeet[side]={...p,y:(p.y??start.y)+((active?s?.swingLift:s?.supportLift)??f.lift??0)};
     }
-    const lead=m.next??"L",duration=clamp(.69+dy*.43+distance(start,end)*.18,.87,1.28);
+    const lead=m.next??"L",duration=clamp(.49+dy*.39+distance(start,end)*.16,.63,1.13);
     for(const hc of validHands){
       const plan={kind:"mantle",obstacleId:h.id,fromSupport:m.supportId,start,brace,end,yawStart:m.yaw,yawEnd:yaw,dir,lead,
-        fromFeet,feet,hands:hc.hands,duration:intermediate?duration*.80:fromLedge?duration*.94:duration,elapsed:0,launchSpeed:0,
+        fromFeet,feet,hands:hc.hands,duration:intermediate?duration*.88:fromLedge?duration*.94:fromAir?duration*.82:duration,elapsed:0,launchSpeed:m.lastSpeed??0,
+        ...(fromAir?{fromAir:true}:{}),
         ...(climbing?{climbing:true,intermediate,fromLedge}:{})};
       if(contactFit(plan,colliders,h)&&(!accept||accept(plan)))return plan;
     }
@@ -126,33 +134,121 @@ function climbFromApproach(m,colliders,a){
   return null;
 }
 function climbFrom(m,colliders,a){
-  let finish=null;const tried=new Set();
-  const first=segment(m,colliders,a,{intermediate:true,minRise:.22,maxRise:.88,maxTravel:.94,accept:stage=>{
-    const key=stage.end.x+"|"+stage.end.z;if(tried.has(key))return false;tried.add(key);
-    const heightRemaining=a.h.maxY-stage.end.y;
-    if(heightRemaining<.24)return false;
-    // Search from the actual transitional stance on the SAME obstacle.
-    const next={...m,position:stage.end,yaw:stage.yawEnd,supportId:a.h.id,step:null,traversal:null,next:stage.lead==="L"?"R":"L",
-      feet:Object.fromEntries(sides.map(s=>[s,{point:stage.feet[s],yaw:stage.yawEnd,lift:0,pitch:0}]))};
-    finish=segment(next,colliders,{...a,start:stage.end,entry:0},{fromLedge:true,minRise:Math.max(.24,climbLimits.minRise-(stage.end.y-a.start.y)),
-      maxRise:Math.min(mantleLimits.maxRise,climbLimits.maxRise-(stage.end.y-a.start.y)),
-      maxTravel:Math.min(.80,climbLimits.maxTravel-distance(a.start,stage.end))});
-    return !!finish;
-  }});
-  if(!first||!finish)return null;
-  return {kind:"climb",obstacleId:a.h.id,fromSupport:m.supportId,start:first.start,end:finish.end,segments:[first,finish],
-    duration:first.duration+finish.duration,elapsed:0,lead:finish.lead,launchSpeed:0};
+  const visited=new Set();let budget=14;
+  function continueFrom(actor,approach,stages,travel,air=false){
+    const remaining=climbLimits.maxTravel-travel;
+    if(remaining<.12||budget<=0)return null;
+    if(stages.length){
+      const finish=segment(actor,colliders,approach,{fromLedge:true,minRise:.18,maxTravel:Math.min(.90,remaining)});
+      if(finish)return [...stages,finish];
+    }
+    if(stages.length>=3)return null;
+    let result=null;
+    const first=segment(actor,colliders,approach,{intermediate:true,fromLedge:stages.length>0,fromAir:air,
+      minRise:.22,maxRise:.94,maxTravel:Math.min(.98,remaining),accept:stage=>{
+        const key=[Math.round(stage.end.x*20),Math.round(stage.end.y*20),Math.round(stage.end.z*20)].join("|");
+        if(visited.has(key)||budget<=0)return false;visited.add(key);budget--;
+        if(a.h.maxY-stage.end.y<.18)return false;
+        const next={...actor,position:stage.end,yaw:stage.yawEnd,supportId:a.h.id,step:null,traversal:null,next:stage.lead==="L"?"R":"L",
+          feet:Object.fromEntries(sides.map(side=>[side,{point:stage.feet[side],yaw:stage.yawEnd,lift:0,pitch:0}]))};
+        result=continueFrom(next,{...a,start:stage.end,entry:0},[...stages,stage],travel+distance(stage.start,stage.end));
+        return !!result;
+      }});
+    return first?result:null;
+  }
+  const segments=continueFrom(m,a,[],0,!!a.fromAir);
+  if(!segments)return null;
+  const first=segments[0],finish=segments.at(-1);
+  return {kind:"climb",obstacleId:a.h.id,fromSupport:m.supportId,start:first.start,end:finish.end,segments,
+    duration:segments.reduce((n,stage)=>n+stage.duration,0),elapsed:0,lead:finish.lead,launchSpeed:m.lastSpeed??0};
 }
 export function planHandTraversal(m,direction,colliders){
   const a=approach(m,direction,colliders);if(!a)return null;
   const mantle=a.h.maxY-a.start.y<=mantleLimits.maxRise+.13?segment(m,colliders,a):null;
   return mantle??climbFromApproach(m,colliders,a);
 }
+// A jump uses the same contact solver, but starts from actual airborne
+// boots, not an imaginary floor. Only deliberate movement into the face
+// qualifies; a leap which is already clearing the crown stays a leap.
+export function planAirGrab(m,direction,colliders,feet){
+  const a=approach(m,direction,colliders,true);
+  if(!a||a.h.maxY-m.position.y>mantleLimits.maxRise+.18)return null;
+  const actor={...m,step:null,feet,supportId:null};
+  return segment(actor,colliders,a,{fromAir:true,minRise:.10,maxRise:mantleLimits.maxRise})??
+    climbFrom(actor,colliders,{...a,fromAir:true});
+}
+function turnPlan(colliders,center,fromYaw,toYaw,fromFeet,toFeet,id){
+  const delta=angleDelta(fromYaw,toYaw),count=6,frames=[],current={};
+  for(const side of sides)current[side]={...fromFeet[side],yaw:fromYaw};
+  for(let i=0;i<count;i++){
+    const side=sides[i%2],yaw=fromYaw+delta*Math.min(1,(i+2)/count),sign=side==="L"?1:-1;
+    const goal=i>=count-2?toFeet[side]:{x:center.x+Math.cos(yaw)*stanceDimensions.width*sign,z:center.z-Math.sin(yaw)*stanceDimensions.width*sign};
+    const hit=supportOn(colliders,id,goal.x,goal.z);
+    if(!hit||Math.abs(hit.y-center.y)>.14)return null;
+    const next={...goal,y:hit.y,yaw},old=current[side],mid={x:(old.x+next.x)/2,z:(old.z+next.z)/2};
+    if(!supportOn(colliders,id,mid.x,mid.z))return null;
+    frames.push({side,from:{...current},to:next,yawStart:fromYaw+delta*i/count,yawEnd:fromYaw+delta*(i+1)/count});
+    current[side]=next;
+  }
+  return {center,id,frames,duration:.48};
+}
+function turnSample(turn,elapsed,stage,t){
+  const phase=clamp(elapsed/turn.duration,0,1)*turn.frames.length,index=Math.min(turn.frames.length-1,Math.floor(phase)),f=turn.frames[index],u=clamp(phase-index,0,1),v=smooth(u),feet={};
+  const yaw=lerp(f.yawStart,f.yawEnd,v);
+  for(const side of sides){
+    const moving=side===f.side,p=moving?mix(f.from[side],f.to,v):f.from[side];
+    const footYaw=moving?f.from[side].yaw+angleDelta(f.from[side].yaw,f.to.yaw)*v:f.from[side].yaw;
+    feet[side]=footState(p,footYaw,turn.id,!moving||u===0||u===1);feet[side].lift=moving?.045*Math.sin(Math.PI*u):0;
+  }
+  return {position:turn.center,yaw,feet,pelvis:{x:0,y:stanceDimensions.hipY-.018*Math.sin(Math.PI*u),z:0},handWeight:0,lean:0,supportId:turn.id,stage,t};
+}
+// A controlled backward lower is literally a proved ascent sampled in
+// reverse, including actual contacts. Short descents use ordinary steps;
+// impossible or distant ledges use the motor's normal hop/fall.
+export function planLower(m,direction,colliders){
+  const h=colliders?.find(o=>o.id===m.supportId);if(!h)return null;
+  const strength=Math.hypot(direction.x,direction.z);if(strength<.23)return null;
+  const dir={x:direction.x/strength,z:direction.z/strength};let exit=Infinity;
+  for(const e of h.edges){const d=e.nx*dir.x+e.nz*dir.z;if(d>1e-8)exit=Math.min(exit,(e.offset+bodyRadius-e.nx*m.position.x-e.nz*m.position.z)/d);}
+  if(exit<.15||exit>1.17)return null;
+  const outer=point(m.position,dir,0,exit+.025),ground=supportOn(colliders,"ground",outer.x,outer.z),drop=m.position.y-ground.y;
+  if(drop<.72||drop<1.05&&strength>.65)return null;
+  const pos={...outer,y:ground.y},other=colliders.filter(o=>o!==h);
+  if(resolveMove(other,m.position,pos,bodyRadius,false)!==pos)return null;
+  const back={x:-dir.x,z:-dir.z},yaw=Math.atan2(-back.x,-back.z),feet={};
+  for(const side of sides){
+    const p=point(pos,back,stanceDimensions.width*(side==="L"?1:-1)),hit=supportOn(colliders,"ground",p.x,p.z);
+    if(hullContains(h,p.x,p.z,.045))return null;
+    feet[side]={point:{...p,y:hit.y},yaw,lift:0,pitch:0,supportId:"ground"};
+  }
+  const actor={...m,position:pos,yaw,feet,supportId:"ground",step:null,traversal:null,lastSpeed:0};
+  const a=approach(actor,back,colliders);
+  if(!a||a.h!==h)return null;
+  let ascent=segment(actor,colliders,a,{exactEnd:m.position,maxTravel:1.20});
+  if(!ascent&&drop>mantleLimits.maxRise)ascent=climbFromApproach(actor,colliders,a);
+  if(!ascent||distance(ascent.end,m.position)>.085||Math.abs(ascent.end.y-m.position.y)>.05)return null;
+  // Only exact crown endpoints can be reversed without root snapping.
+  if(distance(ascent.end,m.position)>.005)return null;
+  const stages=ascent.segments??[ascent],first=stages[0],last=stages.at(-1),fromFeet=Object.fromEntries(sides.map(side=>[side,m.feet[side].point]));
+  const enter=turnPlan(colliders,m.position,m.yaw,last.yawEnd,fromFeet,last.feet,h.id);
+  const outYaw=Math.atan2(-dir.x,-dir.z),finishFeet=Object.fromEntries(sides.map(side=>{const p=point(pos,dir,stanceDimensions.width*(side==="L"?1:-1));return [side,{...p,y:supportOn(colliders,"ground",p.x,p.z).y}];}));
+  const leave=turnPlan(colliders,pos,first.yawStart,outYaw,first.fromFeet,finishFeet,"ground");
+  if(!enter||!leave)return null;
+  return {kind:"lower",obstacleId:h.id,toSupport:"ground",fromSupport:h.id,start:m.position,end:pos,segments:stages,enter,leave,
+    duration:enter.duration+ascent.duration+leave.duration,elapsed:0,lead:last.lead,launchSpeed:0,reverseDuration:ascent.duration};
+}
+
 export function handTraversalSample(a,elapsed=a.elapsed){
-  const stage=a.kind==="climb"?(elapsed<a.segments[0].duration?a.segments[0]:a.segments[1]):a;
-  const age=a.kind==="climb"&&stage===a.segments[1]?elapsed-a.segments[0].duration:elapsed;
-  const t=clamp(age/stage.duration,0,1);
-  return {...sampleMantle(stage,t),stage,t};
+  const stages=a.segments??[a],lower=a.kind==="lower";
+  if(lower){
+    if(elapsed<a.enter.duration)return turnSample(a.enter,elapsed,stages.at(-1),1);
+    if(elapsed>=a.enter.duration+a.reverseDuration)return turnSample(a.leave,elapsed-a.enter.duration-a.reverseDuration,stages[0],0);
+    elapsed=a.reverseDuration-(elapsed-a.enter.duration);
+  }
+  let age=elapsed,stage=stages.at(-1);
+  for(const s of stages){stage=s;if(age<s.duration||s===stages.at(-1))break;age-=s.duration;}
+  const t=clamp(age/stage.duration,0,1),pose=sampleMantle(stage,t);
+  return {...pose,stage,t};
 }
 
 // Palm positions and normals are stored in world space; solve the wrist
@@ -166,25 +262,25 @@ export function sampleMantle(a,t){
   const rise=a.end.y-a.start.y,turn=smooth(t/.23),yaw=a.yawStart+angleDelta(a.yawStart,a.yawEnd)*turn;
   // Reach and spring, pull the torso over the edge, bring the second boot
   // up, then straighten. The feet are not dragged underneath the body.
-  const braceEnd=a.climbing?.27:.21,pull=smooth((t-braceEnd)/(a.climbing?.51:.53));
+  const braceEnd=a.climbing?.22:.18,pull=smooth((t-braceEnd)/(a.climbing?.56:.56));
   const approach=mix(a.start,a.brace,smooth(t/braceEnd));
   const p=mix(approach,a.end,pull);
   const preload=Math.min(.12,Math.max(0,rise-.53)*.30),firstLift=Math.max(preload,rise-.18);
-  const first=smooth((t-.08)/(a.climbing?.39:.42)),finish=smooth((t-(a.climbing?.45:.47))/(a.climbing?.24:.26));
+  const first=smooth((t-.055)/(a.climbing?.39:.42)),finish=smooth((t-(a.climbing?.45:.47))/(a.climbing?.24:.26));
   p.y=a.start.y+lerp(firstLift*first,rise,finish);
   const tuck=Math.sin(Math.PI*clamp((t-.10)/.81,0,1))**.9;
   const handWeight=smooth(t/.18)*(1-smooth((t-.47)/.21));
   const handCenter=mix(mantleWrist(a.hands.L,a.dir),mantleWrist(a.hands.R,a.dir),.5),handAhead=(handCenter.x-p.x)*a.dir.x+(handCenter.z-p.z)*a.dir.z;
   const leanTarget=clamp(Math.asin(clamp((handAhead-.12)/.35,.10,.93))/.82,.23,1.35);
-  const staged=a.intermediate?smooth((t-.72)/.28):a.fromLedge?1-smooth(t/.20):0;
+  const staged=Math.max(a.intermediate?smooth((t-.72)/.28):0,a.fromLedge?1-smooth(t/.20):0);
   const lean=lerp(.38*tuck+.25*staged,leanTarget,handWeight);
   const shoulderHeight=shoulderHeightFor(lean),handHeight=handCenter.y-p.y;
   const hipTarget=clamp(handHeight+.13-shoulderHeight,.16,.45);
   const pelvis={x:(a.lead==="L"?-.012:.012)*Math.sin(Math.PI*2*t),y:lerp(stanceDimensions.hipY-.12*tuck-.075*staged,hipTarget,handWeight),z:-.055*tuck-.025*staged};
   const feet={};
   for(const side of sides){
-    const lead=side===a.lead,off=lead?.11:lerp(.26,.12,clamp((rise-.48)/.40,0,1)),land=lead?.60:.84,u=clamp((t-off)/(land-off),0,1);
-    if(u<=0){feet[side]=footState(a.fromFeet[side],a.yawStart,a.fromSupport,true);continue;}
+    const lead=side===a.lead,off=lead?.085:lerp(.23,.08,clamp((rise-.48)/.55,0,1)),land=lead?.60:.84,u=clamp((t-off)/(land-off),0,1);
+    if(u<=0){feet[side]=footState(a.fromFeet[side],a.yawStart,a.fromSupport,!a.fromAir);continue;}
     if(u>=1){feet[side]=footState(a.feet[side],a.yawEnd,a.obstacleId,true);continue;}
     const q=point(p,a.dir,stanceDimensions.width*(side==="L"?1:-1),lead?.105:-.105);
     q.y=p.y+(a.climbing?.21:.16)+.09*Math.sin(Math.PI*u);

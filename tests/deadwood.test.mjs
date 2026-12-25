@@ -38,7 +38,7 @@ test("logs and stumps use the same solid motor collision as boulders",()=>{
     // Test the same projected hull in isolation, with an actual fixed-step stride.
     for(let frame=0;frame<140;frame++){
       advanceMotion(m,1/60,{x:0,z:-1},false,null,undefined,null,[h]);
-      assert(h.edges.some(e=>m.position.x*e.nx+m.position.z*e.nz>=e.offset+bodyRadius-.003));
+      if(m.supportId!==h.id&&m.step?.lowStep?.obstacleId!==h.id&&m.traversal?.fromSupport!==h.id)assert(h.edges.some(e=>m.position.x*e.nx+m.position.z*e.nz>=e.offset+bodyRadius-.003));
     }
   }
 });

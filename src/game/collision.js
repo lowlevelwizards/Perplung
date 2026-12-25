@@ -86,11 +86,11 @@ export function climbContact(h,x,z,minSlope=.44){
 }
 export function supportOn(colliders,id,x,z,stable=false){
   if(id==="ground"||!id)return {id:"ground",y:surfaceAt(x,z).y,normal:terrainNormal(x,z)};
-  const h=colliders?.find(row=>row.id===id),p=crownAt(h,x,z);
-  if(!p||p.slope<.74)return null;
+  const h=colliders?.find(row=>row.id===id),p=crownAt(h,x,z,.60);
+  if(!p||p.slope<.60)return null;
   if(stable){
-    for(const [dx,dz] of [[.11,0],[-.11,0],[0,.11],[0,-.11]]){
-      const q=crownAt(h,x+dx,z+dz);
+    for(const [dx,dz] of [[.085,0],[-.085,0],[0,.085],[0,-.085]]){
+      const q=crownAt(h,x+dx,z+dz,.60);
       if(!q||Math.abs(q.y-p.y)>.14)return null;
     }
   }

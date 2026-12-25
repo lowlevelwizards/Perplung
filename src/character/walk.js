@@ -1,6 +1,6 @@
 import { clamp, lerp, smooth, angleDelta } from "../math.js";
-import { stanceDimensions, createMotion, advanceMotion, presentMotion, paceName as motionPace, walkDefaults, gaitAt, jumpSettings } from "../game/motor.js";
-export { walkDefaults, gaitAt, jumpSettings };
+import { stanceDimensions, createMotion, advanceMotion, presentMotion, paceName as motionPace, walkDefaults, gaitAt, jumpSettings, airbornePose } from "../game/motor.js";
+export { walkDefaults, gaitAt, jumpSettings, airbornePose };
 import { supportOn } from "../game/collision.js";
 import { terrainNormal } from "../environment/terrain.js";
 import { handTraversalSample,isHandTraversal,mantlePose,mantleWrist,traversalStow } from "../game/mantle.js";
@@ -216,7 +216,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
       const sign=side==="L"?1:-1,held=side==="R"?carry*(1-stow):0;
       // Carry the preparatory reach across the intermediate stance rather
       // than dropping both arms to idle and immediately raising them again.
-      const seam=stage.intermediate?smooth((t-.78)/.22):stage.fromLedge?1-smooth(t/.21):0;
+      const seam=Math.max(stage.intermediate?smooth((t-.78)/.22):0,stage.fromLedge?1-smooth(t/.21):0);
       for(const [name,target] of [
         ["shoulder",new V(lerp(-.34*arc-.27*seam,carryPose.pitch,held),0,-sign*lerp(.98,carryPose.shoulder,held))],
         ["elbow",new V(0,sign*lerp(.12+.29*arc+.12*seam,carryPose.elbow,held),0)],
@@ -238,23 +238,17 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
   function renderTraversal(dt,m,a){
     if(isHandTraversal(a)){renderMantle(dt,m,a);return;}
     handEntry=null;motion=m;root.position.set(m.position.x,m.position.y,m.position.z);root.rotation.y=m.yaw;
-    const air=a.kind==="air",duration=2*jumpSettings.velocity/jumpSettings.gravity,
-      t=air?clamp(a.elapsed/duration,0,1):clamp(a.elapsed/jumpSettings.landingTime,0,1),
-      take=smooth(t/.14),reach=smooth((t-.70)/.30),arc=Math.sin(Math.PI*t),
-      tuck=air?arc*(1-.70*reach):0,impact=air?0:clamp(a.impact/4,.25,1),
+    const air=a.kind==="air",sample=air?airbornePose(m,a):null,
+      t=air?sample.t:clamp(a.elapsed/jumpSettings.landingTime,0,1),
+      take=sample?.take??1,reach=sample?.reach??0,arc=sample?.arc??Math.sin(Math.PI*t),
+      tuck=sample?.tuck??0,impact=air?0:clamp(a.impact/4,.25,1),
       crouch=air?0:.080*Math.sin(Math.PI*t)**.85*impact;
     const speed=clamp(a.launchSpeed/2.6,0,1);
     const pelvis=new V(0,hipY+(air?.022*arc-.024*(1-take):-crouch),air?-.028*speed*arc:-.035*speed*Math.sin(Math.PI*t));
     if(air){
-      // Begin from the actual stride endpoints. The leading and trailing
-      // boot rise separately and extend again before contact.
       bones.pelvis.setPosition(pelvis,B.Space.LOCAL);
       for(const side of ["L","R"]){
-        const sign=side==="L"?1:-1,lead=(m.next===side?1:-1);
-        const start=a.startFeet?.[side]??{x:sign*width,y:0,z:0};
-        const boot=new V(lerp(start.x,sign*(width+.013*tuck),take),
-          ankleY+lerp(start.y,.155*tuck+.036*lead*tuck+.020*arc,take),
-          lerp(start.z,-lead*(.09+.045*speed)*tuck-.027*speed*arc,take));
+        const f=sample.feet[side],boot=new V(f.x,ankleY+f.y,f.z);
         ik.solve("foot"+side,boot,B.Quaternion.RotationYawPitchRoll(0,.18*tuck-.13*reach,0));
       }
     }else{

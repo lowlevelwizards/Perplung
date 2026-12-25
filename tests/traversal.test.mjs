@@ -35,7 +35,7 @@ test("jump and terrain elevation are authoritative; slope walking keeps world fo
   for(const f of Object.values(m.feet))assert(Math.abs(f.point.y-surfaceAt(f.point.x,f.point.z).y)<1e-8);
 });
 test("valid low crown accepts a landing and walk-off fall; tall obstacles still block",()=>{
-  for(const height of [.23,1]){
+  for(const height of [.23,1.3]){
     const h=platform(0,-.9,.58,.48,height),m=createMotion(),d={x:0,z:-1};
     let firstLanding=null,stood=false,walkedOff=false;
     for(let i=0;i<110;i++){
@@ -236,4 +236,62 @@ test("T5 landing effects fire once at actual elevated contact",()=>{
   for(let i=0;i<45;i++)advanceMotion(m,dt,d,false,null,undefined,view,[h],1,true,false);
   const hit=hits.find(v=>v.id===h.id);
   assert(hit);assert.equal(hit.point.y,h.maxY);assert.equal(hits.filter(v=>v.id===h.id).length,1);
+});
+
+test("flow: raised steps win over mantles and real medium obstacles mount automatically",()=>{
+  for(const [height,depth,kind] of [[.40,.48,"up"],[.34,.095,"over"],[.85,.48,"mantle"],[1.08,.48,"mantle"]]){
+    const h=platform(0,-.95,.58,depth,height),m=createMotion(),dir={x:0,z:-.55};let first=null,walked=false;
+    for(let i=0;i<245;i++){
+      const before={...m.position};
+      advanceMotion(m,dt,dir,false,null,undefined,null,[h],0,true,true,true);
+      const next=m.traversal?.kind??m.step?.lowStep?.kind;
+      if(next&&!first)first=next;
+      if(first&&m.position.z<h.minZ-bodyRadius&&m.supportId==="ground")walked=true;
+      assert(Math.hypot(m.position.x-before.x,m.position.z-before.z)<.13);
+    }
+    assert.equal(first,kind);assert(walked);
+  }
+});
+test("flow: automatic ledge catch begins in flight and lands on the actual crown",()=>{
+  for(const height of [.8,1.25]){
+    const h=platform(0,-1.35,.58,.48,height),m=createMotion(),dir={x:0,z:-.8};let caught=false,stood=false;
+    for(let i=0;i<110;i++){
+      advanceMotion(m,dt,caught?{x:0,z:0}:dir,false,null,undefined,null,[h],1,true,true,true);
+      if(m.traversal?.fromAir){caught=true;assert(m.traversal.start.y>base+.12);}
+      if(m.supportId===h.id&&!m.traversal)stood=true;
+    }
+    assert(caught&&stood);assert.equal(m.supportId,h.id);
+  }
+});
+test("flow: slow high dismount reuses real hand contacts and reaches the ground without snapping",()=>{
+  const h=platform(0,-.95,.58,.48,.85),m=createMotion(),d={x:0,z:-.55};let down=null,finished=false;
+  for(let i=0;i<240;i++){
+    const before={...m.position};
+    advanceMotion(m,dt,d,false,null,undefined,null,[h],0,true,true,true);
+    if(m.traversal?.kind==="lower"){down=m.traversal;assert(down.enter&&down.leave);assert(Math.abs(m.position.y-before.y)<.10);}
+    if(down&&m.supportId==="ground"&&!m.traversal)finished=true;
+  }
+  assert(down&&finished);assert.equal(down.toSupport,"ground");
+});
+test("flow: glancing movement and occupied hands cannot trigger an autonomous mantle",()=>{
+  const h=platform(0,-.95,.58,.48,.85);
+  for(const [dir,carry,allowed] of [[{x:.55,z:0},null,true],[{x:0,z:-.55},"pot",true],[{x:0,z:-.55},null,false]]){
+    const m=createMotion(0,-.18);
+    for(let i=0;i<75;i++){
+      advanceMotion(m,dt,dir,false,carry,undefined,null,[h],0,allowed,true,true);
+      assert(!m.traversal);
+    }
+  }
+});
+
+test("flow: an automatic hop is reserved only when a reachable ledge catch is proved",()=>{
+  for(const height of [1.50,2.10]){
+    const h=platform(0,-.95,.58,.48,height),m=createMotion(),dir={x:0,z:-.55};let hopped=false,caught=false;
+    for(let i=0;i<130;i++){
+      advanceMotion(m,dt,caught?{x:0,z:0}:dir,false,null,undefined,null,[h],0,true,true,true);
+      if(m.traversal?.kind==="air"&&m.traversal.jump)hopped=true;
+      if(m.traversal?.fromAir)caught=true;
+    }
+    assert.equal(hopped,height<2);assert.equal(caught,height<2);assert.equal(m.lastJumpId,0);
+  }
 });

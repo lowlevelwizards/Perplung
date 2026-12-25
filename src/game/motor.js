@@ -1,9 +1,9 @@
 import { stanceDimensions } from "./stance.js";
 export { stanceDimensions } from "./stance.js";
 import { planLowStep,sampleLowStep } from "./low-step.js";
-import { planHandTraversal,handTraversalSample,isHandTraversal } from "./mantle.js";
+import { planHandTraversal,planAirGrab,planLower,handTraversalSample,isHandTraversal } from "./mantle.js";
 export { planMantle,planHandTraversal,isHandTraversal } from "./mantle.js";
-import { nearRock, resolveMove, supportOn, supportBelow, walkingObstacles, resolveAirMove, clearLanding, hullContains, bodyRadius, canCrossInFlight } from "./collision.js";
+import { nearRock, resolveMove, supportOn, supportBelow, walkingObstacles, resolveAirMove, clearLanding, hullContains, bodyRadius, canCrossInFlight, sweepContact } from "./collision.js";
 import { surfaceAt } from "../environment/terrain.js";
 import { clamp, lerp, smooth, angleDelta } from "../math.js";
 
@@ -47,7 +47,19 @@ export function createMotion(x=0,z=0,yaw=0){
   return {position,yaw,feet,supportId:"ground",velocityY:0,traversal:null,traversalSerial:0,lastJumpId:0,jumpBuffer:0,
     step:null,next:"L",walking:false,pace:0,lastSpeed:0,lastFlight:0,lastEnergy:0,lastTurn:0,lastVelocity:v(),idleTime:0,idleShift:0};
 }
-function begin(m,direction,strength,faceOnly,settings,obstacles,carrying,lowStepAllowed){
+// Reserve once, then commit. The motor remains the sole movement owner.
+function beginHand(m,plan){
+  m.traversal={...plan,id:++m.traversalSerial};m.step=null;m.walking=false;
+  m.supportId=null;m.supportLost=false;m.velocityY=0;m.idleTime=0;m.autoProbe=null;m.autoLaunch=null;
+}
+function shouldProbe(m,obstacles,requested,yaw,air=false){
+  if(!obstacles?.length||!nearRock(obstacles,m.position,requested,.50))return false;
+  const p=m.autoProbe,pos=m.position;
+  if(p&&p.air===air&&Math.abs(p.y-pos.y)<.07&&Math.hypot(p.x-pos.x,p.z-pos.z)<.065&&Math.abs(angleDelta(p.yaw,yaw))<.18&&p.next===m.next&&p.supportId===m.supportId)return false;
+  m.autoProbe={x:pos.x,y:pos.y,z:pos.z,yaw,air,next:m.next,supportId:m.supportId};
+  return true;
+}
+function begin(m,direction,strength,faceOnly,settings,obstacles,carrying,lowStepAllowed,automatic=false){
   const allObstacles=obstacles;obstacles=walkingObstacles(obstacles,m.supportId);
   const {yaw,feet,lastSpeed,lastVelocity,lastTurn,lastFlight,lastEnergy,idleShift}=m;
   const targetYaw=strength===0?yaw:Math.atan2(-direction.x,-direction.z);
@@ -72,8 +84,31 @@ function begin(m,direction,strength,faceOnly,settings,obstacles,carrying,lowStep
     goal=add(absoluteFoot(end,yawEnd,swing),scale(forward(yawEnd),braking?.045:turnOnly?0:Math.min(stepDistance,distance(start,end))*(.5-.08*flight)));
   }
   if(lowStepAllowed&&!settling&&!braking&&!turnOnly&&!faceOnly&&strength>.06&&Math.abs(change)<.60){
-    const low=planLowStep(m,yawEnd,end,allObstacles,gait.speed,carrying);
-    if(low){m.step=low;m.walking=true;m.idleTime=0;return;}
+    const stepProbe=automatic&&stepDistance<.24?add(start,scale(forward(yawEnd),.24)):end;
+    const low=planLowStep(m,yawEnd,stepProbe,allObstacles,gait.speed,carrying);
+    if(low){m.step=low;m.walking=true;m.idleTime=0;m.autoProbe=null;return;}
+    // Ordinary stride → step → assisted traversal. Only a deliberate
+    // push toward a blocking face can reserve a climb, never a brush-by.
+    if(automatic&&carrying!=="pot"&&Math.hypot(direction.x,direction.z)>=.23&&shouldProbe(m,allObstacles,end,yawEnd)){
+      // A low crown may require one ordinary approach stride before the
+      // short legs can reach it; don't prematurely choose a hand-assisted move.
+      const face=sweepContact(obstacles,start,add(start,scale(forward(yawEnd),.25)));
+      const lowAhead=face?.hull.maxY-start.y<=.43&&face.t*.25>.045;
+      const plan=!lowAhead&&planHandTraversal(m,direction,allObstacles);
+      if(plan){beginHand(m,plan);return;}
+      if(face?.hull.surface&&face.t*.25<.085&&face.hull.maxY-start.y>.55&&
+        m.autoLaunch!==face.hull.id&&dot(forward(yawEnd),{x:face.nx,z:face.nz})<-.58){
+        const apex={...m,step:null,position:{...start,y:start.y+jumpSettings.velocity**2/(2*jumpSettings.gravity)},
+          traversal:{kind:"air",fromSupport:m.supportId,elapsed:jumpSettings.velocity/jumpSettings.gravity,launchSpeed:gait.speed,jump:true}};
+        if(planAirGrab(apex,direction,allObstacles,airContacts(apex,apex.traversal))){
+          m.autoLaunch=face.hull.id;beginAir(m,direction,strength,settings);return;
+        }
+      }
+      if(m.supportId!=="ground"&&!supportOn(allObstacles,m.supportId,end.x,end.z,true)){
+        const descent=planLower(m,direction,allObstacles);
+        if(descent){beginHand(m,descent);return;}
+      }
+    }
   }
   if(obstacles?.length){
     const requested=end;
@@ -81,7 +116,7 @@ function begin(m,direction,strength,faceOnly,settings,obstacles,carrying,lowStep
     if(end!==requested){
       if(!settling&&!braking&&!turnOnly&&distance(start,end)<.008){
         if(Math.abs(angleDelta(yaw,yawEnd))>.075){turnOnly=true;flight=0;energy=.22;}
-        else{begin(m,direction,0,false,settings,allObstacles,carrying,lowStepAllowed);return;}
+        else{begin(m,direction,0,false,settings,allObstacles,carrying,lowStepAllowed,automatic);return;}
       }
       // Feet retain their planted contact; only the new swing goal is adjusted.
       goal=add(goal,sub(end,requested));
@@ -162,12 +197,31 @@ function beginAir(m,direction,strength,settings,jump=true){
   const desired=strength>.06?scale(direction,gaitAt(strength,settings).speed/Math.max(strength,.001)):v();
   const current=s?scale(s.heading,s.average):m.lastVelocity;
   const velocity=jump?mix(current,desired,strength>.06?.56:.18):current;
-  m.velocityY=jump?jumpSettings.velocity:0;
+  // A deliberate edge departure is a compact hop rather than a frozen
+  // step falling out from underneath the character. It retains momentum.
+  const dismount=!jump&&from!=="ground"&&strength>.16;
+  m.velocityY=jump?jumpSettings.velocity:dismount?.72:0;
   m.traversal={kind:"air",id:++m.traversalSerial,elapsed:0,baseY:m.position.y,fromSupport:from,
-    velocityX:velocity.x,velocityZ:velocity.z,launchSpeed:Math.hypot(velocity.x,velocity.z),jump,startFeet};
+    velocityX:velocity.x,velocityZ:velocity.z,launchSpeed:Math.hypot(velocity.x,velocity.z),jump,dismount,startFeet};
   m.supportId=null;m.supportLost=false;m.step=null;m.walking=false;m.idleTime=0;
 }
-function advanceTraversal(m,dt,direction,strength,settings,view,obstacles){
+// Both renderer and a midair catch use exactly the same boot positions.
+export function airbornePose(m,a){
+  const duration=a.dismount?.47:2*jumpSettings.velocity/jumpSettings.gravity,t=clamp(a.elapsed/duration,0,1);
+  const take=smooth(t/.14),reach=smooth((t-.70)/.30),arc=Math.sin(Math.PI*t),
+    tuck=arc*(1-.70*reach)*(a.dismount?.65:1),speed=clamp(a.launchSpeed/2.6,0,1),feet={};
+  for(const side of ["L","R"]){
+    const sign=side==="L"?1:-1,lead=m.next===side?1:-1,start=a.startFeet?.[side]??{x:sign*width,y:0,z:0};
+    feet[side]={x:lerp(start.x,sign*(width+.013*tuck),take),y:lerp(start.y,.155*tuck+.036*lead*tuck+.020*arc,take),
+      z:lerp(start.z,-lead*(.09+.045*speed)*tuck-.027*speed*arc,take)};
+  }
+  return {t,take,reach,arc,tuck,speed,feet};
+}
+function airContacts(m,a){
+  const {feet}=airbornePose(m,a),c=Math.cos(m.yaw),s=Math.sin(m.yaw);
+  return Object.fromEntries(Object.entries(feet).map(([side,f])=>[side,{point:{x:m.position.x+f.x*c+f.z*s,y:m.position.y+f.y,z:m.position.z-f.x*s+f.z*c},yaw:m.yaw,lift:0,pitch:0}]));
+}
+function advanceTraversal(m,dt,direction,strength,settings,view,obstacles,automatic=false){
   const a=m.traversal;
   if(isHandTraversal(a)){
     a.elapsed=Math.min(a.duration,a.elapsed+dt);
@@ -176,8 +230,10 @@ function advanceTraversal(m,dt,direction,strength,settings,view,obstacles){
     view?.traverse?.(dt,m,a,obstacles);
     if(a.elapsed>=a.duration){
       for(const side of ["L","R"])m.feet[side]={...pose.feet[side],heel:0};
-      m.supportId=a.obstacleId;m.traversal=null;m.velocityY=0;m.idleTime=0;
-      m.lastSpeed=m.lastTurn=m.lastFlight=m.lastEnergy=0;m.lastVelocity=v();m.walking=false;
+      m.supportId=a.toSupport??a.obstacleId;m.traversal=null;m.velocityY=0;m.idleTime=0;
+      const facing=forward(m.yaw),resume=strength>.12&&dot(facing,direction)/Math.max(strength,.001)>.65;
+      m.lastSpeed=resume?Math.min(.95,gaitAt(strength,settings).speed*.65):0;
+      m.lastTurn=m.lastFlight=0;m.lastEnergy=resume?.42:0;m.lastVelocity=scale(facing,m.lastSpeed);m.walking=resume;
       m.next=a.lead==="L"?"R":"L";
     }
     return true;
@@ -186,8 +242,8 @@ function advanceTraversal(m,dt,direction,strength,settings,view,obstacles){
     a.elapsed+=dt;
     view?.traverse?.(dt,m,a,obstacles);
     if(a.elapsed>=jumpSettings.landingTime){
-      m.traversal=null;m.idleTime=0;m.walking=false;m.lastFlight=m.lastTurn=0;
-      m.lastVelocity=v(a.velocityX*.65,a.velocityZ*.65);m.lastSpeed=length(m.lastVelocity);
+      m.traversal=null;m.idleTime=0;m.walking=strength>.12;m.lastFlight=m.lastTurn=0;
+      m.lastVelocity=strength>.12?v(a.velocityX*.82,a.velocityZ*.82):v();m.lastSpeed=length(m.lastVelocity);
     }
     return true;
   }
@@ -217,6 +273,21 @@ function advanceTraversal(m,dt,direction,strength,settings,view,obstacles){
   for(const h of crossings)if(hullContains(h,m.position.x,m.position.z,bodyRadius)){a.crossingId=h.id;break;}
   if(Math.hypot(m.position.x-end.x,m.position.z-end.z)>1e-5){
     a.velocityX=(m.position.x-old.x)/dt;a.velocityZ=(m.position.z-old.z)/dt;
+  }
+  // A jump that cannot clear a ledge may catch its exposed crown. Keep
+  // true ballistic clearance when possible, and never catch the prop
+  // we just left. Probe only nearby, inward faces and cache failed fits.
+  if(automatic&&a.jump&&a.elapsed>.075&&strength>.23&&!a.crossingId){
+    const dir=scale(direction,1/strength),probe=add(m.position,scale(dir,.28));
+    const face=sweepContact(solids,m.position,probe);
+    const apex=m.position.y+Math.max(0,m.velocityY)**2/(2*jumpSettings.gravity);
+    if(face?.hull.surface&&dot(dir,{x:face.nx,z:face.nz})<-.52&&face.hull.maxY>apex+.055&&
+      shouldProbe(m,solids,probe,m.yaw,true)){
+      const plan=planAirGrab(m,direction,obstacles,airContacts(m,a));
+      if(plan){
+        beginHand(m,plan);view?.traverse?.(dt,m,m.traversal,obstacles);return true;
+      }
+    }
   }
   if(m.velocityY<=0){
     // If a curved crown loses its stable landing area at the very edge,
@@ -260,9 +331,10 @@ function advanceTraversal(m,dt,direction,strength,settings,view,obstacles){
   }
   view?.traverse?.(dt,m,a,obstacles);return true;
 }
-export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settings=walkDefaults,view=null,obstacles=null,jumpId=0,jumpAllowed=true,lowStepAllowed=true){
+export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settings=walkDefaults,view=null,obstacles=null,jumpId=0,jumpAllowed=true,lowStepAllowed=true,automatic=false){
   const strength=clamp(Math.hypot(direction.x,direction.z),0,carrying==="pot"?.48:1);
   m.pace=lerp(m.pace,strength,1-Math.exp(-dt/.16));
+  if(strength<.10)m.autoLaunch=null;
   const lookYaw=strength>.06?Math.atan2(-direction.x,-direction.z):null;
   if(jumpId>(m.lastJumpId??0)){m.lastJumpId=jumpId;m.jumpBuffer=jumpAllowed&&carrying!=="pot"?jumpSettings.buffer:0;}
   if(!jumpAllowed||carrying==="pot"||isHandTraversal(m.traversal))m.jumpBuffer=0;
@@ -271,21 +343,21 @@ export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settin
     m.jumpBuffer=0;
     const mantle=!m.traversal&&!faceOnly&&planHandTraversal(m,direction,obstacles);
     if(mantle){
-      m.traversal={...mantle,id:++m.traversalSerial};m.step=null;m.walking=false;
-      m.supportId=null;m.supportLost=false;m.velocityY=0;m.idleTime=0;
+      beginHand(m,mantle);
     }else beginAir(m,direction,strength,settings);
   }
   if(m.traversal?.kind!=="landing")m.jumpBuffer=Math.max(0,(m.jumpBuffer??0)-dt);
-  if(m.traversal)return advanceTraversal(m,dt,direction,strength,settings,view,obstacles);
+  if(m.traversal)return advanceTraversal(m,dt,direction,strength,settings,view,obstacles,automatic&&jumpAllowed&&carrying!=="pot");
   let remaining=dt,changed=false;
   while(remaining>1e-7){
-    if(!m.step)begin(m,direction,strength>.06?Math.max(.06,m.pace,!m.walking?Math.min(strength,.44):0):0,faceOnly,settings,obstacles,carrying,lowStepAllowed);
+    if(!m.step)begin(m,direction,strength>.06?Math.max(.06,m.pace,!m.walking?Math.min(strength,.44):0):0,faceOnly,settings,obstacles,carrying,lowStepAllowed,automatic&&jumpAllowed);
+    if(m.traversal)return advanceTraversal(m,remaining,direction,strength,settings,view,obstacles,automatic&&jumpAllowed);
     const s=m.step;
     if(!s){
       m.idleTime+=remaining;const fade=smooth(clamp(m.idleTime/.8,0,1));
       m.idleShift=.017*Math.sin(m.idleTime*2*Math.PI/5.8)*fade;
       const support=supportOn(obstacles,m.supportId,m.position.x,m.position.z,true);
-      if(!support){beginAir(m,direction,strength,settings,false);return advanceTraversal(m,remaining,direction,strength,settings,view,obstacles);}
+      if(!support){beginAir(m,direction,strength,settings,false);return advanceTraversal(m,remaining,direction,strength,settings,view,obstacles,automatic&&jumpAllowed);}
       m.position.y=support.y;view?.idle?.(remaining,m);changed=true;break;
     }
     const elapsed=Math.min(remaining,Math.max(0,s.duration-s.elapsed));
@@ -317,7 +389,7 @@ export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settin
   return changed;
 }
 export function paceName(m,settings=walkDefaults){
-  if(m.traversal)return m.traversal.kind==="climb"?"Climbing":m.traversal.kind==="mantle"?"Mantling":m.traversal.kind==="air"?"Airborne":"Landing";
+  if(m.traversal)return m.traversal.kind==="lower"?"Lowering":m.traversal.kind==="climb"?"Climbing":m.traversal.kind==="mantle"?"Mantling":m.traversal.kind==="air"?"Airborne":"Landing";
   const s=m.step;if(s?.lowStep)return s.lowStep.kind==="up"?"Step up":s.lowStep.kind==="down"?"Step down":"Step over";
   return s?(s.settling||s.braking?"Stopping":s.turnOnly?"Turning":s.gait.name):m.walking?gaitAt(m.pace,settings).name:"Idle";
 }
