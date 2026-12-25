@@ -61,8 +61,8 @@ export function rockWorldVertices(rock,surface=0){
 }
 
 // Select a point on an actual top-cap triangle, away from its corners.
-export function sampleRockTop(rock,surface,random){
-  const geo=rockGeometry[rock.shape]??rockGeometry.round,points=rockWorldVertices(rock,surface);
+export function sampleRockTop(rock,surface,random,points=rockWorldVertices(rock,surface)){
+  const geo=rockGeometry[rock.shape]??rockGeometry.round;
   const top=(geo.rings.length-1)*geo.sides,j=1+Math.floor(random()*(geo.sides-2));
   const [a,b,c]=[points[top],points[top+j],points[top+j+1]];
   const u=.16+random()*.56,v=(1-u)*(.18+random()*.64),w=1-u-v;

@@ -155,22 +155,30 @@ export function createBoulderBatch(scene,rocks,place,contacts,tufts){
     used.add(index);
     const sideCount=(rings.length-1)*sides*6,topStart=(rings.length-1)*sides;
     if(rock.moss)plantMossTufts(rock,geo,world,smooth,placement,visibleHeight,mossAtFor(Math.floor(index/4)),tufts);
-    // Expand only at UV seams. At this tiny scale a static merged batch is
-    // cheaper and simpler than five geometry batches x every surface treatment.
+    // Keep the authored index buffer; only duplicate the UV island
+    // boundaries, not every triangle corner. Normal/color/UV interpolation
+    // and the original triangle order stay unchanged.
+    const vertices=new Map();
     for(let k=0;k<geo.indices.length;k++){
       const j=geo.indices[k],p=j*3,ring=Math.floor(j/sides),sector=j%sides;
-      positions.push(world[p],world[p+1],world[p+2]);normals.push(smooth[p],smooth[p+1],smooth[p+2]);
-      const h=clamp((world[p+1]-placement.surface)/visibleHeight);
-      colors.push(...rockTint(h),1);
-      if(k<sideCount){
-        const seam=Math.floor(k/6)%sides===sides-1&&sector===0;
-        const v=clamp((rings[ring][0]-rings[0][0])/(rings.at(-1)[0]-rings[0][0]));
-        uvs.push(...atlasUV(index,side,seam?1:sector/sides,v));
-      }else if(j>=topStart){
-        const angle=sector/sides*Math.PI*2;
-        uvs.push(...atlasUV(index,cap,.5+.49*Math.cos(angle),.5+.49*Math.sin(angle)));
-      }else uvs.push(...atlasUV(index,side,sector/sides,0));
-      indices.push(indices.length);
+      const seam=k<sideCount&&Math.floor(k/6)%sides===sides-1&&sector===0;
+      const capVertex=k>=sideCount&&j>=topStart;
+      const key=j*3+(capVertex?2:seam?1:0);
+      let vertex=vertices.get(key);
+      if(vertex===undefined){
+        vertex=positions.length/3;vertices.set(key,vertex);
+        positions.push(world[p],world[p+1],world[p+2]);normals.push(smooth[p],smooth[p+1],smooth[p+2]);
+        const h=clamp((world[p+1]-placement.surface)/visibleHeight);
+        colors.push(...rockTint(h),1);
+        if(capVertex){
+          const angle=sector/sides*Math.PI*2;
+          uvs.push(...atlasUV(index,cap,.5+.49*Math.cos(angle),.5+.49*Math.sin(angle)));
+        }else{
+          const v=clamp((rings[ring][0]-rings[0][0])/(rings.at(-1)[0]-rings[0][0]));
+          uvs.push(...atlasUV(index,side,seam?1:sector/sides,v));
+        }
+      }
+      indices.push(vertex);
     }
   }
   const mesh=new BABYLON.Mesh("scattered boulders",scene),data=new BABYLON.VertexData();

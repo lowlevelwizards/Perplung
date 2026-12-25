@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { generateLayout,surfaceAt,cells } from "../src/game/layout.js";
 import { placedWood,woodForms } from "../src/environment/wood-geometry.js";
 import { mossProjection,plantSurfaceTufts } from "../src/environment/surface-moss.js";
-import { crownSurface } from "../src/environment/ecology.js";
+import { createCrownSampler } from "../src/environment/ecology.js";
 
 test("shared moss pigment and grass grow on actual exposed deadwood surfaces",()=>{
   const kinds=new Set();let moss=0,bare=0,shoots=0;
@@ -12,14 +12,14 @@ test("shared moss pigment and grass grow on actual exposed deadwood surfaces",()
     for(const w of l.deadwood){
       const surface=surfaceAt(w.x,w.z).y,geo=placedWood(w,surface),kind=woodForms[w.form].kind,
         projection=mossProjection(w,geo,surface,kind==="stump"?w.height:w.diameter);
-      const tufts=[];plantSurfaceTufts(w,geo,projection,l.placements.mushroom,cells,tufts,surface);
+      const tufts=[],crown=createCrownSampler(geo);plantSurfaceTufts(w,geo,projection,l.placements.mushroom,cells,tufts,surface);
       for(let i=0;i<geo.points.length;i++){
         const a=projection.attribute(geo.points[i],geo.surfaces[i]==="inner");
         assert(a.every(Number.isFinite)&&a[0]>=0&&a[0]<=1&&a[1]>=0&&a[1]<=1);
         if(geo.surfaces[i]==="inner"||!projection.enabled)assert.equal(a[3],0);
       }
       for(const t of tufts){
-        const p=crownSurface(geo,t.x,t.z);
+        const p=crown(t.x,t.z);
         assert(p&&Math.abs(p.y-t.rootY-.024)<1e-7&&p.slope>=.79);
         assert(l.placements.mushroom.every(m=>Math.hypot(m.x-t.x,m.z-t.z)>=.19));
         if(projection.enabled){

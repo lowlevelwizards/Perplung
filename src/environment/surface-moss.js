@@ -1,7 +1,7 @@
-import { mossPattern, surfaceHeightTint } from "./surface-pigment.js";
+import { mossPattern, surfaceHeightTint, surfaceTintStops } from "./surface-pigment.js";
 import { randomStream } from "./generation.js";
-import { crownSurface } from "./ecology.js";
-import { clamp, lerp } from "../math.js";
+import { createCrownSampler } from "./ecology.js";
+import { clamp, lerp, smooth } from "../math.js";
 
 // Shared projected pigment: four repeatable swatches, independent of bark
 // UVs and material. A future brush can supply its own field in this space.
@@ -14,7 +14,6 @@ const patterns=Array.from({length:swatches},(_,i)=>{
     .5+(v-.5)/.78+.20*Math.sin(angle),flecks);
 });
 const unit=n=>clamp(n,0,1);
-const smooth=n=>{const t=unit(n);return t*t*(3-2*t);};
 
 export function mossProjection(spec,geo,surface,verticalScale){
   const random=randomStream(spec.seed^0xc5710b),enabled=random()<.65,index=Math.floor(random()*swatches);
@@ -31,7 +30,9 @@ export function mossProjection(spec,geo,surface,verticalScale){
   function sample(p,flecks=true){
     const {u,v,h,mask}=project(p);
     const color=mask>.98?patterns[index](u,v,flecks):null;
-    return color?color.map((c,i)=>Math.min(255,c*surfaceHeightTint(h)[i])):null;
+    if(!color)return null;
+    const tint=surfaceHeightTint(h);
+    return color.map((c,i)=>Math.min(255,c*tint[i]));
   }
   return {enabled,project,sample,attribute(p,inside){
     const {u,v}=project(p,inside);
@@ -43,12 +44,12 @@ export function mossProjection(spec,geo,surface,verticalScale){
 // Root on the actual exposed triangle. Use the same pigment as the
 // sampled crown, not a new plant material; bare wood can grow grass too.
 export function plantSurfaceTufts(spec,geo,projection,mushrooms,cells,tufts,surface){
-  const random=randomStream(spec.seed^0x372fc4e),points=geo.points;
+  const random=randomStream(spec.seed^0x372fc4e),points=geo.points,crown=createCrownSampler(geo);
   const minX=Math.min(...points.map(p=>p.x)),maxX=Math.max(...points.map(p=>p.x)),
     minZ=Math.min(...points.map(p=>p.z)),maxZ=Math.max(...points.map(p=>p.z));
   const count=projection.enabled?(spec.length>1.6?3:2):random()<.66?1:0,placed=[];
   for(let attempt=0;attempt<90&&placed.length<count;attempt++){
-    const x=lerp(minX,maxX,random()),z=lerp(minZ,maxZ,random()),p=crownSurface(geo,x,z);
+    const x=lerp(minX,maxX,random()),z=lerp(minZ,maxZ,random()),p=crown(x,z);
     if(!p||p.y<surface+.14||p.slope<.79||placed.some(q=>Math.hypot(x-q.x,z-q.z)<.22)||
       mushrooms.some(q=>Math.hypot(x-q.x,z-q.z)<.19))continue;
     const paint=projection.sample(p,false);
@@ -56,7 +57,7 @@ export function plantSurfaceTufts(spec,geo,projection,mushrooms,cells,tufts,surf
       if(!paint||paint[1]<125)continue;
       // Root inside a cushion, not in an isolated fleck or on a bare edge.
       if([[.035,0],[-.035,0],[0,.035],[0,-.035]].some(([dx,dz])=>{
-        const neighbor=crownSurface(geo,x+dx,z+dz),color=neighbor&&projection.sample(neighbor,false);
+        const neighbor=crown(x+dx,z+dz),color=neighbor&&projection.sample(neighbor,false);
         return !color||color.some((c,i)=>Math.abs(c-paint[i])>22);
       }))continue;
     }
@@ -74,7 +75,8 @@ function pigmentAtlas(scene){
   for(let i=0;i<swatches;i++)for(let y=0;y<tile;y++)for(let x=0;x<tile;x++){
     const u=unit((x-gutter)/(tile-2*gutter-1)),v=unit((y-gutter)/(tile-2*gutter-1));
     const pigment=patterns[i](u,v),offset=(y*width+i*tile+x)*4;
-    data.set(pigment?[...pigment,255]:[120,176,83,0],offset);
+    data[offset]=pigment?.[0]??120;data[offset+1]=pigment?.[1]??176;
+    data[offset+2]=pigment?.[2]??83;data[offset+3]=pigment?255:0;
   }
   const texture=B.RawTexture.CreateRGBATexture(data,width,tile,scene,true,false,B.Texture.TRILINEAR_SAMPLINGMODE);
   texture.wrapU=texture.wrapV=B.Texture.CLAMP_ADDRESSMODE;return texture;
@@ -105,7 +107,7 @@ export function applySurfaceMoss(mesh,material,attributes){
         CUSTOM_FRAGMENT_UPDATE_DIFFUSE:`
           vec4 mossPigment=texture2D(surfaceMossSampler,vSurfaceMoss.xy);
           float mossHeight=clamp(vSurfaceMoss.z,0.0,1.0);
-          vec3 mossTint=mix(vec3(.68,.74,.90),vec3(1.11,1.045,.93),mossHeight);
+          vec3 mossTint=mix(vec3(${surfaceTintStops[0].join(",")}),vec3(${surfaceTintStops[1].join(",")}),mossHeight);
           float mossMask=smoothstep(.36,.62,mossHeight)*vSurfaceMoss.w;
           baseColor.rgb=mix(baseColor.rgb,min(vec3(1.),mossPigment.rgb*mossTint),mossPigment.a*mossMask);
         `

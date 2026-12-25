@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateLayout,surfaceAt,profiles } from "../src/game/layout.js";
-import { ecologyAnchors,crownSurface,reachableCrown } from "../src/environment/ecology.js";
+import { ecologyAnchors,createCrownSampler,reachableCrown } from "../src/environment/ecology.js";
 import { placedWood,woodForms } from "../src/environment/wood-geometry.js";
 import { bodyRadius } from "../src/game/collision.js";
 import { createWorld,joinPlayer,execute } from "../src/game/world.js";
@@ -69,7 +69,7 @@ test("deadwood crowns grow reachable mushrooms on the real exterior mesh",()=>{
     for(const p of crowns){
       const i=l.woodHulls.findIndex(h=>h.edges.every(e=>p.x*e.nx+p.z*e.nz<=e.offset)),wood=l.deadwood[i];
       assert(wood);
-      const surface=surfaceAt(wood.x,wood.z).y,hit=crownSurface(placedWood(wood,surface),p.x,p.z);
+      const surface=surfaceAt(wood.x,wood.z).y,hit=createCrownSampler(placedWood(wood,surface))(p.x,p.z);
       assert(hit&&Math.abs(hit.y-p.surfaceY)<1e-7);
       const stance=reachableCrown(p,l.woodHulls[i],anchors,bodyRadius);
       assert(stance&&stance.reach<pickupReach);

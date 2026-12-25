@@ -1,5 +1,5 @@
 import { randomStream, sampleAnnulus, createAnchorSampler } from "../environment/generation.js";
-import { ecologyAnchors, habitatSampler, bushRadius, crownSurface, reachableCrown } from "../environment/ecology.js";
+import { ecologyAnchors, habitatSampler, bushRadius, createCrownSampler, reachableCrown } from "../environment/ecology.js";
 import { rockWorldVertices, sampleRockTop } from "../environment/rock-geometry.js";
 import { placedWood, woodForms, woodFamilies } from "../environment/wood-geometry.js";
 import { bodyRadius, rockColliders, solidHull } from "./collision.js";
@@ -144,8 +144,9 @@ export function generateScatter(rocks,anchors,seed=0,wood=[]){
   for(let i=0,planted=0;i<rocks.length&&planted<2;i++){
     const rock=rocks[i],hull=anchors.rock[i],surface=surfaceAt(rock.x,rock.z).y;
     if(planted&&random()>.65)continue;
+    const points=rockWorldVertices(rock,surface);
     for(let attempt=0;attempt<16;attempt++){
-      const p=sampleRockTop(rock,surface,random);
+      const p=sampleRockTop(rock,surface,random,points);
       if(p.y<surface+.06||p.y>surface+.40)continue;
       if(!reachableCrown(p,hull,anchors,bodyRadius))continue;
       if(placements.mushroom.some(m=>Math.hypot(m.x-p.x,m.z-p.z)<.34))continue;
@@ -161,10 +162,10 @@ export function generateScatter(rocks,anchors,seed=0,wood=[]){
   for(let i=0;i<wood.length;i++){
     const w=wood[i],hull=anchors.wood[i],surface=surfaceAt(w.x,w.z).y;
     if(random()>.90)continue;
-    const geo=placedWood(w,surface);
+    const crown=createCrownSampler(placedWood(w,surface));
     for(let attempt=0;attempt<64;attempt++){
       const x=range(hull.minX,hull.maxX),z=range(hull.minZ,hull.maxZ);
-      const p=crownSurface(geo,x,z);
+      const p=crown(x,z);
       if(!p||p.y<surface+.12||p.y>surface+.62||!reachableCrown(p,hull,anchors,bodyRadius))continue;
       if(placements.mushroom.some(m=>Math.hypot(m.x-x,m.z-z)<.34))continue;
       const size=range(.23,.32);
