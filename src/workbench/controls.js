@@ -67,7 +67,7 @@ export function bindControls(viewport, models) {
 
   let lastFireState="";
   function updateFireState(){
-    fire.setFireActive(campfire.root.isEnabled()&&campfire.lit);
+    fire.setFireActive(campfire.root.isEnabled()&&campfire.lit,campfire.lit);
     const potVisible=campfire.root.isEnabled()&&campfire.potVisible;
     if(potVisible!==lastPotVisible){lastPotVisible=potVisible;fire.configureCookingFire(potVisible);updateCookingControls();}
     const state=campfire.lit?"on":campfire.fuelCount+"/5";

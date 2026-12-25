@@ -1,11 +1,11 @@
-import { placedWood,woodFamilies,woodForms,treeAges } from "./wood-geometry.js";
+import { placedWood,woodFamilies,woodForms,treeAges,woodAtlasPanels } from "./wood-geometry.js";
 import { attachWind,treeWindWeight } from "./wind.js";
 import { setGloss } from "../materials.js";
 import { mossProjection, plantSurfaceTufts, applySurfaceMoss } from "./surface-moss.js";
 import { randomStream } from "./generation.js";
 import { cells } from "../game/layout.js";
 
-// One compact atlas of three age-dependent bark swatches plus exposed
+// One compact atlas of living bark, original deadwood grain and exposed
 // end grain. Each is neutral pigment; family color comes from vertex tint.
 function woodAtlas(scene){
   const w=1024,h=256,data=new Uint8Array(w*h*4);
@@ -20,8 +20,9 @@ function woodAtlas(scene){
     const knots=Array.from({length:age===0?1:age===1?2:3},()=>({u:range(.10,.9),v:range(.15,.85),rx:range(.018,.039),ry:range(.034,.066)}));
     return {grooves,patches,knots};
   });
-  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-    const panel=Math.floor(x/256),u=Math.max(0,Math.min(1,((x%256)-4)/247)),v=Math.max(0,Math.min(1,(y-4)/247));
+  const legacyBands=[[.07,.021],[.20,.035],[.37,.020],[.54,.031],[.71,.022],[.88,.033]];
+  for(const [panel,rect] of woodAtlasPanels.entries())for(let y=0;y<h;y++)for(let col=0;col<rect.width;col++){
+    const x=rect.x+col,u=Math.max(0,Math.min(1,(col-4)/(rect.width-10))),v=Math.max(0,Math.min(1,(y-4)/246));
     let tone=.97,red=1,green=1,blue=1;
     if(panel<3){
       const {grooves,patches,knots}=swatches[panel],age=panel;
@@ -46,7 +47,17 @@ function woodAtlas(scene){
         else if(d<1.15)tone*=.89;
       }
       if(age===2){red=.99;green=1.015;blue=1.045;}
+    }else if(panel===4){
+      // Restore the exact original deadwood pigment. Long, fine grooves
+      // are suited to felled trunks and short stumps, unlike the taller
+      // living tree's larger, broken markings.
+      tone=.97+.035*Math.sin(u*24+Math.sin(v*4)*.5);
+      for(const [center,width] of legacyBands){
+        const d=Math.abs(u-center-.019*Math.sin(v*5+center*9)-.009*Math.sin(v*11+center*12));
+        if(d<width)tone*=.81;else if(d<width+.014)tone*=.91;
+      }
     }else{
+      tone=1;
       const px=(u-.5)*2,py=(v-.5)*2,a=Math.atan2(py,px);
       const radius=Math.hypot(px+.045,py-.018)+.022*Math.sin(a*3)+.013*Math.cos(a*5);
       if([.31,.66].some(r=>Math.abs(radius-r)<.034)){red=.87;green=.61;blue=.48;}

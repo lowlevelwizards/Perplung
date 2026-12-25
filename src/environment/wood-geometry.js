@@ -33,13 +33,18 @@ const add=(a,b)=>a.map((x,i)=>x+b[i]),scale=(a,s)=>a.map(x=>x*s);
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const unit=a=>scale(a,1/(Math.hypot(...a)||1));
 const average=points=>scale(points.reduce(add,[0,0,0]),1/points.length);
-// Four guarded atlas panels: youthful, mature, ancient bark and end grain.
-const atlasUV=(panel,u,v)=>[(panel*256+4+u*247)/1024,(4+v*247)/256];
+// Three tree-age swatches, original 256px end grain and original
+// 256px deadwood bark. Pack all five into a single power-of-two atlas.
+export const woodAtlasPanels=[{x:0,width:170},{x:170,width:171},{x:341,width:171},{x:512,width:256},{x:768,width:256}];
+const atlasUV=(panel,u,v)=>{
+  const {x,width}=woodAtlasPanels[panel];
+  return [(x+4+u*(width-10))/1024,(4+v*246)/256];
+};
 const cutUV=(u,v)=>atlasUV(3,u,v);
 
 // One low-sided loft and cap builder, used for trunk, hollow lining, rims
 // and branch stubs. Only surface seams duplicate vertices.
-function meshBuilder(barkPanel=1){
+function meshBuilder(barkPanel=4){
   const barkUV=(u,v)=>atlasUV(barkPanel,u,v);
   const positions=[],indices=[],uvs=[],surfaces=[],seams=[];
   function vertex(point,uv,surface){
@@ -110,7 +115,7 @@ const smaller=(row,amount,offset=[0,0,0])=>{
 export function woodGeometry(spec){
   const shape=woodForms[spec.form],family=woodFamilies[spec.family],random=randomStream(spec.seed);
   const age=shape.kind==="tree"?treeAge(spec):null;
-  const out=meshBuilder(age?.bark??1),n=age?.sides??shape.sides,r=spec.diameter/2,h=spec.height,L=spec.length,
+  const out=meshBuilder(age?.bark??4),n=age?.sides??shape.sides,r=spec.diameter/2,h=spec.height,L=spec.length,
     phase=random()*Math.PI*2,radial=Array.from({length:n},()=>1+(random()-.5)*shape.irregular*2),
     rough=Array.from({length:n},()=>((random()-.5)*.17+(random()<.20?.08:0))*r*(shape.hollow?2:1));
   const radii=(factor=1)=>radial.map(a=>a*r*factor);

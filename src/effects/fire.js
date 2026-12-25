@@ -1,45 +1,77 @@
-import { clamp, lerp, smooth } from "../math.js";
+import { lerp, smooth } from "../math.js";
 import { fireColor } from "./particles.js";
 
+// One whole-fire ignition envelope, not a repeated effect on each birth.
+// The steady flame has soft movement and an unlit, authored color ramp.
+export function ignitionEnvelope(elapsed){
+  const rise=smooth(elapsed/.24);
+  const whoosh=.46*Math.exp(-(((elapsed-.34)/.25)**2));
+  return rise*(1+whoosh);
+}
+export function steadyFirePulse(elapsed){
+  return 1+.045*Math.sin(elapsed*3.8)+.025*Math.sin(elapsed*6.15+.7);
+}
+export const fireVisualProfiles={
+  open:{flameRate:34,smokeRate:3.8,sparkRate:5,lightColor:"#FFAA53",lightHeight:.48,intensity:.85,glowHeight:.30,glowAlpha:.12},
+  covered:{flameRate:12,smokeRate:2.4,sparkRate:3,lightColor:"#FF862F",lightHeight:.23,intensity:2.4,glowHeight:.18,glowAlpha:.07}
+};
 export function createFire(scene, composition, { circle, fireParticles },wind=null) {
   const campfire=composition.root,scale=composition.scale;
   const particles=(...args)=>fireParticles(...args,scale);
   const cookingInterior = composition.cooking.interior;
-  const open = { flameRate: 58, smokeRate: 9, sparkRate: 8, lightColor: "#FFAA53", lightHeight: 0.48,
-    intensity: 0.85, glowHeight: 0.30, glowAlpha: 0.12 };
-  const covered = { flameRate: 19, smokeRate: 5, sparkRate: 4, lightColor: "#FF862F", lightHeight: 0.23,
-    intensity: 2.4, glowHeight: 0.18, glowAlpha: 0.07 };
+  const {open,covered}=fireVisualProfiles;
   let profile = open;
-  const flame = particles("flame circles", 96, 0.44, 0.17, open.flameRate, [0.55, 0.90],
-    [[-0.12, 0.75, -0.12], [0.12, 1.04, 0.12]]);
-  flame.addSizeGradient(0, 0.38, 0.52);
-  flame.addSizeGradient(0.55, 0.21, 0.32);
-  flame.addSizeGradient(1, 0.06, 0.10);
-  flame.addColorGradient(0, fireColor("#FFF2A3", 0.95), fireColor("#FFD46A", 0.92));
-  flame.addColorGradient(0.5, fireColor("#FFAB39", 0.92), fireColor("#FF8427", 0.85));
-  flame.addColorGradient(0.85, fireColor("#F66B26", 0.5));
-  flame.addColorGradient(1, fireColor("#E94C1B", 0));
+  const flame = particles("flame circles",64,.44,.17,open.flameRate,[.60,.85],
+    [[-.12,.75,-.12],[.12,1.04,.12]]);
+  // Birth starts completely transparent and small; the warm core grows
+  // in smoothly and shrinks/cools as it rises. No white flash per circle.
+  flame.color1=fireColor("#FFCB65",0);flame.color2=fireColor("#FFB54C",0);
+  flame.minSize=.17;flame.maxSize=.24;
+  flame.addSizeGradient(0,.17,.24);
+  flame.addSizeGradient(.15,.38,.49);
+  flame.addSizeGradient(.43,.31,.41);
+  flame.addSizeGradient(.76,.18,.26);
+  flame.addSizeGradient(1,.065,.10);
+  flame.addColorGradient(0,fireColor("#FFC561",0),fireColor("#FFB851",0));
+  flame.addColorGradient(.13,fireColor("#FFE293",.78),fireColor("#FFC46B",.73));
+  flame.addColorGradient(.34,fireColor("#FFCC62",.82),fireColor("#FFAF46",.77));
+  flame.addColorGradient(.66,fireColor("#FF963D",.63),fireColor("#F77A31",.58));
+  flame.addColorGradient(.86,fireColor("#F36A2A",.26));
+  flame.addColorGradient(1,fireColor("#E94C1B",0));
 
-  const smoke = particles("drifting smoke circles", 32, 0.88, 0.10, open.smokeRate, [1.5, 2.4],
-    [[-0.065, 0.43, -0.065], [0.065, 0.68, 0.065]]);
-  smoke.addSizeGradient(0, 0.15, 0.26);
-  smoke.addSizeGradient(0.48, 0.26, 0.43);
-  smoke.addSizeGradient(1, 0.42, 0.61);
-  smoke.addColorGradient(0, fireColor("#494440", 0));
-  smoke.addColorGradient(0.18, fireColor("#494440", 0.48), fireColor("#77706A", 0.34));
-  smoke.addColorGradient(0.6, fireColor("#928B83", 0.26), fireColor("#595651", 0.32));
-  smoke.addColorGradient(1, fireColor("#A49C94", 0));
+  const smoke = particles("drifting smoke circles",24,.88,.10,open.smokeRate,[2.8,3.8],
+    [[-.065,.39,-.065],[.065,.60,.065]]);
+  smoke.color1=fireColor("#403A37",0);smoke.color2=fireColor("#403A37",0);
+  smoke.addSizeGradient(0,.13,.20);
+  smoke.addSizeGradient(.40,.29,.42);
+  smoke.addSizeGradient(1,.50,.68);
+  // Cool, dark smoke near the fire becomes lighter and more diffuse as
+  // it gradually rises and disperses with the shared breeze.
+  smoke.addColorGradient(0,fireColor("#403A37",0));
+  smoke.addColorGradient(.11,fireColor("#4D4742",.45),fireColor("#5D554F",.39));
+  smoke.addColorGradient(.36,fireColor("#776F67",.34),fireColor("#847B72",.30));
+  smoke.addColorGradient(.73,fireColor("#A59C92",.22),fireColor("#B0A69B",.18));
+  smoke.addColorGradient(1,fireColor("#C3BCB2",0));
 
-  const sparks = particles("rising ember sparks", 48, 0.43, 0.14, open.sparkRate, [1.0, 1.8],
-    [[-0.21, 0.95, -0.19], [0.25, 1.4, 0.19]]);
-  sparks.addSizeGradient(0, 0.032, 0.065);
-  sparks.addSizeGradient(1, 0.012, 0.026);
-  sparks.addColorGradient(0, fireColor("#FFD16D", 1), fireColor("#FF9B39", 1));
-  sparks.addColorGradient(0.55, fireColor("#FF7B25", 0.85));
-  sparks.addColorGradient(1, fireColor("#E95A21", 0));
+  const sparks = particles("rising ember sparks",32,.43,.14,open.sparkRate,[1.0,1.8],
+    [[-.21,.95,-.19],[.25,1.4,.19]]);
+  sparks.color1=fireColor("#FFD16D",0);sparks.color2=fireColor("#FF9B39",0);
+  sparks.addSizeGradient(0,.032,.065);
+  sparks.addSizeGradient(1,.012,.026);
+  sparks.addColorGradient(0,fireColor("#FFD16D",0),fireColor("#FF9B39",0));
+  sparks.addColorGradient(.08,fireColor("#FFD16D",.94),fireColor("#FF9B39",.9));
+  sparks.addColorGradient(.55,fireColor("#FF7B25",.75));
+  sparks.addColorGradient(1,fireColor("#E95A21",0));
   const fireSystems = [flame, smoke, sparks];
   // Draw after the blended ground, retaining the opaque scene depth.
-  for(const system of fireSystems)system.renderingGroupId=1;
+  // Babylon's colored billboard shader is unlit. Give the fire its
+  // own disabled image processing configuration too, so future scene
+  // exposure/tone mapping can't alter the authored glowing palette.
+  const unlit=new BABYLON.ImageProcessingConfiguration();unlit.isEnabled=false;
+  for(const system of fireSystems){
+    system.renderingGroupId=1;system.imageProcessingConfiguration=unlit;
+    system.blendMode=BABYLON.ParticleSystem.BLENDMODE_STANDARD;
+  }
   scene.setRenderingAutoClearDepthStencil(1,false);
   const glow = BABYLON.MeshBuilder.CreatePlane("base glow", { size: 0.92 }, scene);
   glow.parent = campfire;
@@ -68,7 +100,7 @@ export function createFire(scene, composition, { circle, fireParticles },wind=nu
   glow.setEnabled(false);
   firelight.setEnabled(false);
 
-  let potOn=false,fireActive=false,fireTime=0,burstTime=0,visualStrength=0,wasVisible=false;
+  let potOn=false,fireActive=false,wasLit=false,fireTime=0,burstTime=0,visualStrength=0,wasVisible=false;
   // Keep the same emitters; redirect births around the pot when present.
   const openEmission = fireSystems.map(system => ({ position: system.startPositionFunction, direction: system.startDirectionFunction }));
   const openFlameUpdate = flame.updateFunction;
@@ -154,11 +186,15 @@ export function createFire(scene, composition, { circle, fireParticles },wind=nu
   // bounded burst wrapper only after such a transition.
   installSparkBurst();
   const configure=enabled=>{if(enabled===potOn)return;configureCookingFire(enabled);installSparkBurst();};
-  function setFireActive(active){
+  function setFireActive(active,lit=active){
+    const igniting=lit&&!wasLit;
+    wasLit=lit;
+    if(igniting){fireTime=0;visualStrength=.05;}
     if(active===fireActive)return;
     fireActive=active;
     if(active){
-      fireTime=0;visualStrength=.15;
+      // Returning to view an existing lit fire isn't a fresh ignition.
+      if(!igniting){fireTime=Math.max(1.3,fireTime);visualStrength=Math.sqrt(composition.strength);}
       for(const system of fireSystems){system.emitRate=0;system.start();}
     }else{
       for(const system of fireSystems){system.emitRate=0;system.stop();}
@@ -182,20 +218,20 @@ export function createFire(scene, composition, { circle, fireParticles },wind=nu
     if(!glowOn)return;
     if(wind&&fireActive){
       const flow=wind.sample(campfire.position.x,campfire.position.z,smokeWind);
-      smoke.gravity.set(flow.x*.48,0,flow.z*.48);
+      smoke.gravity.set(flow.x*.28,0,flow.z*.28);
     }
     fireTime+=dt;
-    const pulse=1+.14*Math.sin(fireTime*9)+.08*Math.sin(fireTime*23);
-    const ignition=fireActive?smooth(fireTime/.15)*(1+.78*Math.exp(-fireTime/.26)):0;
+    const pulse=steadyFirePulse(fireTime);
+    const ignition=fireActive?ignitionEnvelope(fireTime):0;
     const target=fireActive?Math.max(.14,Math.sqrt(heat)*ignition):.12;
-    visualStrength=lerp(visualStrength,target,1-Math.exp(-dt*14));
+    visualStrength=lerp(visualStrength,target,1-Math.exp(-dt*9));
     const brightness=fireActive?heat*ignition*pulse:.28*ember*ember;
     firelight.intensity=profile.intensity*brightness;
     glowMaterial.alpha=fireActive?profile.glowAlpha*brightness:.15*ember*ember;
     const size=fireActive?(.55+.45*visualStrength)*pulse:.66+.18*ember;
     glow.scaling.setAll(size);
     if(fireActive){
-      flame.emitRate=profile.flameRate*heat*ignition*pulse;
+      flame.emitRate=profile.flameRate*heat*Math.min(1.18,ignition)*pulse;
       smoke.emitRate=profile.smokeRate*heat*smooth((fireTime-.28)/1.9);
       sparks.emitRate=profile.sparkRate*heat+(burstTime>0?95:0);
       burstTime=Math.max(0,burstTime-dt);
