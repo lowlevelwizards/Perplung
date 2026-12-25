@@ -56,7 +56,6 @@ export function createHeat(scene, fireParticles, water, registerAmbient) {
     }
     wasVisible = true;
     if (active) {
-      water.computeWorldMatrix(true);
       steam.emitter.copyFrom(water.getAbsolutePosition());
       steam.emitRate = Math.max(0, heat - 0.25) * 3;
     }
@@ -84,7 +83,7 @@ export function createHeat(scene, fireParticles, water, registerAmbient) {
       if (rising !== b.bubble.isEnabled()) b.bubble.setEnabled(rising);
       if (rippling !== b.ripple.isEnabled()) b.ripple.setEnabled(rippling);
       if (b.age >= 1) continue;
-      b.bubble.parent = b.ripple.parent = water.parent;
+      if(b.bubble.parent!==water.parent)b.bubble.parent = b.ripple.parent = water.parent;
       if (rising) {
         b.bubble.position.set(b.x, water.position.y - 0.025 + b.age * 0.10, b.z);
         b.bubble.scaling.setAll(b.size);

@@ -92,18 +92,19 @@ export function createWoodMaterial(scene){
   material.diffuseTexture=woodAtlas(scene);material.diffuseColor=B.Color3.White();return material;
 }
 const woodBaselines=new WeakMap();
-export function createWoodBatch(scene,specs,surfaceAt,contacts,tufts,mushrooms,wind,material,detail=0,decorate=true,collectOnly=false){
+export function createWoodBatch(scene,specs,surfaceAt,contacts,tufts,mushrooms,wind,material,detail=0,decorate=true,collectOnly=false,prepared=null){
   if(!specs.length)return null;
   const B=BABYLON,positions=[],indices=[],normals=[],uvs=[],colors=[],mossAttributes=[],windData=[],cutawayRanges=[];
   for(const spec of specs){
     const first=indices.length;
     const surface=surfaceAt(spec.x,spec.z).y,kind=woodForms[spec.form].kind,stump=kind==="stump",tree=kind==="tree",age=tree?treeAge(spec):null;
-    let baseline=woodBaselines.get(spec),full;
-    if(!baseline||!detail){
-      full=placedWood(spec,surface);
+    let baseline=woodBaselines.get(spec),full=prepared?.get(spec);
+    if(!baseline||!detail)full??=placedWood(spec,surface);
+    if(!baseline){
       baseline={groundLift:full.groundLift,height:full.height,projection:tree?null:mossProjection(spec,full,surface,stump?spec.height:spec.diameter)};
       woodBaselines.set(spec,baseline);
     }
+    if(collectOnly&&prepared)prepared.set(spec,full);
     const geo=detail?placedWood(spec,surface,woodGeometry(spec,detail),baseline.groundLift):full,family=woodFamily(spec);
     const projection=baseline.projection;
     if(projection&&!detail&&decorate)plantSurfaceTufts(spec,geo,projection,mushrooms,cells,tufts,surface);

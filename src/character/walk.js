@@ -32,19 +32,24 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     const desired=carrying==="pot"||restBlend>.12?0:target,rising=desired>balanceBlend;
     balanceBlend=lerp(balanceBlend,desired,response(dt,log?(rising?.20:.22):(rising?.20:.28)));return balanceBlend;
   }
-  function armRotation(name,target,dt,tau=.045){
-    const bone=bones[name],q=B.Quaternion.RotationYawPitchRoll(target.y,target.x,target.z);
-    bone.setRotationQuaternion(B.Quaternion.Slerp(bone.getRotationQuaternion(B.Space.LOCAL),q,response(dt,tau)),B.Space.LOCAL);
+  // Each pose differs in its authored targets, not its rotation owner.
+  // Reuse the same per-rig scratch for all arms and volume transforms.
+  const targetQ=new B.Quaternion(),priorQ=new B.Quaternion(),resultQ=new B.Quaternion(),poseVector=new V();
+  function armRotation(name,x,y,z,alpha,entry=null){
+    const bone=bones[name];B.Quaternion.RotationYawPitchRollToRef(y,x,z,targetQ);
+    if(!entry)bone.getRotationQuaternionToRef(B.Space.LOCAL,null,priorQ);
+    B.Quaternion.SlerpToRef(entry??priorQ,targetQ,alpha,resultQ);
+    bone.setRotationQuaternion(resultQ,B.Space.LOCAL);
   }
   function smoothRotation(name,target,dt,tau,fade){
     const value=visual[name],alpha=response(dt,tau);
     value.set(lerp(value.x,target.x,alpha),lerp(value.y,target.y,alpha),lerp(value.z,target.z,alpha));
-    bones[name].setRotation(value.scale(fade),B.Space.LOCAL);
+    value.scaleToRef(fade,poseVector);bones[name].setRotation(poseVector,B.Space.LOCAL);
   }
   function smoothVolume(name,target,dt,tau,fade){
     const key=name+"Scale",value=visual[key]=lerp(visual[key],target,response(dt,tau));
     const y=lerp(1,value,fade),radial=1/Math.sqrt(y);
-    bones[name].setScale(new V(radial,y,radial));
+    poseVector.set(radial,y,radial);bones[name].setScale(poseVector);
   }
   const horizontal=p=>new V(p.x,0,p.z);
   const rotate=(v,a)=>new V(v.x*Math.cos(a)+v.z*Math.sin(a),v.y,-v.x*Math.sin(a)+v.z*Math.cos(a));
@@ -55,20 +60,21 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     const n=target.normal??supportOn(obstacles,target.supportId??motion.supportId,target.point.x,target.point.z)?.normal??terrainNormal(target.point.x,target.point.z),local=rotate(new V(...n),-motion.yaw),axis=new V(local.z,0,-local.x);
     return axis.lengthSquared()>1e-8?B.Quaternion.RotationAxis(axis,Math.acos(clamp(local.y,-1,1))).multiply(q):q;
   }
+  const localFeet={L:new V(),R:new V()};
   function solveContacts(center,pelvis,targets,blend){
+    const c=Math.cos(-motion.yaw),s=Math.sin(-motion.yaw);
     for(const side of ["L","R"]){
-      const target=targets[side],local=rotate(vec(target.point).subtract(center),-motion.yaw);
-      local.y=ankleY+target.lift+(ground?(target.point.y??ground(target.point.x,target.point.z).y)-root.position.y:0);
+      const target=targets[side],local=localFeet[side],x=target.point.x-center.x,z=target.point.z-center.z;
+      local.set(x*c+z*s,ankleY+target.lift+(ground?(target.point.y??ground(target.point.x,target.point.z).y)-root.position.y:0),-x*s+z*c);
       const hipX=pelvis.x+(side==="L"?width:-width);
       const reach=ik.chains["foot"+side].a+ik.chains["foot"+side].b-.00008;
       const horizontalSquared=(local.x-hipX)**2+(local.z-pelvis.z)**2;
       pelvis.y=softMin(pelvis.y,local.y+Math.sqrt(Math.max(0,reach*reach-horizontalSquared)),Math.max(.00001,.012*blend));
-      target.local=local;
     }
     bones.pelvis.setPosition(pelvis,B.Space.LOCAL);
     for(const side of ["L","R"]){
       const target=targets[side];
-      ik.solve("foot"+side,target.local,footRotation(target));
+      ik.solve("foot"+side,localFeet[side],footRotation(target));
     }
     resolvedFeet=targets;
   }
@@ -93,14 +99,10 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     smoothVolume("spine",1-.025*phase,dt,.075,1);smoothVolume("head",1,dt,.11,1);
     for(const side of ["L","R"]){
       const sideSign=side==="L"?1:-1,held=side==="R"?carry:0,arm=sideSign*sign*.32*cycle;
-      for(const [name,target] of [
-        ["shoulder",new V(lerp(arm-.10*phase,carryPose.pitch+arm*.3,held),0,-sideSign*lerp(.98-.075*phase,carryPose.shoulder,held))],
-        ["elbow",new V(0,sideSign*lerp(.14+.24*phase,carryPose.elbow,held),0)],
-        ["wrist",new V(0,sideSign*carryPose.wrist*held,0)]
-      ]){
-        const bone=bones[name+side],q=B.Quaternion.RotationYawPitchRoll(target.y,target.x,target.z);
-        bone.setRotationQuaternion(B.Quaternion.Slerp(bone.getRotationQuaternion(B.Space.LOCAL),q,response(dt,.055)),B.Space.LOCAL);
-      }
+      const alpha=response(dt,.055);
+      armRotation("shoulder"+side,lerp(arm-.10*phase,carryPose.pitch+arm*.3,held),0,-sideSign*lerp(.98-.075*phase,carryPose.shoulder,held),alpha);
+      armRotation("elbow"+side,0,sideSign*lerp(.14+.24*phase,carryPose.elbow,held),0,alpha);
+      armRotation("wrist"+side,0,sideSign*carryPose.wrist*held,0,alpha);
     }
   }
   function renderStep(t,dt,lookYaw,m,targets){
@@ -155,11 +157,12 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
       // correction. A held object keeps its authored grip and trajectory.
       const balancingRoll=-.13+.065*sign*armCycle;
       const normalRoll=-.98+(.07-.29*style)*blend+.025*armCycle*sign*energy;
-      armRotation("shoulder"+side,new V(lerp(lerp(shoulderX,.045*sign*armCycle,freeBalance),carryPose.pitch+shoulderX*.43,held),0,
-        sign*lerp(lerp(normalRoll,balancingRoll,freeBalance),-carryPose.shoulder,held)),dt,.075);
+      const alpha=response(dt,.075);
+      armRotation("shoulder"+side,lerp(lerp(shoulderX,.045*sign*armCycle,freeBalance),carryPose.pitch+shoulderX*.43,held),0,
+        sign*lerp(lerp(normalRoll,balancingRoll,freeBalance),-carryPose.shoulder,held),alpha);
       const normalElbow=.12+(.12+.62*style)*energy+.09*handCycle*sign*energy;
-      armRotation("elbow"+side,new V(0,sign*lerp(lerp(normalElbow,.14+.045*sign*armCycle,freeBalance),carryPose.elbow+.07*handCycle*sign*energy,held),0),dt,.075);
-      armRotation("wrist"+side,new V(0,sign*(.065*handCycle*energy*(1-.5*style)*(1-held)*(1-freeBalance)+(carryPose.wrist+.04*handCycle*energy)*held),.02*cycle*energy*(1-.65*held)),dt,.09);
+      armRotation("elbow"+side,0,sign*lerp(lerp(normalElbow,.14+.045*sign*armCycle,freeBalance),carryPose.elbow+.07*handCycle*sign*energy,held),0,alpha);
+      armRotation("wrist"+side,0,sign*(.065*handCycle*energy*(1-.5*style)*(1-held)*(1-freeBalance)+(carryPose.wrist+.04*handCycle*energy)*held),.02*cycle*energy*(1-.65*held),response(dt,.09));
     }
   }
   function carryRest(dt=0,balancing=0){
@@ -167,14 +170,9 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     // The motor restores both arms, even following a two-handed action.
     for(const side of ["L","R"]){
       const sign=side==="L"?1:-1,held=side==="R"?carry:0;
-      for(const [name,target] of [
-        ["shoulder",new V(carryPose.pitch*held,0,-sign*lerp(lerp(.98,.18,balancing),carryPose.shoulder,held))],
-        ["elbow",new V(0,sign*lerp(.12,carryPose.elbow,held),0)],
-        ["wrist",new V(0,sign*carryPose.wrist*held,0)]
-      ]){
-        const bone=bones[name+side],q=B.Quaternion.RotationYawPitchRoll(target.y,target.x,target.z);
-        bone.setRotationQuaternion(B.Quaternion.Slerp(bone.getRotationQuaternion(B.Space.LOCAL),q,alpha),B.Space.LOCAL);
-      }
+      armRotation("shoulder"+side,carryPose.pitch*held,0,-sign*lerp(lerp(.98,.18,balancing),carryPose.shoulder,held),alpha);
+      armRotation("elbow"+side,0,sign*lerp(.12,carryPose.elbow,held),0,alpha);
+      armRotation("wrist"+side,0,sign*carryPose.wrist*held,0,alpha);
     }
   }
   function idle(dt,m){
@@ -231,14 +229,9 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
       // Carry the preparatory reach across the intermediate stance rather
       // than dropping both arms to idle and immediately raising them again.
       const seam=Math.max(stage.intermediate?smooth((t-.78)/.22):0,stage.fromLedge?1-smooth(t/.21):0);
-      for(const [name,target] of [
-        ["shoulder",new V(lerp(-.34*arc-.27*seam,carryPose.pitch,held),0,-sign*lerp(.98,carryPose.shoulder,held))],
-        ["elbow",new V(0,sign*lerp(.12+.29*arc+.12*seam,carryPose.elbow,held),0)],
-        ["wrist",new V(0,sign*carryPose.wrist*held,0)]
-      ]){
-        const key=name+side,q=B.Quaternion.RotationYawPitchRoll(target.y,target.x,target.z);
-        bones[key].setRotationQuaternion(B.Quaternion.Slerp(handEntry[key],q,entry),B.Space.LOCAL);
-      }
+      armRotation("shoulder"+side,lerp(-.34*arc-.27*seam,carryPose.pitch,held),0,-sign*lerp(.98,carryPose.shoulder,held),entry,handEntry["shoulder"+side]);
+      armRotation("elbow"+side,0,sign*lerp(.12+.29*arc+.12*seam,carryPose.elbow,held),0,entry,handEntry["elbow"+side]);
+      armRotation("wrist"+side,0,sign*carryPose.wrist*held,0,entry,handEntry["wrist"+side]);
       if(p.handWeight>0){
         const hand=stage.hands[side],target=rotate(vec(mantleWrist(hand,stage.dir)).subtract(vec(m.position)),-m.yaw);
         ik.blendHand(side,target,p.handWeight,new V(sign*.65,-.55,.85));
@@ -280,14 +273,10 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     for(const side of ["L","R"]){
       const sign=side==="L"?1:-1,held=side==="R"?carry:0;
       const swing=air?(a.hop?(side===a.hop.lead?.48:-.55)*arc:-.85*arc-.17*speed*tuck):.24*Math.sin(Math.PI*t);
-      for(const [name,target] of [
-        ["shoulder",new V(lerp(swing,carryPose.pitch+swing*.23,held),0,-sign*lerp(.98-.20*tuck,carryPose.shoulder,held))],
-        ["elbow",new V(0,sign*lerp(.16+.48*tuck+.18*crouch,carryPose.elbow,held),0)],
-        ["wrist",new V(0,sign*carryPose.wrist*held,0)]
-      ]){
-        const bone=bones[name+side],q=B.Quaternion.RotationYawPitchRoll(target.y,target.x,target.z);
-        bone.setRotationQuaternion(B.Quaternion.Slerp(bone.getRotationQuaternion(B.Space.LOCAL),q,response(dt,.045)),B.Space.LOCAL);
-      }
+      const alpha=response(dt,.045);
+      armRotation("shoulder"+side,lerp(swing,carryPose.pitch+swing*.23,held),0,-sign*lerp(.98-.20*tuck,carryPose.shoulder,held),alpha);
+      armRotation("elbow"+side,0,sign*lerp(.16+.48*tuck+.18*crouch,carryPose.elbow,held),0,alpha);
+      armRotation("wrist"+side,0,sign*carryPose.wrist*held,0,alpha);
     }
   }
   const view={step:renderStep,idle,traverse:renderTraversal,footfall:(point,heading,speed,supportId,landing)=>onFootfall?.(vec(point),vec(heading),speed,supportId,landing),

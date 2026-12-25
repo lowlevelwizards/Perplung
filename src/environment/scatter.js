@@ -1,5 +1,5 @@
-import { distanceToBounds,descriptorBounds } from "./lod.js";
-import { partitionRegions,renderRegionAt,regionMesh } from "./regions.js";
+import { descriptorBounds } from "./streaming/lod.js";
+import { partitionRegions,renderRegionAt,regionMesh,residencySeconds,residencyGrace,residentActors,regionWanted,showRegion } from "./streaming/regions.js";
 import { countBufferUpload } from "../performance-metrics.js";
 import { setGloss } from "../materials.js";
 import { berryShape,cookedMushroomTint } from "../game/catalog.js";
@@ -93,7 +93,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
     const points=[];let min=Infinity,max=-Infinity;
     for(let i=0;i<vertices.length;i+=3){
       BABYLON.Vector3.TransformCoordinatesFromFloatsToRef(vertices[i],vertices[i+1],vertices[i+2],matrix,vertex);
-      points.push({x:vertex.x,y:vertex.y,z:vertex.z});min=Math.min(min,vertex.y);max=Math.max(max,vertex.y);
+      if(!elevated)points.push({x:vertex.x,y:vertex.y,z:vertex.z});min=Math.min(min,vertex.y);max=Math.max(max,vertex.y);
     }
     const height=max-min,buried=.002+height*item.burial;
     const sink=supportId===waterSupport?Math.min(buried,(waterAt(item.x,item.z)?.depth??0)+.018):buried;
@@ -196,10 +196,8 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
         refreshBounds,
         update(eye,actors,dt){
           if(!bounds)return;
-          const near=actors.some((p,i)=>(i===0||Math.hypot(p.x-eye.x,p.z-eye.z)<24)&&distanceToBounds(p,bounds,true)<=8);
-          const wanted=near||distanceToBounds(eye,bounds)<(kind==="pot"?28:14)*(mesh?.isEnabled()?1.14:.90);
-          if(wanted){idle=0;load();mesh?.setEnabled(visible);}
-          else if(mesh){mesh.setEnabled(false);idle+=dt;if(idle>1.0)unload();}
+          if(regionWanted(bounds,eye,actors,mesh?.isEnabled(),kind==="pot"?28:14)){idle=0;load();showRegion(mesh,visible);}
+          else if(mesh){showRegion(mesh,false);idle+=dt;if(idle>residencyGrace)unload();}
         },
         sway(){
           if(!mesh?.isEnabled())return;
@@ -272,7 +270,13 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
   if(placements.boulder.length){
     const material=resources.get("rocks",()=>createRockMaterial(scene,placements.boulder));
     for(const [key,rows] of partitionRegions(placements.boulder)){
-      const place=(item,vertices)=>buildPlacement(item,vertices,profiles.boulder);
+      // Immutable boulders keep their canonical grounding across LOD reloads.
+      const placementsByRock=new WeakMap();
+      const place=(item,vertices)=>{
+        let placement=placementsByRock.get(item);
+        if(!placement){placement=buildPlacement(item,vertices,profiles.boulder);placementsByRock.set(item,placement);}
+        return placement;
+      };
       createBoulderBatch(scene,rows,place,contacts,mossTufts,material,0,true,true);
       const make=detail=>regionMesh(createBoulderBatch(scene,rows,place,[],[],material,detail,false),key);
       lods.registerDescriptor(descriptorBounds(rows,r=>{const radius=Math.max(...r.scale)*1.1;return {x:r.x,z:r.z,y:surfaceAt(r.x,r.z).y,rx:radius,rz:radius,ry:radius};}),make,{size:.12,key,onBuild:onOccluder});
@@ -281,9 +285,14 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
   if(deadwood.length){
     const material=resources.get("wood",()=>createWoodMaterial(scene));
     for(const [key,rows] of partitionRegions(deadwood)){
-      createWoodBatch(scene,rows,surfaceAt,contacts,mossTufts,placements.mushroom,wind,material,0,true,true);
-      const make=detail=>regionMesh(createWoodBatch(scene,rows,surfaceAt,[],[],placements.mushroom,wind,material,detail,false),key);
+      // Immediate near-detail registration can consume the same posed
+      // geometry that produced moss and contact footprints. Distant regions
+      // discard it now and generate only their needed LOD later.
+      let prepared=new Map();
+      createWoodBatch(scene,rows,surfaceAt,contacts,mossTufts,placements.mushroom,wind,material,0,true,true,prepared);
+      const make=detail=>regionMesh(createWoodBatch(scene,rows,surfaceAt,[],[],placements.mushroom,wind,material,detail,false,false,prepared),key);
       lods.registerDescriptor(descriptorBounds(rows,w=>{const r=w.age?w.height*.8+w.diameter:w.length*.65+w.diameter;return {x:w.x,z:w.z,y:surfaceAt(w.x,w.z).y+w.height*.5,rx:r,rz:r,ry:w.height+1};}),make,{size:.10,key,onBuild:onOccluder});
+      prepared=null;
     }
   }
   assets.mushroom.variants.forEach((variant,index)=>{
@@ -296,8 +305,9 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
   flushUpdates();
   return {contacts,collectibles,mossTufts,flushUpdates,meshes,
     addItem(item){return dynamicFamilies.get(item.kind)?.(item,item.id)??null;},
-    updateVisibility(dt,eye,actors){visibilityIn-=dt;if(visibilityIn>0||!visible)return;visibilityIn=.12;
-      for(const update of updatePools)update(eye,actors,.12);},
+    updateVisibility(dt,eye,actors){visibilityIn-=dt;if(visibilityIn>0||!visible)return;visibilityIn=residencySeconds;
+      const relevant=residentActors(eye,actors);
+      for(const update of updatePools)update(eye,relevant,residencySeconds);},
     swayFruit(){if(!visible||!wind)return;for(const pool of fruitPools)pool.sway();if(dirty.size)flushUpdates();},
-    setEnabled(value){visible=value;visibilityIn=0;for(const mesh of meshes)mesh.setEnabled(false);}};
+    setEnabled(value){visible=value;visibilityIn=0;for(const mesh of meshes)showRegion(mesh,false);}};
 }

@@ -1,4 +1,4 @@
-import { groundY,campExtent,terrainExtent,dirtMask,dirtMaskSize,terrainTileDescriptors,terrainTileData,terrainBackdropData,waterTileData } from "./terrain.js";
+import { groundY,campExtent,terrainExtent,dirtMask,dirtMaskSize,terrainTileDescriptors,terrainTileData,terrainBackdropData,waterTileHasWater } from "./terrain.js";
 import { createGrassGroundTexture } from "./grass.js";
 
 // One opaque StandardMaterial and one mask. World-space UVs preserve the
@@ -80,7 +80,7 @@ export function createTerrainRenderer(scene,lods){
     const b=tile.bounds;
     // Wet tiles retain the exact shoreline lattice even at distance.
     // A coarse approximation could otherwise rise through the water.
-    const wet=!!waterTileData(tile);
+    const wet=waterTileHasWater(tile);
     const fallback=make("terrain "+tile.key+" distant",terrainTileData(tile,wet?1:8));
     const entry=wet?{mesh:fallback,fallback}:lods.registerDescriptor({min:[b.minX,-4,b.minZ],max:[b.maxX,4,b.maxZ]},
       level=>make("terrain "+tile.key+(level?" L"+level:""),terrainTileData(tile,wet?1:2**level)),{size:.07,protect:9,fallback});

@@ -54,15 +54,34 @@ export function indexHulls(hulls){
   if(!hullIndices.has(hulls)){
     const index=createSpatialIndex(),byId=new Map();
     for(const h of hulls){index.set(h,h,h);if(h.id!=null&&!byId.has(h.id))byId.set(h.id,h);}
-    hullIndices.set(hulls,{index,byId});
+    hullIndices.set(hulls,{index,byId,views:new Map()});
   }
   return hulls;
 }
 export function nearbyHulls(hulls,bounds){
   const indexed=hulls&&hullIndices.get(hulls);
-  if(indexed)return indexed.index.query(bounds);
+  if(indexed){const found=indexed.index.query(bounds);return indexed.accept?found.filter(indexed.accept):found;}
   const found=(hulls??[]).filter(h=>intersects(h,bounds));
   if(counters){counters.queries++;counters.visited+=hulls?.length??0;counters.candidates+=found.length;}
   return found;
 }
-export function hullById(hulls,id){return hullIndices.get(hulls)?.byId.get(id)??hulls?.find(h=>h.id===id);}
+export function hullById(hulls,id){
+  const indexed=hulls&&hullIndices.get(hulls);
+  if(indexed&&id!=null){const h=indexed.byId.get(id);return h&&(!indexed.accept||indexed.accept(h))?h:undefined;}
+  return hulls?.find(h=>h.id===id);
+}
+// A walking actor may exclude the one surface supporting it. Reuse the
+// original index instead of scanning every world hull on each new stride or
+// constructing another grid. Only explicitly indexed immutable arrays are
+// cached; ad-hoc callers can still mutate their own arrays between queries.
+export function withoutHull(hulls,id){
+  if(!hulls)return hulls;
+  const indexed=hullIndices.get(hulls);
+  if(!indexed||!indexed.views)return hulls.filter(h=>h.id!==id);
+  const {views}=indexed;
+  if(views.has(id)){const view=views.get(id);views.delete(id);views.set(id,view);return view;}
+  const accept=h=>h.id!==id,view=hulls.filter(accept);
+  hullIndices.set(view,{index:indexed.index,byId:indexed.byId,accept});
+  views.set(id,view);if(views.size>4)views.delete(views.keys().next().value);
+  return view;
+}

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {chooseDetail,distanceToBounds,densityKeep} from "../src/environment/lod.js";
+import {chooseDetail,distanceToBounds,densityKeep} from "../src/environment/streaming/lod.js";
 import {generateLayout} from "../src/game/layout.js";
 import {woodGeometry,placedWood} from "../src/environment/wood-geometry.js";
 import {rockGeometry,rockDetailGeometry} from "../src/environment/rock-geometry.js";

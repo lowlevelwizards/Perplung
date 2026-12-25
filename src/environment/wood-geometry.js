@@ -1,4 +1,4 @@
-import { sampleIndices,ringIndices } from "./lod.js";
+import { sampleIndices,ringIndices } from "./streaming/lod.js";
 import { seatTerrain,terrainNormal,terrainHeight,tiltVector } from "./terrain.js";
 import { randomStream } from "./generation.js";
 

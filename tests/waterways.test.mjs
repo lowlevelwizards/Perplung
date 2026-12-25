@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {terrainTileDescriptors,waterTileData,terrainHeight,waterAt,waterProfile,clearOfWater,trailSegments,surfaceAt} from "../src/environment/terrain.js";
+import {terrainTileDescriptors,waterTileData,waterTileHasWater,terrainHeight,waterAt,waterProfile,clearOfWater,trailSegments,surfaceAt} from "../src/environment/terrain.js";
 import {generateLayout} from "../src/game/layout.js";
 import {vegetationForLayout,terrainPace} from "../src/environment/vegetation-query.js";
 import {advancePlayerMotion} from "../src/game/world.js";
@@ -23,7 +23,7 @@ test("one downhill creek connects two broad pools and leaves camp dry",()=>{
 test("chunk water geometry clips exactly to the shared terrain and stays compact",()=>{
   let triangles=0,tiles=0;
   for(const tile of terrainTileDescriptors()){
-    const m=waterTileData(tile);if(!m)continue;tiles++;triangles+=m.indices.length/3;
+    const m=waterTileData(tile);assert.equal(waterTileHasWater(tile),!!m);if(!m)continue;tiles++;triangles+=m.indices.length/3;
     for(let k=0;k<m.indices.length;k+=3){
       const [a,b,c]=m.indices.slice(k,k+3).map(i=>m.positions.slice(i*3,i*3+3));
       const [x,y,z]=a.map((v,i)=>(v+b[i]+c[i])/3);

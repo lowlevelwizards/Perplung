@@ -58,3 +58,46 @@ export function createParticleFactory(scene, originY, lighting=null) {
   }
   return { circle, flameCircle, fireParticles,registerAmbient,updateAmbient };
 }
+
+// Shared lifecycle for finite, manually queued bursts. Each birth consumes
+// its own accepted event. Idle pools stop and detach their render observer;
+// the next burst reuses the original system, texture and authored gradients.
+export function createParticleQueue(scene,system,position,direction){
+  const queue=[];
+  let head=0,current=null,observer=null,running=false;
+  system.manualEmitCount=0;
+  function discard(){
+    queue.length=0;head=0;current=null;
+  }
+  function clear(){
+    if(observer!==null){scene.onAfterRenderObservable.remove(observer);observer=null;}
+    if(running){system.stop();system.reset();running=false;}
+    system.manualEmitCount=0;discard();
+  }
+  function afterFrame(){
+    if(system.manualEmitCount>0)return; // Shader/texture may still be loading.
+    discard();
+    if(system.getActiveCount()===0)clear();
+  }
+  system.startPositionFunction=(_world,result,particle,local)=>{
+    const entry=queue[head];current=entry?.row??null;
+    if(!current){result.setAll(0);return;}
+    position(current,result,particle,local);
+    if(--entry.count===0)head++;
+  };
+  system.startDirectionFunction=(_world,result,particle,local)=>{
+    if(!current){result.setAll(0);return;}
+    direction(current,result,particle,local);
+  };
+  return {
+    system,clear,
+    emit(row,wanted){
+      const pending=Math.max(0,system.manualEmitCount),n=Math.min(wanted,system.getCapacity()-system.getActiveCount()-pending);
+      if(n<=0)return 0;
+      queue.push({row,count:n});
+      if(!running){system.start();running=true;observer=scene.onAfterRenderObservable.add(afterFrame);}
+      system.manualEmitCount=pending+n;
+      return n;
+    }
+  };
+}

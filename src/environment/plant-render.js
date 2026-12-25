@@ -20,7 +20,7 @@ export function createPlantMotionSystem(){
       for(const batch of dirty)batch.revision++;
     }};
 }
-export function plantRenderer(mesh,material,plants,attributes,code,billboard=false,system=createPlantMotionSystem(),limit=plantBatchLimit){
+export function plantRenderer(mesh,material,plants,attributes,code,billboard,system,limit=plantBatchLimit){
   const B=BABYLON,moving=[];
   for(const plant of plants){plant.renderIndex=plant.contactRadius>0?moving.length:-1;if(plant.renderIndex>=0)moving.push(plant);}
   const pairs=limit/2;
@@ -68,5 +68,4 @@ export function plantRenderer(mesh,material,plants,attributes,code,billboard=fal
     }
     new PlantMotion();
   }
-  return system.react;
 }

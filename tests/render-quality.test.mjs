@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {qualityProfiles,qualityProfile,createQuality,renderScale} from "../src/environment/render-quality.js";
-import {chooseDetail} from "../src/environment/lod.js";
+import {qualityProfiles,qualityProfile,createQuality,renderScale} from "../src/environment/streaming/render-quality.js";
+import {chooseDetail} from "../src/environment/streaming/lod.js";
 
 test("quality policy preserves all nearby visual detail and only removes distant geometry",()=>{
   for(const profile of Object.values(qualityProfiles)){

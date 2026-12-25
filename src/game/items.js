@@ -9,13 +9,14 @@ export const sameItem=(a,b)=>!!a&&!!b&&a.kind===b.kind&&!!a.cooked===!!b.cooked;
 const ground=i=>i?.location.type==="ground";
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 // Derive from the shared item index, keeping the representative first.
-export function inventorySlots(state,player){
-  const slots=player.slots.map(id=>state.items[id]?[state.items[id]]:[]);
-  for(let slot=0;slot<4;slot++)for(const item of inventoryMembers(state,player.id,slot))
-    if(item.id!==player.slots[slot])slots[slot].push(item);
-  return slots;
+export function slotItems(state,player,slot){
+  if(!Object.hasOwn(player.slots,slot))return undefined;
+  const id=player.slots[slot],members=state.items[id]?[state.items[id]]:[];
+  if(slot<4)for(const item of inventoryMembers(state,player.id,slot))
+    if(item.id!==id)members.push(item);
+  return members;
 }
-export const slotItems=(state,player,slot)=>inventorySlots(state,player)[slot];
+export const inventorySlots=(state,player)=>player.slots.map((_,slot)=>slotItems(state,player,slot));
 function availablePocket(slots,selected,item){
   const order=[selected,...[0,1,2,3].filter(i=>i!==selected)].filter(i=>i<4);
   for(const s of order)if(sameItem(slots[s][0],item)&&slots[s].length<stackLimit)return s;

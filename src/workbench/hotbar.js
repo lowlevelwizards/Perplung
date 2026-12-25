@@ -8,28 +8,34 @@ const icons={
   mushroom:'<svg viewBox="0 0 40 40"><path d="M17 19h7l3 14-7 3-7-3z" fill="#EBD8BE"/><path d="M5 19C5 4 35 3 35 19l-5 5H10z" fill="#D98B7D"/><path d="M9 16c2-6 9-8 14-7" fill="none" stroke="#ECA59A" stroke-width="3" stroke-linecap="round"/></svg>'
 };
 export const itemTitle=(kind,cooked=false)=>cooked?"Cooked mushroom":kind[0].toUpperCase()+kind.slice(1);
+const appearance=item=>item?JSON.stringify([item.kind,!!item.cooked,item.color??null]):"";
 const itemIcon=item=>item.cooked?icons.mushroom.replace("#D98B7D","#B67548").replace("#ECA59A","#E9A76B").replace("#EBD8BE","#DBBA88"):item.kind==="mushroom"?icons.mushroom.replace("#D98B7D",item.color||"#D98B7D"):item.kind==="stick"&&item.color?icons.stick.replace("#C17B4A",item.color):icons[item.kind];
 // DOM and gestures only. The controller owns the inventory and all world actions.
 export function bindHotbar({state,onSelect,onDrop,onHover,onPickup,onEat}){
   const bar=document.getElementById("hotbar"),button=document.getElementById("pickup-button"),feedback=document.getElementById("pickup-feedback"),ghost=document.getElementById("drop-ghost");
-  const buttons=[...bar.querySelectorAll("button")],iconsBySlot=buttons.map(b=>b.querySelector(".slot-icon"));
-  let currentCandidate=null,candidateOptions={},drag=null,suppressClick=false,suppressTimer=null,feedbackTime=0;
-  const displayed=Array(buttons.length).fill(undefined);
+  const buttons=[...bar.querySelectorAll("button")],iconsBySlot=buttons.map(b=>b.querySelector(".slot-icon")),pipsBySlot=buttons.map(b=>b.querySelector(".stack-pips"));
+  let currentCandidate=null,candidateOptions={},drag=null,suppressClick=false,suppressTimer=null,feedbackTime=0,buttonVisual=null;
+  const displayed=buttons.map(()=>({appearance:null,selected:null,equipped:null,count:null,label:null}));
   function render(){
-    const {slots,counts,selected,equipWanted}=state();
+    const model=state(),{slots,counts,selected,equipWanted}=model;
     buttons.forEach((slot,i)=>{
-      const item=slots[i],equipped=i===selected&&equipWanted&&!!item;
-      if(i===4)slot.hidden=!item;
-      slot.setAttribute("aria-pressed",String(i===selected));
-      slot.setAttribute("aria-label",`${i===4?"Hands":"Slot "+(i+1)}: ${item?itemTitle(item.kind,item.cooked):"Empty"}${counts[i]>1?", "+counts[i]+" items":""}${equipped?", equipped":""}`);
-      const count=counts[i]??0;
-      slot.dataset.count=count;
-      const pips=slot.querySelector(".stack-pips");
-      if(pips){for(let j=0;j<4;j++)pips.children[j].classList.toggle("filled",j<count);pips.hidden=count<2;}
-      if(displayed[i]!==item){displayed[i]=item;iconsBySlot[i].innerHTML=item?itemIcon(item):"";iconsBySlot[i].style.color=item?.color||"#99948b";}
-      slot.classList.toggle("occupied",!!item);slot.classList.toggle("equipped",equipped);
+      const item=slots[i],equipped=i===selected&&equipWanted&&!!item,current=displayed[i],look=appearance(item),count=counts[i]??0,pressed=i===selected;
+      if(current.appearance!==look){
+        current.appearance=look;
+        iconsBySlot[i].innerHTML=item?itemIcon(item):"";iconsBySlot[i].style.color=item?.color||"#99948b";
+        slot.classList.toggle("occupied",!!item);
+        if(i===4)slot.hidden=!item;
+      }
+      if(current.selected!==pressed){current.selected=pressed;slot.setAttribute("aria-pressed",String(pressed));}
+      if(current.equipped!==equipped){current.equipped=equipped;slot.classList.toggle("equipped",equipped);}
+      if(current.count!==count){
+        current.count=count;slot.dataset.count=count;
+        const pips=pipsBySlot[i];if(pips){for(let j=0;j<4;j++)pips.children[j].classList.toggle("filled",j<count);pips.hidden=count<2;}
+      }
+      const label=`${i===4?"Hands":"Slot "+(i+1)}: ${item?itemTitle(item.kind,item.cooked):"Empty"}${count>1?", "+count+" items":""}${equipped?", equipped":""}`;
+      if(current.label!==label){current.label=label;slot.setAttribute("aria-label",label);}
     });
-    updateButton();
+    updateButton(model);
   }
   function clearDrag(){
     if(drag){clearTimeout(drag.timer);buttons[drag.index].classList.remove("dragging","bunch-ready");drag=null;}
@@ -73,24 +79,29 @@ export function bindHotbar({state,onSelect,onDrop,onHover,onPickup,onEat}){
     slot.addEventListener("pointerup",e=>endDrag(e));
     for(const type of ["pointercancel","lostpointercapture"])slot.addEventListener(type,e=>endDrag(e,true));
   });
-  function edible(){const {slots,selected,equipWanted}=state();return equipWanted&&!!foodKind(slots[selected]);}
-  function updateButton(){
-    const {enabled,busy,canEat}=state(),item=currentCandidate,{full,toss}=candidateOptions;
-    const eat=edible()&&canEat;
-    button.hidden=!enabled||!item&&!eat;button.disabled=!!busy||!!full&&!eat;
+  function edible(model){return model.equipWanted&&!!foodKind(model.slots[model.selected]);}
+  function updateButton(model=state()){
+    const {enabled,busy,canEat}=model,item=currentCandidate,{full,toss}=candidateOptions;
+    const eat=!!(edible(model)&&canEat);
+    const hidden=!enabled||!item&&!eat,disabled=!!busy||!!full&&!eat;
+    if(button.hidden!==hidden)button.hidden=hidden;
+    if(button.disabled!==disabled)button.disabled=disabled;
     const label=eat?"Eat food":toss?"Dropping…":busy?"Picking up…":full?"Hotbar full":item?`Pick up ${itemTitle(item.kind,item.cooked).toLowerCase()}`:"Pick up";
-    button.setAttribute("aria-label",label);
-    const visual=eat?'<svg viewBox="0 0 40 40"><path d="M10 8v12m5-12v12m5-12v12m-5 0v14M28 8c-5 5-5 13 0 15v11" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" fill="none"/></svg>':item?itemIcon(item)+'<span class="pickup-plus" aria-hidden="true">+</span>':"";
-    if(button.dataset.visual!==visual){button.dataset.visual=visual;button.innerHTML=visual;}
-    button.classList.toggle("eat-action",!!eat);
-    button.style.color=!eat&&item?.kind==="stone"?item.color||"#99948b":"#fff";
+    if(button.getAttribute("aria-label")!==label)button.setAttribute("aria-label",label);
+    const visual=eat?"eat":appearance(item);
+    if(buttonVisual!==visual){
+      buttonVisual=visual;
+      button.innerHTML=eat?'<svg viewBox="0 0 40 40"><path d="M10 8v12m5-12v12m5-12v14M28 8c-5 5-5 13 0 15v11" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" fill="none"/></svg>':item?itemIcon(item)+'<span class="pickup-plus" aria-hidden="true">+</span>':"";
+      button.classList.toggle("eat-action",eat);
+      button.style.color=!eat&&item?.kind==="stone"?item.color||"#99948b":"#fff";
+    }
   }
   let pickupPress=null;
   button.addEventListener("pointerdown",()=>{pickupPress=performance.now();});
   button.addEventListener("pointercancel",()=>{pickupPress=null;});
   button.addEventListener("click",()=>{
     const all=pickupPress!==null&&performance.now()-pickupPress>=holdGestureMs;pickupPress=null;
-    if(edible()&&state().canEat)onEat();else onPickup(all);
+    const model=state();if(edible(model)&&model.canEat)onEat();else onPickup(all);
   });
   return {
     render,clearDrag,

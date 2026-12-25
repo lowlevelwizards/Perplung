@@ -1,4 +1,4 @@
-import { densityKeep } from "./lod.js";
+import { densityKeep } from "./streaming/lod.js";
 import { surfaceAt,terrainNormal } from "./terrain.js";
 import { plantRenderer,grassBatchLimit } from "./plant-render.js";
 import { randomStream } from "./generation.js";
@@ -7,11 +7,11 @@ import { attachWind } from "./wind.js";
 
 const baseColor=[89/255,173/255,99/255];
 const contact={reach:.44,widthReach:.65,bend:.90,drop:.37,frequency:16,recovery:10};
-export function createGrassPatches(scene,groundY,contacts,grass,wind,resources,system,detail=0){
+export function createGrassPatches(scene,groundY,rows,wind,resources,system,detail=0){
   const segments=detail===0?4:detail===1?2:1;
   const rootY=groundY-.028;
   const positions=[],normals=[],uvs=[],indices=[],colors=[],tufts=[],plantRoot=[],plantShape=[],windData=[];
-  for(const t of grass.tufts){
+  for(const t of rows){
     if(!densityKeep(t.x,t.z,detail))continue;
     const {x,z,width,height,bend,lean,cell,color,surfaceColor,surfaceNormal}=t,[left,top,right,bottom]=cell;
     const start=positions.length/3,y=t.rootY??surfaceAt(x,z).y-.038;
@@ -41,8 +41,7 @@ export function createGrassPatches(scene,groundY,contacts,grass,wind,resources,s
       }
     }
   }
-  if(!positions.length)return {mesh:null,react:()=>{}};
-  if(!detail)contacts.push(...grass.contacts);
+  if(!positions.length)return null;
 
   const mesh = new BABYLON.Mesh("grass patches", scene);
   const data = new BABYLON.VertexData();
@@ -82,7 +81,7 @@ export function createGrassPatches(scene,groundY,contacts,grass,wind,resources,s
     return material;
   });
   mesh.material = material;
-  const react=plantRenderer(mesh,material,tufts,{plantRoot,plantShape},`
+  plantRenderer(mesh,material,tufts,{plantRoot,plantShape},`
     vec2 delta=plantEye-plantRoot.xy;
     float distanceToEye=length(delta);
     vec2 facing=distanceToEye>.0001?delta/distanceToEye:vec2(0.0,1.0);
@@ -93,7 +92,7 @@ export function createGrassPatches(scene,groundY,contacts,grass,wind,resources,s
     positionUpdated.y-=plantRoot.z*${contact.drop.toFixed(2)}*push.z*plantShape.y;
   `,true,system,grassBatchLimit(scene.getEngine()));
   attachWind(mesh,material,wind,windData);
-  return {mesh,react};
+  return mesh;
 }
 
 // Bake broad, seamless warm/cool patches over the painted tile once at load,

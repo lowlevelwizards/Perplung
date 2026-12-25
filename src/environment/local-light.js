@@ -1,4 +1,4 @@
-import { distanceToBounds } from "./lod.js";
+import { distanceToBounds } from "./streaming/lod.js";
 
 // Nearby world mesh membership, not one light or shadow per object. Add
 // streamed instances as a batch, unregister disposed meshes, and leave

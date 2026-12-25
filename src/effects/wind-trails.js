@@ -23,6 +23,14 @@ export function createWindTrails(scene,wind,seed=0,lighting=null){
   const trails=Array.from({length:capacity},()=>({age:0,life:0,x:0,z:0,length:0,phase:0,curl:0,bank:1}));
   const random=randomStream((seed^0x3b9d19)>>>0),range=(a,b)=>a+(b-a)*random(),flow={},point={};
   const alongs=new Float32Array(segments+1),crosses=new Float32Array(segments+1);
+  // Fixed ribbon geometry factors never depend on time or gust strength.
+  const halfWidths=Array.from({length:segments+1},(_,k)=>{
+    const t=k/segments;return .041*smooth(t/.11)*smooth((1-t)/.15);
+  });
+  const edgeFade=Array.from({length:segments+1},(_,k)=>{
+    const t=k/segments;return smooth(t/.075)*smooth((1-t)/.085);
+  });
+  for(let i=0;i<capacity*stride;i++)colors[i*4]=colors[i*4+1]=colors[i*4+2]=1;
   for(let p=0;p<capacity;p++)for(let k=0;k<segments;k++){
     const i=p*stride+k*2;indices.push(i,i+1,i+3,i,i+3,i+2);
   }
@@ -40,14 +48,13 @@ export function createWindTrails(scene,wind,seed=0,lighting=null){
   function clear(){
     if(!visible)return;
     for(const p of trails)p.life=0;
+    for(let i=0;i<capacity*stride;i++)colors[i*4+3]=0;
     visible=false;mesh.setEnabled(false);cooldown=.7;
   }
   function update(dt,origin,active){
     if(!active||!origin){clear();return;}
-    if(lighting){const c=lighting.effectTint;material.emissiveColor.set(basePigment.r*c.r,basePigment.g*c.g,basePigment.b*c.b);}
-    const gust=wind.sample(origin.x,origin.z,flow);
-    cooldown-=dt;
-    if(cooldown<=0&&wind.frame.strength>.55&&gust.pressure>.38){
+    cooldown-=dt;let born=false;
+    if(cooldown<=0&&wind.frame.strength>.55&&wind.sample(origin.x,origin.z,flow).pressure>.38){
       const p=trails.find(p=>p.life<=0);
       if(p){
         const side=range(-3.0,3.0),distance=range(1.9,3.8),dir=wind.frame;
@@ -55,15 +62,19 @@ export function createWindTrails(scene,wind,seed=0,lighting=null){
         p.life=range(1.4,2.1);p.age=0;p.length=range(1.3,2.3);p.phase=range(0,Math.PI*2);
         p.curl=random()<.35?range(.80,1.10):0;p.bank=random()<.5?-1:1;
         if(p.curl)p.life+=.30;
-        cooldown=range(1.7,3.5);
+        cooldown=range(1.7,3.5);born=true;
       }
     }
+    // No field sample, buffer writes, or tint changes while waiting for
+    // the next eligible gust. Dead vertices are cleared once at death.
+    if(!visible&&!born)return;
     let living=0;
     for(let slot=0;slot<capacity;slot++){
       const p=trails[slot],offset=slot*stride;
-      if(p.life>0){p.age+=dt;if(p.age>=p.life)p.life=0;}
-      if(p.life<=0){
-        for(let k=0;k<stride;k++)colors[(offset+k)*4+3]=0;
+      if(p.life<=0)continue;
+      p.age+=dt;
+      if(p.age>=p.life){
+        p.life=0;for(let k=0;k<stride;k++)colors[(offset+k)*4+3]=0;
         continue;
       }
       living++;
@@ -81,8 +92,7 @@ export function createWindTrails(scene,wind,seed=0,lighting=null){
         const y=terrainHeight(x,z)+lift+across*.73+.07*Math.sin(t*Math.PI*1.4+age);
         // Keep an even, definite stroke along most of the curve. Only
         // the ends taper/fade; the whole ribbon still dissolves in time.
-        const taper=smooth(t/.11)*smooth((1-t)/.15),half=.041*taper;
-        const edge=smooth(t/.075)*smooth((1-t)/.085);
+        const half=halfWidths[k],edge=edgeFade[k];
         // Build a proper ribbon perpendicular to its local tangent, even
         // on the backward part of a loop. No pinched or folded triangles.
         const prev=Math.max(0,k-1),next=Math.min(segments,k+1);
@@ -93,13 +103,16 @@ export function createWindTrails(scene,wind,seed=0,lighting=null){
           positions[i*3]=x+(dir.x*na-dir.z*nc*.68*bank)*sign;
           positions[i*3+1]=y+nc*.73*sign;
           positions[i*3+2]=z+(dir.z*na+dir.x*nc*.68*bank)*sign;
-          colors[i*4]=colors[i*4+1]=colors[i*4+2]=1;
           colors[i*4+3]=.47*edge*fade;
         }
       }
     }
     if(!living){if(visible){visible=false;mesh.setEnabled(false);}return;}
     if(!visible){visible=true;mesh.setEnabled(true);}
+    if(lighting){
+      const c=lighting.effectTint,r=basePigment.r*c.r,g=basePigment.g*c.g,b=basePigment.b*c.b,old=material.emissiveColor;
+      if(old.r!==r||old.g!==g||old.b!==b)old.set(r,g,b);
+    }
     mesh.updateVerticesData(B.VertexBuffer.PositionKind,positions,true);countBufferUpload();
     mesh.updateVerticesData(B.VertexBuffer.ColorKind,colors);countBufferUpload();
   }

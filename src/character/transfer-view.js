@@ -1,6 +1,7 @@
 import { throwArc } from "../game/actions.js";
 import { clamp } from "../math.js";
-import { createHeldModel, disposeHeldModel } from "./held.js";
+import { tickRate } from "../game/day-clock.js";
+import { createHeldModel, disposeHeldModel, posePotCarry } from "./held.js";
 import { createPickupAction } from "./pickup.js";
 import { createThrowAction } from "./throw.js";
 const tumbleByItem={berry:.22,stick:.42,mushroom:.24,stone:.14,pot:0};
@@ -76,6 +77,7 @@ function releaseOne(s){
   }
 }
 export function releaseTransferGroup(s,character,campfire){
+  if(s.released)return;
   if(s.pot&&s.intoPit)s.placement=campfire.nextDrop(s.item,s.transfer)||s.placement;
   character.rig.skeleton.computeAbsoluteMatrices();
   releaseOne(s);
@@ -97,13 +99,42 @@ function poseOne(s,time,current,tick){
   if(current?.pitId&&current.impacted&&tick>=current.impactTick){
     const entry=current.pitItems?.find(e=>e.id===s.item.id);
     if(entry?.destination!=="bounce"){s.mesh.setEnabled(false);return 1;}
-    if(s.bounceEnd)return poseBounce(s,Math.max(0,(tick-current.impactTick)/60),current.bounceFlight);
+    if(s.bounceEnd)return poseBounce(s,Math.max(0,(tick-current.impactTick)/tickRate),current.bounceFlight);
   }
   return poseTransferFlight(s,time);
 }
 export function poseTransferGroup(s,time,current=s.transfer,tick=-Infinity){
   for(const extra of s.extras??[])poseOne(extra,time,current,tick);
   return poseOne(s,time,current,tick);
+}
+// One advance path for both live hand presentation and delayed room
+// playout. Local release follows the responsive authored gesture as before;
+// remote release also has its authoritative playout tick as a deadline.
+// No item ownership or accepted transaction timing is changed here.
+export const sameTransferView=(view,transfer)=>!!view&&!!transfer&&view.transfer.id===transfer.id&&view.transfer.startTick===transfer.startTick;
+export function updateTransferView(s,character,walk,campfire,current,tick,dt,traversing,timeline=false){
+  if(!s.release)s.release=(preparePot=!timeline)=>{
+    if(s.released)return;
+    if(preparePot&&s.pot)posePotCarry(character,s.mesh,walk);
+    releaseTransferGroup(s,character,campfire);walk.setCarrying(false);
+  };
+  if(!timeline&&traversing&&!s.released){
+    if(tick<s.transfer.releaseTick)return;
+    s.release(false);s.actionDone=true;
+  }
+  if(timeline&&!s.released&&s.pot)posePotCarry(character,s.mesh,walk);
+  if(!s.action&&!s.actionDone)s.action=createTransferAction(character,s,()=>s.release());
+  if(!s.actionDone&&!traversing&&(!timeline||tick>=s.transfer.startTick)){
+    s.actionDone=s.action.update(dt,walk);
+    if(!timeline&&s.actionDone&&!s.released)s.release();
+  }
+  if(timeline&&tick>=s.transfer.releaseTick&&!s.released)s.release();
+  if(!s.released){
+    if(!timeline&&s.pot)posePotCarry(character,s.mesh,walk);
+    return;
+  }
+  s.time=(s.time??0)+dt;
+  return poseTransferGroup(s,timeline?Math.max(0,(tick-s.transfer.releaseTick)/tickRate):s.time,current,tick);
 }
 export function disposeTransferGroup(s){
   disposeHeldModel(s.mesh);

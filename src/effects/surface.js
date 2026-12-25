@@ -1,4 +1,4 @@
-import { fireColor } from "./particles.js";
+import { fireColor,createParticleQueue } from "./particles.js";
 import { clamp } from "../math.js";
 import { waterAt,terrainHeight } from "../environment/terrain.js";
 import { throwArc } from "../game/actions.js";
@@ -118,20 +118,15 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
     registerAmbient?.(system);
     // Multiple players can plant their feet during one render. Each particle
     // consumes the queued contact that produced it, not the last emitter position.
-    const queue=[];let current=null;
     const random=(min,max)=>min+Math.random()*(max-min);
-    system.startPositionFunction=(_world,result)=>{
-      current=queue[0];if(!current){result.setAll(0);return;}
-      const q=current;
+    const position=(q,result)=>{
       if(wet){
         const angle=random(0,Math.PI*2),r=random(.025,q.profile.radius);
         result.set(q.x+Math.cos(angle)*r,q.y+random(0,.015),q.z+Math.sin(angle)*r);
       }else if(q.heavy){const angle=random(0,Math.PI*2),r=random(.32,.46);result.set(q.x+Math.cos(angle)*r,q.y,q.z+Math.sin(angle)*r);}
       else result.set(q.x+random(-.055,.055),q.y+random(0,.015),q.z+random(-.055,.055));
-      if(--q.remaining===0)queue.shift();
     };
-    system.startDirectionFunction=(_world,result,particle)=>{
-      const q=current;if(!q){result.setAll(0);return;}
+    const direction=(q,result,particle)=>{
       if(wet){
         const x=particle.position.x-q.x,z=particle.position.z-q.z,length=Math.hypot(x,z)||1;
         const speed=random(.30,.80)*q.profile.spread;
@@ -142,9 +137,7 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
         result.set(x/length*speed,random(.14,.46),z/length*speed);}
       else{const side=dirt?.24:.29;result.set(q.bx+random(-side,side),dirt?random(.17,.43):random(.50,.96),q.bz+random(-side,side));}
     };
-    // Drop excess cosmetics at capacity rather than emitting them late.
-    scene.onAfterRenderObservable.add(()=>{if(system.manualEmitCount<=0){queue.length=0;current=null;}});
-    return {system,started:false,queue};
+    return createParticleQueue(scene,system,position,direction);
   }
   function burst(point,heading,count,heavy=false,supportId="ground",profile=null){
     if(!active)return;
@@ -152,11 +145,8 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
     if(heavy&&kind!=="dirt")return;
     let emitter=kind==="water"?water:kind==="dirt"?dust:grass;
     if(!emitter){emitter=make(kind);if(kind==="water")water=emitter;else if(kind==="dirt")dust=emitter;else grass=emitter;}
-    const s=emitter.system,dirt=kind==="dirt";
-    count=Math.min(count,s.getCapacity()-s.getActiveCount()-Math.max(0,s.manualEmitCount));if(count<=0)return;
-    emitter.queue.push({x:point.x,y:(supportId==="ground"?surface.waterY??surface.y:point.y)+.035,z:point.z,heavy,profile,remaining:count,bx:heading?-heading.x*(dirt?.25:.56):0,bz:heading?-heading.z*(dirt?.25:.56):0});
-    if(!emitter.started){s.start();emitter.started=true;}
-    s.manualEmitCount=Math.max(0,s.manualEmitCount)+count;
+    const dirt=kind==="dirt";
+    emitter.emit({x:point.x,y:(supportId==="ground"?surface.waterY??surface.y:point.y)+.035,z:point.z,heavy,profile,bx:heading?-heading.x*(dirt?.25:.56):0,bz:heading?-heading.z*(dirt?.25:.56):0},count);
   }
   function waterImpact(x,z,strength=1,heading=null){
     if(!active||!waterAt(x,z))return false;
@@ -177,7 +167,13 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
     if(!active)return;
     elapsed+=dt;
     for(const a of actors){
-      const previous=contacts.get(a),state=waterContact(previous,a,waterAt(a.x,a.z),dt,previous??{});
+      const previous=contacts.get(a);
+      if(previous&&previous.x===a.x&&previous.y===a.y&&previous.z===a.z){
+        // The terrain/water plane is static; a stationary actor cannot
+        // enter or leave it. Retain the cooldown for the next movement.
+        previous.cooldown=Math.max(0,previous.cooldown-dt);previous.fallStart=a.y;previous.falling=false;continue;
+      }
+      const state=waterContact(previous,a,waterAt(a.x,a.z),dt,previous??{});
       if(!previous)contacts.set(a,state);
       if(!state.impact)continue;
       const mag=Math.hypot(state.dx,state.dz)||1;
@@ -189,7 +185,7 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
     update,waterImpact,
     setActive(on){
       if(active===on)return;active=on;
-      if(!on){contacts=new WeakMap();recent.length=0;for(const e of [dust,grass,water])if(e){e.system.stop();e.system.reset();e.system.manualEmitCount=0;e.queue.length=0;e.started=false;}}
+      if(!on){contacts=new WeakMap();recent.length=0;for(const e of [dust,grass,water])e?.clear();}
     },
     footfall(point,heading,speed,supportId="ground",landing=null){
       if(!active)return;

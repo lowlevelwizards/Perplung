@@ -55,7 +55,7 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
       walk.setTerrain(viewport.surfaceAt);walk.setCarrying(null);changeTraversal();
     }else{shownFrame=-1;clip=[];}
   }
-  const zero=B.Vector3.Zero();
+  const zero=B.Vector3.Zero(),drive=new B.Vector3(),forward=new B.Vector3(),right=new B.Vector3();
   function setStick(nx,ny){
     const length=Math.hypot(nx,ny),scale=length>1?1/length:1;
     x=nx*scale;y=ny*scale;
@@ -133,9 +133,9 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
       const magnitude=Math.hypot(nx,ny);
       if(magnitude>(pointer!==null?thumbstickDeadZone:.10)){
         const strength=pointer!==null?thumbstickStrength(magnitude):shift?1:.44;
-        const forward=camera.target.subtract(camera.position);forward.y=0;forward.normalize();
-        const right=B.Vector3.Cross(B.Axis.Y,forward);
-        direction=right.scale(nx/magnitude*strength).add(forward.scale(-ny/magnitude*strength));
+        camera.target.subtractToRef(camera.position,forward);forward.y=0;forward.normalize();
+        B.Vector3.CrossToRef(B.Axis.Y,forward,right);
+        right.scaleToRef(nx/magnitude*strength,drive);forward.scaleAndAddToRef(-ny/magnitude*strength,drive);direction=drive;
       }
     }else if(previewing){
       const yaw=character.root.rotation.y;
@@ -156,8 +156,9 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
       poseWorkbench.updateWalkOverlay();
     }
     pickups.update(dt);
-    const player=client.player();restButton.disabled=!!player.equipped||!!player.slots[4]||pickups.busy()||isTraversing(client.motion());
-    restButton.setAttribute("aria-pressed",String(!!player.resting));
+    const player=client.player(),restDisabled=!!player.equipped||!!player.slots[4]||pickups.busy()||isTraversing(client.motion());
+    if(restButton.disabled!==restDisabled)restButton.disabled=restDisabled;
+    const resting=String(!!player.resting);if(restButton.getAttribute("aria-pressed")!==resting)restButton.setAttribute("aria-pressed",resting);
     const blocked=jumpBlocked();
     if(jumpButton.disabled!==blocked)jumpButton.disabled=blocked;
     cueAge+=dt;

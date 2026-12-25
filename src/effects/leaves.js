@@ -1,4 +1,4 @@
-import { fireColor } from "./particles.js";
+import { fireColor,createParticleQueue } from "./particles.js";
 import { vegetationForLayout,bushContactAmount } from "../environment/vegetation-query.js";
 import { foliageLayers,foliageSurface,berryFoliage } from "../environment/foliage-shape.js";
 import { treeWindWeight } from "../environment/wind.js";
@@ -61,24 +61,27 @@ export function createLeafEffects(scene,factory,layout,wind,lighting=null){
     material.opacityTexture=tex;material.opacityTexture.getAlphaFromRGB=false;material.emissiveColor=color.clone();
     material.transparencyMode=B.Material.MATERIAL_ALPHABLEND;material.disableDepthWrite=true;material.backFaceCulling=false;
     mesh.material=material;mesh.isPickable=false;mesh.hasVertexAlpha=true;mesh.renderingGroupId=1;mesh.setEnabled(false);
-    let visible=false;
+    let visible=false,living=0;
+    for(let i=0;i<capacity*4;i++)colors[i*4]=colors[i*4+1]=colors[i*4+2]=1;
     return {
       add(p,wet){
-        const leaf=leaves.find(e=>e.life<=0);if(!leaf)return;
+        const leaf=leaves.find(e=>e.life<=0);if(!leaf)return;living++;
         Object.assign(leaf,{life:rand(3,5.4),age:0,x:p.position.x,y:wet.y+.016,z:p.position.z,
           angle:p.angle,phase:rand(0,Math.PI*2),width:p.size*p.scale.x,depth:p.size*p.scale.y});
       },
       update(dt){
-        let living=0;
+        if(!living)return;
         for(let slot=0;slot<capacity;slot++){
-          const leaf=leaves[slot];if(leaf.life>0){leaf.age+=dt;if(leaf.age>=leaf.life||!driftSurfaceLeaf(leaf,dt))leaf.life=0;}
-          if(leaf.life<=0){for(let j=0;j<4;j++)colors[(slot*4+j)*4+3]=0;continue;}
-          living++;
+          const leaf=leaves[slot];if(leaf.life<=0)continue;
+          leaf.age+=dt;
+          if(leaf.age>=leaf.life||!driftSurfaceLeaf(leaf,dt)){
+            leaf.life=0;living--;for(let j=0;j<4;j++)colors[(slot*4+j)*4+3]=0;continue;
+          }
           const alpha=.96*smooth((leaf.life-leaf.age)/.65),c=Math.cos(leaf.angle),s=Math.sin(leaf.angle);
           for(let j=0;j<4;j++){
             const x=corners[j][0]*leaf.width,z=corners[j][1]*leaf.depth,k=slot*4+j;
             positions[k*3]=leaf.x+c*x-s*z;positions[k*3+1]=leaf.y+.004*Math.sin(leaf.phase+leaf.age*3)*corners[j][0];positions[k*3+2]=leaf.z+s*x+c*z;
-            colors[k*4]=colors[k*4+1]=colors[k*4+2]=1;colors[k*4+3]=alpha;
+            colors[k*4+3]=alpha;
           }
         }
         if(visible!==(living>0)){visible=living>0;mesh.setEnabled(visible);}
@@ -87,8 +90,12 @@ export function createLeafEffects(scene,factory,layout,wind,lighting=null){
         mesh.updateVerticesData(B.VertexBuffer.PositionKind,positions,true);countBufferUpload();
         mesh.updateVerticesData(B.VertexBuffer.ColorKind,colors);countBufferUpload();
       },
-      clear(){for(const p of leaves)p.life=0;if(visible){visible=false;mesh.setEnabled(false);}},
-      count(){return leaves.reduce((n,p)=>n+(p.life>0?1:0),0);}
+      clear(){
+        for(const p of leaves)p.life=0;living=0;
+        for(let i=0;i<capacity*4;i++)colors[i*4+3]=0;
+        if(visible){visible=false;mesh.setEnabled(false);}
+      },
+      count(){return living;}
     };
   }
   function pool(kind){
@@ -101,7 +108,7 @@ export function createLeafEffects(scene,factory,layout,wind,lighting=null){
     system.minEmitPower=.90;system.maxEmitPower=1.08;
     system.addColorGradient(0,fireColor(p.color,.93));system.addColorGradient(.72,fireColor(p.color,.95));system.addColorGradient(1,fireColor(p.color,0));
     factory.registerAmbient?.(system);
-    const q=[],entry={system,q,started:false,floating:null};let current=null;
+    const entry={system,floating:null};
     const original=system.updateFunction;
     system.updateFunction=function(particles){
       original.call(system,particles);
@@ -117,19 +124,15 @@ export function createLeafEffects(scene,factory,layout,wind,lighting=null){
         p.age=p.lifeTime;p.color.a=0;
       }
     };
-    system.startPositionFunction=(_world,result)=>{current=q.shift();if(!current){result.setAll(0);return;}result.set(current.x,current.y,current.z);};
-    system.startDirectionFunction=(_world,result)=>{if(!current){result.setAll(0);return;}result.set(current.vx,current.vy,current.vz);};
-    scene.onAfterRenderObservable.add(()=>{if(system.manualEmitCount<=0)q.length=0;});
+    entry.queue=createParticleQueue(scene,system,
+      (q,result)=>result.set(q.x+rand(-.09,.09),q.y+rand(-.035,.09),q.z+rand(-.09,.09)),
+      (q,result)=>result.set(q.vx+rand(-.20,.20),q.vy+rand(-.10,.15),q.vz+rand(-.20,.20)));
     pools.set(kind,entry);return entry;
   }
   function emit(kind,point,v,count){
-    const e=pool(kind),s=e.system,n=Math.min(count,Math.max(0,s.getCapacity()-s.getActiveCount()-Math.max(0,s.manualEmitCount)));
-    if(!n)return;
-    for(let i=0;i<n;i++)e.q.push({x:point.x+rand(-.09,.09),y:point.y+rand(-.035,.09),z:point.z+rand(-.09,.09),
-      vx:v.x+rand(-.20,.20),vy:v.y+rand(-.10,.15),vz:v.z+rand(-.20,.20)});
-    if(!e.started){s.start();e.started=true;}s.manualEmitCount=Math.max(0,s.manualEmitCount)+n;
+    pool(kind).queue.emit({x:point.x,y:point.y,z:point.z,vx:v.x,vy:v.y,vz:v.z},count);
   }
-  function clear(){for(const e of pools.values()){e.system.stop();e.system.reset();e.system.manualEmitCount=0;e.q.length=0;e.started=false;e.floating?.clear();}last.length=0;active=false;}
+  function clear(){for(const e of pools.values()){e.queue.clear();e.floating?.clear();}last.length=0;active=false;}
   function update(dt,actors){
     if(!actors.length){if(active)clear();return;}active=true;elapsed+=dt;contactTime-=dt;fallTime-=dt*leafShedRate(wind.frame.strength);
     for(const e of pools.values())e.floating?.update(dt);
@@ -137,7 +140,7 @@ export function createLeafEffects(scene,factory,layout,wind,lighting=null){
       contactTime=.085;
       for(let i=0;i<actors.length;i++){
         const a=actors[i],before=last[i],dx=before?a.x-before.x:0,dz=before?a.z-before.z:0,move=Math.hypot(dx,dz);
-        last[i]={x:a.x,z:a.z};
+        if(before){before.x=a.x;before.z=a.z;}else last[i]={x:a.x,z:a.z};
         if(move<.025||move>1.4)continue;
         for(const b of vegetation.nearbyBushes(a,.23)){
           if(bushContactAmount(b,a)<.12||elapsed-(lastBurst.get(b)??-100)<.30)continue;

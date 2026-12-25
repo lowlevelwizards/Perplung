@@ -1,9 +1,8 @@
-import { distanceToBounds } from "./lod.js";
-import { partitionRegions,renderRegionAt,regionMesh } from "./regions.js";
+import { partitionRegions,renderRegionAt,regionMesh,residencySeconds,residencyGrace,residentActors,regionWanted,showRegion } from "./streaming/regions.js";
 import { countBufferUpload } from "../performance-metrics.js";
 // A static batch of soft ground contacts, shared by vegetation and placed props.
 // Each footprint is [x, z, halfWidth, halfDepth, strength, optional yaw, optional support ID and height].
-export function createContactShadows(scene, surfaceY, contacts, sharedMaterial = null, capacity=contacts.length,detail=0) {
+export function createContactShadows(scene, surfaceY, contacts, sharedMaterial = null, capacity=contacts.length,detail=0,mutable=false) {
   const positions=[],normals=[],uvs=[],indices=[],colors=[];
   const conform=typeof surfaceY==="function",subdivisions=conform?(detail===0?3:detail===3?1:2):1,stride=subdivisions+1,verts=stride*stride;
   function writeContact(i,contact,opacity=true){
@@ -30,10 +29,13 @@ export function createContactShadows(scene, surfaceY, contacts, sharedMaterial =
   const data = new BABYLON.VertexData();
   Object.assign(data, {positions, normals, uvs, indices, colors});
   data.applyToMesh(mesh);
-  if(conform||!sharedMaterial){
-    mesh.setVerticesData(BABYLON.VertexBuffer.ColorKind,colors,true);
-    mesh.setVerticesData(BABYLON.VertexBuffer.PositionKind,positions,true);
-  }
+  mesh.hasVertexAlpha=true;mesh.isPickable=false;mesh.alphaIndex=1;mesh.freezeWorldMatrix();
+  mesh.material=sharedMaterial??createContactMaterial(scene);
+  // Landmarks and grass/prop contact batches never mutate. Do not allocate
+  // writable buffers, free slots, closures or index maps for static shadows.
+  if(!mutable)return mesh;
+  mesh.setVerticesData(BABYLON.VertexBuffer.ColorKind,colors,true);
+  mesh.setVerticesData(BABYLON.VertexBuffer.PositionKind,positions,true);
   const contactIndices=new Map(contacts.map((contact,i)=>[contact,i])),free=[];
   for(let i=capacity-1;i>=contacts.length;i--)free.push(i);
   let colorDirty=false,positionDirty=false;
@@ -63,12 +65,6 @@ export function createContactShadows(scene, surfaceY, contacts, sharedMaterial =
     contact.splice(0,contact.length,...next);
     colorDirty=positionDirty=true;
   };
-  mesh.hasVertexAlpha = true;
-  mesh.isPickable = false;
-  mesh.alphaIndex = 1;
-  mesh.freezeWorldMatrix();
-
-  mesh.material=sharedMaterial??createContactMaterial(scene);
   return mesh;
 }
 export function createContactMaterial(scene){
@@ -112,7 +108,7 @@ export function createRegionalContactShadows(scene,surfaceY,contacts,material=cr
   function load(region){
     if(region.mesh||!region.rows.size)return;
     region.capacity=room(region.rows.size);
-    region.mesh=regionMesh(createContactShadows(scene,surfaceY,[...region.rows],material,region.capacity),region.key);
+    region.mesh=regionMesh(createContactShadows(scene,surfaceY,[...region.rows],material,region.capacity,0,true),region.key);
   }
   function unload(region){if(region.mesh){dirty.delete(region);region.mesh.dispose(false,false);region.mesh=null;}}
   const room=n=>Math.max(4,n+Math.min(8,Math.ceil(n*.1)));
@@ -137,13 +133,14 @@ export function createRegionalContactShadows(scene,surfaceY,contacts,material=cr
     visibilityIn=0;
   }
   return {material,regions,hideContact:remove,moveContact:move,
-    setEnabled(value){visible=value;visibilityIn=0;for(const r of regions.values())r.mesh?.setEnabled(false);},
-    updateVisibility(dt,eye,actors){visibilityIn-=dt;if(visibilityIn>0||!visible)return;visibilityIn=.12;
+    setEnabled(value){visible=value;visibilityIn=0;for(const r of regions.values())showRegion(r.mesh,false);},
+    updateVisibility(dt,eye,actors){visibilityIn-=dt;if(visibilityIn>0||!visible)return;visibilityIn=residencySeconds;
+      const relevant=residentActors(eye,actors);
       for(const r of regions.values()){
         if(!r.bounds)continue;
-        const near=actors.some((p,i)=>(i===0||Math.hypot(p.x-eye.x,p.z-eye.z)<24)&&distanceToBounds(p,r.bounds,true)<=8);
-        const wanted=near||distanceToBounds(eye,r.bounds)<14*(r.mesh?.isEnabled()?1.14:.9);
-        if(wanted){r.idle=0;load(r);r.mesh?.setEnabled(true);}else if(r.mesh){r.mesh.setEnabled(false);r.idle+=.12;if(r.idle>1)unload(r);}
+        if(regionWanted(r.bounds,eye,relevant,r.mesh?.isEnabled())){
+          r.idle=0;load(r);showRegion(r.mesh,true);
+        }else if(r.mesh){showRegion(r.mesh,false);r.idle+=residencySeconds;if(r.idle>residencyGrace)unload(r);}
       }},
     flushContacts(){
       for(const r of dirty)r.mesh?.flushContacts();dirty.clear();

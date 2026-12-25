@@ -1,34 +1,19 @@
-import { fireColor } from "./particles.js";
+import { fireColor,createParticleQueue } from "./particles.js";
 
 // One lazy, bounded emitter per visual recipe, shared by all actors and
 // roasting mushrooms. Queue positions so simultaneous events don't jump.
 export function createFoodEffects(scene,{fireParticles,registerAmbient}){
   const rand=(a,b)=>a+(b-a)*Math.random();
   function queuedEmitter(make,position,direction){
-    let pool=null,current=null;
-    const queue=[];
-    function ensure(){
-      if(pool)return pool;
-      const s=make();registerAmbient?.(s);
-      s.startPositionFunction=(_world,result)=>{
-        current=queue[0];if(!current){result.setAll(0);return;}
-        position(current,result);
-        if(--current.left===0)queue.shift();
-      };
-      s.startDirectionFunction=(_world,result)=>{
-        if(!current){result.setAll(0);return;}
-        direction(current,result);
-      };
-      scene.onAfterRenderObservable.add(()=>{if(s.manualEmitCount<=0){queue.length=0;current=null;}});
-      s.manualEmitCount=0;s.start();return pool=s;
-    }
+    let pool=null;
     return {
-      clear(){if(pool){pool.reset();pool.manualEmitCount=0;queue.length=0;current=null;}},
+      clear(){pool?.clear();},
       emit(point,fx,fz,wanted){
-        const s=ensure(),count=Math.min(wanted,s.getCapacity()-Math.max(0,s.manualEmitCount));
-        if(count<=0)return;
-        queue.push({x:point.x,y:point.y,z:point.z,fx,fz,left:count});
-        s.manualEmitCount=Math.max(0,s.manualEmitCount)+count;
+        if(!pool){
+          const s=make();registerAmbient?.(s);
+          pool=createParticleQueue(scene,s,position,direction);
+        }
+        pool.emit({x:point.x,y:point.y,z:point.z,fx,fz},wanted);
       }
     };
   }

@@ -1,7 +1,7 @@
 // Two-bone reach in rig-local space. The character root remains the world
 // transform; neither this solver nor the pose editor changes bone lengths.
 export function createLimbIK(rig, bind) {
-  const B=BABYLON, {bones}=rig;
+  const B=BABYLON, {bones}=rig,{Vector3:Vec,Quaternion:Q}=B;
   const V=values=>B.Vector3.FromArray(values);
   const chains={};
   for(const side of ["L","R"]){
@@ -18,50 +18,64 @@ export function createLimbIK(rig, bind) {
         min:Math.sqrt(a*a+b*b+2*a*b*Math.cos(radians)),max:a+b-.00001};
     }
   }
-  // Babylon resolves dirty ancestors on absolute reads and world-space writes.
+  // One rig-local workspace. Two planted contacts are solved every tick;
+  // interactive hands reuse exactly the same vectors, never creating a
+  // second solver or retaining scratch references in authoritative state.
+  const origin=new Vec(),delta=new Vec(),direction=new Vec(),bend=new Vec(),middle=new Vec(),end=new Vec(),
+    first=new Vec(),second=new Vec(),normal=new Vec(),axisX=new Vec(),axisY=new Vec(),axisZ=new Vec(),temp=new Vec();
+  const orientation=new Q(),identity=Q.Identity(),blendInput=new Q(),blendResult=new Q(),
+    saved=Array.from({length:3},()=>new Q());
+  // Public position reads return independent values for authored callers.
   const position=name=>bones[name].getAbsolutePosition();
-  function orient(bone, direction, normal, chain){
-    let x,y;
+  function orient(bone,dir,n,chain){
     if(chain.kind==="hand"){
-      x=direction.scale(chain.sign);
-      y=normal.scale(chain.sign);
+      dir.scaleToRef(chain.sign,axisX);n.scaleToRef(chain.sign,axisY);
     }else{
-      x=normal.negate();
-      y=direction.negate();
+      n.negateToRef(axisX);dir.negateToRef(axisY);
     }
-    const z=B.Vector3.Cross(x,y).normalize();
-    bone.setRotationQuaternion(B.Quaternion.RotationQuaternionFromAxis(x,y,z),B.Space.WORLD);
+    Vec.CrossToRef(axisX,axisY,axisZ);axisZ.normalize();
+    Q.RotationQuaternionFromAxisToRef(axisX,axisY,axisZ,orientation);
+    bone.setRotationQuaternion(orientation,B.Space.WORLD);
   }
   function solve(name,target,footRotation=null,poleOverride=null){
-    const c=chains[name], origin=position(c.upper);
-    const delta=target.subtract(origin), distance=delta.length();
-    const direction=distance>1e-6?delta.scale(1/distance):position(c.end).subtract(origin).normalize();
-    const reach=Math.max(c.min,Math.min(c.max,distance));
-    const pole=poleOverride??c.pole;
-    let bend=pole.subtract(direction.scale(B.Vector3.Dot(pole,direction)));
+    const c=chains[name];bones[c.upper].getAbsolutePositionToRef(null,origin);
+    target.subtractToRef(origin,delta);const distance=delta.length();
+    if(distance>1e-6)delta.scaleToRef(1/distance,direction);
+    else{bones[c.end].getAbsolutePositionToRef(null,direction);direction.subtractInPlace(origin).normalize();}
+    const reach=Math.max(c.min,Math.min(c.max,distance)),pole=poleOverride??c.pole;
+    direction.scaleToRef(Vec.Dot(pole,direction),temp);pole.subtractToRef(temp,bend);
     // At the pole singularity, keep a deterministic side-facing bend.
     if(bend.lengthSquared()<1e-6){
       const axis=Math.abs(direction.x)<.8?B.Axis.X:B.Axis.Y;
-      bend=axis.subtract(direction.scale(B.Vector3.Dot(axis,direction)));
+      direction.scaleToRef(Vec.Dot(axis,direction),temp);axis.subtractToRef(temp,bend);
     }
     bend.normalize();
     const along=(c.a*c.a+reach*reach-c.b*c.b)/(2*reach);
     const height=Math.sqrt(Math.max(0,c.a*c.a-along*along));
-    const middle=origin.add(direction.scale(along)).add(bend.scale(height));
-    const end=origin.add(direction.scale(reach));
-    const first=middle.subtract(origin).normalize(),second=end.subtract(middle).normalize();
-    const normal=B.Vector3.Cross(first,second).normalize();
+    direction.scaleToRef(along,temp);origin.addToRef(temp,middle);
+    bend.scaleToRef(height,temp);middle.addInPlace(temp);
+    direction.scaleToRef(reach,temp);origin.addToRef(temp,end);
+    middle.subtractToRef(origin,first);first.normalize();
+    end.subtractToRef(middle,second);second.normalize();
+    Vec.CrossToRef(first,second,normal);normal.normalize();
     orient(bones[c.upper],first,normal,c);
     orient(bones[c.middle],second,normal,c);
     // A planted foot keeps its sole orientation independent of the leg bend.
-    if(c.kind==="foot") bones[c.end].setRotationQuaternion(footRotation||B.Quaternion.Identity(),B.Space.WORLD);
-    else bones[c.end].setRotationQuaternion(B.Quaternion.Identity(),B.Space.LOCAL);
+    bones[c.end].setRotationQuaternion(c.kind==="foot"?(footRotation??identity):identity,c.kind==="foot"?B.Space.WORLD:B.Space.LOCAL);
+  }
+  function blendBone(bone,rest,weight){
+    bone.getRotationQuaternionToRef(B.Space.LOCAL,null,blendInput);
+    Q.SlerpToRef(rest,blendInput,weight,blendResult);
+    bone.setRotationQuaternion(blendResult,B.Space.LOCAL);
   }
   function blendHand(side,target,weight,pole=null){
-    const name="hand"+side,c=chains[name],names=[c.upper,c.middle,c.end];
-    const rests=names.map(n=>bones[n].getRotationQuaternion(B.Space.LOCAL).clone());
+    const name="hand"+side,c=chains[name];
+    const upper=bones[c.upper],middle=bones[c.middle],end=bones[c.end];
+    upper.getRotationQuaternionToRef(B.Space.LOCAL,null,saved[0]);
+    middle.getRotationQuaternionToRef(B.Space.LOCAL,null,saved[1]);
+    end.getRotationQuaternionToRef(B.Space.LOCAL,null,saved[2]);
     solve(name,target,null,pole);
-    names.forEach((n,i)=>bones[n].setRotationQuaternion(B.Quaternion.Slerp(rests[i],bones[n].getRotationQuaternion(B.Space.LOCAL),weight),B.Space.LOCAL));
+    blendBone(upper,saved[0],weight);blendBone(middle,saved[1],weight);blendBone(end,saved[2],weight);
   }
   return {chains,position,solve,blendHand};
 }

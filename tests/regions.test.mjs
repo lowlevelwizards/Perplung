@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {renderRegionAt,partitionRegions,sceneResources,renderRegionSize} from "../src/environment/regions.js";
+import {renderRegionAt,partitionRegions,sceneResources,renderRegionSize,regionWanted,residentActors,showRegion} from "../src/environment/streaming/regions.js";
+import {distanceToBounds} from "../src/environment/streaming/lod.js";
 import {createPlantMotionSystem} from "../src/environment/plant-render.js";
 import {generateLayout} from "../src/game/layout.js";
 
@@ -32,4 +33,21 @@ test("one plant solver changes only contacted region buffers then recovers",()=>
   assert(b.motion[0]>.25);
   for(let i=0;i<120;i++)system.react(1/60,[]);
   assert(Math.abs(a.motion[0])<.002&&Math.abs(b.motion[0])<.002);
+});
+
+test("items and their shadows share the existing visibility and hysteresis policy",()=>{
+  const eye={x:0,y:3,z:0},actors=[{x:0,z:5},{x:12,z:-2},{x:48,z:40}];
+  const relevant=residentActors(eye,actors);assert.equal(relevant.length,2);
+  for(let z=-32;z<=32;z+=2)for(let x=-32;x<=32;x+=2){
+    const bounds={minimum:{x,y:-1,z},maximum:{x:x+3,y:2,z:z+3}};
+    for(const shown of [false,true])for(const distance of [14,28]){
+      const before=actors.some((p,i)=>(i===0||Math.hypot(p.x-eye.x,p.z-eye.z)<24)&&distanceToBounds(p,bounds,true)<=8)
+        ||distanceToBounds(eye,bounds)<distance*(shown?1.14:.90);
+      assert.equal(regionWanted(bounds,eye,relevant,shown,distance),before);
+    }
+  }
+  let enabled=false,writes=0;
+  const mesh={isEnabled:()=>enabled,setEnabled(v){enabled=v;writes++;}};
+  showRegion(mesh,false);showRegion(mesh,true);showRegion(mesh,true);showRegion(mesh,false);
+  assert.equal(writes,2);
 });

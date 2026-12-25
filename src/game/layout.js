@@ -504,7 +504,7 @@ export function generateCampLayout(seed=defaultSeed){
   const anchors=ecologyAnchors(rocks,bushes,rockHulls,wood.hulls,trees.hulls);
   const placements=generateScatter(rocks,anchors,seed,wood.specs);
   const grass=generateGrass(anchors,placements,seed);
-  const solidHulls=[...rockHulls,...wood.hulls,...trees.hulls];
+  const solidHulls=indexHulls([...rockHulls,...wood.hulls,...trees.hulls]);
   const items=Object.entries(placements).filter(([kind])=>profiles[kind].collectible!==false).flatMap(([kind,rows])=>rows.map((p,i)=>{
     const support=seededItemSurface(solidHulls,p);p.supportId=support.supportId;const {habitat,anchorId,...row}=p;
     return {...row,...support,id:kind+"-"+i,kind};

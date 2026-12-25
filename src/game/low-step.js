@@ -112,7 +112,7 @@ export function planLowStep(m,yaw,requested,colliders,speed,carrying){
     const plan=makePlan(m,yaw,kind,h,destination,fromFeet,speed,carrying,start);
     return reachable(plan,h)?plan:null;
   }
-  const blockers=colliders.filter(h=>h.id!==source),contact=sweepContact(blockers,start,requested);
+  const contact=sweepContact(colliders,start,requested,bodyRadius,h=>h.id!==source);
   if(isRaised&&contact&&contact.hull.surface&&contact.hull.traversable!==false&&direction.x*contact.nx+direction.z*contact.nz<-.48){
     const h=contact.hull,span=interval(h,start,direction,bodyRadius);
     if(span)for(let d=Math.max(.10,span.entry+.10);d<=.66;d+=.035){

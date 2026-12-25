@@ -78,16 +78,17 @@ export function playerObstructed(groups,eye,feet,index=null){
   const o=[eye.x,eye.y,eye.z];
   // Central head and torso probes, not a large sphere around the actor.
   // Leaves/rocks beside the silhouette should never trigger a cutaway.
+  const candidates=index?index.query(sweptBounds(eye,feet)):groups;
   for(const height of [1.29,.70]){
     const d=[feet.x-eye.x,feet.y+height-eye.y,feet.z-eye.z];
-    for(const group of index?index.query(sweptBounds(eye,feet)):groups)if(rayHits(group,o,d))return true;
+    for(const group of candidates)if(rayHits(group,o,d))return true;
   }
   return false;
 }
 
 export function createCutaway(scene,camera){
   let focus=null,frame=null,dt=1/60,probeIn=0,hold=0,amount=0,blocked=false,lastProbe=null;
-  const B=BABYLON,attached=new WeakSet(),registered=new WeakSet(),groups=[],index=createSpatialIndex();
+  const B=BABYLON,attached=new WeakSet(),registered=new WeakSet(),index=createSpatialIndex();
   scene.onBeforeCameraRenderObservable.add(active=>{
     if(active!==camera)return;
     if(!focus){frame=null;amount=hold=0;probeIn=0;blocked=false;lastProbe=null;return;}
@@ -98,7 +99,7 @@ export function createCutaway(scene,camera){
     if(probeIn<=0&&(!lastProbe||Math.hypot(eye.x-lastProbe[0],eye.y-lastProbe[1],eye.z-lastProbe[2],
       focus.x-lastProbe[3],focus.y-lastProbe[4],focus.z-lastProbe[5])>.018)){
       probeIn=.055;
-      blocked=playerObstructed(groups,eye,focus,index);
+      blocked=playerObstructed(null,eye,focus,index);
       lastProbe=[eye.x,eye.y,eye.z,focus.x,focus.y,focus.z];
     }
     hold=blocked?.14:Math.max(0,hold-dt);
@@ -113,11 +114,10 @@ export function createCutaway(scene,camera){
       const material=mesh?.material;if(!material)return;
       if(detect&&!registered.has(mesh)&&mesh.metadata?.cutawayRanges){
         registered.add(mesh);lastProbe=null;
-        for(const group of occlusionRanges(mesh.getVerticesData(B.VertexBuffer.PositionKind),mesh.getIndices(),
-          mesh.metadata.cutawayRanges,mesh.getVerticesData(B.VertexBuffer.UVKind),mesh.metadata.cutawayAlpha)){
-          groups.push(group);index.set(group,group,{minX:group.min[0],maxX:group.max[0],minZ:group.min[2],maxZ:group.max[2]});
-          mesh.onDisposeObservable.addOnce(()=>{index.remove(group);const at=groups.indexOf(group);if(at>=0)groups.splice(at,1);lastProbe=null;});
-        }
+        const groups=occlusionRanges(mesh.getVerticesData(B.VertexBuffer.PositionKind),mesh.getIndices(),
+          mesh.metadata.cutawayRanges,mesh.getVerticesData(B.VertexBuffer.UVKind),mesh.metadata.cutawayAlpha);
+        for(const group of groups)index.set(group,group,{minX:group.min[0],maxX:group.max[0],minZ:group.min[2],maxZ:group.max[2]});
+        mesh.onDisposeObservable.addOnce(()=>{for(const group of groups)index.remove(group);lastProbe=null;});
       }
       if(attached.has(material))return;attached.add(material);
       class ForegroundCutaway extends B.MaterialPluginBase{

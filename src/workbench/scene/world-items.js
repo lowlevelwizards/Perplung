@@ -1,0 +1,80 @@
+import { createSpatialIndex,around } from "../../game/spatial.js";
+import { waterSupport } from "../../game/item-surfaces.js";
+import { changedItemIdsSince } from "../../game/item-index.js";
+import { createItemSettling } from "../../environment/settle.js";
+import { itemSplashStrength } from "../../effects/surface.js";
+
+// Presentation mirror only. One item ID, one render record, one spatial
+// entry and one revision cursor shared by local and online world updates.
+export function createWorldItemView(scene,terrain){
+  let outdoor,shadow,collectibles=[],records=new Map(),itemSpatial=createSpatialIndex(3),lastItemRevision=-1;
+  function initialize(scatter,contacts){
+    outdoor=scatter;shadow=contacts;collectibles=outdoor.collectibles;
+    records=new Map(collectibles.map((record,order)=>{record.spatialOrder=order;return [record.id,record];}));
+    lastItemRevision=-1;itemSpatial=createSpatialIndex(3);
+  }
+  const settling=createItemSettling(scene,()=>outdoor?.flushUpdates());let splash=null;
+  function hideCollectible(item){itemSpatial.remove(item.id);settling.stop(item.id);if(!item.take())return false;shadow?.hideContact(item.contact);return true;}
+  function showCollectible(item,placement,changedCook){
+    if(placement.supportId!==waterSupport&&item.supportId!==waterSupport)settling.stop(item.id);
+    const placed=item.active?item.relocate(placement,changedCook):item.restore(placement,terrain.isEnabled());
+    if(placed){if(placement.supportId===waterSupport){if(item.contact[6]!==waterSupport)shadow?.hideContact(item.contact);item.contact.splice(0,item.contact.length,...placement.contact);}else shadow?.moveContact(item.contact,placement.contact);}
+    return placed;
+  }
+  function syncWorld(world){
+    if(lastItemRevision===world.itemRevision)return;
+    const initial=lastItemRevision<0,ids=initial?null:changedItemIdsSince(world,lastItemRevision);
+    const changedRows=ids?ids.map(id=>world.items[id]).filter(Boolean):Object.values(world.items);
+    lastItemRevision=world.itemRevision;
+    // Renewable fruit may receive a new identity while its previous item
+    // remains in inventory. Register it through the same regional pool.
+    for(const state of changedRows){
+      if(records.has(state.id))continue;
+      const record=outdoor?.addItem(state);if(!record)continue;
+      record.spatialOrder=collectibles.length-1;records.set(record.id,record);
+      if(state.location.type==="ground"){
+        itemSpatial.set(record.id,record,around(record.x,record.z),record.spatialOrder);
+        if(record.supportId!==waterSupport)shadow?.moveContact(record.contact,[...record.contact]);
+      }
+    }
+    // Keep the pre-confirmed endpoint for incoming props. A late-joining
+    // client starts at the already-confirmed pile, not the old world scatter.
+    for(const p of Object.values(world.players))for(const l of p.transfer?.landings??[]){
+      const r=records.get(l.id);if(!r)continue;
+      r.pendingLanding=l;
+      if(r.pendingSplash?.startTick!==p.transfer.startTick)r.pendingSplash={startTick:p.transfer.startTick,style:p.transfer.style,originY:p.motion.position.y};
+    }
+    const joining=new Set();
+    if(!initial)for(const state of changedRows){
+      const r=records.get(state.id),pile=state.location.type==="ground"?state.location.containerId:null;
+      if(r&&pile?.startsWith("pile:")&&(!r.active||r.pileId!==pile))joining.add(pile);
+    }
+    for(const state of changedRows){
+      const record=records.get(state.id);if(!record)continue;
+      const onGround=state.location.type==="ground",changedCook=!!record.cooked!==!!state.cooked;
+      const pile=onGround?state.location.containerId??null:null,animate=onGround&&joining.has(pile);
+      const l=record.pendingLanding,wasFloating=record.active&&record.supportId===waterSupport,nowFloating=state.supportId===waterSupport;
+      record.cooked=!!state.cooked;record.pileId=pile;
+      if(!onGround){if(record.active)hideCollectible(record);if(state.location.type!=="transfer"){record.pendingLanding=null;record.pendingSplash=null;}continue;}
+      const changed=changedCook||!record.active||record.x!==state.x||record.z!==state.z||record.rotation[1]!==state.rotation[1]||record.burial!==state.burial||record.supportId!==state.supportId||Math.abs(record.surfaceY-state.surfaceY)>1e-5;
+      let from=null;
+      if((nowFloating||wasFloating)&&record.active)from=(record.displayMatrix??record.matrix).clone();
+      else if(animate)from=record.active?(record.displayMatrix??record.matrix).clone():l?record.prepareDrop(l.x,l.z,l.yaw,l.burial,l).matrix:null;
+      if(changed){
+        showCollectible(record,record.prepareDrop(state.x,state.z,state.rotation[1],state.burial,state),changedCook);
+        record.rotation=[...state.rotation];
+        if(nowFloating||wasFloating)settling.float(record,from,!nowFloating);
+        if(!initial&&nowFloating&&l&&terrain.isEnabled()){
+          const from=record.pendingSplash;
+          splash?.(l.x,l.z,itemSplashStrength(state,from?.style??"place",from?.originY??l.surfaceY,l.surfaceY));
+        }
+      }
+      if(record.active&&(changed||initial))itemSpatial.set(record.id,record,around(record.x,record.z),record.spatialOrder);
+      if(animate&&!nowFloating&&!wasFloating&&record.active)settling.start(record,from??record.matrix);
+      record.pendingLanding=null;record.pendingSplash=null;
+    }
+    outdoor?.flushUpdates();shadow?.flushContacts();
+  }
+  return {initialize,syncWorld,getCollectibles:()=>collectibles,
+    nearbyCollectibles:(x,z,r)=>itemSpatial.query(around(x,z,r)),getRecord:id=>records.get(id),setWaterSplash:fn=>{splash=fn;}};
+}

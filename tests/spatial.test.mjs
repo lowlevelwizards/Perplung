@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {createSpatialIndex,around,chunkAt,chunkBounds,chunkEntityId,indexHulls,nearbyHulls,sweptBounds} from "../src/game/spatial.js";
+import {createSpatialIndex,around,chunkAt,chunkBounds,chunkEntityId,indexHulls,nearbyHulls,sweptBounds,hullById,withoutHull,enableSpatialMetrics,drainSpatialMetrics} from "../src/game/spatial.js";
 import {generateLayout} from "../src/game/layout.js";
-import {supportBelow,sweepContact,resolveMove} from "../src/game/collision.js";
+import {supportBelow,sweepContact,resolveMove,resolveAirMove,walkingObstacles} from "../src/game/collision.js";
 import {rayItemSurface,resolveItemSurface} from "../src/game/item-surfaces.js";
 import {itemIndex,itemsChanged,inventoryMembers} from "../src/game/item-index.js";
 import {createWorld,restoreWorld,snapshot} from "../src/game/world.js";
@@ -58,4 +58,33 @@ test("item index follows transfers across chunk boundaries and snapshot restore"
   // A network revision jump always invalidates the local derived cache.
   item.location={type:"consumed"};state.itemRevision+=2;
   assert(!itemIndex(state).near(-12,24,.1).includes(item));
+});
+
+test("support exclusion and vertical collision preserve linear reference and nearby work",()=>{
+  const rows=generateLayout(0).solidHulls,grid=indexHulls(rows.slice()),source=rows.find(h=>h.kind==="log");
+  assert(source);
+  const view=walkingObstacles(grid,source.id),linear=rows.filter(h=>h.id!==source.id);
+  assert.deepEqual(view,linear);assert.equal(walkingObstacles(grid,source.id),view);
+  assert.equal(hullById(view,source.id),undefined);
+  assert.equal(hullById(view,linear[0].id),linear[0]);
+  const random=randomStream(1289),traces=Array.from({length:300},()=>{
+    const start={x:(random()-.5)*42,y:random()*3,z:(random()-.5)*42};
+    return [start,{x:start.x+(random()-.5)*2,y:start.y+(random()-.5)*.6,z:start.z+(random()-.5)*2}];
+  });
+  function reference(start,end,ignoreId,blockedIds){
+    const bottom=Math.min(start.y,end.y),blockers=linear.filter(h=>h.id!==ignoreId&&(!h.surface||bottom<h.maxY+.014||blockedIds.includes(h.id)));
+    const p=resolveMove(blockers,start,end);
+    return {x:p.x,y:end.y,z:p.z};
+  }
+  const blocked=[linear[0].id],ignore=linear[1].id;
+  enableSpatialMetrics(true);
+  const expected=traces.map(([a,b])=>reference(a,b,ignore,blocked));
+  const old=drainSpatialMetrics();
+  const actual=traces.map(([a,b])=>resolveAirMove(view,a,b,ignore,blocked));
+  const next=drainSpatialMetrics();enableSpatialMetrics(false);
+  assert.deepEqual(actual,expected);
+  assert(next.visited<old.visited*.20,JSON.stringify({old,next}));
+  const mutable=linear.slice();const first=withoutHull(mutable,source.id);
+  mutable.pop();assert.equal(withoutHull(mutable,source.id).length,first.length-1);
+  console.log("Air-sweep broadphase visits:",old.visited,"→",next.visited);
 });

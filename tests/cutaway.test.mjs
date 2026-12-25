@@ -34,3 +34,10 @@ test("wide foliage atlas uses its actual width and height for occlusion",()=>{
   group[0].uvs=[.625,.25,.625,.25,.625,.25,.625,.25];
   assert(!playerObstructed(group,eye,feet));
 });
+
+test("one broadphase probe serves both head and torso rays",()=>{
+  let queries=0;
+  const eye={x:0,y:1,z:-5},feet={x:0,y:0,z:0},groups=panel(.7,-2);
+  assert(!playerObstructed(null,eye,feet,{query(){queries++;return groups;}}));
+  assert.equal(queries,1);
+});

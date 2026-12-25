@@ -242,14 +242,26 @@ export function terrainBackdropData(){
 
 // The water mesh is clipped on the same diagonal as the terrain. Shore
 // intersections are calculated once, not via a screen-space depth pass.
+const waterTileCandidate=({bounds:b})=>!(b.maxX<3||b.minX>23||b.maxZ<-15||b.minZ>46);
+const latticeIndex=(x,z)=>Math.round((z+terrainExtent)/terrainStep)*stride+Math.round((x+terrainExtent)/terrainStep);
+// Terrain streaming only needs to know whether its detailed shore is
+// required. Do not allocate and clip a second full water mesh for that test.
+export function waterTileHasWater(tile){
+  if(!waterTileCandidate(tile))return false;
+  const {minX,minZ}=tile.bounds,n=terrainTileCells,base=latticeIndex(minX,minZ);
+  for(let j=0;j<=n;j++)for(let i=0;i<=n;i++)if(waterDepths[base+j*stride+i]>.006)return true;
+  return false;
+}
 export function waterTileData(tile){
+  if(!waterTileHasWater(tile))return null;
   const positions=[],uvs=[],colors=[],indices=[];
-  const {minX,minZ}=tile.bounds,n=terrainTileCells;
-  if(tile.bounds.maxX<3||minX>23||tile.bounds.maxZ<-15||minZ>46)return null;
-  function at(i,j){
-    const x=minX+i*terrainStep,z=minZ+j*terrainStep,k=Math.round((z+terrainExtent)/terrainStep)*stride+Math.round((x+terrainExtent)/terrainStep);
-    return [x,waterLevels[k],z,waterDepths[k],waterFlow[k*3],waterFlow[k*3+1],waterFlow[k*3+2]];
+  const {minX,minZ}=tile.bounds,n=terrainTileCells,base=latticeIndex(minX,minZ),samples=[];
+  // Each lattice vertex is immutable, shared by its adjacent triangles.
+  for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
+    const x=minX+i*terrainStep,z=minZ+j*terrainStep,k=base+j*stride+i;
+    samples.push([x,waterLevels[k],z,waterDepths[k],waterFlow[k*3],waterFlow[k*3+1],waterFlow[k*3+2]]);
   }
+  const at=(i,j)=>samples[j*(n+1)+i];
   function tri(a,b,c){
     if(a[3]<=.006&&b[3]<=.006&&c[3]<=.006)return;
     const polygon=[],v=[a,b,c];

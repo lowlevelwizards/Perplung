@@ -93,9 +93,9 @@ function leafTexture(scene){
   return {texture:tex,alpha:{pixels,width:atlasWidth,height:atlasHeight}};
 }
 
-export function createBushPatches(scene,groundY,contacts,bushes,crowns=[],wind,resources,system,detail=0){
+export function createBushPatches(scene,groundY,rows,wind,resources,system,detail=0){
   const positions=[],normals=[],uvs=[],indices=[],colors=[],plants=[],plantShape=[],windData=[],cutawayRanges=[];
-  for(const bush of [...bushes,...crowns]){
+  for(const bush of rows){
     const first=indices.length;
     const crown=bush.y!=null;
     const {x,z,width,depth,height,layers,color,yaw}=bush;
@@ -196,7 +196,6 @@ export function createBushPatches(scene,groundY,contacts,bushes,crowns=[],wind,r
     }
     cutawayRanges.push([first,indices.length]);
     plants.push(plant);
-    if(!crown&&!detail)contacts.push([x,z,width*.56,depth*.56,.53,yaw]);
   }
   const mesh=new BABYLON.Mesh("layered woodland foliage",scene),data=new BABYLON.VertexData();
   Object.assign(data,{positions,normals,uvs,indices,colors});data.applyToMesh(mesh);
@@ -212,10 +211,10 @@ export function createBushPatches(scene,groundY,contacts,bushes,crowns=[],wind,r
   // Expand fixed bounds once for the largest permitted bend.
   const bounds=mesh.getBoundingInfo().boundingBox,padding=new BABYLON.Vector3(.50,.08,.50);
   mesh.setBoundingInfo(new BABYLON.BoundingInfo(bounds.minimum.subtract(padding),bounds.maximum.add(padding)));
-  const react=plantRenderer(mesh,material,plants,{plantShape},`
+  plantRenderer(mesh,material,plants,{plantShape},`
     vec3 push=plantMotionAt(plantShape.x);
     positionUpdated+=vec3(push.x*plantShape.y,-push.z*plantShape.z,push.y*plantShape.w);
   `,false,system);
   attachWind(mesh,material,wind,windData);
-  return {mesh,react};
+  return mesh;
 }

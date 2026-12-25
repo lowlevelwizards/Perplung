@@ -4,7 +4,7 @@ import { createCharacter } from "../character/model.js";
 import { createWalkController } from "../character/walk.js";
 import { itemViewLookup, createHeldModel, disposeHeldModel, posePotCarry, poseHeldTraversal } from "../character/held.js";
 import { createPickupAction } from "../character/pickup.js";
-import { createTransferView, createTransferAction, releaseTransferGroup, poseTransferGroup, disposeTransferGroup } from "../character/transfer-view.js";
+import { createTransferView, sameTransferView, updateTransferView, disposeTransferGroup } from "../character/transfer-view.js";
 import { clamp,lerp,angleDelta } from "../math.js";
 import { consuming } from "../game/actions.js";
 import { tickRate } from "../game/world.js";
@@ -105,22 +105,24 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
     });
     if(!s)return null;
     a.transfer=s;
-    s.release=()=>{if(!s.released)releaseTransferGroup(s,a.character,campfire);};
-    s.action=createTransferAction(a.character,s,s.release);
     return s;
   }
   function update(dt,now,visible){
     for(const [id,a] of actors){
-      const p=client.world().players[id],frame=a.track.sample(now);if(!p||!frame)continue;
-      a.character.root.setEnabled(visible);a.shadow.setEnabled(visible);
-      if(!visible){a.eating.clear();clearTransfer(a);continue;}
+      const p=client.world().players[id];if(!p)continue;
+      if(a.visible!==visible){
+        a.visible=visible;a.character.root.setEnabled(visible);a.shadow.setEnabled(visible);
+        if(!visible){a.eating.clear();clearTransfer(a);}
+      }
+      if(!visible)continue;
+      const frame=a.track.sample(now);if(!frame)continue;
       const transfer=p.transfer,heldId=p.equipped&&!consuming(p.foodAction,frame.tick)?p.slots[p.selected]:null;
-      if(!transfer||a.transfer?.item.id!==transfer.id)clearTransfer(a);
+      if(!sameTransferView(a.transfer,transfer))clearTransfer(a);
       if(transfer&&!a.transfer)beginTransfer(a,transfer);
       if(!transfer)setHeld(a,heldId,a.initialized&&heldId&&!a.slots.includes(heldId));
       if(!a.initialized||p.slots.some((id,i)=>id!==a.slots[i]))a.slots=[...p.slots];a.initialized=true;
-      const s=a.transfer;
-      a.walk.setCarrying(s&&!s.released?s.item.kind:a.held?itemView(a.heldId)?.kind:null);
+      const s=a.transfer,heldItem=itemView(a.heldId),traversing=isTraversing(frame.motion);
+      a.walk.setCarrying(s&&!s.released?s.item.kind:a.held?heldItem?.kind:null);
       if(a.plan!==frame.plan&&a.plan?.step){
         const old=a.plan.step;
         if(old.lowStep?.kind==="down")surfaceEffects?.footfall(frame.motion.position,old.heading,1.5,frame.plan.supportId);
@@ -132,16 +134,13 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
         surfaceEffects?.footfall(frame.motion.position,{x:-Math.sin(frame.motion.yaw),z:-Math.cos(frame.motion.yaw)},frame.plan.traversal.impact,frame.plan.supportId,{drop:Math.max(0,(a.plan?.traversal?.baseY??frame.motion.position.y)-frame.motion.position.y)});
       }
       a.walk.setVitality(p.vitality);a.eating.restore();a.plan=frame.plan;a.walk.present(frame.motion,dt,frame.lookYaw);
-      if(a.pickup&&isTraversing(frame.motion)){a.heldId=null;a.pickup=null;setHeld(a,heldId,false);}
+      if(a.pickup&&traversing){a.heldId=null;a.pickup=null;setHeld(a,heldId,false);}
       if(a.pickup&&a.pickup.update(dt,a.walk))a.pickup=null;
-      if(s){
-        if(!s.released&&s.item.kind==="pot")posePotCarry(a.character,s.mesh,a.walk);
-        if(!s.actionDone&&!isTraversing(frame.motion)&&frame.tick>=s.transfer.startTick)s.actionDone=s.action.update(dt,a.walk);
-        if(frame.tick>=s.transfer.releaseTick&&!s.released)s.release();
-        if(s.released)poseTransferGroup(s,Math.max(0,(frame.tick-s.transfer.releaseTick)/tickRate),transfer,frame.tick);
-      }else if(a.held&&itemView(a.heldId)?.kind==="pot")posePotCarry(a.character,a.held,a.walk);
-      poseHeldTraversal(a.held,itemView(a.heldId),frame.motion);
-      a.eating.update(p.foodAction,frame.tick,dt,visible&&!isTraversing(frame.motion));
+      if(s)updateTransferView(s,a.character,a.walk,campfire,transfer,frame.tick,dt,traversing,true);
+      const currentHeld=a.heldId===heldItem?.id?heldItem:itemView(a.heldId);
+      if(!s&&a.held&&currentHeld?.kind==="pot")posePotCarry(a.character,a.held,a.walk);
+      poseHeldTraversal(a.held,currentHeld,frame.motion);
+      a.eating.update(p.foodAction,frame.tick,dt,visible&&!traversing);
       viewport.movePlayerShadow(a.shadow,a.character.root.position);
     }
   }

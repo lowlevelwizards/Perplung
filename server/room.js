@@ -78,16 +78,16 @@ export class PerplungRoom extends Room {
     for(const id of Array.from(view.players.keys()))if(!Object.hasOwn(s.players,id)){view.players.delete(id);this.plans.delete(id);}
     for(const p of Object.values(s.players)){
       let row=view.players.get(p.id);if(!row){row=new PlayerView();row.slots.push("","","","","");view.players.set(p.id,row);}
-      const m=p.motion,t=p.transfer;
+      const m=p.motion,t=p.transfer,motorState=JSON.stringify(m);
       // Public plans change only at step boundaries; phase is a compact sample.
       // The owning client alone receives the exact motor checkpoint for rollback.
       const last=this.plans.get(p.id);
       if(!last||last.step!==m.step||last.traversal!==m.traversal||last.position!==m.position&&m.step===null&&!m.traversal){
-        row.plan=JSON.stringify(m);this.plans.set(p.id,{step:m.step,position:m.position,traversal:m.traversal});
+        row.plan=motorState;this.plans.set(p.id,{step:m.step,position:m.position,traversal:m.traversal});
       }
       row.elapsed=m.traversal?.elapsed??m.step?.elapsed??0;row.idleTime=m.idleTime;
       row.lookYaw=Math.hypot(p.input.x,p.input.z)>.06?Math.atan2(-p.input.x,-p.input.z):m.yaw;
-      row.motorState=JSON.stringify(m);
+      row.motorState=motorState;
       if(row.transferId!==(t?.id??"")||row.transferStartTick!==(t?.startTick??0)||row.transferImpacted!==!!t?.impacted)row.transferPlan=t?JSON.stringify({ids:t.ids,landings:t.landings,point:t.point,pitItems:t.pitItems,impactTick:t.impactTick,impacted:t.impacted,bounceFlight:t.bounceFlight}):"";
       Object.assign(row,{x:m.position.x,y:m.position.y,z:m.position.z,yaw:m.yaw,speed:m.traversal?.launchSpeed??m.step?.average??0,phase:m.step?m.step.elapsed/m.step.duration:0,swing:m.step?.swing??"",
         vitalCurrent:p.vitality.current,vitalCap:p.vitality.cap,vitalReserve:p.vitality.reserve,vitalExhausted:p.vitality.exhausted,resting:p.vitality.resting,

@@ -80,18 +80,26 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
   const potScale=potSize/scale;
   // Use only wood under the actual base, rather than the highest stray fork.
   // A small seating tolerance avoids the appearance of hovering over the logs.
-  let support=.060,supportDirty=true;
+  let support=.060,supportDirty=31;
+  const supportTops=new Float64Array(5),shownRemaining=new Float64Array(5),shownExposure=new Float64Array(5),shownGlow=new Float64Array(5);
+  shownRemaining.fill(-1);shownExposure.fill(-1);shownGlow.fill(-1);
   function measureSupport(){
-    if(!supportDirty)return;supportDirty=false;
+    if(!supportDirty)return;
     let top=campfire.position.y+.071*scale;
     const B=BABYLON;
     for(let i=0;i<fuel.length;i++){
-      const matrix=firewood[i].computeWorldMatrix(true);
-      for(let j=0;j<woodVertices.length;j+=3){
-        B.Vector3.TransformCoordinatesFromFloatsToRef(woodVertices[j],woodVertices[j+1],woodVertices[j+2],matrix,vertex);
-        if((vertex.x-campfire.position.x)**2+(vertex.z-campfire.position.z)**2<=supportRadius**2)top=Math.max(top,vertex.y);
+      if(supportDirty&(1<<i)){
+        let highest=campfire.position.y+.071*scale;
+        const matrix=firewood[i].computeWorldMatrix(true);
+        for(let j=0;j<woodVertices.length;j+=3){
+          B.Vector3.TransformCoordinatesFromFloatsToRef(woodVertices[j],woodVertices[j+1],woodVertices[j+2],matrix,vertex);
+          if((vertex.x-campfire.position.x)**2+(vertex.z-campfire.position.z)**2<=supportRadius**2)highest=Math.max(highest,vertex.y);
+        }
+        supportTops[i]=highest;
       }
+      top=Math.max(top,supportTops[i]);
     }
+    supportDirty=0;
     support=Math.max(.015,(top-campfire.position.y-.065)/scale);
   }
   const potTarget=()=>support-potBaseY*potScale;
@@ -102,12 +110,13 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
     const r=cookingPot.rotation,s=cookingPot.scaling;
     const tilt=Math.hypot(r.x,r.z),baseDepth=potBaseY*s.y-.35*s.x*Math.sin(tilt);
     cookingPot.position.y=support-baseDepth;
+    clip.d=-(campfire.position.y+scale*(cookingPot.position.y+potFloorY*potScale)-.015);
   }
   cookingPot.position.y=potTarget();
   const clip=new BABYLON.Plane(0,1,0,0);
   function showPot(){return study?previewPot:state.potId!==null;}
   function settlePot(){
-    supportDirty=true;potMotion={age:0};
+    potMotion={age:0};
   }
   function syncPot(animate=false){
     const visible=showPot();
@@ -136,6 +145,7 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
     part.position.set(...pos);part.rotation.set(...rot);part.scaling.set(...canonical);
     part.material.emissiveColor.set(0,0,0);
     animation[i]=null;
+    shownRemaining[i]=shownExposure[i]=shownGlow[i]=-1;supportDirty|=1<<i;
   }
   function nextFuel(i=fuel.length){
     if(i<0||i>=5)return null;
@@ -145,7 +155,7 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
   }
   // Roasting and landing use the same physical mushroom record. Only up to
   // three temporary meshes exist, and the ground instance returns at landing.
-  const roastViews=new Map();
+  const roastViews=new Map(),noRoasts=[];
   function foodPlacement(item,destination,slot=0){
     const record=resolveItem(item.id);if(!record)return null;
     const angle=slot*Math.PI*2/3+.4;
@@ -171,8 +181,10 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
     return (dest==="pot"?nextPot(transfer.yaw):nextFuel(entry.index??fuel.length))??bouncePlacement(item,entry);
   }
   function syncRoasts(foodEffects){
-    const active=study?[]:state.roasts;
+    const active=study?noRoasts:state.roasts;
+    if(!active.length&&!roastViews.size)return;
     for(const [id,view] of roastViews)if(!active.some(r=>r.id===id)){view.mesh.material.dispose();view.mesh.dispose();roastViews.delete(id);}
+    const tick=currentTick();
     for(const r of active){
       const record=resolveItem(r.id);if(!record)continue;
       let view=roastViews.get(r.id);
@@ -181,16 +193,19 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
         mesh.material=mushroom.material.clone("roast tint "+r.id);
         const from=foodPlacement(record,"roast",r.slot).matrix.getTranslation();
         const end=record.prepareDrop(r.x,r.z,record.rotation[1]).matrix.getTranslation();
-        view={mesh,from,end,lastTrailTick:-Infinity};roastViews.set(r.id,view);
+        mesh.scaling.set(...record.scale);
+        view={mesh,from,end,lastTrailTick:-Infinity,lastT:-1,lastToast:-1};roastViews.set(r.id,view);
       }
-      const {mesh,from,end}=view,B=BABYLON;mesh.setEnabled(campfire.isEnabled());
-      const tick=currentTick(),t=r.ejectTick?clamp((tick-r.ejectTick)/Math.max(1,r.landTick-r.ejectTick),0,1):0;
-      mesh.position.copyFrom(B.Vector3.Lerp(from,end,t));
-      mesh.position.y+=(.40+.004*Math.max(0,r.landTick-r.ejectTick))*4*t*(1-t);
-      mesh.scaling.set(...record.scale);
+      const {mesh,from,end}=view,B=BABYLON;
+      if(!mesh.isEnabled())mesh.setEnabled(true);
+      const t=r.ejectTick?clamp((tick-r.ejectTick)/Math.max(1,r.landTick-r.ejectTick),0,1):0;
+      if(t!==view.lastT){
+        view.lastT=t;B.Vector3.LerpToRef(from,end,t,mesh.position);
+        mesh.position.y+=(.40+.004*Math.max(0,r.landTick-r.ejectTick))*4*t*(1-t);
+        mesh.rotation.set(record.rotation[0]+Math.sin(Math.PI*t)*.45,record.rotation[1],record.rotation[2]);
+      }
       const elapsed=Math.max(0,tick-r.startTick),toast=r.ejectTick?(r.cooked?1:0):clamp(elapsed/rules.recipe.roastTicks,0,1);
-      mesh.material.diffuseColor.set(...cookedMushroomTint.map(v=>lerp(1,v,toast)));
-      mesh.rotation.set(record.rotation[0]+Math.sin(Math.PI*t)*.45,record.rotation[1],record.rotation[2]);
+      if(toast!==view.lastToast){view.lastToast=toast;mesh.material.diffuseColor.set(lerp(1,cookedMushroomTint[0],toast),lerp(1,cookedMushroomTint[1],toast),lerp(1,cookedMushroomTint[2],toast));}
       if(foodEffects&&r.cooked&&r.ejectTick&&t<1&&tick-view.lastTrailTick>=4){
         foodEffects.roastTrail(mesh.position,end.x-from.x,end.z-from.z);
         view.lastTrailTick=tick;
@@ -200,9 +215,8 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
   // The composition projects committed world state; no gameplay mutation.
   // Compare only the five IDs; the existing authored stack animation is reused.
   function syncState(){
-    const ids=fuel.map(f=>f.id);
-    if(ids.length!==shownIds.length||ids.some((id,i)=>id!==shownIds[i])){
-      const from=firewood.map(part=>part.position.clone()),old=shownIds;
+    if(fuel.length!==shownIds.length||fuel.some((f,i)=>f.id!==shownIds[i])){
+      const ids=fuel.map(f=>f.id),from=firewood.map(part=>part.position.clone()),old=shownIds;
       for(let i=0;i<firewood.length;i++){
         if(ids[i]!==undefined&&ids[i]===old[i])continue;
         resetLog(i);firewood[i].setEnabled(i<ids.length);
@@ -213,7 +227,8 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
         }
       }
       if(ids.length===3&&old.length===2&&!state.lit)for(let i=0;i<3;i++)animation[i]={age:-i*.045,celebrate:true};
-      shownIds=ids;supportDirty=true;if(showPot())settlePot();
+      // Removed slots still change the maximum, even if no retained mesh moved.
+      shownIds=ids;supportDirty|=1<<5;if(showPot())settlePot();
     }
     if(state.potId!==shownPotId){
       shownPotId=state.potId;cookingPot.rotation.set(0,state.potYaw,0);
@@ -221,7 +236,7 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
     }else if(showPot()!==cookingPot.isEnabled(false))syncPot();
   }
   function update(dt,foodEffects){
-    if(!campfire.isEnabled()){for(const {mesh} of roastViews.values())mesh.setEnabled(false);return;}
+    if(!campfire.isEnabled()){for(const {mesh} of roastViews.values())if(mesh.isEnabled())mesh.setEnabled(false);return;}
     if(study)rules.advance(state,dt);
     syncState();syncRoasts(foodEffects);
     const warmTarget=rules.coalStrength(state);
@@ -229,18 +244,24 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
     if(Math.abs(warm-warmTarget)<.0001)warm=warmTarget;
     for(let i=0;i<fuel.length;i++){
       const f=fuel[i],part=firewood[i],a=animation[i];
-      // The visible wood itself glows, independent of the point light.
-      // The consumed/charred base is hottest, upper sticks still readable.
+      // Warming/char are independent of actual wood transforms. Burning
+      // the next stick does not dirtify the four unchanged support meshes.
+      const changedRemaining=shownRemaining[i]!==f.remaining,changedExposure=shownExposure[i]!==f.exposure;
       const inner=warm*(.54+.26*(1-f.remaining)+.11*f.exposure)*(1-.075*i);
-      part.material.emissiveColor.set(.63*inner,.22*inner,.035*inner);
+      if(inner!==shownGlow[i]){
+        part.material.emissiveColor.set(.63*inner,.22*inner,.035*inner);shownGlow[i]=inner;
+      }
       if(!state.lit&&!a)continue;
-      supportDirty=true;
-      const dark=clamp((1-f.remaining)*.88+f.exposure*.23,0,1);
-      // Warm, readable charcoal: tint the existing bark to this explicit floor.
-      part.material.diffuseColor.set(fuelTint[i].r*lerp(1,.45,dark),fuelTint[i].g*lerp(1,.42,dark),fuelTint[i].b*lerp(1,.38,dark));
-      const sheen=lerp(.12,.035,dark);part.material.specularColor.set(sheen,sheen,sheen);
+      if(changedRemaining||changedExposure){
+        const dark=clamp((1-f.remaining)*.88+f.exposure*.23,0,1);
+        part.material.diffuseColor.set(fuelTint[i].r*lerp(1,.45,dark),fuelTint[i].g*lerp(1,.42,dark),fuelTint[i].b*lerp(1,.38,dark));
+        const sheen=lerp(.12,.035,dark);part.material.specularColor.set(sheen,sheen,sheen);
+      }
+      shownRemaining[i]=f.remaining;shownExposure[i]=f.exposure;
+      if(!a&&!changedRemaining)continue;
+      supportDirty|=1<<i;
       // Charred wood thins progressively as it is consumed.
-      let shrink=1-.30*(1-f.remaining),hop=0,wobble=0,pop=1,slide=0;
+      const shrink=1-.30*(1-f.remaining);let hop=0,wobble=0,pop=1,slide=0;
       if(a){
         a.age+=dt;
         const t=clamp(a.age/(a.celebrate?.58:.43),0,1),decay=1-t;
@@ -253,6 +274,7 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
       part.rotation.set(rot[0]+.13*wobble,rot[1]+.10*wobble,rot[2]+.12*wobble);
       part.scaling.set(canonical[0]*pop*(1-.12*(1-f.remaining)),canonical[1]*pop*shrink,canonical[2]*pop*shrink);
     }
+    const potAnimating=!!potMotion;
     if(potMotion){
       potMotion.age+=dt;const t=clamp(potMotion.age/.48,0,1),decay=1-t;
       cookingPot.rotation.set(.09*Math.sin(5*Math.PI*t)*decay,state.potYaw,.12*Math.sin(4*Math.PI*t)*decay);
@@ -260,8 +282,7 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
       if(t===1){cookingPot.rotation.set(0,state.potYaw,0);cookingPot.scaling.setAll(potScale);potMotion=null;}
     }
     if(warm!==lastWarm){lastWarm=warm;ashMaterial.emissiveColor.set(.28*warm,.095*warm,.018*warm);}
-    if(showPot())seatPot();
-    if(showPot())clip.d=-(campfire.position.y+scale*(cookingPot.position.y+potFloorY*potScale)-.015);
+    if(showPot()&&(potAnimating||supportDirty))seatPot();
   }
   const lightPreview=()=>study&&rules.light(state),togglePreview=()=>study&&rules.toggle(state);
   syncPot();

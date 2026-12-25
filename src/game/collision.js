@@ -1,4 +1,4 @@
-import { nearbyHulls,hullById,around,sweptBounds } from "./spatial.js";
+import { nearbyHulls,hullById,around,sweptBounds,withoutHull } from "./spatial.js";
 import { rockWorldVertices,rockGeometry } from "../environment/rock-geometry.js";
 import { surfaceAt,terrainNormal } from "../environment/terrain.js";
 import { createCrownSampler } from "../environment/surface-query.js";
@@ -16,12 +16,17 @@ function hull(points){
   return [...chain(points),...chain(points.slice().reverse())];
 }
 export function solidHull(points,x,z,surface=null){
-  const radius=Math.max(...points.map(p=>Math.hypot(p.x-x,p.z-z)));
+  let radius=-Infinity,minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity,minY=Infinity,maxY=-Infinity;
+  for(const p of points){
+    radius=Math.max(radius,Math.hypot(p.x-x,p.z-z));minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);
+    minZ=Math.min(minZ,p.z);maxZ=Math.max(maxZ,p.z);
+    if(surface){minY=Math.min(minY,p.y);maxY=Math.max(maxY,p.y);}
+  }
   const polygon=hull(points.slice()),edges=polygon.map((p,i)=>{
     const q=polygon[(i+1)%polygon.length],dx=q.x-p.x,dz=q.z-p.z,l=Math.hypot(dx,dz);
     const nx=dz/l,nz=-dx/l;return {nx,nz,offset:p.x*nx+p.z*nz};
   });
-  return {edges,x,z,radius,...(surface?{id:surface.id,minY:Math.min(...points.map(p=>p.y)),maxY:Math.max(...points.map(p=>p.y)),surface:{points,indices:surface.indices}}:{}),minX:Math.min(...points.map(p=>p.x)),maxX:Math.max(...points.map(p=>p.x)),minZ:Math.min(...points.map(p=>p.z)),maxZ:Math.max(...points.map(p=>p.z))};
+  return {edges,x,z,radius,...(surface?{id:surface.id,minY,maxY,surface:{points,indices:surface.indices}}:{}),minX,maxX,minZ,maxZ};
 }
 export function rockColliders(rocks){
   return rocks.map((rock,i)=>{
@@ -30,7 +35,7 @@ export function rockColliders(rocks){
     return h;
   });
 }
-function hit(colliders,start,end,radius){
+function hit(colliders,start,end,radius,accept){
   const dx=end.x-start.x,dz=end.z-start.z;
   let best=null;
   // Expanded convex halfplanes produce mitered corners that can extend
@@ -38,6 +43,7 @@ function hit(colliders,start,end,radius){
   // broadphase conservative so the actual narrow-phase sweep owns contact.
   const margin=radius*2.5;
   for(const c of nearbyHulls(colliders,sweptBounds(start,end,margin))){
+    if(accept&&!accept(c))continue;
     if(Math.max(start.x,end.x)<c.minX-margin||Math.min(start.x,end.x)>c.maxX+margin||
        Math.max(start.z,end.z)<c.minZ-margin||Math.min(start.z,end.z)>c.maxZ+margin)continue;
     let entry=0,exit=1,normal=null,inside=true,nearest=null,deepest=-Infinity;
@@ -58,13 +64,13 @@ function hit(colliders,start,end,radius){
   }
   return best;
 }
-export const sweepContact=(colliders,start,end,radius=bodyRadius)=>hit(colliders??[],start,end,radius);
+export const sweepContact=(colliders,start,end,radius=bodyRadius,accept)=>hit(colliders??[],start,end,radius,accept);
 export function nearRock(colliders,start,end,margin=bodyRadius+.12){
   return nearbyHulls(colliders,sweptBounds(start,end,margin)).length>0;
 }
-export function resolveMove(colliders,start,end,radius=bodyRadius,slide=true){
+export function resolveMove(colliders,start,end,radius=bodyRadius,slide=true,accept){
   if(!colliders?.length)return end;
-  const contact=hit(colliders,start,end,radius);
+  const contact=hit(colliders,start,end,radius,accept);
   if(!contact)return end;
   const dx=end.x-start.x,dz=end.z-start.z,t=Math.max(0,contact.t-.001/(Math.hypot(dx,dz)||1));
   const point={x:start.x+dx*t,y:0,z:start.z+dz*t};
@@ -72,7 +78,7 @@ export function resolveMove(colliders,start,end,radius=bodyRadius,slide=true){
   const inward=(dx*contact.nx+dz*contact.nz)*(1-t);
   const target={x:point.x+dx*(1-t)-contact.nx*inward,y:0,z:point.z+dz*(1-t)-contact.nz*inward};
   // The straight chord to the sliding endpoint must also clear other rocks.
-  return resolveMove(colliders,start,target,radius,false);
+  return resolveMove(colliders,start,target,radius,false,accept);
 }
 
 // The same authored, posed surfaces support walking, jumps and later ledges.
@@ -117,14 +123,14 @@ export function supportBelow(colliders,x,z,maxY=Infinity,stable=true,minSlope=nu
   return best;
 }
 export function walkingObstacles(colliders,supportId){
-  return supportId&&supportId!=="ground"?colliders?.filter(h=>h.id!==supportId):colliders;
+  return supportId&&supportId!=="ground"?withoutHull(colliders,supportId):colliders;
 }
 // Conservative vertical sweep: a jump can clear a prop only after its
 // soles are above the actual highest point. Otherwise it slides against
 // the existing full-body hull, just like an ordinary stride.
 export function resolveAirMove(colliders,start,end,ignoreId=null,blockedIds=[]){
-  const bottom=Math.min(start.y,end.y),blockers=(colliders??[]).filter(h=>h.id!==ignoreId&&(!h.surface||bottom<h.maxY+.014||blockedIds.includes(h.id)));
-  const p=resolveMove(blockers,start,end);
+  const bottom=Math.min(start.y,end.y);
+  const p=resolveMove(colliders,start,end,bodyRadius,true,h=>h.id!==ignoreId&&(!h.surface||bottom<h.maxY+.014||blockedIds.includes(h.id)));
   return {x:p.x,y:end.y,z:p.z};
 }
 // If a narrow crown cannot support a landing, steer the body out of its

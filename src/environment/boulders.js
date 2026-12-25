@@ -148,6 +148,7 @@ export function createBoulderBatch(scene,rocks,place,contacts,tufts,material,det
     const full=rockGeometry[rock.shape]||rockGeometry.round,geo=rockDetailGeometry(full,detail),{sides,rings}=geo;
     const placement=place(rock,full.positions);
     if(!detail)contacts.push(placement.contact);
+    if(collectOnly&&(!rock.moss||!decorate))continue;
     const world=[],smooth=[];
     for(let i=0;i<geo.positions.length;i+=3){
       BABYLON.Vector3.TransformCoordinatesFromFloatsToRef(geo.positions[i],geo.positions[i+1],geo.positions[i+2],placement.matrix,point);
