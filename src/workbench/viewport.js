@@ -10,6 +10,7 @@ import { createContactShadows } from "../environment/contact-shadows.js";
 import { createOutdoorScatter } from "../environment/scatter.js";
 import { createWind } from "../environment/wind.js";
 import { createWindTrails } from "../effects/wind-trails.js";
+import { createCutaway } from "../environment/cutaway.js";
 import { createItemSettling } from "../environment/settle.js";
 
 export function createViewport(canvas,layout=generateLayout()) {
@@ -29,6 +30,7 @@ export function createViewport(canvas,layout=generateLayout()) {
   camera.panningSensibility = 0;
   camera.useNaturalPinchZoom = true;
   camera.attachControl(canvas, true);
+  const cutaway=createCutaway(scene,camera);
 
   const fill = new BABYLON.HemisphericLight("fill", BABYLON.Vector3.Up(), scene);
 
@@ -122,18 +124,19 @@ export function createViewport(canvas,layout=generateLayout()) {
     const ray=scene.createPickingRay(x-r.left,y-r.top,BABYLON.Matrix.Identity(),camera);
     if(ray.direction.y>=-.001)return null;
     const hit=scene.pickWithRay(ray,m=>m===ground);
-    const prop=rayItemSurface(layout.solidHulls,ray.origin,ray.direction,hit?.hit?hit.distance:Infinity);
+    const prop=rayItemSurface(layout.solidHulls,ray.origin,ray.direction,hit?.hit?hit.distance:Infinity,cutaway.visible);
     return prop?{...prop,y:prop.surfaceY}:hit?.hit?{x:hit.pickedPoint.x,y:hit.pickedPoint.y,z:hit.pickedPoint.z,surfaceY:hit.pickedPoint.y,supportId:groundSupport}:null;
   }
   function pickCollectible(x,y){
     const r=canvas.getBoundingClientRect();
-    const occluder=m=>(m===ground||!!m.metadata?.solidOccluder)&&m.isEnabled();
+    // Static solid batches are resolved by the shared hull ray below,
+    // including the cutaway mask. Never let a hidden render mesh override it.
+    const occluder=m=>m===ground&&m.isEnabled();
     const pick=scene.pick(x-r.left,y-r.top,m=>m.isEnabled()&&(!!m.metadata?.collectibleAt||occluder(m)));
-    if(pick?.hit&&occluder(pick.pickedMesh)&&pick.pickedMesh!==ground)return null;
     const exact=pick?.hit?pick.pickedMesh.metadata?.collectibleAt?.(pick.thinInstanceIndex):null;
     if(exact?.active){
       const ray=scene.createPickingRay(x-r.left,y-r.top,BABYLON.Matrix.Identity(),camera);
-      if(!rayItemSurface(layout.solidHulls,ray.origin,ray.direction,Math.max(0,pick.distance-.025)))return exact;
+      if(!rayItemSurface(layout.solidHulls,ray.origin,ray.direction,Math.max(0,pick.distance-.025),cutaway.visible))return exact;
     }
     let best=15,found=null;
     const {project}=projection(r);
@@ -145,13 +148,14 @@ export function createViewport(canvas,layout=generateLayout()) {
         // Forgiving tap radius must not select through an opaque rock.
         const dir=center.subtract(camera.globalPosition),distance=dir.length();
         const blocked=scene.pickWithRay(new BABYLON.Ray(camera.globalPosition,dir.normalize(),Math.max(0,distance-.025)),occluder);
-        if(!blocked?.hit&&!rayItemSurface(layout.solidHulls,camera.globalPosition,dir,Math.max(0,distance-.025))){best=d;found=item;}
+        if(!blocked?.hit&&!rayItemSurface(layout.solidHulls,camera.globalPosition,dir,Math.max(0,distance-.025),cutaway.visible)){best=d;found=item;}
       }
     }
     return found;
   }
   let grassPatches,grassReaction,tuftColor;
   const bushes=createBushPatches(scene,ground.position.y,contacts,layout.bushes,layout.treeCrowns,wind),bushPatches=bushes.mesh;
+  cutaway.attach(bushPatches.material);
   // One continuous dirt mask follows exactly the same terrain triangles.
   const clearing=terrainMesh("bare earth clearing and paths",false);
   clearing.unfreezeWorldMatrix();clearing.position.y=groundY+clearingLift;clearing.freezeWorldMatrix();
@@ -173,9 +177,12 @@ export function createViewport(canvas,layout=generateLayout()) {
   let shadow, referenceShadow, scatter = [],collectibles=[],records=new Map(),lastItemRevision=-1,flushScatter=()=>{};
   function buildOutdoorDetails(assets, propContacts, referenceFootprint) {
     const outdoor = createOutdoorScatter(scene, assets, layout.placements, surfaceAt,[...layout.deadwood,...layout.trees],layout.solidHulls,wind);
-    scatter = outdoor.meshes;collectibles=outdoor.collectibles;flushScatter=outdoor.flushUpdates;
+    scatter = outdoor.meshes;
+    for(const mesh of scatter)if(mesh.metadata?.solidOccluder)cutaway.attach(mesh.material);
+    collectibles=outdoor.collectibles;flushScatter=outdoor.flushUpdates;
     const grass=createGrassPatches(scene,ground.position.y,contacts,{...layout.grass,tufts:[...layout.grass.tufts,...outdoor.mossTufts]},wind);
     grassPatches=grass.mesh;grassReaction=grass.react;
+    cutaway.attach(grassPatches.material);
     tuftColor=grassPatches.material.diffuseColor.clone();
     grassPatches.setEnabled(ground.isEnabled());
     records=new Map(collectibles.map(record=>[record.id,record]));lastItemRevision=-1;
@@ -268,6 +275,7 @@ export function createViewport(canvas,layout=generateLayout()) {
     getCollectibles:()=>collectibles,getRecord:id=>records.get(id),syncWorld,
     reactVegetation(dt,actors,tick){
       wind.update(dt,tick);
+      cutaway.focus(actors[0]??null);
       const active=ground.isEnabled();
       if(active){grassReaction?.(dt,actors);bushes.react(dt,actors);}
       windTrails.update(dt,actors[0],active);

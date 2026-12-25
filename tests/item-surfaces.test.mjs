@@ -19,6 +19,8 @@ test("seeded perched mushrooms keep exactly the authored support in world checkp
 test("ray chooses the exposed solid, not terrain beneath it; invalid ground and narrow pot placements are rejected",()=>{
   const h=hulls.find(h=>h.id==="rock-1"),p=stablePoint(h),hit=rayItemSurface(hulls,{x:p.x,y:5,z:p.z},{x:0,y:-1,z:0},10);
   assert.equal(hit.supportId,h.id);assert(Math.abs(hit.surfaceY-p.surfaceY)<1e-7);
+  // Visual cutaway only filters camera rays, not actual support.
+  assert.equal(rayItemSurface([h],{x:p.x,y:5,z:p.z},{x:0,y:-1,z:0},10,()=>false),null);
   assert.equal(resolveItemSurface(hulls,{x:p.x,z:p.z,supportId:"ground"},"stick"),null);
   assert(resolveItemSurface(hulls,p,"stick"));assert.equal(resolveItemSurface(hulls,{x:h.minX,z:h.minZ,supportId:h.id},"pot"),null);
 });

@@ -1,3 +1,4 @@
+import { randomStream } from "../environment/generation.js";
 // Serializable campfire rules: no scene, meshes, UI, or wall-clock dependence.
 // Local play calls these directly; a future host can execute the same rules.
 // Shared availability for both authoritative reservations and visual prompts.
@@ -107,19 +108,34 @@ export function coalStrength(state){
 }
 
 // A small shared recipe, not a crafting tree. Times are authoritative ticks.
-export const recipe={mushrooms:3,servings:4,roastTicks:180,popTicks:32,stirTicks:54,maxRoasts:3};
+export const recipe={mushrooms:3,servings:4,roastTicks:180,stirTicks:54,maxRoasts:3};
 export function foodContents(state){return state.ingredients>0||state.servings>0||state.stirUntil>0;}
 export function addMushroom(state){if(!state.potId||!state.lit&&state.ember>0||state.servings||state.stirUntil||state.ingredients>=recipe.mushrooms)return false;state.ingredients++;return true;}
 export const canStir=state=>!!state.potId&&state.lit&&state.ingredients===recipe.mushrooms&&!state.stirUntil&&!state.servings;
 export const canTakePot=(state,pending=[])=>!!state.potId&&!foodContents(state)&&!pending.some(t=>t.destination==="soup");
 export function beginStir(state,tick){if(!canStir(state))return false;state.stirUntil=tick+recipe.stirTicks;return true;}
 export function serve(state){if(!state.servings)return false;state.servings--;return true;}
-export function beginRoast(state,id,tick,preferred=null){
+export function roastFlight(id,tick){
+  let seed=(tick^0x8f74de3)>>>0;
+  for(const c of id)seed=Math.imul(seed^c.charCodeAt(0),16777619)>>>0;
+  const random=randomStream(seed);
+  return {angle:random()*Math.PI*2,radius:1.03+random()*.26,ticks:Math.round(26+random()*13)};
+}
+export function beginRoast(state,id,tick,preferred=null,validLanding=()=>true){
   if(!state.lit||state.potId||state.roasts.length>=recipe.maxRoasts)return null;
   const open=i=>!state.roasts.some(r=>r.slot===i);
   const slot=Number.isInteger(preferred)&&preferred>=0&&preferred<recipe.maxRoasts&&open(preferred)?preferred:[0,1,2].find(open);
-  const angle=slot*Math.PI*2/3+.4;
-  const r={id,slot,startTick:tick,ejectTick:0,landTick:0,x:Math.cos(angle)*1.08,z:Math.sin(angle)*1.08,cooked:false};
+  const flight=roastFlight(id,tick);
+  let landing=null;
+  // Keep a varied direction and distance while avoiding overlapping roasts
+  // and solid scenery. The existing clearing is the natural fallback.
+  for(let i=0;i<24&&!landing;i++){
+    const a=flight.angle+i*2.399963,rad=i<12?flight.radius:1.08;
+    const x=Math.cos(a)*rad,z=Math.sin(a)*rad;
+    if(validLanding(x,z)&&state.roasts.every(r=>Math.hypot(r.x-x,r.z-z)>.23))landing={x,z};
+  }
+  if(!landing)return null;
+  const r={id,slot,startTick:tick,ejectTick:0,landTick:0,...landing,cooked:false};
   state.roasts.push(r);return r;
 }
 // The world owns item locations; the recipe owns its timing and count.
@@ -129,7 +145,7 @@ export function advanceCooking(state,tick){
   for(const r of state.roasts){
     const hot=state.lit||state.ember>0;
     if(!r.ejectTick&&(!hot||tick-r.startTick>=recipe.roastTicks)){
-      r.cooked=hot&&tick-r.startTick>=recipe.roastTicks;r.ejectTick=tick;r.landTick=tick+recipe.popTicks;
+      r.cooked=hot&&tick-r.startTick>=recipe.roastTicks;r.ejectTick=tick;r.landTick=tick+roastFlight(r.id,r.startTick).ticks;
     }
     if(r.landTick&&tick>=r.landTick)landed.push(r);
   }

@@ -72,7 +72,7 @@ function rayBounds(h,o,d,max){
   }
   return true;
 }
-export function rayItemSurface(colliders,o,d,max=Infinity){
+export function rayItemSurface(colliders,o,d,max=Infinity,visible=null){
   let best=null;
   for(const h of colliders){
     if(!h.surface||!rayBounds(h,o,d,max))continue;
@@ -85,7 +85,7 @@ export function rayItemSurface(colliders,o,d,max=Infinity){
       const tx=o.x-a.x,ty=o.y-a.y,tz=o.z-a.z,u=(tx*px+ty*py+tz*pz)/det;if(u<0||u>1)continue;
       const qx=ty*uz-tz*uy,qy=tz*ux-tx*uz,qz=tx*uy-ty*ux,v=(d.x*qx+d.y*qy+d.z*qz)/det;if(v<0||u+v>1)continue;
       const t=(vx*qx+vy*qy+vz*qz)/det;
-      if(t<0||t>=max)continue;
+      if(t<0||t>=max||visible&&!visible(o.x+d.x*t,o.y+d.y*t,o.z+d.z*t))continue;
       max=t;best={x:o.x+d.x*t,z:o.z+d.z*t,surfaceY:o.y+d.y*t,supportId:h.id,distance:t};
     }
   }

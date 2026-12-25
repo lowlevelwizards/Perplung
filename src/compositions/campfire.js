@@ -170,7 +170,7 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
     if(dest==="soup"||dest==="roast")return foodPlacement(item,dest,entry.index??0);
     return (dest==="pot"?nextPot(transfer.yaw):nextFuel(entry.index??fuel.length))??bouncePlacement(item,entry);
   }
-  function syncRoasts(){
+  function syncRoasts(foodEffects){
     const active=study?[]:state.roasts;
     for(const [id,view] of roastViews)if(!active.some(r=>r.id===id)){view.mesh.material.dispose();view.mesh.dispose();roastViews.delete(id);}
     for(const r of active){
@@ -181,16 +181,20 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
         mesh.material=mushroom.material.clone("roast tint "+r.id);
         const from=foodPlacement(record,"roast",r.slot).matrix.getTranslation();
         const end=record.prepareDrop(r.x,r.z,record.rotation[1]).matrix.getTranslation();
-        view={mesh,from,end};roastViews.set(r.id,view);
+        view={mesh,from,end,lastTrailTick:-Infinity};roastViews.set(r.id,view);
       }
       const {mesh,from,end}=view,B=BABYLON;mesh.setEnabled(campfire.isEnabled());
-      const tick=currentTick(),t=r.ejectTick?clamp((tick-r.ejectTick)/rules.recipe.popTicks,0,1):0;
+      const tick=currentTick(),t=r.ejectTick?clamp((tick-r.ejectTick)/Math.max(1,r.landTick-r.ejectTick),0,1):0;
       mesh.position.copyFrom(B.Vector3.Lerp(from,end,t));
-      mesh.position.y+=.50*4*t*(1-t);
+      mesh.position.y+=(.40+.004*Math.max(0,r.landTick-r.ejectTick))*4*t*(1-t);
       mesh.scaling.set(...record.scale);
       const elapsed=Math.max(0,tick-r.startTick),toast=r.ejectTick?(r.cooked?1:0):clamp(elapsed/rules.recipe.roastTicks,0,1);
       mesh.material.diffuseColor.set(...cookedMushroomTint.map(v=>lerp(1,v,toast)));
       mesh.rotation.set(record.rotation[0]+Math.sin(Math.PI*t)*.45,record.rotation[1],record.rotation[2]);
+      if(foodEffects&&r.cooked&&r.ejectTick&&t<1&&tick-view.lastTrailTick>=4){
+        foodEffects.roastTrail(mesh.position,end.x-from.x,end.z-from.z);
+        view.lastTrailTick=tick;
+      }
     }
   }
   // The composition projects committed world state; no gameplay mutation.
@@ -215,10 +219,10 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
       syncPot(true);
     }else if(showPot()!==cookingPot.isEnabled(false))syncPot();
   }
-  function update(dt){
+  function update(dt,foodEffects){
     if(!campfire.isEnabled()){for(const {mesh} of roastViews.values())mesh.setEnabled(false);return;}
     if(study)rules.advance(state,dt);
-    syncState();syncRoasts();
+    syncState();syncRoasts(foodEffects);
     const warmTarget=rules.coalStrength(state);
     let warm=lerp(Math.max(0,lastWarm),warmTarget,1-Math.exp(-dt*8));
     if(Math.abs(warm-warmTarget)<.0001)warm=warmTarget;

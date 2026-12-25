@@ -110,5 +110,19 @@ test("a roasting mushroom finishes over coals without accepting new raw mushroom
   assert(!fire.dropAvailability(c,{kind:"mushroom"}).ok);assert.equal(fire.beginRoast(c,"m2",3),null);
   fire.advanceCooking(c,179);assert.equal(r.ejectTick,0);
   fire.advanceCooking(c,180);assert(r.cooked&&r.ejectTick===180);
-  assert.equal(fire.advanceCooking(c,180+fire.recipe.popTicks)[0].id,"m1");
+  assert.equal(fire.advanceCooking(c,r.landTick)[0].id,"m1");
+});
+
+test("roast ejections have deterministic varied safe headings, reach and timing",()=>{
+  const flights=Array.from({length:48},(_,i)=>fire.roastFlight("mushroom-"+i,90+i*3));
+  assert(flights.every(f=>f.radius>=1.03&&f.radius<=1.29&&f.ticks>=26&&f.ticks<=39));
+  assert(new Set(flights.map(f=>f.ticks)).size>6);
+  assert(new Set(flights.map(f=>Math.floor(f.angle/(Math.PI/4)))).size===8);
+  assert.deepEqual(fire.roastFlight("mushroom-3",99),flights[3]);
+  const c=fire.createCampfireState();for(let i=0;i<3;i++)fire.addFuel(c,"s"+i);fire.light(c);
+  assert.equal(fire.beginRoast(c,"blocked",1,null,()=>false),null);
+  const roasts=[0,1,2].map(i=>fire.beginRoast(c,"mushroom-"+i,1,i,(x,z)=>x>0));
+  assert(roasts.every(r=>r&&r.x>0));
+  assert(roasts.every((r,i)=>roasts.every((q,j)=>i===j||Math.hypot(r.x-q.x,r.z-q.z)>.23)));
+  fire.advanceCooking(c,181);assert(roasts.every(r=>r.cooked&&r.landTick-r.ejectTick===fire.roastFlight(r.id,1).ticks));
 });

@@ -59,7 +59,7 @@ try {
       controls.updateMovement(tickSeconds);
       client.tick();
       viewport.syncWorld(client.world());
-      campfire.update(tickSeconds);
+      campfire.update(tickSeconds,foodEffects);
       if(!online)accumulator-=tickSeconds;
     }
     controls.presentMovement();

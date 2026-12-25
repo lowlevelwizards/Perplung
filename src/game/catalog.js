@@ -14,7 +14,7 @@ export const stonePalette = {
 export const foliagePalette=["#58954D","#639F51","#72AD58","#7BB45C","#538D4D"];
 
 // Shared warm toasted tint for a cooked mushroom, applied to its original colors.
-export const cookedMushroomTint=[.83,.67,.48];
+export const cookedMushroomTint=[.68,.50,.37];
 
 // Stable authored visual families, independent of collectible identities.
 export const rockShapes=["round","slab","upright","fractured","irregular"];

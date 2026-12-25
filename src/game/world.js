@@ -8,7 +8,7 @@ import { rockColliders } from "./collision.js";
 import * as fire from "./campfire-state.js";
 import { inventorySlots, slotItems, pocketSlot, planPickup, pileMembers, planItemDrop, planGroundDrop, commitGroundDrop } from "./items.js";
 
-export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=21;
+export const tickRate=60,tickSeconds=1/tickRate,protocolVersion=22;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),origin={x:0,z:0};
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=100&&Math.abs(p.z)<=100;
@@ -123,7 +123,7 @@ function impactPit(state,p){
     if(available.ok&&available.destination===entry.destination){
       ok=entry.destination==="pot"?fire.placePot(camp,item.id,t.yaw):
         entry.destination==="fuel"?fire.addFuel(camp,item.id):
-        entry.destination==="soup"?fire.addMushroom(camp):fire.beginRoast(camp,item.id,state.tick,entry.index);
+        entry.destination==="soup"?fire.addMushroom(camp):fire.beginRoast(camp,item.id,state.tick,entry.index,(x,z)=>!!resolveItemSurface(obstacles(state),{x,z,supportId:groundSupport},"mushroom"));
     }
     if(ok){
       item.location=entry.destination==="soup"?{type:"consumed"}:{type:entry.destination,containerId:t.pitId};
