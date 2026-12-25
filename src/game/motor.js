@@ -35,6 +35,9 @@ const lateral=(a,side,stance=1)=>v(Math.cos(a)*width*stance*(side==="L"?1:-1),-M
 const absoluteFoot=(center,a,side,stance=1)=>add(center,lateral(a,side,stance));
 // Balance depends on authoritative support, never nearby scenery.
 export const logSupport=(m,obstacles)=>m.supportId!=="ground"&&hullById(obstacles,m.supportId)?.kind==="log";
+// Narrow support gets progressively more arm balance as the stride speeds up.
+// A stationary actor can relax without turning the pose into a T-pose.
+export const logArmBalance=speed=>smooth(clamp(speed/1.10,0,1));
 export const slopeRun={downhill:.30,uphill:.16,build:.60,release:.38};
 // A gentle downhill calls for only a small change in arm swing. The
 // slope and accumulated speed contribute separately; the full pose is
@@ -93,14 +96,17 @@ function begin(m,direction,strength,faceOnly,settings,obstacles,carrying,lowStep
   const desired=stopping?yaw:targetYaw,change=angleDelta(yaw,desired);
   const braking=lastSpeed>1.65&&(stopping||Math.abs(change)>Math.PI/4),settling=stopping&&!braking;
   const swing=m.next,support=other(swing),gait=gaitAt(Math.max(.06,strength),settings);
-  const log=logSupport(m,allObstacles),stance=log?.34:1;
+  const log=logSupport(m,allObstacles),stance=log?(settling?.68:.34):1;
   const momentum=log||stopping||faceOnly||Math.abs(change)>.55?0:(m.slopeMomentum??0);
   if(log){gait.speed=Math.min(gait.speed,1.18);gait.stride=Math.min(gait.stride,.24);gait.flight=0;gait.height=Math.min(gait.height,.047);gait.energy=Math.min(gait.energy,.78);}
   else{gait.speed*=1+momentum;gait.stride*=1+Math.max(0,momentum)*.12;}
-  const balance=log?1:momentum>0?downhillArmBalance(m.runGrade??0,momentum,strength):0;
+  const balance=log?0:momentum>0?downhillArmBalance(m.runGrade??0,momentum,strength):0;
   let end,yawEnd=yaw,goal,stepDistance=0,turnOnly=false,flight=gait.flight,energy=gait.energy;
   if(settling){
     yawEnd=feet[support].yaw;end=sub(feet[support].point,lateral(yawEnd,support,stance));goal=absoluteFoot(end,yawEnd,swing,stance);flight=0;energy=0;
+    if(log&&(!supportOn(allObstacles,m.supportId,end.x,end.z,true)||!supportOn(allObstacles,m.supportId,goal.x,goal.z))){
+      end=sub(feet[support].point,lateral(yawEnd,support,.34));goal=absoluteFoot(end,yawEnd,swing,.34);
+    }
   }else{
     const limit=braking?Math.PI/6:Math.PI/3;
     yawEnd=yaw+clamp(change,-limit,limit);turnOnly=faceOnly||Math.abs(change)>Math.PI/3;
@@ -166,7 +172,7 @@ function begin(m,direction,strength,faceOnly,settings,obstacles,carrying,lowStep
   let curve=dist>1e-6?scale(sub(lastVelocity,scale(heading,along)),duration):v();
   const curveLength=length(curve);if(curveLength>.09)curve=scale(curve,.09/curveLength);
   // A curving stride may bow into a rock even if its endpoints clear.
-  if(obstacles?.length&&curveLength>1e-6&&nearRock(obstacles,start,end))curve=v();
+  if(obstacles?.length&&curveLength>1e-6&&nearRock(obstacles,start,end,bodyRadius*2+.09))curve=v();
   const startSlope=average>1e-6?clamp(along/average,0,2):0,endSlope=settling||braking?0:1;
   const turnAngle=angleDelta(yaw,yawEnd),angularSpeed=turnAngle/duration;
   const turnStart=Math.abs(angularSpeed)>1e-5?clamp(lastTurn/angularSpeed,0,1.7):0;
@@ -174,7 +180,7 @@ function begin(m,direction,strength,faceOnly,settings,obstacles,carrying,lowStep
   const heelPitch=settling?0:turnOnly?.025:.13*(1-.62*flight),landing=footPivot(goal,yawEnd,heelPitch);
   m.step={start,end,yawStart:yaw,yawEnd,swing,support,from:{...feet[swing].point},fromYaw:feet[swing].yaw,fromLift:feet[swing].lift,fromPitch:feet[swing].pitch,
     goal,landing,heelPitch,elapsed:0,duration,first,settling,braking,turnOnly,flight,energy,initialShift:idleShift,acceleration:(average*endSlope-lastSpeed)/duration,
-    fromFlight:lastFlight,fromEnergy:lastEnergy,gait,average,stance,balance,logBalance:log,startSlope,endSlope,heading,curve,turnAngle,angularSpeed,turnStart,turnEnd,fromTurn:lastTurn};
+    fromFlight:lastFlight,fromEnergy:lastEnergy,gait,average,stance,balance:log?logArmBalance(settling?0:average):balance,logBalance:log,startSlope,endSlope,heading,curve,turnAngle,angularSpeed,turnStart,turnEnd,fromTurn:lastTurn};
   m.walking=true;m.idleTime=0;
 }
 // Sample the actual root and contacts. The renderer merely layers body pose.
@@ -213,7 +219,7 @@ export const jumpSettings={velocity:3.15,gravity:10.5,landingTime:.15,buffer:.13
 export const isTraversing=m=>!!(m.traversal||m.step?.lowStep);
 function settleFeet(m,obstacles){
   for(const side of ["L","R"]){
-    let point=absoluteFoot(m.position,m.yaw,side,logSupport(m,obstacles)?.34:1),contact=supportOn(obstacles,m.supportId,point.x,point.z);
+    let point=absoluteFoot(m.position,m.yaw,side,logSupport(m,obstacles)?.68:1),contact=supportOn(obstacles,m.supportId,point.x,point.z);
     if(!contact){point=add(m.position,scale(lateral(m.yaw,side),.50));contact=supportOn(obstacles,m.supportId,point.x,point.z);}
     point.y=contact?.y??m.position.y;
     m.feet[side]={point,supportId:m.supportId,yaw:m.yaw,lift:0,pitch:0,heel:0,grounded:true};

@@ -29,9 +29,13 @@ export function rockColliders(rocks){
 function hit(colliders,start,end,radius){
   const dx=end.x-start.x,dz=end.z-start.z;
   let best=null;
-  for(const c of nearbyHulls(colliders,sweptBounds(start,end,radius*1.5))){
-    if(Math.max(start.x,end.x)<c.minX-radius*1.5||Math.min(start.x,end.x)>c.maxX+radius*1.5||
-       Math.max(start.z,end.z)<c.minZ-radius*1.5||Math.min(start.z,end.z)>c.maxZ+radius*1.5)continue;
+  // Expanded convex halfplanes produce mitered corners that can extend
+  // farther than the body radius past the raw mesh bounds. Keep the cheap
+  // broadphase conservative so the actual narrow-phase sweep owns contact.
+  const margin=radius*2.5;
+  for(const c of nearbyHulls(colliders,sweptBounds(start,end,margin))){
+    if(Math.max(start.x,end.x)<c.minX-margin||Math.min(start.x,end.x)>c.maxX+margin||
+       Math.max(start.z,end.z)<c.minZ-margin||Math.min(start.z,end.z)>c.maxZ+margin)continue;
     let entry=0,exit=1,normal=null,inside=true,nearest=null,deepest=-Infinity;
     for(const e of c.edges){
       const a=start.x*e.nx+start.z*e.nz-e.offset-radius,b=dx*e.nx+dz*e.nz;

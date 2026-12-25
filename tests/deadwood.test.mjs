@@ -21,7 +21,7 @@ test("wood forms share one deterministic grounded loft and reserve ecology footp
       assert.equal(geo.uvs.length,geo.points.length*2);
       assert(geo.points.every(p=>h.edges.every(e=>p.x*e.nx+p.z*e.nz<=e.offset+1e-7)));
       const base=terrainHeight(w.x,w.z),bottom=Math.min(...geo.points.map(p=>p.y-(surface+terrainHeight(p.x,p.z)-base)));
-      assert(bottom<0&&bottom>-w.diameter*.08);
+      assert(bottom<0&&bottom>-w.diameter*(w.bridge?.50:.08));
       assert(geo.surfaces.includes("cut")||geo.surfaces.includes("rim"));
       assert.equal(geo.surfaces.includes("inner"),!!woodForms[w.form].hollow);
       assert([...layout.rockHulls,...layout.woodHulls.filter((_,j)=>j!==i),...anchors.bush].every(other=>

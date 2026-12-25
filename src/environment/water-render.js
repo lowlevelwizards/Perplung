@@ -15,10 +15,28 @@ const fragment=`
 precision highp float;
 varying vec3 vWorld;varying vec2 vData;varying vec4 vColor;
 uniform float time;uniform vec3 eye;uniform vec3 daylight;uniform vec3 fog;
-uniform vec2 fogRange;uniform vec3 sky;uniform vec4 swimmer;
+uniform vec2 fogRange;uniform vec3 sky;uniform vec4 wakes[4];
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
 return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+// A wake is a short-lived world-space wave, not a ring glued to an actor.
+// Uneven arcs stretch down-current, spread, thin and lose pigment.
+float wake(vec4 event,vec2 flow){
+  float age=time-event.z;
+  if(event.w<=0.||age<0.||age>1.65)return 0.;
+  vec2 delta=vWorld.xz-event.xy-flow*age*.055;
+  if(dot(delta,delta)>1.9)return 0.;
+  vec2 axis=vec2(dot(delta,flow),dot(delta,vec2(-flow.y,flow.x)));
+  float r=length(axis*vec2(.84,1.13)),seed=event.x*.91+event.y*.64;
+  vec2 n=axis/max(.035,r);
+  float warp=.020*sin(n.x*5.+n.y*3.+seed)+.016*cos(n.y*6.-seed);
+  float radius=.09+age*.66;
+  float width=mix(.035,.019,age/1.65);
+  float arc=smoothstep(-.72,-.12,sin(n.x*5.5+n.y*4.+seed));
+  float ring=1.-smoothstep(width,width+.018,abs(r+warp-radius));
+  float trailing=(1.-smoothstep(.009,.026,abs(r-warp-radius*.64)))*smoothstep(.20,.48,age)*.38;
+  return (ring+trailing)*arc*smoothstep(0.,.10,age)*(1.-smoothstep(.35,1.65,age))*event.w;
+}
 void main(){
   float depth=max(0.,vData.x),speed=vData.y;
   vec2 flow=normalize(vColor.rg*2.-1.+vec2(.0001,.0001));
@@ -38,18 +56,26 @@ void main(){
   float fr=pow(1.-abs(normalize(eye-vWorld).y),3.);
   tint=mix(tint,sky,.045+.20*fr);
   float bank=(1.-smoothstep(.012,.046,abs(depth-.038)))*smoothstep(.23,.46,noise(p*vec2(2.2,3.)));
-  // Rounded foamy clusters advect with the current, with a little more
-  // activity where the stream actually descends quickly.
-  vec2 q=p*vec2(2.35,1.65);vec2 cell=floor(q),f=fract(q)-.5;
-  float seed=hash(cell),lobes=min(length(f*vec2(1.5,1.0)),length((f-vec2(.15,.18))*vec2(1.25,1.5)));
-  float foam=(1.-smoothstep(.19,.24,lobes))*step(.85-.12*speed,seed)*smoothstep(.03,.08,depth);
+  // Thin graphic strokes with subtly curved ends, varied size, spacing
+  // and opacity. In a quiet pool the bank waves take visual precedence.
+  vec2 q=p*vec2(1.8,1.4),cell=floor(q),f=fract(q)-.5;
+  float seed=hash(cell),shapeSeed=hash(cell+vec2(17.,43.));
+  f-=vec2((shapeSeed-.5)*.29,(seed-.5)*.25);
+  f.y+=f.x*f.x*(.55+shapeSeed*.8)+f.x*(shapeSeed-.5)*.60;
+  float stroke=length(f*vec2(1.15+shapeSeed*1.05,6.5+shapeSeed*4.5));
+  float foam=(1.-smoothstep(.27,.39,stroke))*step(.83-.11*speed,seed)*smoothstep(.035,.12,depth);
+  foam*=mix(.27,.73,smoothstep(.12,.63,speed))*(.65+.35*shapeSeed);
+  // Contours follow local depth rather than a tiled circle. Let wavelets
+  // fan inward from the shoreline, breaking into softly tapered arcs.
+  float shoreNoise=noise(vWorld.xz*vec2(1.4,1.5));
+  float bankPhase=fract(depth*15.-time*.30+shoreNoise*.32);
+  float fan=(1.-smoothstep(.045,.15,abs(bankPhase-.5)))*
+    smoothstep(.015,.045,depth)*(1.-smoothstep(.10,.22,depth))*
+    smoothstep(.34,.64,shoreNoise)*mix(.62,.19,smoothstep(.15,.65,speed));
   float ripple=0.;
-  if(swimmer.w>0.){
-    float r=length(vWorld.xz-swimmer.xy),phase=fract(r*3.-time*1.8);
-    ripple=(1.-smoothstep(.035,.085,abs(phase-.48)))*smoothstep(.07,.20,r)*(1.-smoothstep(.36,1.25,r))*swimmer.w;
-  }
-  float white=max(max(streak*.38,foam*.83),max(bank*.75,ripple*.80));
-  if(vColor.b>.5)white=.86;
+  for(int i=0;i<4;i++)ripple=max(ripple,wake(wakes[i],flow));
+  float white=max(max(streak*.29,foam),max(bank*.48,max(fan,ripple*.86)));
+  if(vColor.b>.5)white=.52+.12*sin(time*1.8+vWorld.x*3.);
   float alpha=mix(.46,.87,smoothstep(0.,.55,depth))+.075*fr;
   vec3 lit=mix(tint,vec3(.91,1.,.96),white)*daylight;
   float distanceFog=smoothstep(fogRange.x,fogRange.y,length(eye-vWorld));
@@ -59,10 +85,10 @@ void main(){
 export function createWaterRenderer(scene,lighting,layout){
   const B=BABYLON;
   const material=new B.ShaderMaterial("woodland water",scene,{vertexSource:vertex,fragmentSource:fragment},{
-    attributes:["position","uv","color"],uniforms:["worldViewProjection","time","eye","daylight","fog","fogRange","sky","swimmer"],needAlphaBlending:true
+    attributes:["position","uv","color"],uniforms:["worldViewProjection","time","eye","daylight","fog","fogRange","sky","wakes"],needAlphaBlending:true
   });
   material.backFaceCulling=false;material.alphaMode=B.Engine.ALPHA_COMBINE;material.disableDepthWrite=true;
-  const vegetation=vegetationForLayout(layout),meshes=[],eye=B.Vector3.Zero(),tint=B.Vector3.One(),sky=B.Vector3.Zero(),fog=B.Vector3.Zero(),fogRange=new B.Vector2(30,94),swimmer=new B.Vector4(0,0,0,0);
+  const vegetation=vegetationForLayout(layout),meshes=[],eye=B.Vector3.Zero(),tint=B.Vector3.One(),sky=B.Vector3.Zero(),fog=B.Vector3.Zero(),fogRange=new B.Vector2(30,94),wakeData=new Float32Array(16);
   for(const tile of terrainTileDescriptors()){
     const data=waterTileData(tile);if(!data)continue;
     // An inexpensive baked canopy tint gives pools pockets of shade and
@@ -104,7 +130,7 @@ export function createWaterRenderer(scene,lighting,layout){
     const mesh=new B.Mesh("creek "+tile.key,scene),v=new B.VertexData();Object.assign(v,data);v.applyToMesh(mesh);
     mesh.material=material;mesh.isPickable=false;mesh.freezeWorldMatrix();mesh.setEnabled(false);meshes.push(mesh);
   }
-  let elapsed=0,last=null,moving=0;
+  let elapsed=0,last=null,travel=0,nextWake=0,lastEmission=-10;
   function update(dt,actor,active){
     if(!active)return;
     elapsed+=dt;
@@ -113,10 +139,21 @@ export function createWaterRenderer(scene,lighting,layout){
     const light=.22+.78*frame.effectBrightness;
     tint.set(light*(.87+.13*frame.fill[0]),light*(.85+.15*frame.fill[1]),light*(.88+.12*frame.fill[2]));
     sky.set(...frame.horizon);fog.set(...frame.horizon);fogRange.set(frame.fogStart,frame.fogEnd);
-    const w=actor&&waterAt(actor.x,actor.z),walk=w&&actor.y<w.y+.1&&last?Math.hypot(actor.x-last.x,actor.z-last.z)>.004:false;
-    moving+=(+(!!walk)-moving)*Math.min(1,dt*9);
-    if(actor){swimmer.set(actor.x,actor.z,0,w?moving:0);last??={x:0,z:0};last.x=actor.x;last.z=actor.z;}else swimmer.w=0;
-    material.setFloat("time",elapsed);material.setVector3("eye",eye);material.setVector3("daylight",tint);material.setVector3("sky",sky);material.setVector3("fog",fog);material.setVector2("fogRange",fogRange);material.setVector4("swimmer",swimmer);
+    const w=actor&&waterAt(actor.x,actor.z),wet=!!(w&&actor.y<w.y+.045);
+    if(wet&&last){
+      const distance=Math.hypot(actor.x-last.x,actor.z-last.z);
+      if(distance<1.2)travel+=distance;else travel=0;
+      if(travel>.16&&elapsed-lastEmission>.16&&distance>.001){
+        const i=nextWake++%4*4,side=nextWake%2?1:-1;
+        wakeData[i]=actor.x+(actor.z-last.z)/distance*.065*side;
+        wakeData[i+1]=actor.z-(actor.x-last.x)/distance*.065*side;
+        wakeData[i+2]=elapsed;wakeData[i+3]=Math.min(.85,.42+distance/Math.max(.01,dt)*.24);
+        lastEmission=elapsed;travel=0;
+      }
+    }else travel=0;
+    if(actor){last??={x:0,z:0};last.x=actor.x;last.z=actor.z;}else last=null;
+    material.setFloat("time",elapsed);material.setVector3("eye",eye);material.setVector3("daylight",tint);material.setVector3("sky",sky);material.setVector3("fog",fog);material.setVector2("fogRange",fogRange);material.setArray4("wakes",wakeData);
+
   }
   return {meshes,setEnabled(on){for(const m of meshes)m.setEnabled(on);},update};
 }

@@ -338,11 +338,15 @@ export function woodGeometry(spec,detail=0){
       }
     }
   }else{
-    const curve=(random()<.5?-1:1)*L*shape.curve,taper=.74+random()*.15;
+    const curve=(random()<.5?-1:1)*L*(spec.bridge?.012:shape.curve),taper=spec.bridge?.94:.74+random()*.15;
     const rows=Array.from({length:5},(_,k)=>{
       const t=k/4,center=[curve*Math.sin(t*Math.PI*.86),r*.12*Math.sin(t*Math.PI),L*(t-.5)];
-      return ring(center,[1,0,0],[0,-1,0],radii(1+(taper-1)*t),phase,[0,0,1],
+      const row=ring(center,[1,0,0],[0,-1,0],radii(1+(taper-1)*t),spec.bridge?Math.PI*1.5-Math.PI/n:phase,[0,0,1],
         k===0||k===4?rough.map(x=>x*(k===0?-1:1)):null);
+      // A broad weathered crown, not a cylindrical tightrope. Real mesh
+      // triangles remain the only footing, even during network prediction.
+      if(spec.bridge)for(const p of row)p[1]=Math.min(p[1],center[1]+r*.71);
+      return row;
     });
     out.strip(rows);
     if(shape.hollow){
@@ -364,7 +368,7 @@ export function woodGeometry(spec,detail=0){
         ring(add(base,scale(axis,along)),u,v,Array(6).fill(radius*factor),phase));
       out.strip(sections);out.cap(sections.at(-1));
     }
-    branch(.43,curve<0?1:-1,r*(1.0+random()*.45),.45);
+    if(!spec.bridge)branch(.43,curve<0?1:-1,r*(1.0+random()*.45),.45);
     if(shape.hollow)branch(.75,curve<0?-1:1,r*.31,.35);
   }
   return out;
@@ -376,9 +380,11 @@ export function placedWood(spec,surface=0,geo=woodGeometry(spec),baseLift=null){
   const c=Math.cos(spec.yaw),s=Math.sin(spec.yaw),cr=Math.cos(spec.roll??0),sr=Math.sin(spec.roll??0);
   const points=[];let min=Infinity,max=-Infinity;
   const log=woodForms[spec.form].kind==="log",tree=woodForms[spec.form].kind==="tree",normal=log?terrainNormal(spec.x,spec.z):[0,1,0];
+  const endSlope=spec.bridge?(terrainHeight(spec.x+s*spec.length*.48,spec.z+c*spec.length*.48)-terrainHeight(spec.x-s*spec.length*.48,spec.z-c*spec.length*.48))/(spec.length*.96):0;
+  const bridgeNormal=[-s*endSlope,1,-c*endSlope].map(v=>v/Math.hypot(1,endSlope));
   const baseTerrain=tree?terrainHeight(spec.x,spec.z):0;
   const transform=([x,y,z])=>{
-    const a=x*cr-y*sr,b=x*sr+y*cr,[tx,ty,tz]=tiltVector(a*c+z*s,b,-a*s+z*c,normal);
+    const a=x*cr-y*sr,b=x*sr+y*cr,[tx,ty,tz]=tiltVector(a*c+z*s,b,-a*s+z*c,spec.bridge?bridgeNormal:normal);
     const wx=spec.x+tx,wz=spec.z+tz;
     // Let the continuous root base conform to local ground while leaving
     // the upper trunk upright. No hovering toes on a sloping hillside.
@@ -388,7 +394,7 @@ export function placedWood(spec,surface=0,geo=woodGeometry(spec),baseLift=null){
   for(let i=0;i<geo.positions.length;i+=3){
     const p=transform(geo.positions.slice(i,i+3));points.push(p);min=Math.min(min,p.y);max=Math.max(max,p.y);
   }
-  const sink=spec.diameter*(woodForms[spec.form].kind==="log"?.07:.045);
+  const sink=spec.diameter*(spec.bridge?.49:woodForms[spec.form].kind==="log"?.07:.045);
   const lift=baseLift??seatTerrain(points,spec.x,spec.z,surface,sink).lift;
   for(const p of points)p.y+=lift;
   const windTree=tree?{x:spec.x,z:spec.z,base:lift,height:spec.height,diameter:spec.diameter}:null;

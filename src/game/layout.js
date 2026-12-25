@@ -11,7 +11,7 @@ import { stickSize, potSize, stonePalette, rockShapes, blackberryBushScale } fro
 
 import { groundY,clearingSize,clearingEdge,surfaceAt,campExtent,playableExtent,clearOfTrails,sampleTrail,sampleLocalTrail,trailsInBounds,waterAt,waterProfile,clearOfWater } from "../environment/terrain.js";
 export { groundY,clearingSize,clearingLift,clearingCoverage,surfaceAt } from "../environment/terrain.js";
-export const layoutVersion=22,defaultSeed=0;
+export const layoutVersion=23,defaultSeed=0;
 export const spawn={x:-1.55,z:-.2,yaw:0};
 export const firepitId="campfire-0",firepitScale=.66,firepitRadius=1.15*firepitScale;
 const terrain={kindAt:(x,z)=>surfaceAt(x,z).kind,edgeAt:a=>(clearingEdge(a)-.085)*clearingSize/2,edgeRadius:clearingSize/2,sampleTrail,sampleEdge:(r,max)=>sampleLocalTrail(r,trailsInBounds({minX:-max,maxX:max,minZ:-max,maxZ:max}),true)};
@@ -315,19 +315,33 @@ export function generateBoulders(clearingRadius,seed=0){
   // Place them before ordinary woodland props so their physical footprint
   // is reserved, and don't obstruct the existing trail center.
   const bankRandom=randomStream(0x9634^seed);
-  for(const z of [2.4,4.1,9.7,12.8,14.7]){
-    const q=waterProfile(z);if(!q)continue;
-    for(const side of [-1,1]){
-      const stepping=z<5,wide=stepping?.65+bankRandom()*.22:1.1+bankRandom()*.65;
-      const x=q.x+side*(stepping?q.width*.52/q.side:q.width/q.side+.12),zz=z+side*.20;
-      const rock={x,z:zz,scale:[wide,stepping?1.13:wide*1.20,wide*.78],
-        rotation:[0,bankRandom()*Math.PI*2,0],color:minerals[(seed+2)%minerals.length],
-        burial:.10,shape:stepping?"round":"irregular",bands:false,moss:!stepping};
-      const radius=Math.max(...rockWorldVertices(rock,surfaceAt(x,zz).y).map(p=>Math.hypot(p.x-x,p.z-zz)))+.06;
-      if(!clearOfTrails(x,zz,radius+.12)||occupied.some(([a,b,r])=>Math.hypot(x-a,zz-b)<r+radius+.18))continue;
-      // Reserve via the same index owner used by the random scatter.
-      occupied.push([x,zz,radius]);shoreRocks.push(rock);
+  const shoreStone=(x,z,stepping)=>{
+    const wide=stepping?.86+bankRandom()*.025:1.1+bankRandom()*.65;
+    const w=waterAt(x,z);
+    const rock={x,z,scale:[wide,stepping?.50:wide*1.20,wide*(stepping?.94:.78)],
+      rotation:[0,bankRandom()*Math.PI*2,0],color:minerals[(seed+2)%minerals.length],
+      burial:.10,shape:stepping?"stepping":"irregular",bands:false,moss:!stepping};
+    // Size the real loft to a low crown just above the surface, rather than
+    // perching tall round rocks on the underwater bed.
+    if(stepping&&w){
+      for(let i=0;i<3;i++){
+        const top=Math.max(...rockWorldVertices(rock,surfaceAt(x,z).y).map(p=>p.y));
+        rock.scale[1]=Math.max(.20,rock.scale[1]+(w.y+.13-top)/.396);
+      }
     }
+    const radius=Math.max(...rockWorldVertices(rock,surfaceAt(x,z).y).map(p=>Math.hypot(p.x-x,p.z-z)))+.06;
+    if(!clearOfTrails(x,z,radius+.12)||occupied.some(([a,b,r])=>Math.hypot(x-a,z-b)<r+radius+(stepping?.025:.18)))return;
+    occupied.push([x,z,radius]);shoreRocks.push(rock);
+  };
+  // A short staggered crossing, wide enough for both feet; leave a small
+  // visible gap between adjacent tops instead of isolated uprights.
+  const crossing=waterProfile(3);
+  for(const [offset,dz] of [[-1.04,-.12],[0,.18],[1.04,-.10]]){
+    shoreStone(crossing.x+offset,3+dz,true);
+  }
+  for(const z of [9.7,12.8,14.7]){
+    const q=waterProfile(z);if(!q)continue;
+    for(const side of [-1,1])shoreStone(q.x+side*(q.width/q.side+.12),z+side*.20,false);
   }
   const anchor=createAnchorSampler(random,occupied,dryTrail,habitatRules.rock.separation);
   for(let i=0;i<profile.count;i++){
@@ -360,7 +374,7 @@ function generateDeadwood(rocks,seed){
     const p=waterProfile(z),length=2*p.width+.95,yaw=Math.atan2(p.dz,-p.dx);
     const x=p.x,dx=Math.sin(yaw)*length*.49,dz=Math.cos(yaw)*length*.49;
     if(waterAt(x+dx,z+dz)||waterAt(x-dx,z-dz))continue;
-    const diameter=.46,spec={form:"fallen",family:families[seed%3],seed:(0x3719^seed)>>>0,x,z,diameter,height:diameter,length,yaw,roll:0};
+    const diameter=.64,spec={bridge:true,form:"fallen",family:families[seed%3],seed:(0x3719^seed)>>>0,x,z,diameter,height:diameter,length,yaw,roll:0};
     const geo=placedWood(spec,surfaceAt(x,z).y),h=solidHull(geo.points,x,z,{id:"wood-0",indices:geo.indices});
     if(!clearOfTrails(x,z,h.radius+.08)||occupied.some(([a,b,r])=>Math.hypot(x-a,z-b)<h.radius+r+.12))continue;
     h.kind="log";h.yaw=yaw;specs.push(spec);hulls.push(h);occupied.push([x,z,h.radius]);break;

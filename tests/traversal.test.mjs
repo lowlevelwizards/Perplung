@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {createMotion,advanceMotion,jumpSettings,presentMotion,logSupport,downhillArmBalance} from "../src/game/motor.js";
+import {createMotion,advanceMotion,jumpSettings,presentMotion,logSupport,logArmBalance,downhillArmBalance} from "../src/game/motor.js";
 import {sampleLowStep} from "../src/game/low-step.js";
 import {solidHull,hullContains,bodyRadius,supportOn} from "../src/game/collision.js";
 import {surfaceAt} from "../src/environment/terrain.js";
@@ -318,10 +318,14 @@ test("a fallen log uses actual support, a narrower planted gait and free-arm bal
   let plans=0,goalWidth=Infinity;
   for(let i=0;i<85;i++){
     tick(m,{x:0,z:-1},0,[h],null,true,false);
-    if(m.step&&!m.step.lowStep&&m.supportId===h.id){assert(logSupport(m,[h]));assert.equal(m.step.balance,1);assert(m.step.flight===0);assert(m.step.stance<.5);goalWidth=Math.min(goalWidth,Math.abs(m.step.goal.x-m.step.end.x));plans++;}
+    if(m.step&&!m.step.lowStep&&m.supportId===h.id){assert(logSupport(m,[h]));assert.equal(m.step.balance,logArmBalance(m.step.average));assert(m.step.flight===0);assert(m.step.stance<.5);goalWidth=Math.min(goalWidth,Math.abs(m.step.goal.x-m.step.end.x));plans++;}
     assert(!m.traversal);
   }
   assert(plans>20&&goalWidth<.06);assert(m.position.z<.1&&m.supportId===h.id);
+  for(let i=0;i<60;i++)tick(m,{x:0,z:0},0,[h],null,true,false);
+  assert(!m.walking&&m.supportId===h.id);
+  assert(Math.hypot(m.feet.L.point.x-m.feet.R.point.x,m.feet.L.point.z-m.feet.R.point.z)>.12);
+  assert(logArmBalance(0)===0&&logArmBalance(.4)<logArmBalance(.8)&&logArmBalance(1.18)===1);
   const beside=createMotion(.85,0,0);tick(beside,{x:0,z:-1},0,[h]);assert(!logSupport(beside,[h])&&beside.step?.balance===0);
 });
 

@@ -195,7 +195,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     smoothRotation("spine",new V(.007*breath*fade-.19*restBlend-.06*fatigue,.018*sway*fade,.028*sway*fade),dt,.12,1);
     smoothRotation("chest",new V(.012*breath*fade+.055*restBlend,glance*.18,0),dt,.14,1);
     smoothRotation("head",new V(.008*breath*fade,glance,-.016*sway*fade),dt,.14,1);
-    const log=logSupport(m,obstacles);carryRest(dt,updateBalance(log?1:0,dt,log));
+    const log=logSupport(m,obstacles);carryRest(dt,updateBalance(0,dt,log));
     if(restBlend>.01)for(const side of ["L","R"]){
       const sign=side==="L"?1:-1;
       ik.blendHand(side,new V(sign*.16,.29,-.15),restBlend,new V(sign*.75,-.55,.15));
