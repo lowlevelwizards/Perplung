@@ -1,5 +1,6 @@
 import { flingSample } from "../game/actions.js";
-import { cookedMushroomTint } from "../game/catalog.js";
+import { cookedMushroomTint,stonePalette } from "../game/catalog.js";
+import { terrainHeight } from "../environment/terrain.js";
 import { firepitScale, firepitRadius } from "../game/layout.js";
 import * as rules from "../game/campfire-state.js";
 import { clamp, lerp, smooth } from "../math.js";
@@ -7,10 +8,10 @@ import { transformedYRange } from "../geometry.js";
 import { stickSize } from "../objects/stick.js";
 import { potFloorY, potBaseY, potSize } from "../objects/pot.js";
 
-export function createCampfire(scene, stick, stone, material, pot, liveState, resolveItem, mushroom, currentTick) {
+export function createCampfire(scene, stick, stone, material, pot, liveState, resolveItem, mushroom, currentTick, ghostMaterial=null) {
   // First composition: shared meshes, individually authored placements.
   const campfire = new BABYLON.TransformNode("campfire", scene);
-  campfire.position.y = -0.22;
+  campfire.position.set(liveState.x,liveState.y??-.22,liveState.z);
   const scale=firepitScale;
   campfire.scaling.setAll(scale);
   function placeCampfirePart(source, name, position, rotation, scale) {
@@ -33,7 +34,7 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
     [0.00, -0.75, [-0.13, -0.14, 0.05], [0.68, 0.42, 0.64], "dustyTan"],
     [0.54, -0.53, [0.11, -0.79, -0.17], [0.68, 0.72, 0.58], "chalk"]
   ];
-  const groundContacts = [[0, 0, 1.4*scale, 1.4*scale, 0.28]];
+  const groundContacts = [[liveState.x,liveState.z,1.4*scale,1.4*scale,.28]];
   const vertex = new BABYLON.Vector3();
   const ring=ringStones.map(([x, z, rotation, stoneScale, color], i) => {
     const part = placeCampfirePart(stone.mesh, "ring stone " + i,
@@ -43,11 +44,36 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
     const matrix = part.computeWorldMatrix(true);
     const positions = part.getVerticesData(BABYLON.VertexBuffer.PositionKind);
     const [minY,maxY] = transformedYRange(positions, matrix, vertex);
-    part.position.y += (campfire.position.y - .20*(maxY-minY) - minY)/scale;
+    const surface=liveState.y==null?campfire.position.y:terrainHeight(liveState.x+x*scale,liveState.z+z*scale);
+    part.position.y += (surface - .20*(maxY-minY) - minY)/scale;
     const [sx,,sz] = stoneScale;
-    groundContacts.push([x*scale,z*scale,(0.50*sx+0.09)*scale,(0.40*sz+0.09)*scale,0.31,rotation[1]]);
+    if(liveState.stones?.[i]!==null)groundContacts.push([liveState.x+x*scale,liveState.z+z*scale,(0.50*sx+0.09)*scale,(0.40*sz+0.09)*scale,0.31,rotation[1]]);
     return part;
   });
+
+  const baseRing=ring.map(part=>({position:part.position.clone(),rotation:part.rotation.clone(),scale:part.scaling.clone()}));
+  const ringAnimation=Array(ring.length).fill(null),shownStones=[...(liveState.stones??Array(8).fill(true))],ghosts=[];
+  let ghostOn=false;
+  function setGhost(on){
+    ghostOn=on;
+    if(on&&ghostMaterial&&!ghosts.length)for(let i=0;i<ring.length;i++){
+      const mesh=ring[i].clone("missing stone "+i,campfire,true);mesh.material=ghostMaterial;mesh.isPickable=false;
+      mesh.position.copyFrom(baseRing[i].position);mesh.rotation.copyFrom(baseRing[i].rotation);mesh.scaling.copyFrom(baseRing[i].scale);
+      ghosts.push(mesh);
+    }
+    for(let i=0;i<ghosts.length;i++)ghosts[i].setEnabled(on&&!shownStones[i]);
+  }
+  function showRingStone(i){
+    const id=shownStones[i],part=ring[i];part.setEnabled(!!id);
+    const color=id&&id!==true?resolveItem(id)?.color:null;
+    if(color){const hex=color.toHexString().toUpperCase(),key=Object.keys(stonePalette).find(k=>stonePalette[k].toUpperCase()===hex);if(key)part.material=stone.materialFor(key);}
+  }
+  for(let i=0;i<ring.length;i++)showRingStone(i);
+  function ringDrop(i){
+    if(i<0||i>=ring.length)return null;
+    const b=baseRing[i],local=BABYLON.Matrix.Compose(b.scale,BABYLON.Quaternion.RotationYawPitchRoll(b.rotation.y,b.rotation.x,b.rotation.z),b.position);
+    return {index:i,matrix:local.multiply(campfire.computeWorldMatrix(true))};
+  }
 
   // A squat irregular mound reuses the stone silhouette, but not its material.
   const ash = placeCampfirePart(stone.mesh, "ash mound",
@@ -160,7 +186,7 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
   function foodPlacement(item,destination,slot=0){
     const record=resolveItem(item.id);if(!record)return null;
     const angle=slot*Math.PI*2/3+.4;
-    const x=destination==="roast"?Math.cos(angle)*.20:0,z=destination==="roast"?Math.sin(angle)*.20:0;
+    const x=campfire.position.x+(destination==="roast"?Math.cos(angle)*.20:0),z=campfire.position.z+(destination==="roast"?Math.sin(angle)*.20:0);
     const placement=record.prepareDrop(x,z,record.rotation[1]);
     const y=destination==="soup"?cookingPot.getAbsolutePosition().y+.16:campfire.position.y+.25;
     placement.matrix.setTranslationFromFloats(x,y,z);
@@ -169,14 +195,15 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
   function bouncePlacement(item,entry){
     const record=resolveItem(item.id);if(!record)return null;
     const a=(entry.index??0)*2.399963,r=.065;
-    const placement=record.prepareDrop(Math.cos(a)*r,Math.sin(a)*r,record.rotation[1],.025);
+    const placement=record.prepareDrop(campfire.position.x+Math.cos(a)*r,campfire.position.z+Math.sin(a)*r,record.rotation[1],.025);
     measureSupport();
     const top=showPot()?(cookingPot.computeWorldMatrix(true),cookingPot.getBoundingInfo().boundingBox.maximumWorld.y):campfire.position.y+scale*(support+.13);
-    placement.matrix.setTranslationFromFloats(Math.cos(a)*r,top+.04,Math.sin(a)*r);
+    placement.matrix.setTranslationFromFloats(campfire.position.x+Math.cos(a)*r,top+.04,campfire.position.z+Math.sin(a)*r);
     return placement;
   }
   function nextDrop(item,transfer,entry=transfer.pitItems?.find(row=>row.id===item.id)??transfer){
     const dest=entry.destination;
+    if(dest==="stone")return ringDrop(entry.index);
     if(dest==="bounce")return bouncePlacement(item,entry);
     if(dest==="soup"||dest==="roast")return foodPlacement(item,dest,entry.index??0);
     return (dest==="pot"?nextPot(transfer.yaw):nextFuel(entry.index??fuel.length))??bouncePlacement(item,entry);
@@ -217,6 +244,16 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
   // The composition projects committed world state; no gameplay mutation.
   // Compare only the five IDs; the existing authored stack animation is reused.
   function syncState(){
+    const stones=state.stones??shownStones;
+    if(stones.some((id,i)=>id!==shownStones[i])){
+      const wasComplete=shownStones.every(Boolean);
+      for(let i=0;i<ring.length;i++)if(stones[i]!==shownStones[i]){
+        shownStones[i]=stones[i];showRingStone(i);
+        if(stones[i])ringAnimation[i]={age:0,celebrate:false};
+      }
+      if(!wasComplete&&shownStones.every(Boolean))for(let i=0;i<ring.length;i++)ringAnimation[i]={age:0,celebrate:false,thenCelebrate:true,wait:!ringAnimation[i]};
+      setGhost(ghostOn);
+    }
     if(fuel.length!==shownIds.length||fuel.some((f,i)=>f.id!==shownIds[i])){
       const ids=fuel.map(f=>f.id),from=firewood.map(part=>part.position.clone()),old=shownIds;
       for(let i=0;i<firewood.length;i++){
@@ -241,6 +278,15 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
     if(!campfire.isEnabled()){for(const {mesh} of roastViews.values())if(mesh.isEnabled())mesh.setEnabled(false);return;}
     if(study)rules.advance(state,dt);
     syncState();syncRoasts(foodEffects);
+    for(let i=0;i<ring.length;i++){
+      const a=ringAnimation[i];if(!a)continue;
+      const part=ring[i],b=baseRing[i];a.age+=dt;
+      const t=clamp(a.age/(a.celebrate?.56:.44),0,1),decay=1-t,hop=a.wait?0:Math.abs(Math.sin(t*Math.PI*2))*decay;
+      part.position.set(b.position.x,b.position.y+hop*(a.celebrate?.17:.23),b.position.z);
+      part.rotation.set(b.rotation.x+(a.wait?0:.13*Math.sin(t*Math.PI*5)*decay),b.rotation.y,b.rotation.z+(a.wait?0:.10*Math.sin(t*Math.PI*4)*decay));
+      part.scaling.copyFrom(b.scale).scaleInPlace(1+(a.wait?0:.12*Math.sin(t*Math.PI)*decay));
+      if(t===1)ringAnimation[i]=a.thenCelebrate?{age:0,celebrate:true}:null;
+    }
     const warmTarget=rules.coalStrength(state);
     let warm=lerp(Math.max(0,lastWarm),warmTarget,1-Math.exp(-dt*8));
     if(Math.abs(warm-warmTarget)<.0001)warm=warmTarget;
@@ -288,7 +334,8 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
   }
   const lightPreview=()=>study&&rules.light(state),togglePreview=()=>study&&rules.toggle(state);
   syncPot();
-  return {id:liveState.id,root:campfire,outlineParts:[...ring,ash,...firewood,cookingPot],scale,radius:firepitRadius,cooking,groundContacts,
+  return {id:liveState.id,root:campfire,setGhost,ring,
+    get complete(){return rules.completeRing(state);},outlineParts:[...ring,ash,...firewood,cookingPot],scale,radius:firepitRadius,cooking,groundContacts,
     nextFuel,nextPot,nextDrop,setStudy,update,syncState,lightPreview,togglePreview,
     get ingredients(){return state.ingredients;},get servings(){return state.servings;},get stirring(){return !!state.stirUntil;},get roastCount(){return state.roasts.length;},
     get potItem(){return resolveItem(state.potId)??null;},get potVisible(){return showPot();},get fuelCount(){return fuel.length;},get lit(){return state.lit;},get strength(){return rules.strength(state);},get ember(){return state.ember;},get coalStrength(){return rules.coalStrength(state);}};

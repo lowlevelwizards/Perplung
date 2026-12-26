@@ -17,8 +17,24 @@ const PlayerView=schema({x:t.float32(),y:t.float32(),z:t.float32(),yaw:t.float32
 const ItemView=schema({kind:t.string(),location:t.string(),playerId:t.string(),containerId:t.string(),slot:t.int8(),x:t.float32(),z:t.float32(),supportId:t.string(),surfaceY:t.float32(),yaw:t.float32(),burial:t.float32(),cooked:t.boolean(),fuelTicks:t.number(),burnUntil:t.number(),spec:t.string()});
 const FuelView=schema({id:t.string(),remaining:t.float32(),exposure:t.float32()});
 const RoastView=schema({id:t.string(),slot:t.uint8(),startTick:t.number(),ejectTick:t.number(),landTick:t.number(),x:t.float32(),z:t.float32(),cooked:t.boolean()});
+const CampView=schema({stones:t.array("string"),fuel:t.array(FuelView),lit:t.boolean(),ember:t.float32(),potId:t.string(),potYaw:t.float32(),ingredients:t.uint8(),servings:t.uint8(),stirUntil:t.number(),roasts:t.array(RoastView)});
+function projectCamp(view,camp){
+  view.lit=camp.lit;view.ember=camp.ember;view.potId=camp.potId??"";view.potYaw=camp.potYaw;
+  view.ingredients=camp.ingredients;view.servings=camp.servings;view.stirUntil=camp.stirUntil;
+  if(view.stones)for(let i=0;i<camp.stones.length;i++)view.stones[i]=camp.stones[i]===true?"initial":camp.stones[i]??"";
+  for(let i=0;i<camp.roasts.length;i++){
+    let row=view.roasts[i];if(!row){row=new RoastView();view.roasts.push(row);}
+    Object.assign(row,camp.roasts[i]);
+  }
+  while(view.roasts.length>camp.roasts.length)view.roasts.pop();
+  for(let i=0;i<camp.fuel.length;i++){
+    const f=camp.fuel[i];let row=view.fuel[i];if(!row){row=new FuelView();view.fuel.push(row);}
+    Object.assign(row,f);
+  }
+  while(view.fuel.length>camp.fuel.length)view.fuel.pop();
+}
 const RoomView=schema({version:t.uint8(),layoutVersion:t.uint8(),seed:t.uint32(),tick:t.number(),itemRevision:t.number(),
-  players:t.map(PlayerView),items:t.map(ItemView),fuel:t.array(FuelView),campfireId:t.string(),lit:t.boolean(),ember:t.float32(),potId:t.string(),potYaw:t.float32(),ingredients:t.uint8(),servings:t.uint8(),stirUntil:t.number(),roasts:t.array(RoastView)});
+  players:t.map(PlayerView),items:t.map(ItemView),campfires:t.map(CampView),fuel:t.array(FuelView),campfireId:t.string(),lit:t.boolean(),ember:t.float32(),potId:t.string(),potYaw:t.float32(),ingredients:t.uint8(),servings:t.uint8(),stirUntil:t.number(),roasts:t.array(RoastView)});
 export class PerplungRoom extends Room {
   maxClients=8;
   async onCreate(options){
@@ -106,20 +122,10 @@ export class PerplungRoom extends Room {
       }
       view.itemRevision=s.itemRevision;this.projectedItemRevision=s.itemRevision;
     }
-    const camp=s.campfire;
-    view.campfireId=camp.id;view.lit=camp.lit;view.ember=camp.ember;view.potId=camp.potId??"";view.potYaw=camp.potYaw;
-    view.ingredients=camp.ingredients;view.servings=camp.servings;view.stirUntil=camp.stirUntil;
-    for(let i=0;i<camp.roasts.length;i++){
-      let row=view.roasts[i];if(!row){row=new RoastView();view.roasts.push(row);}
-      Object.assign(row,camp.roasts[i]);
+    view.campfireId=s.campfire.id;projectCamp(view,s.campfire);
+    for(const [id,camp] of Object.entries(s.campfires??{})){
+      let row=view.campfires.get(id);if(!row){row=new CampView();view.campfires.set(id,row);}
+      projectCamp(row,camp);
     }
-    while(view.roasts.length>camp.roasts.length)view.roasts.pop();
-    // Preserve schema identity on unchanged entries for efficient patches.
-    for(let i=0;i<camp.fuel.length;i++){
-      const f=camp.fuel[i];let row=view.fuel[i];
-      if(!row){row=new FuelView();view.fuel.push(row);}
-      Object.assign(row,f);
-    }
-    while(view.fuel.length>camp.fuel.length)view.fuel.pop();
   }
 }

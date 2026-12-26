@@ -2,10 +2,18 @@ import { canLightTorch } from "./crafting.js";
 import { randomStream } from "../environment/generation.js";
 // Serializable campfire rules: no scene, meshes, UI, or wall-clock dependence.
 // Local play calls these directly; a future host can execute the same rules.
+export const allCampfires=world=>[world.campfire,...Object.values(world.campfires??{})];
+export const campfireById=(world,id)=>id===world.campfire.id?world.campfire:Object.hasOwn(world.campfires??{},id)?world.campfires[id]:null;
+export const completeRing=camp=>!camp.stones||camp.stones.every(Boolean);
+export function addStone(camp,id,index){
+  if(!camp.stones||camp.stones[index]!==null||typeof id!=="string")return false;
+  camp.stones[index]=id;return true;
+}
 // Shared availability for both authoritative reservations and visual prompts.
 // Position/facing checks belong to the command owner, not the hint.
 export function dropAvailability(camp,item,pending=[]){
   const deny=reason=>({ok:false,reason}),count=kind=>pending.filter(t=>t.destination===kind).length;
+  if(!completeRing(camp))return item?.kind==="stone"&&camp.stones.filter(s=>!s).length>count("stone")?{ok:true,destination:"stone"}:deny("Restore the stone ring first");
   if(!item||!["stick","pot","mushroom"].includes(item.kind))return deny("Not for the firepit");
   if(item.kind==="pot"){
     if(camp.potId||count("pot"))return deny("Firepit already has a pot");
@@ -24,8 +32,8 @@ export function dropAvailability(camp,item,pending=[]){
 }
 // Per-item reservations, including whole stacks. Once impact commits
 // accepted items they are counted in the actual container instead.
-export const pendingDrops=world=>Object.values(world.players).flatMap(p=>{
-  const t=p.transfer;if(t?.pitId!==world.campfire.id||t.impacted)return [];
+export const pendingDrops=(world,pitId=world.campfire.id)=>Object.values(world.players).flatMap(p=>{
+  const t=p.transfer;if(t?.pitId!==pitId||t.impacted)return [];
   return (t.pitItems??[t]).filter(entry=>entry.destination!=="bounce");
 });
 export function planPitItems(camp,items,pending=[]){
@@ -35,6 +43,7 @@ export function planPitItems(camp,items,pending=[]){
     if(!availability.ok){result.push({id:item.id,destination:"bounce",index:result.length,reason:availability.reason});continue;}
     const destination=availability.destination,count=reserved.filter(t=>t.destination===destination).length;
     let index=0;
+    if(destination==="stone")index=camp.stones.findIndex((s,i)=>!s&&!reserved.some(r=>r.destination==="stone"&&r.index===i));
     if(destination==="fuel")index=camp.fuel.length+count;
     if(destination==="soup")index=camp.ingredients+count;
     if(destination==="roast")index=[0,1,2].find(i=>!camp.roasts.some(r=>r.slot===i)&&!reserved.some(r=>r.destination==="roast"&&r.index===i))??0;
@@ -42,11 +51,11 @@ export function planPitItems(camp,items,pending=[]){
   }
   return result;
 }
-export function createCampfireState(){
-  return {fuel:[],lit:false,ember:0,potId:null,potYaw:0,ingredients:0,servings:0,stirUntil:0,roasts:[]};
+export function createCampfireState(stones=Array(8).fill(true)){
+  return {stones:[...stones],fuel:[],lit:false,ember:0,potId:null,potYaw:0,ingredients:0,servings:0,stirUntil:0,roasts:[]};
 }
 export function addFuel(state,id){
-  if(typeof id!=="string"||state.fuel.length>=5||state.fuel.some(f=>f.id===id))return false;
+  if(!completeRing(state)||typeof id!=="string"||state.fuel.length>=5||state.fuel.some(f=>f.id===id))return false;
   state.fuel.push({id,remaining:1,exposure:0});
   // One stick is enough on genuinely hot coals. Preserve their existing
   // heat as a carryover while the new wood warms.
@@ -65,7 +74,7 @@ export function placePot(state,id,yaw){
 export function takePot(state){
   const id=state.potId;state.potId=null;return id;
 }
-export const canLight=state=>!state.lit&&state.fuel.length>=3;
+export const canLight=state=>completeRing(state)&&!state.lit&&state.fuel.length>=3;
 export function light(state){
   if(!canLight(state))return false;
   state.lit=true;state.ember=0;return true;
@@ -132,7 +141,7 @@ export function beginRoast(state,id,tick,preferred=null,validLanding=()=>true){
   // and solid scenery. The existing clearing is the natural fallback.
   for(let i=0;i<24&&!landing;i++){
     const a=flight.angle+i*2.399963,rad=i<12?flight.radius:1.08;
-    const x=Math.cos(a)*rad,z=Math.sin(a)*rad;
+    const x=(state.x??0)+Math.cos(a)*rad,z=(state.z??0)+Math.sin(a)*rad;
     if(validLanding(x,z)&&state.roasts.every(r=>Math.hypot(r.x-x,r.z-z)>.23))landing={x,z};
   }
   if(!landing)return null;
@@ -156,7 +165,7 @@ export function advanceCooking(state,tick){
 
 // The same rules choose the tap/hover action. Presentation supplies whether
 // the player has pocket capacity and whether the pot itself was targeted.
-const dropModes={fuel:"feed",pot:"placePot",roast:"food",soup:"food"};
+const dropModes={stone:"restore",fuel:"feed",pot:"placePot",roast:"food",soup:"food"};
 export function interactionFor(camp,item,pending,canStoreFuel,potTarget=false){
   if(item){
     if(canLightTorch(item,camp))return {mode:"lightTorch",ready:true};

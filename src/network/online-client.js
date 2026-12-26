@@ -42,7 +42,11 @@ export function mirrorState(world,state,localId){
     }
     world.itemRevision=state.itemRevision;
   }
-  const camp=world.campfire;
+  mirrorCamp(world.campfire,state);
+  for(const [id,row] of state.campfires??[]){const camp=world.campfires?.[id];if(camp)mirrorCamp(camp,row);}
+}
+function mirrorCamp(camp,state){
+  if(state.stones)for(let i=0;i<state.stones.length;i++)camp.stones[i]=state.stones[i]==="initial"?true:state.stones[i]||null;
   Object.assign(camp,{lit:state.lit,ember:state.ember,potId:state.potId||null,potYaw:state.potYaw,ingredients:state.ingredients,servings:state.servings,stirUntil:state.stirUntil});
   camp.roasts=Array.from(state.roasts,r=>({id:r.id,slot:r.slot,startTick:r.startTick,ejectTick:r.ejectTick,landTick:r.landTick,x:r.x,z:r.z,cooked:r.cooked}));
   camp.fuel.length=state.fuel.length;

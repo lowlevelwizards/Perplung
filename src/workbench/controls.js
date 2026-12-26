@@ -7,7 +7,7 @@ import { bindFirepit } from "./firepit.js";
 
 export function bindControls(viewport, models) {
   const { engine, camera } = viewport;
-  const { stick, stone, mushroom, pot, berry, campfire, fire, water, heat, character, surfaceEffects, foodEffects,client } = models;
+  const { stick, stone, mushroom, pot, berry, campfire, camps, fire, water, heat, character, surfaceEffects, foodEffects,client } = models;
   const cooking = campfire.cooking;
   const tray = document.getElementById("model-controls");
   const trayToggle = document.getElementById("controls-toggle");
@@ -21,7 +21,7 @@ export function bindControls(viewport, models) {
   qualitySelect.value=viewport.quality.name();
   qualitySelect.addEventListener("change",()=>viewport.quality.set(qualitySelect.value));
   const poseWorkbench = bindPoseWorkbench(viewport,character);
-  const firepit=bindFirepit(viewport,campfire,character);
+  const firepit=bindFirepit(viewport,camps,character);
   const movement=bindMovement(viewport,character,poseWorkbench,{stick,stone,mushroom,pot,berry,basket:models.basket,openBasket:models.openBasket,cloth:models.cloth,torch:models.torch},firepit,surfaceEffects,client,foodEffects);
   const pose=document.getElementById("character-pose");
   document.getElementById("pose-reset").addEventListener("click",()=>movement.reset());
@@ -70,18 +70,19 @@ export function bindControls(viewport, models) {
   const liveCooking=()=>model.value==="character"&&environment.value==="outdoors";
 
   let lastFireState="";
-  function updateFireState(){
+  function updateFireState(dt=0){
     fire.setFireActive(campfire.root.isEnabled()&&campfire.lit,campfire.lit);
     const potVisible=campfire.root.isEnabled()&&campfire.potVisible;
     if(potVisible!==lastPotVisible){lastPotVisible=potVisible;fire.configureCookingFire(potVisible);updateCookingControls();}
-    const state=campfire.lit?"on":campfire.fuelCount+"/5";
+    const selected=liveCooking()?firepit.campfire:campfire;
+    const state=selected.id+":"+selected.complete+":"+(selected.lit?"on":selected.fuelCount+"/5");
     if(state!==lastFireState){
       lastFireState=state;
-      fireToggle.textContent=campfire.lit?"Fire: On":campfire.fuelCount>=3?"Light fire":`Fire: ${campfire.fuelCount}/3 sticks`;
-      fireToggle.disabled=campfire.fuelCount<3;
-      fireToggle.setAttribute("aria-pressed",String(campfire.lit));
+      fireToggle.textContent=selected.lit?"Fire: On":selected.fuelCount>=3?"Light fire":`Fire: ${selected.fuelCount}/3 sticks`;
+      fireToggle.disabled=!selected.complete||selected.fuelCount<3;
+      fireToggle.setAttribute("aria-pressed",String(selected.lit));
     }
-    firepit.update();
+    firepit.update(dt);
   }
   potToggle.addEventListener("click", () => {
     previewPotOn=!previewPotOn;campfire.setStudy(true,previewPotOn);
@@ -200,7 +201,7 @@ export function bindControls(viewport, models) {
     camera.radius = showCampfire ? 5.4 : showStick ? 5 : showPot ? 4.1 : 3.2;
     updateEnvironment(true);
   }
-  fireToggle.addEventListener("click",()=>{if(model.value==="campfire")campfire.togglePreview();else client.command({type:"toggleFire",pitId:campfire.id});updateFireState();});
+  fireToggle.addEventListener("click",()=>{if(model.value==="campfire")campfire.togglePreview();else client.command({type:"toggleFire",pitId:firepit.campfire.id});updateFireState();});
   finish.addEventListener("input", applySelectedFinish);
   model.addEventListener("change", selectModel);
   selectModel();
@@ -208,18 +209,21 @@ export function bindControls(viewport, models) {
 
   let heatVisible = false;
   heatControl.hidden = true;
+  let liquidCamp=null;
   function updateWater(dt) {
-    const live=liveCooking(),ingredients=campfire.ingredients,servings=campfire.servings;
-    water.update({dt,target:live?(servings?servings/4:ingredients/3):waterTarget,visible:waterVisible,parent:waterParent,broth:live,ingredients:live?(servings?Math.min(3,servings):ingredients):0,stirring:live&&campfire.stirring});
+    const live=liveCooking();
+    liquidCamp=live?camps.find(c=>c.root.isEnabled()&&c.potVisible):null;
+    const ingredients=liquidCamp?.ingredients??0,servings=liquidCamp?.servings??0;
+    water.update({dt,target:live?(servings?servings/4:ingredients/3):waterTarget,visible:live?!!liquidCamp:waterVisible,parent:liquidCamp?.cooking.mesh??waterParent,broth:live,ingredients:live?(servings?Math.min(3,servings):ingredients):0,stirring:live&&!!liquidCamp?.stirring});
   }
 
   function updateHeat(dt) {
-    const visible = waterVisible && water.mesh.isEnabled();
+    const visible = (liveCooking()?!!liquidCamp:waterVisible) && water.mesh.isEnabled();
     if (visible !== heatVisible||heatControl.hidden!==(!visible||liveCooking())) {
       heatVisible = visible;
       heatControl.hidden = !visible||liveCooking();
     }
-    heat.update({dt,target:liveCooking()?(campfire.lit?1.8:0):heatTarget,visible});
+    heat.update({dt,target:liveCooking()?(liquidCamp?.lit?1.8:0):heatTarget,visible});
   }
   return { updateTime, updateWater, updateHeat, updateMovement:movement.update,presentMovement:movement.present, updateFireState,gameVisible:()=>model.value==="character"&&environment.value==="outdoors"&&pose.value==="walk" };
 }

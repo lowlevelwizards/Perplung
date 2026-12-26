@@ -19,9 +19,9 @@ import { tickRate } from "./day-clock.js";
 import { forgetWaterDrift,advanceFloatingItems } from "./floating-items.js";
 import { scheduleBerryGrowth,advanceBerryGrowth } from "./forage-growth.js";
 export { tickRate };
-export const tickSeconds=1/tickRate,protocolVersion=43;
+export const tickSeconds=1/tickRate,protocolVersion=44;
 const clone=value=>JSON.parse(JSON.stringify(value));
-const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),origin={x:0,z:0};
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=terrainExtent&&Math.abs(p.z)<=terrainExtent;
 const slotNumber=i=>Number.isInteger(i)&&i>=0&&i<5;
 const reject=reason=>({ok:false,reason});
@@ -39,7 +39,7 @@ function obstacles(state){
   return collisionCache.get(state);
 }
 export function createWorld(seed=0,layout=generateLayout(seed)){
-  const state={version:protocolVersion,layoutVersion,seed,tick:0,itemRevision:0,berryGrowth:{},floatingItems:{},players:{},items:Object.fromEntries(layout.items.map(item=>[item.id,{...clone(item),location:{type:"ground"}}])),campfire:{...fire.createCampfireState(),id:firepitId,x:0,z:0}};
+  const state={version:protocolVersion,layoutVersion,seed,tick:0,itemRevision:0,berryGrowth:{},floatingItems:{},players:{},items:Object.fromEntries(layout.items.map(item=>[item.id,{...clone(item),location:{type:"ground"}}])),campfire:{...fire.createCampfireState(),id:firepitId,x:0,z:0},campfires:Object.fromEntries((layout.campsites??[]).map(site=>[site.id,{...site,...fire.createCampfireState(site.stones)}]))};
   layoutCache.set(state,layout);rememberSeededItems(state,layout);collisionCache.set(state,indexHulls(layout.solidHulls??layout.rockHulls??rockColliders(layout.placements.boulder)));return state;
 }
 export function joinPlayer(state,id){
@@ -67,18 +67,18 @@ function setSelection(state,p,i){
 // A compact deterministic fan of off-pit landing points. All candidates
 // use the same actual surface resolver as ordinary ground drops, so rejected
 // items can never disappear into a wall, rock, or the fire itself.
-function pitBounceLandings(state,ids,pos,yaw,hulls){
-  const points=[],reserved=Object.values(state.players).flatMap(p=>p.transfer?.pitId?p.transfer.landings:[]),
-    approach=Math.hypot(pos.x,pos.z)>.05?Math.atan2(-pos.z,-pos.x):yaw;
+function pitBounceLandings(state,ids,pos,yaw,hulls,camp){
+  const points=[],reserved=Object.values(state.players).flatMap(p=>p.transfer?.pitId===camp.id?p.transfer.landings:[]),
+    approach=distance(pos,camp)>.05?Math.atan2(camp.z-pos.z,camp.x-pos.x):yaw;
   for(let i=0;i<ids.length;i++){
     const id=ids[i],kind=state.items[id].kind,side=(i-(ids.length-1)*.5)*.68,wide=kind==="pot"?.32:.15;
     let point=null;
     for(let ring=0;ring<3&&!point;ring++)for(let j=0;j<12&&!point;j++){
       const a=approach+side+(j===0?0:(j%2?1:-1)*Math.ceil(j/2)*Math.PI/6);
       const r=firepitRadius+.40+wide+ring*.35+i*.09;
-      const candidate=resolveItemSurface(hulls,{x:Math.cos(a)*r,z:Math.sin(a)*r,supportId:groundSupport},kind,false);
-      if(candidate&&distance(candidate,origin)>firepitRadius+.20&&points.every(p=>distance(p,candidate)>.29)&&reserved.every(p=>distance(p,candidate)>.22)){
-        point={id,x:candidate.x,z:candidate.z,supportId:candidate.supportId,surfaceY:candidate.surfaceY,yaw:Math.atan2(candidate.x,candidate.z)+(i%2?.27:-.22),burial:.025};
+      const candidate=resolveItemSurface(hulls,{x:camp.x+Math.cos(a)*r,z:camp.z+Math.sin(a)*r,supportId:groundSupport},kind,false);
+      if(candidate&&fire.allCampfires(state).every(c=>distance(candidate,c)>firepitRadius+.20)&&points.every(p=>distance(p,candidate)>.29)&&reserved.every(p=>distance(p,candidate)>.22)){
+        point={id,x:candidate.x,z:candidate.z,supportId:candidate.supportId,surfaceY:candidate.surfaceY,yaw:Math.atan2(candidate.x-camp.x,candidate.z-camp.z)+(i%2?.27:-.22),burial:.025};
       }
     }
     if(!point)return null;
@@ -89,12 +89,12 @@ function pitBounceLandings(state,ids,pos,yaw,hulls){
 const pitBounceSeconds=.43;
 function beginDrop(state,p,cmd){
   if(!slotNumber(cmd.slot)||p.transfer)return reject("Item transfer in progress");
-  const item=state.items[p.slots[cmd.slot]],requested=cmd.pitId===firepitId?state.campfire:cmd.point;
+  const item=state.items[p.slots[cmd.slot]],camp=fire.campfireById(state,cmd.pitId),requested=camp??cmd.point;
   if(!item||item.id!==cmd.id||item.location.type!=="inventory"||item.location.playerId!==p.id||item.location.slot!==cmd.slot)return reject("Item no longer available");
   if(potInHands(state,p)&&cmd.slot!==4)return reject("Set the pot down first");
-  if(cmd.pitId!=null&&cmd.pitId!==firepitId)return reject("Unknown firepit");
+  if(cmd.pitId!=null&&!camp)return reject("Unknown firepit");
   if(!finitePoint(requested))return reject("Aim at the ground");
-  const pos=p.motion.position,pot=item.kind==="pot",pit=cmd.pitId===firepitId;
+  const pos=p.motion.position,pot=item.kind==="pot",pit=!!camp;
   const members=slotItems(state,p,cmd.slot),chosen=!pot&&cmd.all===true?members:[item],ids=chosen.map(i=>i.id);
   const hulls=obstacles(state),drop=pit?null:planItemDrop(state,ids,pos,p.motion.yaw,requested,hulls);
   if(!pit&&!drop)return reject("Choose a reachable landing");
@@ -102,16 +102,16 @@ function beginDrop(state,p,cmd){
   let destination=null,pitItems=null,bounceLandings=null;
   if(pit){
     if(profile.reach>pitReach)return reject("Move closer to the firepit");
-    if(pot&&profile.reach>.08&&Math.abs(angleDelta(p.motion.yaw,Math.atan2(pos.x,pos.z)))>.30)return reject("Face the firepit");
-    pitItems=fire.planPitItems(state.campfire,chosen,fire.pendingDrops(state));
+    if(pot&&profile.reach>.08&&Math.abs(angleDelta(p.motion.yaw,Math.atan2(pos.x-camp.x,pos.z-camp.z)))>.30)return reject("Face the firepit");
+    pitItems=fire.planPitItems(camp,chosen,fire.pendingDrops(state,camp.id));
     // A tap is still a deliberate valid interaction. A drag/whole-stack
     // toss is physical: blocked and overflow items rebound instead.
     if(cmd.allowReject!==true&&cmd.all!==true&&pitItems[0].destination==="bounce")return reject(pitItems[0].reason);
-    bounceLandings=pitBounceLandings(state,ids,pos,p.motion.yaw,hulls);
+    bounceLandings=pitBounceLandings(state,ids,pos,p.motion.yaw,hulls,camp);
     if(!bounceLandings)return reject("Choose a clear area around the firepit");
     destination=pitItems[0].destination;
   }else{
-    if(distance(point,origin)<firepitRadius+.10)return reject("Choose clear ground");
+    if(fire.allCampfires(state).some(c=>distance(point,c)<firepitRadius+.10))return reject("Choose clear ground");
   }
   // Incoming props land near the requested point, then join the final
   // compact layout with a visual-only magnetic hop.
@@ -121,7 +121,7 @@ function beginDrop(state,p,cmd){
     return q?{...l,x:q.x,z:q.z,surfaceY:q.surfaceY}:l;
   }):bounceLandings??[];
   const impactTick=state.tick+ticks(profile.duration)+1,willBounce=!!drop?.groundBounce||pitItems?.some(e=>e.destination==="bounce");
-  const transfer={id:item.id,ids,landings,requested:drop?.requested??{x:requested.x,z:requested.z},fallback:plan?{point,pileId:plan.pileId,landings:plan.landings.filter(l=>ids.includes(l.id))}:null,slot:cmd.slot,pitId:pit?firepitId:null,destination,point:drop?.groundBounce??{x:point.x,z:point.z,...(!pit?{supportId:point.supportId,surfaceY:point.surfaceY}:{})},...profile,startTick:state.tick,
+  const transfer={id:item.id,ids,landings,requested:drop?.requested??{x:requested.x,z:requested.z},fallback:plan?{point,pileId:plan.pileId,landings:plan.landings.filter(l=>ids.includes(l.id))}:null,slot:cmd.slot,pitId:pit?camp.id:null,destination,point:drop?.groundBounce??{x:point.x,z:point.z,...(!pit?{supportId:point.supportId,surfaceY:point.surfaceY}:{})},...profile,startTick:state.tick,
     releaseTick:state.tick+ticks(profile.release),finishTick:impactTick+(willBounce?ticks(pitBounceSeconds):0),...(drop?.groundBounce?{groundBounce:drop.groundBounce,impactTick,bounceFlight:pitBounceSeconds}:{}),...(pit?{pitItems,impactTick,impacted:false,bounceFlight:pitBounceSeconds}:{})};
   p.transfer=transfer;p.slots[cmd.slot]=members.find(i=>!ids.includes(i.id))?.id??null;
   if(p.selected===cmd.slot)p.equipped=!!p.slots[cmd.slot];
@@ -133,7 +133,7 @@ function beginDrop(state,p,cmd){
 // their short outward bounce. Neither inventory nor a temporary mesh
 // owns an item independently of this single transaction.
 function impactPit(state,p){
-  const t=p.transfer,camp=state.campfire;
+  const t=p.transfer,camp=fire.campfireById(state,t.pitId);
   t.impacted=true;
   const changed=[];
   for(const entry of t.pitItems){
@@ -141,12 +141,12 @@ function impactPit(state,p){
     const item=state.items[entry.id],available=fire.dropAvailability(camp,item);
     let ok=false;
     if(available.ok&&available.destination===entry.destination){
-      ok=entry.destination==="pot"?fire.placePot(camp,item.id,t.yaw):
+      ok=entry.destination==="stone"?fire.addStone(camp,item.id,entry.index):entry.destination==="pot"?fire.placePot(camp,item.id,t.yaw):
         entry.destination==="fuel"?fire.addFuel(camp,item.id):
         entry.destination==="soup"?fire.addMushroom(camp):fire.beginRoast(camp,item.id,state.tick,entry.index,(x,z)=>!!resolveItemSurface(obstacles(state),{x,z,supportId:groundSupport},"mushroom"));
     }
     if(ok){
-      item.location=entry.destination==="soup"?{type:"consumed"}:{type:entry.destination,containerId:t.pitId};
+      item.location=["soup","stone"].includes(entry.destination)?{type:"consumed"}:{type:entry.destination,containerId:t.pitId};
       changed.push(item.id);
     }else entry.destination="bounce";
   }
@@ -177,7 +177,7 @@ export function execute(state,id,sequence,cmd){
   if(p.transfer)return reject("Item transfer in progress");
   if(consuming(p.foodAction,state.tick))return reject("Finish eating first");
   if(isTraversing(p.motion))return reject("Stable footing first");
-  const pos=p.motion.position;
+  const pos=p.motion.position,camp=fire.campfireById(state,cmd.pitId);
   if(cmd.type!=="rest")p.resting=false;
   switch(cmd.type){
     case "rest":{
@@ -211,31 +211,31 @@ export function execute(state,id,sequence,cmd){
     }
     case "drop":return beginDrop(state,p,cmd);
     case "takeFuel":{
-      if(cmd.pitId!==firepitId)return reject("Unknown firepit");
-      if(distance(pos,origin)>pitReach)return reject("Move closer to the firepit");
+      if(!camp)return reject("Unknown firepit");
+      if(distance(pos,camp)>pitReach)return reject("Move closer to the firepit");
       if(potInHands(state,p))return reject("Set the pot down first");
-      const next=state.items[state.campfire.fuel.at(-1)?.id];if(!next)return reject("No retrievable fuel");
+      const next=state.items[camp.fuel.at(-1)?.id];if(!next)return reject("No retrievable fuel");
       const slot=pocketSlot(state,p,next);if(slot<0)return reject("Hotbar full");
-      const itemId=fire.takeFuel(state.campfire);if(itemId===null)return reject("No retrievable fuel");
+      const itemId=fire.takeFuel(camp);if(itemId===null)return reject("No retrievable fuel");
       return receive(state,p,state.items[itemId],slot);
     }
     case "takePot":{
-      if(cmd.pitId!==firepitId)return reject("Unknown firepit");
-      if(distance(pos,origin)>.98)return reject("Move closer to the pot");
+      if(!camp)return reject("Unknown firepit");
+      if(distance(pos,camp)>.98)return reject("Move closer to the pot");
       if(p.slots[4])return reject("Hands occupied");
-      if(!state.campfire.potId)return reject("Pot no longer available");
-      if(!fire.canTakePot(state.campfire,fire.pendingDrops(state)))return reject("Finish the soup first");
-      const itemId=fire.takePot(state.campfire);if(itemId===null)return reject("Pot no longer available");
+      if(!camp.potId)return reject("Pot no longer available");
+      if(!fire.canTakePot(camp,fire.pendingDrops(state,camp.id)))return reject("Finish the soup first");
+      const itemId=fire.takePot(camp);if(itemId===null)return reject("Pot no longer available");
       return receive(state,p,state.items[itemId],4);
     }
     case "stirSoup":case "serveSoup":{
-      if(cmd.pitId!==firepitId||distance(pos,origin)>pitReach)return reject("Move closer to the pot");
+      if(!camp||distance(pos,camp)>pitReach)return reject("Move closer to the pot");
       if(potInHands(state,p)||p.equipped)return reject("Keep your right hand free");
-      if(!state.campfire.potId)return reject("No pot");
-      if(cmd.type==="stirSoup")return fire.beginStir(state.campfire,state.tick)?accept():reject(state.campfire.lit?"Add three mushrooms":"Light the fire first");
+      if(!camp.potId)return reject("No pot");
+      if(cmd.type==="stirSoup")return fire.beginStir(camp,state.tick)?accept():reject(camp.lit?"Add three mushrooms":"Light the fire first");
       if(!canNourish(p.vitality,"soup"))return reject("Already nourished");
-      if(!fire.serve(state.campfire))return reject("Soup not ready");
-      p.resting=false;nourish(p.vitality,"soup",state.tick);p.foodAction={kind:"soup",id:null,startTick:state.tick};return accept({servings:state.campfire.servings});
+      if(!fire.serve(camp))return reject("Soup not ready");
+      p.resting=false;nourish(p.vitality,"soup",state.tick);p.foodAction={kind:"soup",id:null,startTick:state.tick};return accept({servings:camp.servings});
     }
     case "eatFood":case "eatMushroom":{
       const item=state.items[p.slots[p.selected]];
@@ -246,19 +246,19 @@ export function execute(state,id,sequence,cmd){
       const remaining=slotItems(state,p,p.selected).filter(i=>i.id!==item.id);item.location={type:"consumed"};p.slots[p.selected]=remaining[0]?.id??null;p.equipped=!!p.slots[p.selected];p.foodAction={kind:item.kind,id:item.id,startTick:state.tick};itemsChanged(state,[item.id]);return accept();
     }
     case "lightTorch":{
-      if(cmd.pitId!==firepitId||distance(pos,origin)>pitReach)return reject("Move closer to the firepit");
+      if(!camp||distance(pos,camp)>pitReach)return reject("Move closer to the firepit");
       const left=handItem(state,p),item=left?.id===cmd.id?left:state.items[p.slots[p.selected]];
-      if((left&&left!==item)||item?.id!==cmd.id||(!p.equipped&&left!==item)||!igniteTorch(state,item))return reject("Equip an unlit torch beside a flame");
+      if((left&&left!==item)||item?.id!==cmd.id||(!p.equipped&&left!==item)||!igniteTorch(state,item,camp))return reject("Equip an unlit torch beside a flame");
       if(left!==item){
         p.slots[p.selected]=null;p.equipped=false;p.slots[4]=item.id;item.location={type:"inventory",playerId:p.id,slot:4};itemsChanged(state,[item.id]);
       }
       return accept({slot:4});
     }
     case "light":case "toggleFire":{
-      if(cmd.pitId!==firepitId)return reject("Unknown firepit");
-      if(distance(pos,origin)>pitReach)return reject("Move closer to the firepit");
+      if(!camp)return reject("Unknown firepit");
+      if(distance(pos,camp)>pitReach)return reject("Move closer to the firepit");
       if(potInHands(state,p))return reject("Set the pot down first");
-      return (cmd.type==="light"?fire.light(state.campfire):fire.toggle(state.campfire))?accept():reject("Three sticks required");
+      return (cmd.type==="light"?fire.light(camp):fire.toggle(camp))?accept():reject("Three sticks required");
     }
     default:return reject("Unknown command");
   }
@@ -302,12 +302,12 @@ export function movePlayer(state,p,view=null){
   const m=p.motion,old={x:m.position.x,z:m.position.z},serial=m.traversalSerial,prior=m.traversal;
   if(Math.hypot(input.x,input.z)>.06||input.jumpId>(m.lastJumpId??0))p.resting=false;
   const changed=advancePlayerMotion(m,tickSeconds,input,movementMode(state,p),p.settings??walkDefaults,view);
-  const speed=Math.hypot(m.position.x-old.x,m.position.z-old.z)/tickSeconds,dist=distance(m.position,origin);
+  const speed=Math.hypot(m.position.x-old.x,m.position.z-old.z)/tickSeconds,near=fire.allCampfires(state).find(c=>(c.lit||c.ember>0)&&distance(m.position,c)<2.8);
   const rest=p.resting&&!m.step&&!m.traversal&&!m.walking&&!p.transfer&&!consuming(p.foodAction,state.tick);
   updateVitality(p.vitality??=createVitality(),{tick:state.tick,dt:tickSeconds,speed,runEffort:Math.max(0,Math.min(1,(m.pace-.80)/.20)),traversal:m.traversal,
     started:m.traversalSerial!==serial,landingImpact:m.traversal?.kind==="landing"&&prior?.kind==="air"?m.traversal.impact:0,
-    resting:rest,warmth:dist<2.8&&(state.campfire.lit||state.campfire.ember>0),
-    flame:state.campfire.lit&&dist<firepitRadius*.75&&m.position.y<.5,
+    resting:rest,warmth:!!near,
+    flame:!!near?.lit&&distance(m.position,near)<firepitRadius*.75&&m.position.y<(near.y??surfaceAt(near.x,near.z).y)+.5,
     brambleId:brambleAt(state,m.position),runRequested:Math.hypot(input.x,input.z)>.86});
   return changed;
 }
@@ -321,10 +321,13 @@ export function advanceWorld(state){
     if(p.transfer&&state.tick>=p.transfer.finishTick)finishDrop(state,p);
     if(p.retiring&&!p.transfer)retirePlayer(state,p.id);
   }
-  const consumed=fire.advance(state.campfire,tickSeconds);
+  for(const camp of fire.allCampfires(state)){
+  if(!camp.lit&&!camp.ember&&!camp.stirUntil&&!camp.roasts.length)continue;
+  const consumed=fire.advance(camp,tickSeconds);
   if(consumed!==null){state.items[consumed].location={type:"consumed"};itemsChanged(state,[consumed]);}
-  for(const r of fire.advanceCooking(state.campfire,state.tick)){
+  for(const r of fire.advanceCooking(camp,state.tick)){
     const item=state.items[r.id];Object.assign(item,{cooked:r.cooked,x:r.x,z:r.z,supportId:groundSupport,surfaceY:surfaceAt(r.x,r.z).y,burial:.025,location:{type:"ground"}});itemsChanged(state,[item.id]);
+  }
   }
 }
 export function snapshot(state){return clone(state);}
@@ -335,7 +338,7 @@ export function restoreWorld(data){
   if(data.format==="seed+changes"){
     const state=createWorld(data.seed);
     applyWorldChanges(state,data.changes);
-    Object.assign(state,{tick:data.tick,itemRevision:data.itemRevision,berryGrowth:clone(data.berryGrowth??{}),floatingItems:clone(data.floatingItems??{}),players:clone(data.players),campfire:clone(data.campfire)});
+    Object.assign(state,{tick:data.tick,itemRevision:data.itemRevision,berryGrowth:clone(data.berryGrowth??{}),floatingItems:clone(data.floatingItems??{}),players:clone(data.players),campfire:clone(data.campfire),campfires:clone(data.campfires??{})});
     return state;
   }
   return clone(data);
@@ -369,8 +372,8 @@ export function retirePlayer(state,id){
     const members=slots[i];if(!members.length)continue;
     const angle=p.motion.yaw+i*1.25,position=p.motion.position;
     let x=position.x+.48*Math.sin(angle),z=position.z+.48*Math.cos(angle);
-    const d=Math.hypot(x,z),r=firepitRadius+.12;
-    if(d<r){x=d>1e-6?x/d*r:r;z=d>1e-6?z/d*r:0;}
+    const camp=fire.allCampfires(state).find(c=>distance({x,z},c)<firepitRadius+.12),r=firepitRadius+.12;
+    if(camp){const d=distance({x,z},camp);x=camp.x+(d>1e-6?(x-camp.x)/d*r:r);z=camp.z+(d>1e-6?(z-camp.z)/d*r:0);}
     const ids=members.map(i=>i.id),hulls=obstacles(state),supportId=p.motion.supportId??groundSupport;
     let plan=null;
     for(const q of [{x,z,supportId},{...position,supportId},...Array.from({length:24},(_,j)=>{

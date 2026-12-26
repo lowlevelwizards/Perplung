@@ -109,7 +109,15 @@ export function createPot(scene) {
   setGloss(potMaterial);
   pot.material = potMaterial;
 
+  let cookingTemplate=null;
   function createCookingVariant() {
+    // Every campsite uses the same two authored receiver geometries.
+    // Only transforms/visibility differ; the single carried pot can move
+    // between camps without rebuilding its cavity buffers.
+    if(cookingTemplate){
+      const mesh=cookingTemplate.mesh.clone("pot over fire",null,true),interior=cookingTemplate.interior.clone("cooking cavity",mesh,true);
+      mesh.setEnabled(false);return {...cookingTemplate,mesh,interior};
+    }
     // Build separate receivers directly from the authored face ranges.
     // Do not edit the index buffers of cloned meshes: they can share geometry.
     const cookingPot = new BABYLON.Mesh("pot over fire", scene);
@@ -148,7 +156,7 @@ export function createPot(scene) {
           faces.flatMap(i => Array.from(normals.slice(i * 3, i * 3 + 3))));
       }
     }
-    return { mesh: cookingPot, interior: cookingInterior, cavityMaterial, shade };
+    return cookingTemplate={ mesh: cookingPot, interior: cookingInterior, cavityMaterial, shade };
   }
 
   return { mesh: pot, material: potMaterial, shade: shadePot, createCookingVariant };

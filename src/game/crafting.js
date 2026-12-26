@@ -120,8 +120,8 @@ export function craftGround(state,ids,hulls,actor){
   const result=state.items[resultId]=makeItem(recipe.result,resultId,p,recipe.scale,anchor.rotation[1],{...recipe.initial,popped:true,popFrom:{x:p.x,z:p.z,y:p.surfaceY+.28}});
   itemsChanged(state,[...ids,resultId]);return result;
 }
-export function igniteTorch(state,item){
-  if(!canLightTorch(item,state.campfire))return false;
+export function igniteTorch(state,item,camp=state.campfire){
+  if(!canLightTorch(item,camp))return false;
   item.burnUntil=state.tick+item.fuelTicks;itemsChanged(state,[item.id]);return true;
 }
 export function extinguishTorch(state,item){

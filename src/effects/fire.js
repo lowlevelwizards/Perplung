@@ -34,7 +34,11 @@ export const fireVisualProfiles={
 };
 export function createFire(scene, composition, { circle, flameCircle, fireParticles,registerAmbient },wind=null,lighting=null) {
   const campfire=composition.root,scale=composition.scale;
-  const particles=(...args)=>fireParticles(...args,scale);
+  const particles=(...args)=>{
+    const s=fireParticles(...args,scale);
+    s.emitter.set(campfire.position.x,campfire.position.y+args[2]*scale,campfire.position.z);
+    return s;
+  };
   const cookingInterior = composition.cooking.interior;
   const {open,covered}=fireVisualProfiles;
   let profile = open;
@@ -114,7 +118,7 @@ export function createFire(scene, composition, { circle, flameCircle, firePartic
   glow.material = glowMaterial;
 
   const firelight = new BABYLON.PointLight("firelight",
-    new BABYLON.Vector3(0, campfire.position.y+open.lightHeight*scale, 0), scene);
+    new BABYLON.Vector3(campfire.position.x, campfire.position.y+open.lightHeight*scale, campfire.position.z), scene);
   // One explicit receiver list; the iron cavity receives only studio lighting.
   firelight.includedOnlyMeshes = [];
   const receivers=createLocalReceivers(scene,firelight,campfire,[cookingInterior,glow],()=>lighting?.isOutdoor()??true);
@@ -143,7 +147,7 @@ export function createFire(scene, composition, { circle, flameCircle, firePartic
     for (const p of particles) {
       let path = flamePaths.get(p);
       if (!path || p.age < path.age) {
-        path = { angle: Math.atan2(p.position.z, p.position.x), age: p.age };
+        path = { angle: Math.atan2(p.position.z-campfire.position.z, p.position.x-campfire.position.x), age: p.age };
         flamePaths.set(p, path);
       }
       path.age = p.age;
@@ -152,7 +156,7 @@ export function createFire(scene, composition, { circle, flameCircle, firePartic
       const rise = Math.max(0, (t - 0.50) / 0.50);
       const r = 0.10 + 0.64 * Math.sin(outward * Math.PI / 2);
       const base=composition.cooking.mesh.position.y-.28*composition.cooking.mesh.scaling.y;
-      p.position.set(Math.cos(path.angle)*r*scale,campfire.position.y+(0.17+base*.34+.12*outward+.78*rise*visualStrength)*scale,Math.sin(path.angle)*r*scale);
+      p.position.set(campfire.position.x+Math.cos(path.angle)*r*scale,campfire.position.y+(0.17+base*.34+.12*outward+.78*rise*visualStrength)*scale,campfire.position.z+Math.sin(path.angle)*r*scale);
       p.scale.set(.72*visualStrength,.72*visualStrength);
     }
   };
@@ -168,10 +172,10 @@ export function createFire(scene, composition, { circle, flameCircle, firePartic
         const radius = (index === 0 ? 0.10 : 0.78) + Math.random() * 0.09;
         const base=composition.cooking.mesh.position.y-.28*composition.cooking.mesh.scaling.y;
         const height=campfire.position.y+(index===0?.24:index===1?Math.max(.75,base+.45):.80+base*.25)*scale;
-        result.set(Math.cos(angle)*radius*scale,height,Math.sin(angle)*radius*scale);
+        result.set(campfire.position.x+Math.cos(angle)*radius*scale,height,campfire.position.z+Math.sin(angle)*radius*scale);
       } : openEmission[index].position;
       system.startDirectionFunction = potOn ? (world, result, particle, local) => {
-        const x = particle.position.x, z = particle.position.z;
+        const x = particle.position.x-campfire.position.x, z = particle.position.z-campfire.position.z;
         const radius = Math.hypot(x, z) || 1;
         const outward = index === 0 ? 0.14 : index === 1 ? 0.28 : 0.20;
         result.set(x/radius*outward*scale,(index===0?.85:index===1?.56:.43)*scale,z/radius*outward*scale);

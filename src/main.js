@@ -13,6 +13,7 @@ import { createStone } from "./objects/stone.js";
 import { createMushroom } from "./objects/mushroom.js";
 import { createBerry } from "./objects/forage.js";
 import { createPot } from "./objects/pot.js";
+import { allCampfires } from "./game/campfire-state.js";
 import { createCampfire } from "./compositions/campfire.js";
 import { createWater } from "./effects/water.js";
 import { createParticleFactory } from "./effects/particles.js";
@@ -44,19 +45,45 @@ try {
   const pot = createPot(scene);
   const berry=createBerry(scene),crafting=createCraftingAssets(scene);
   const character = createCharacter(scene);viewport.lighting.registerCharacter(character);
-  const campfire = createCampfire(scene, stick.gatheredMesh, stone, stick.material, pot,client.world().campfire,id=>viewport.getRecord(id),mushroom,()=>client.world().tick);
-  viewport.buildOutdoorDetails({stick, stone, mushroom, pot,berry,...crafting}, campfire.groundContacts, [.44,.32,.34]);
+  const ghostMaterial=new BABYLON.StandardMaterial("missing stone preview",scene);
+  ghostMaterial.disableLighting=true;ghostMaterial.emissiveColor.set(.88,.96,.92);ghostMaterial.alpha=.65;
+  ghostMaterial.opacityFresnelParameters=new BABYLON.FresnelParameters({leftColor:new BABYLON.Color3(.85,.85,.85),rightColor:new BABYLON.Color3(.18,.18,.18),bias:.08,power:1.4});
+  ghostMaterial.disableDepthWrite=true;ghostMaterial.backFaceCulling=true;
+  const camps=allCampfires(client.world()).map(state=>createCampfire(scene,stick.gatheredMesh,stone,stick.material,pot,state,id=>viewport.getRecord(id),mushroom,()=>client.world().tick,ghostMaterial));
+  const campfire=camps[0],byCamp=new Map(camps.map(c=>[c.id,c]));
+  for(const c of camps.slice(1))c.root.setEnabled(false);
+  // Transfer presenters resolve the committed ID, not the currently nearby pit.
+  const campTransfers={nextDrop:(item,transfer)=>byCamp.get(transfer.pitId)?.nextDrop(item,transfer)};
+  viewport.buildOutdoorDetails({stick, stone, mushroom, pot,berry,...crafting}, camps.flatMap(c=>c.groundContacts), [.44,.32,.34]);
   const water = createWater(scene);
   const particles = createParticleFactory(scene, campfire.root.position.y,viewport.lighting);
   const leaves=createLeafEffects(scene,particles,layout,viewport.wind,viewport.lighting);
-  const fire = createFire(scene, campfire, particles,viewport.wind,viewport.lighting);
+  const fire = createFire(scene, campfire, particles,viewport.wind,viewport.lighting),extraEffects=new Map();
+  function updateCamps(dt,gameVisible){
+    // Keep the original study view intact, but cull the home fire by the
+    // same distance rule as remote camps during actual play.
+    if(gameVisible){
+      const p=character.root.position,target=viewport.camera.target;
+      const visible=Math.hypot(p.x,p.z)<25||Math.hypot(target.x,target.z)<20;
+      if(campfire.root.isEnabled()!==visible){campfire.root.setEnabled(visible);campfire.update(0);}
+    }
+    for(const c of camps.slice(1)){
+      const p=character.root.position,q=c.root.position,target=viewport.camera.target;
+      const visible=gameVisible&&(Math.hypot(p.x-q.x,p.z-q.z)<25||Math.hypot(target.x-q.x,target.z-q.z)<20);
+      if(c.root.isEnabled()!==visible){c.root.setEnabled(visible);c.update(0);}
+      if(visible)c.update(dt,foodEffects);
+      let effect=extraEffects.get(c.id);
+      if(!effect&&visible&&(c.lit||c.ember>0)){effect=createFire(scene,c,particles,viewport.wind,viewport.lighting);extraEffects.set(c.id,effect);}
+      if(effect){effect.configureCookingFire(c.potVisible);effect.setFireActive(visible&&c.lit,c.lit);effect.update(dt);}
+    }
+  }
   const heat = createHeat(scene, particles.fireParticles, water.mesh,particles.registerAmbient);
   const surfaceEffects=createSurfaceEffects(scene,particles,viewport.surfaceAt,viewport.waterEntryRipple),foodEffects=createFoodEffects(scene,particles);
   viewport.setWaterSplash?.(surfaceEffects.waterImpact);
   viewport.syncWorld(client.world());
-  const remotes=online?createRemotePlayers(viewport,client,{stick,stone,mushroom,pot,berry,...crafting},campfire,surfaceEffects,foodEffects):null;
+  const remotes=online?createRemotePlayers(viewport,client,{stick,stone,mushroom,pot,berry,...crafting},campTransfers,surfaceEffects,foodEffects):null;
   const torches=createTorchEffects(scene,viewport,particles,client.world,character);
-  const controls = bindControls(viewport, { stick, stone, mushroom, pot, berry, ...crafting, campfire, fire, water, heat, character, surfaceEffects,foodEffects,client });
+  const controls = bindControls(viewport, { stick, stone, mushroom, pot, berry, ...crafting, campfire, camps, fire, water, heat, character, surfaceEffects,foodEffects,client });
 
   const perf=createPerformanceCapture(scene,{seed:layout.seed,layoutMs,setupMs:performance.now()-started-layoutMs,solids:layout.solidHulls.length,items:layout.items.length,terrain:viewport.terrain,scenery:viewport.sceneryMetrics,lighting:viewport.lighting,quality:viewport.quality});
   let accumulator=0;const vegetationActors=[];
@@ -82,7 +109,7 @@ try {
     if(controls.gameVisible()){vegetationActors.push(character.root.position);remotes?.appendPositions(vegetationActors);}
     viewport.reactVegetation(dt,vegetationActors,client.world().tick);leaves.update(dt,vegetationActors);surfaceEffects.update(dt,vegetationActors);
     controls.updateTime(dt);particles.updateAmbient();
-    controls.updateFireState();
+    updateCamps(dt,controls.gameVisible());controls.updateFireState(dt);
     fire.update(dt);torches.update(dt,controls.gameVisible());
     controls.updateWater(dt);
     controls.updateHeat(dt);
