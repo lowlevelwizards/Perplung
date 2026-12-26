@@ -60,9 +60,9 @@ export function treeDimensions(species,age,form,random){
   return {height,diameter};
 }
 export const treeSpecies={
-  oak:{growth:oakGrowth,foliage:"oak",leaf:"#54A45F",leafColors:["#418D65","#55A05A","#69B76B","#86C96D","#4B9968"]},
-  hazel:{growth:hazelGrowth,foliage:"hazel",leaf:"#9BB64B",leafColors:["#668A3E","#87A441","#9BB64B","#B6C95A","#8CA840"]},
-  elder:{growth:elderGrowth,foliage:"elder",leaf:"#529F89",leafColors:["#427F72","#529F89","#61B095","#83C7AB","#4F9884"]}
+  oak:{growth:oakGrowth,foliage:"oak",leaf:"#54A45F",leafColors:["#529571","#589B6C","#64A675","#70AE7B","#589B73"]},
+  hazel:{growth:hazelGrowth,foliage:"hazel",leaf:"#9BB64B",leafColors:["#829E55","#8DA65A","#96B060","#A5BA71","#8DA55D"]},
+  elder:{growth:elderGrowth,foliage:"elder",leaf:"#529F89",leafColors:["#509181","#579D8A","#64A795","#76B9A2","#579B8C"]}
 };
 export const treeAges=oakGrowth;
 export const treeAge=spec=>{const ages=treeSpecies[spec.species]?.growth??oakGrowth;return ages[spec.age]??ages.adult;};

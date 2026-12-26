@@ -142,7 +142,10 @@ export function bindControls(viewport, models) {
     potControl.hidden = !camp;
     updateCookingControls();
     viewport.setReferenceVisible(reference);
-    camera.fovMode=reference ? BABYLON.Camera.FOVMODE_HORIZONTAL_FIXED : BABYLON.Camera.FOVMODE_VERTICAL_FIXED;
+    // Wide desktop windows hold vertical framing rather than magnifying
+    // the avatar as aspect ratio increases. Phones keep their familiar view.
+    camera.fovMode=reference&&!viewport.desktop?BABYLON.Camera.FOVMODE_HORIZONTAL_FIXED:BABYLON.Camera.FOVMODE_VERTICAL_FIXED;
+    camera.fov=reference&&viewport.desktop?.66:.8;
     if(person && resetCamera) {
       camera.radius=reference ? 4.0 : 3.2;
       camera.target.set(reference ? character.root.position.x+.50 : 0,reference ? .55+character.root.position.y-viewport.referenceSpot.y : 0,reference ? character.root.position.z : 0);

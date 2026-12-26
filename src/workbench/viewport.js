@@ -24,7 +24,8 @@ import { createScenePicking } from "./scene/picking.js";
 export function createViewport(canvas,layout=generateLayout(),start=spawn,startTick=0) {
   indexHulls(layout.solidHulls);
   const dirtMask=dirtMaskForLayout(layout),surfaceAt=(x,z)=>baseSurfaceAt(x,z,dirtMask);
-  const engine = new BABYLON.Engine(canvas, true),quality=createQuality(engine);
+  const desktop=globalThis.matchMedia?.("(pointer:fine) and (hover:hover)")?.matches??false;
+  const engine = new BABYLON.Engine(canvas, true),quality=createQuality(engine,undefined,undefined,desktop?"high":"balanced");
   const scene = new BABYLON.Scene(engine);
   const wind=createWind(layout.seed);
   const outlines=createOutlines(scene);
@@ -36,13 +37,14 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     BABYLON.Vector3.Zero(), scene
   );
   camera.lowerRadiusLimit = 1.5;
-  camera.upperRadiusLimit = 12;
+  camera.upperRadiusLimit = desktop?23:12;
+  if(desktop){camera.wheelDeltaPercentage=.022;camera.angularSensibilityX=1750;camera.angularSensibilityY=1850;}
   camera.panningSensibility = 0;
   camera.useNaturalPinchZoom = true;
   camera.attachControl(canvas, true);
   const cutaway=createCutaway(scene,camera);
 
-  const lighting=createLighting(scene,layout.seed),windTrails=createWindTrails(scene,wind,layout.seed,lighting);
+  const lighting=createLighting(scene,layout.seed,camera,quality),windTrails=createWindTrails(scene,wind,layout.seed,lighting);
   lighting.update(0,startTick);
   // Default controls leave the painted colors intact; other values tint relative to them.
   function terrainTint(value, baseline) {
@@ -64,12 +66,12 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
       for(const row of list){const cell=cellBatches?chunkAt(row.x,row.z):key;let batch=groups.get(cell);if(!batch)groups.set(cell,batch=[]);batch.push(row);}
       for(const group of groups.values())for(let i=0;i<group.length;i+=limit){
         const batch=group.slice(i,i+limit),make=detail=>regionMesh(create(batch,detail),key);
-        lods.registerDescriptor(descriptorBounds(batch,extent),make,{size,key,onBuild:(mesh,detail)=>cutaway.attach(mesh,detail===0&&!!mesh.metadata?.cutawayRanges)});
+        lods.registerDescriptor(descriptorBounds(batch,extent),make,{size,key,onBuild:(mesh,detail)=>{cutaway.attach(mesh,detail===0&&!!mesh.metadata?.cutawayRanges);lighting.registerShadowMesh(mesh,!cellBatches,cellBatches);}});
       }
     }
   }
   function buildOutdoorDetails(assets, propContacts, referenceFootprint) {
-    outdoor=createOutdoorScatter(scene,assets,layout.placements,surfaceAt,[...layout.deadwood,...layout.trees],layout.solidHulls,wind,resources,lods,(mesh,detail)=>cutaway.attach(mesh,detail===0),layout.bushes,plants,layout.ruins??[]);
+    outdoor=createOutdoorScatter(scene,assets,layout.placements,surfaceAt,[...layout.deadwood,...layout.trees],layout.solidHulls,wind,resources,lods,(mesh,detail)=>{cutaway.attach(mesh,detail===0);lighting.registerShadowMesh(mesh,true);},layout.bushes,plants,layout.ruins??[]);
     const collectibles=outdoor.collectibles;
     for(const b of layout.bushes)contacts.push([b.x,b.z,b.width*.56,b.depth*.56,.53,b.yaw]);
     batches([...layout.bushes,...layout.treeCrowns],(rows,detail)=>createBushPatches(scene,groundY,rows,wind,resources,plants,detail),.10,
@@ -116,6 +118,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     const grassTint=terrainTint(groundColor, "#AAED71");desiredGrassTint=grassTint;
     terrain.setTint(grassTint,terrainTint(dirtColor, "#D4BA8E"));
     if(grassMaterial)grassMaterial.diffuseColor = tuftColor.multiply(grassTint);
+    camera.upperRadiusLimit=desktop&&active?23:12;
     camera.upperBetaLimit = active ? Math.PI / 2 - 0.025 : null;
     if (active) camera.beta = Math.min(camera.beta, camera.upperBetaLimit);
   }
@@ -140,7 +143,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
   }
   setEnvironment(false, "#AAED71", "#7FD4E9");
   const {initialize:_,...itemAPI}=items;
-  return { engine, scene, camera, quality, wind, lighting,terrain,sceneryMetrics, colliders:layout.solidHulls, surfaceAt,outlines,setEnvironment, buildOutdoorDetails, referenceSpot,
+  return { engine, scene, camera, desktop, quality, wind, lighting,terrain,sceneryMetrics, colliders:layout.solidHulls, surfaceAt,outlines,setEnvironment, buildOutdoorDetails, referenceSpot,
     ...picking,...itemAPI,waterEntryRipple:waterways.entry,
     reactVegetation(dt,actors,tick){
       wind.update(dt,tick);lighting.update(dt,tick);waterways.update(dt,actors[0],terrain.isEnabled());

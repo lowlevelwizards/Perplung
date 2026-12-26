@@ -69,7 +69,7 @@ export function createTerrainRenderer(scene,lods,coverageMask=dirtMask){
   function make(name,data){
     const mesh=new B.Mesh(name,scene),vertexData=new B.VertexData();
     Object.assign(vertexData,data);vertexData.applyToMesh(mesh);
-    mesh.position.y=groundY;mesh.material=material;mesh.isPickable=true;mesh.freezeWorldMatrix();
+    mesh.position.y=groundY;mesh.material=material;mesh.isPickable=true;mesh.receiveShadows=true;mesh.freezeWorldMatrix();
     mesh.metadata={terrain:true};meshes.push(mesh);
     mesh.onDisposeObservable.addOnce(()=>{
       const i=meshes.indexOf(mesh);if(i>=0)meshes.splice(i,1);

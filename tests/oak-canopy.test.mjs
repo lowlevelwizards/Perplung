@@ -1,3 +1,4 @@
+import {foliageLayers,foliagePoint} from "../src/environment/foliage-shape.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {generateLayout,generateCampLayout} from "../src/game/layout.js";
@@ -87,5 +88,20 @@ test("elder branches fork lower and the thick low limbs belong to the collision 
     assert(g.trunkIndices===g.indices.length);
     assert(g.collisionPositions.every(p=>p[1]<=1.67));
     assert.deepEqual(woodGeometry(spec,3).collisionPositions,g.collisionPositions);
+  }
+});
+
+test("tree cards stay broad, shallow and tightly layered with smooth upward normals",()=>{
+  for(const foliage of ["oak","hazel","elder"]){
+    const b={x:0,y:5,z:0,width:3,depth:2.7,height:1.5,layers:5,yaw:0,seed:37,foliage};
+    const layers=foliageLayers(b);
+    assert(layers.at(-1).rx>=layers[2].rx*.79);
+    for(let i=0;i<layers.length;i++){
+      const row=layers[i],center=foliagePoint(row,.5,.5,true),rim=foliagePoint(row,1,.5,true);
+      assert(center.y-rim.y>0&&center.y-rim.y<.5*b.height);
+      assert(Math.abs(center.normal[1])>.96);
+      assert(rim.normal.every(Number.isFinite)&&rim.normal[1]>0);
+      if(i)assert(row.rise-layers[i-1].rise<b.height*.17);
+    }
   }
 });

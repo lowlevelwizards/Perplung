@@ -12,23 +12,32 @@ export const isBlackberryBush=bush=>bush.width>=1.60;
 // from an unrelated invisible sphere.
 export function foliageLayers(bush,groundY=terrainBase){
   const crown=bush.y!=null,random=randomStream(bush.seed),{x,z,width,depth,height,layers,yaw}=bush,rows=[];
+  const envelope=crown?(bush.foliage==="oak"?[.82,1.03,1.10,1.04,.88]:bush.foliage==="elder"?[.83,.98,1.07,1.01,.90]:[.76,.95,1.07,1.02,.88]):[.70,1.01,1.13,1.03,.84];
   for(let layer=0;layer<layers;layer++){
-    const t=layer/(layers-1),envelope=crown?(bush.foliage==="oak"?[.66,1.04,1.12,1.03,.83]:bush.foliage==="elder"?[.69,.98,1.12,1.04,.88]:[.54,.91,1.08,.98,.70]):[.70,1.01,1.13,1.03,.84];
+    const t=layer/(layers-1);
     const k=t*4,i=Math.min(3,Math.floor(k)),scale=envelope[i]+(envelope[i+1]-envelope[i])*(k-i);
-    const a=yaw+layer*1.27+(random()-.5)*.60,c=Math.cos(a),s=Math.sin(a);
-    const cx=x+(random()-.5)*width*.14,cz=z+(random()-.5)*depth*.14;
-    const rise=crown?bush.y+height*(t-.39)*.78:groundY+height*(.18+t*.72);
-    const tiltX=(random()-.5)*height*(crown?.30:.10),tiltZ=(random()-.5)*height*(crown?.30:.10);
+    const a=yaw+layer*(crown?.78:1.27)+(random()-.5)*(crown?.26:.60),c=Math.cos(a),s=Math.sin(a);
+    const cx=x+(random()-.5)*width*(crown?.07:.14),cz=z+(random()-.5)*depth*(crown?.07:.14);
+    const rise=crown?bush.y+height*(t-.39)*.60:groundY+height*(.18+t*.72);
+    const tiltX=(random()-.5)*height*(crown?.075:.10),tiltZ=(random()-.5)*height*(crown?.075:.10);
     rows.push({layer,t,c,s,cx,cz,rise,tiltX,tiltZ,rx:width*scale*.5,rz:depth*scale*.5,crown,elder:bush.foliage==="elder",height});
   }
   return rows;
 }
-export function foliagePoint(row,u,v){
+export function foliagePoint(row,u,v,withNormal=false){
   const {layer,t,c,s,cx,cz,rise,tiltX,tiltZ,rx,rz,crown,elder,height}=row;
-  const dx=(u*2-1)*rx,dz=(v*2-1)*rz,edge=Math.min(1,Math.hypot(u*2-1,v*2-1));
-  const droop=height*(crown?(elder?.24+.07*t:.36+.10*t):layer===0?.36:.35+.15*t)*edge**(2.2+1.65*t);
+  const a=u*2-1,b=v*2-1,dx=a*rx,dz=b*rz,r=Math.hypot(a,b),edge=Math.min(1,r);
+  // Crown cards are shallow overlapping domes with broad flat-ish tops,
+  // not coarse pyramids. The bush/fruit geometry stays unchanged.
+  const depth=height*(crown?(elder?.21+.07*t:.27+.09*t):layer===0?.36:.35+.15*t),power=crown?3.1:2.2+1.65*t,droop=depth*edge**power;
   const y=rise-droop+(u*2-1)*tiltX+(v*2-1)*tiltZ,wx=cx+dx*c+dz*s,wz=cz-dx*s+dz*c;
-  return {x:wx,z:wz,y:crown?y:y+terrainHeight(wx,wz)-terrainBase,localY:y,edge};
+  const point={x:wx,z:wz,y:crown?y:y+terrainHeight(wx,wz)-terrainBase,localY:y,edge};
+  if(withNormal){
+    const f=r<1?depth*power*r**(power-2):0,nx=-(tiltX-f*a)/rx*.6,nz=-(tiltZ-f*b)/rz*.6;
+    const len=Math.hypot(nx,1,nz);
+    point.normal=[(nx*c+nz*s)/len,1/len,(-nx*s+nz*c)/len];
+  }
+  return point;
 }
 // Exact interpolation of the near-LOD card's two triangles.
 export function foliageSurface(row,u,v,segments=4){

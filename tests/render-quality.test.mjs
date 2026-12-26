@@ -26,3 +26,10 @@ test("graphics selection changes only internal resolution and saves locally",()=
   const restricted={getItem(){throw Error("restricted");},setItem(){throw Error("restricted");}};
   assert.equal(createQuality(engine,restricted,()=>1).set("high"),true);
 });
+
+test("desktop can default to High while saved preferences and mobile defaults win",()=>{
+  const engine={setHardwareScalingLevel(){}},storage={getItem:()=>null};
+  assert.equal(createQuality(engine,storage,()=>1,"high").name(),"high");
+  assert.equal(createQuality(engine,storage,()=>3).name(),"balanced");
+  assert.equal(createQuality(engine,{getItem:()=>"economy"},()=>1,"high").name(),"economy");
+});

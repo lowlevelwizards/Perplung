@@ -84,7 +84,7 @@ function leafTexture(scene){
     leaf(64,64,2.1,41,33,palette[2]);ctx.restore();
   }
   swatch("oak");swatch("berry");swatch("hazel");swatch("elder");swatch("shrub");
-  // Solid white atlas cell: internal canopy volumes share the exact card material.
+  // Solid white atlas cell: bush cores and small flower/fruit accents share the card material.
   ctx.fillStyle="#FFFFFF";ctx.fillRect(2*tile,0,tile,tile);
   const pixels=ctx.getImageData(0,0,atlasWidth,atlasHeight).data;
   for(let i=0;i<pixels.length;i+=4)if(!pixels[i+3]){pixels[i]=99;pixels[i+1]=159;pixels[i+2]=81;}
@@ -112,43 +112,45 @@ export function createBushPatches(scene,groundY,rows,wind,resources,system,detai
       const vertical=Math.max(0,Math.min(1,(localY-bottom)/(top-bottom)));
       // Actual card tier is the primary cue, with a local height blend
       // to avoid a hard band between successive overlapping cards.
-      const t=tier==null?vertical:.32*vertical+.68*tier;
-      const low=[.58,.73,1.10],mid=[.98,1.0,1.0],high=[1.23,1.20,.99],u=t<.5?t*2:(t-.5)*2;
+      const t=tier==null?vertical:(crown?.14:.32)*vertical+(crown?.86:.68)*tier;
+      const low=crown?[.61,.79,1.08]:[.58,.73,1.10],mid=[.98,1.0,1.0],high=crown?[1.22,1.15,.91]:[1.23,1.20,.99],u=t<.5?t*2:(t-.5)*2;
       const tint=accent?[1,1,1]:(t<.5?low:mid).map((v,k)=>v+((t<.5?mid:high)[k]-v)*u);
       for(let k=0;k<3;k++)colors.push(Math.min(1,color[k]*tint[k]*(accent?accent[k]:card?1:pigment[k]*(.96+.09*t))));
       colors.push(1);
     }
-    // A tiny closed, rounded inner volume per leaf bunch. It bridges the
-    // cards without replacing the leaf silhouette or adding a material,
-    // draw call, collider or separate mesh. Lower tip overlaps the branch.
-    const n=detail===0?7:detail===1?6:5,base=positions.length/3,c=Math.cos(yaw),s=Math.sin(yaw);
-    const cy=crown?bush.y-height*.06:groundY+height*.47,
-      rx=width*(crown?.34:.35),rz=depth*(crown?.34:.35),ry=height*(crown?.48:.52);
-    const coreVertex=(dx,dy,dz)=>{
-      const wx=x+dx*c+dz*s,wz=z-dx*s+dz*c,localY=cy+dy,wy=crown?localY:localY+terrainHeight(wx,wz)-groundY;
-      const ny=dy/ry,normal=[(dx/rx*c+dz/rz*s)*.53,Math.max(.25,.68+ny*.32),(-dx/rx*s+dz/rz*c)*.53];
-      const l=Math.hypot(...normal);
-      addVertex(wx,wy,wz,localY,0,solidUV,normal.map(v=>v/l),false);
-    };
-    const rings=detail===0?[[-.38,.91],[.46,.81]]:[[.02,.94]];
-    coreVertex(0,-ry,0);
-    for(const [v,r] of rings)for(let j=0;j<n;j++){const a=j/n*Math.PI*2;coreVertex(Math.cos(a)*rx*r,v*ry,Math.sin(a)*rz*r);}
-    const tip=positions.length/3;coreVertex(0,ry*.92,0);
-    for(let j=0;j<n;j++){
-      const a=base+1+j,b=base+1+(j+1)%n;
-      indices.push(base,b,a);
-      if(rings.length===2){indices.push(a,b,b+n,a,b+n,a+n,a+n,b+n,tip);}
-      else indices.push(a,b,tip);
+    // Keep the low shrub core, but remove opaque volumes from trees.
+    // Overlapping curved card tiers carry the silhouette on their own.
+    if(!crown){
+      const n=detail===0?7:detail===1?6:5,base=positions.length/3,c=Math.cos(yaw),s=Math.sin(yaw);
+      const cy=groundY+height*.47,
+        rx=width*.35,rz=depth*.35,ry=height*.52;
+      const coreVertex=(dx,dy,dz)=>{
+        const wx=x+dx*c+dz*s,wz=z-dx*s+dz*c,localY=cy+dy,wy=localY+terrainHeight(wx,wz)-groundY;
+        const ny=dy/ry,normal=[(dx/rx*c+dz/rz*s)*.53,Math.max(.25,.68+ny*.32),(-dx/rx*s+dz/rz*c)*.53];
+        const l=Math.hypot(...normal);
+        addVertex(wx,wy,wz,localY,0,solidUV,normal.map(v=>v/l),false);
+      };
+      const rings=detail===0?[[-.38,.91],[.46,.81]]:[[.02,.94]];
+      coreVertex(0,-ry,0);
+      for(const [v,r] of rings)for(let j=0;j<n;j++){const a=j/n*Math.PI*2;coreVertex(Math.cos(a)*rx*r,v*ry,Math.sin(a)*rz*r);}
+      const tip=positions.length/3;coreVertex(0,ry*.92,0);
+      for(let j=0;j<n;j++){
+        const a=base+1+j,b=base+1+(j+1)%n;
+        indices.push(base,b,a);
+        if(rings.length===2){indices.push(a,b,b+n,a,b+n,a+n,a+n,b+n,tip);}
+        else indices.push(a,b,tip);
+      }
     }
     const shapes=foliageLayers(bush,groundY);
     for(const shape of shapes){
       const {layer,t}=shape;
-      const selected=detail===0||detail===1&&(layer===Math.floor(layers/2)||layer===layers-1)||detail>=2&&layer===layers-1;
+      const selected=detail===0||detail===1&&(layer===Math.floor(layers/2)||layer===layers-1||crown&&layer===0)||detail>=2&&(layer===layers-1||crown&&detail===2&&layer===0);
       if(!selected)continue;
-      const start=positions.length/3,segments=detail||crown?2:4,stride=segments+1;
+      const start=positions.length/3,segments=detail?2:crown?3:4,stride=segments+1;
       for(let row=0;row<=segments;row++)for(let col=0;col<=segments;col++){
-        const u=col/segments,v=row/segments,{x:wx,y:wy,z:wz,localY:y,edge}=foliagePoint(shape,u,v);
-        addVertex(wx,wy,wz,y,edge,atlasUV(kind,u,v),[0,1,0],true,null,t);
+        const u=col/segments,v=row/segments,{x:wx,y:wy,z:wz,localY:y,edge,normal}=foliagePoint(shape,u,v,crown&&!detail);
+        // Soft analytic normals shade whole curves rather than individual triangles.
+        addVertex(wx,wy,wz,y,edge,atlasUV(kind,u,v),normal??[0,1,0],true,null,t);
         if(row<segments&&col<segments){const n=start+row*stride+col;indices.push(n,n+stride,n+stride+1,n,n+stride+1,n+1);}
       }
     }
@@ -177,13 +179,13 @@ export function createBushPatches(scene,groundY,rows,wind,resources,system,detai
         const radial=.14,petal=width*.087;
         for(let j=0;j<spokes;j++){
           const a=j/(spokes-1)*Math.PI*2+random()*.1,r=j===0?0:radial*(.88+random()*.17),
-            p=foliageSurface(topCard,.5+Math.cos(a)*r,.5+Math.sin(a)*r,2);
+            p=foliageSurface(topCard,.5+Math.cos(a)*r,.5+Math.sin(a)*r,detail?2:3);
           const size=petal*(.90+random()*.22);
           button({...p,y:p.y+size*.27},size,size*.29,size*.92,j%3===0?butter:cream);
         }
       }else{
         const phase=random()*2*Math.PI,a=phase,
-          p=foliageSurface(topCard,.5+Math.cos(a)*.46,.5+Math.sin(a)*.46,2),
+          p=foliageSurface(topCard,.5+Math.cos(a)*.46,.5+Math.sin(a)*.46,detail?2:3),
           ball=width*.062,center={x:p.x,y:p.y-ball*1.60,z:p.z};
         // Tiny visible green stem bridges the lower fruit bunch to a leaf.
         button({x:p.x,y:p.y-ball*.58,z:p.z},ball*.25,ball*.72,ball*.25,[.38,.52,.25]);

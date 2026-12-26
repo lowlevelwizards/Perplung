@@ -9,8 +9,8 @@ export const defaultQuality="balanced";
 const valid=name=>Object.hasOwn(qualityProfiles,name);
 export function qualityProfile(name){return qualityProfiles[valid(name)?name:defaultQuality];}
 export function renderScale(profile,pixelRatio=1){return Math.min(profile.scale,Math.max(1,pixelRatio));}
-export function createQuality(engine,storage,ratio=()=>globalThis.devicePixelRatio??1){
-  let name=defaultQuality;
+export function createQuality(engine,storage,ratio=()=>globalThis.devicePixelRatio??1,preferred=defaultQuality){
+  let name=valid(preferred)?preferred:defaultQuality;
   try{storage??=globalThis.localStorage;const saved=storage?.getItem("perplung.graphics");if(valid(saved))name=saved;}catch{}
   function apply(){engine.setHardwareScalingLevel(1/renderScale(qualityProfile(name),ratio()));}
   apply();
