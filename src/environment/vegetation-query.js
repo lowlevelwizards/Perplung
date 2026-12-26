@@ -1,5 +1,5 @@
 import { createSpatialIndex,around } from "../game/spatial.js";
-import { terrainHeight,pathCoverage,waterAt } from "./terrain.js";
+import { terrainHeight,pathCoverage,waterAt,campsitePathCoverage } from "./terrain.js";
 import { clamp,smooth } from "../math.js";
 
 const cached=new WeakMap();
@@ -25,7 +25,9 @@ export function vegetationForLayout(layout){
       let brush=0;
       for(const b of bushes.query(around(p.x,p.z)))brush=Math.max(brush,bushContactAmount(b,p));
       const water=waterAt(p.x,p.z),wet=water&&p.y<water.y+.10?water.depth:0;
-      return {brush,path:pathCoverage(p.x,p.z)*(1-brush)*(wet>0?0:1),water:wet};
+      let path=pathCoverage(p.x,p.z);
+      for(const site of layout.campsites??[])if((p.x-site.x)**2+(p.z-site.z)**2<13**2)path=Math.max(path,campsitePathCoverage(p.x,p.z,site));
+      return {brush,path:path*(1-brush)*(wet>0?0:1),water:wet};
     }
   };
   cached.set(layout,query);return query;

@@ -152,10 +152,20 @@ export function pathCoverage(x,z){
 }
 // Same authored irregular clearing edge, expressed as a rotated ellipse.
 // Generated paint changes the material only, not the shared height field.
-export function campsiteCoverage(x,z,site){
+function siteClearingCoverage(x,z,site){
   const {rx,rz,yaw}=site.clearing,c=Math.cos(yaw),s=Math.sin(yaw),dx=x-site.x,dz=z-site.z;
   return clearingCoverage((dx*c-dz*s)/rx,(dx*s+dz*c)/rz);
 }
+function accessCoverage(x,z,site){
+  let coverage=0;const access=site.access;
+  if(access)for(let i=1;i<access.points.length;i++){
+    const a=access.points[i-1],b=access.points[i],dx=b.x-a.x,dz=b.z-a.z,t=clamp(((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz||1),0,1);
+    coverage=Math.max(coverage,smooth((access.width+.13-Math.hypot(x-a.x-dx*t,z-a.z-dz*t))/.27));
+  }
+  return coverage;
+}
+export const campsiteCoverage=(x,z,site)=>Math.max(siteClearingCoverage(x,z,site),accessCoverage(x,z,site));
+export const campsitePathCoverage=(x,z,site)=>accessCoverage(x,z,site)*(1-siteClearingCoverage(x,z,site));
 const layoutMasks=new WeakMap();
 export function dirtMaskForLayout(layout){
   if(!layout.campsites?.length)return dirtMask;
@@ -164,7 +174,9 @@ export function dirtMaskForLayout(layout){
   mask=dirtMask.slice();
   for(const site of layout.campsites){
     const r=Math.max(site.clearing.rx,site.clearing.rz);
-    paint(site.x-r,site.x+r,site.z-r,site.z+r,(x,z)=>campsiteCoverage(x,z,site),mask);
+    const pts=site.access?.points??[],w=(site.access?.width??0)+.2;
+    paint(Math.min(site.x-r,...pts.map(p=>p.x-w)),Math.max(site.x+r,...pts.map(p=>p.x+w)),
+      Math.min(site.z-r,...pts.map(p=>p.z-w)),Math.max(site.z+r,...pts.map(p=>p.z+w)),(x,z)=>campsiteCoverage(x,z,site),mask);
   }
   layoutMasks.set(layout,mask);return mask;
 }

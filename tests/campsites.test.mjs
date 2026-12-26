@@ -6,24 +6,34 @@ import { createSession,createWorld,restoreWorld,advanceWorld,joinPlayer,execute 
 import { createMotion } from "../src/game/motor.js";
 import { allCampfires,completeRing,planPitItems,pendingDrops } from "../src/game/campfire-state.js";
 import { clearOfTrails,clearOfWater,surfaceAt,dirtMask,dirtMaskForLayout,dirtCoverage,campsiteCoverage } from "../src/environment/terrain.js";
-import { hullContains,sweepContact } from "../src/game/collision.js";
+import { hullContains,sweepContact,clearUnder } from "../src/game/collision.js";
 import { itemsChanged } from "../src/game/item-index.js";
 const layout=generateLayout(0);
-test("three widely separated camps include one ruin courtyard and one remote woodland clearing with shared dirt coverage",()=>{
+test("three widely separated camps include optional ruin courtyards and remote woodland clearings connected to trails",()=>{
  const base=dirtMask.slice();
  for(const seed of [0,1,9,17]){
   const l=seed===0?layout:generateLayout(seed),sites=l.campsites,mask=dirtMaskForLayout(l);
   assert.equal(sites.length,2);assert.equal(new Set(sites.map(c=>c.id)).size,2);
-  assert.equal(sites.filter(c=>c.ruinId).length,1);
+  assert(sites.filter(c=>c.ruinId).length>=1);
+  if(seed===0)assert.deepEqual(new Set(sites.map(c=>c.ruinId)),new Set(["ruin-hewn","ruin-megalithic"]));
   assert.equal(dirtMaskForLayout(l),mask);assert.deepEqual(dirtMask,base);
   for(const [i,c] of sites.entries()){
    assert(c.stones.length===8);assert(clearOfWater(c.x,c.z,1.65));
-   assert(clearOfTrails(c.x,c.z,1.05));assert(!l.solidHulls.some(h=>hullContains(h,c.x,c.z,.88)));
+   assert(clearOfTrails(c.x,c.z,1.05));assert(!l.solidHulls.some(h=>hullContains(h,c.x,c.z,.88)&&!(clearUnder(h,c.y)&&!hullContains(h,c.x,c.z))));
    assert(sites.slice(0,i).every(q=>Math.hypot(c.x-q.x,c.z-q.z)>=campsiteSpacing));
    assert(Math.hypot(c.x,c.z)>=campsiteSpacing);
    assert(dirtCoverage(c.x,c.z,mask)>.99);assert.equal(surfaceAt(c.x,c.z,mask).kind,"dirt");
    assert.equal(surfaceAt(c.x,c.z,mask).y,surfaceAt(c.x,c.z).y);
    assert(l.grass.tufts.every(g=>g.rootY!=null||campsiteCoverage(g.x,g.z,c)<=.24));
+   assert(c.access.points.length>=2);
+   const trailEnd=c.access.points.at(-1);assert(dirtCoverage(trailEnd.x,trailEnd.z)>.5);
+   for(let j=1;j<c.access.points.length;j++){
+     const a=c.access.points[j-1],b=c.access.points[j],dx=b.x-a.x,dz=b.z-a.z,n=Math.ceil(Math.hypot(dx,dz)/.25);
+     for(let k=0;k<=n;k++){
+       const x=a.x+dx*k/n,z=a.z+dz*k/n;assert(dirtCoverage(x,z,mask)>.90);assert.equal(surfaceAt(x,z,mask).kind,"dirt");
+       if(k){const px=a.x+dx*(k-1)/n,pz=a.z+dz*(k-1)/n;assert(!sweepContact(l.solidHulls,{x:px,z:pz,y:surfaceAt(px,pz).y},{x,z,y:surfaceAt(x,z).y}));}
+     }
+   }
    if(c.ruinId){
      const ruin=l.landmarks.find(r=>r.id===c.ruinId);assert(ruin);
      const dx=ruin.entry.x-c.x,dz=ruin.entry.z-c.z,d=Math.hypot(dx,dz),q={x:c.x+dx/d*1.12,z:c.z+dz/d*1.12};q.y=surfaceAt(q.x,q.z).y;
@@ -43,7 +53,10 @@ function pocket(w,p,kind,amount,slot=0){
  for(const i of chosen)i.location={type:"inventory",playerId:p.id,slot};
  p.slots[slot]=chosen[0].id;p.selected=slot;p.equipped=true;itemsChanged(w,chosen.map(i=>i.id));return chosen;
 }
-function place(p,c){Object.assign(p.motion,createMotion(c.x+1.05,c.z,Math.PI/2));}
+function place(p,c){
+ const r=layout.landmarks.find(r=>r.id===c.ruinId),dx=r?r.entry.x-c.x:1,dz=r?r.entry.z-c.z:0,d=Math.hypot(dx,dz);
+ Object.assign(p.motion,createMotion(c.x+dx/d*1.05,c.z+dz/d*1.05,Math.atan2(dx,dz)));
+}
 function command(w,p,cmd){return execute(w,p.id,p.lastSequence+1,cmd);}
 function drop(w,p,c,all=true,slot=0){return command(w,p,{type:"drop",slot,id:p.slots[slot],pitId:c.id,all,allowReject:true});}
 function settle(w){for(let i=0;i<150;i++)advanceWorld(w);}
