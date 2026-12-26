@@ -1,3 +1,4 @@
+import {basketFind} from "../src/game/crafting.js";
 import assert from "node:assert/strict";
 import {matchMaker} from "@colyseus/core";
 import {startServer} from "../server/index.js";
@@ -17,7 +18,7 @@ try{
   const mirror=await b.checkpoint();
   const host=matchMaker.getLocalRoomById(a.room.roomId),w=host.sim.state;
   const move=(client,x,z)=>{Object.assign(w.players[client.id].motion,createMotion(x,z,0));host.project();};
-  const basket=Object.values(first.items).find(i=>i.kind==="basket");
+  const basket=Object.values(first.items).find(i=>i.kind==="basket"&&basketFind(first.seed,i.id).kind==="cloth");
   move(a,basket.x,basket.z);move(b,basket.x,basket.z);
   const results=await Promise.all([a.command({type:"pickup",id:basket.id}),b.command({type:"pickup",id:basket.id})]);
   assert.equal(results.filter(r=>r.ok).length,1);
@@ -56,7 +57,18 @@ try{
   assert((await winner.command({type:"lightTorch",id:torch.id,pitId:w.campfire.id})).ok);
   await wait(()=>b.state().items.get(torch.id)?.burnUntil>0);
   mirrorState(mirror,b.state(),b.id);assert.equal(mirror.items[torch.id].burnUntil,torch.burnUntil);
+  for(const kind of ["thread","rope"]){
+    const cache=Object.values(first.items).find(i=>i.kind==="basket"&&basketFind(w.seed,i.id).kind===kind);
+    move(winner,cache.x,cache.z);
+    const opened=await winner.command({type:"pickup",id:cache.id});assert(opened.ok,opened.reason);
+    const find=w.items[opened.id];assert.equal(find.kind,kind);
+    await wait(()=>b.state().items.get(find.id)?.spec);mirrorState(mirror,b.state(),b.id);
+    assert.equal(mirror.items[find.id].kind,kind);
+    assert.deepEqual(mirror.items[find.id].scale,find.scale);
+    move(winner,find.x,find.z);assert((await winner.command({type:"pickup",id:find.id})).ok);
+  }
   c=await connectRoom("http://127.0.0.1:25679",{roomId:a.room.roomId});const late=await c.checkpoint();
+  for(const kind of ["thread","rope"]){const find=Object.values(w.items).find(i=>i.kind===kind);assert.equal(late.items[find.id].location.playerId,winner.id);assert.equal(late.items[find.id].kind,kind);}
   assert.equal(late.items[torch.id].burnUntil,torch.burnUntil);assert.equal(late.items[torch.id].location.playerId,winner.id);assert.equal(late.players[winner.id].slots[4],torch.id);
   w.tick=torch.burnUntil-1;await wait(()=>b.state().items.get(torch.id)?.fuelTicks===0);
   mirrorState(mirror,b.state(),b.id);assert.equal(mirror.items[torch.id].burnUntil,0);assert.equal(mirror.items[torch.id].fuelTicks,0);assert.equal(mirror.items[torch.id].kind,"burntTorch");

@@ -19,7 +19,7 @@ import { tickRate } from "./day-clock.js";
 import { forgetWaterDrift,advanceFloatingItems } from "./floating-items.js";
 import { scheduleBerryGrowth,advanceBerryGrowth } from "./forage-growth.js";
 export { tickRate };
-export const tickSeconds=1/tickRate,protocolVersion=44;
+export const tickSeconds=1/tickRate,protocolVersion=45;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=terrainExtent&&Math.abs(p.z)<=terrainExtent;
@@ -190,7 +190,7 @@ export function execute(state,id,sequence,cmd){
       if(!ground(item)||item.kind==="openBasket")return reject("Item no longer available");
       if(potInHands(state,p)||usesHandSlot(item,state.tick)&&handItem(state,p))return reject("Hands occupied");
       if(!pickupReachable(pos,item,obstacles(state)))return reject("Move a little closer");
-      if(item.kind==="basket"){const cloth=openBasket(state,item,pos,obstacles(state));return cloth?accept({opened:true,id:cloth.id}):reject("No clear spot");}
+      if(item.kind==="basket"){const found=openBasket(state,item,pos,obstacles(state));return found?accept({opened:true,id:found.id}):reject("No clear spot");}
       const picked=planPickup(state,p,cmd.all===true?pileMembers(state,item).filter(i=>pickupReachable(pos,i,obstacles(state))):[item]);
       if(!picked.length)return reject("Hotbar full");
       for(const {item:member,slot} of picked)receive(state,p,member,slot);

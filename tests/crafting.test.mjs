@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {createWorld,createSession,restoreWorld,layoutForWorld,advanceWorld} from "../src/game/world.js";
 import {createMotion} from "../src/game/motor.js";
 import {itemsChanged} from "../src/game/item-index.js";
-import {torchFuelTicks,groundRecipe,craftGround,isBurning,fuelRemaining} from "../src/game/crafting.js";
+import {basketFind,torchFuelTicks,groundRecipe,craftGround,isBurning,fuelRemaining} from "../src/game/crafting.js";
 import {generateLayout,firepitId} from "../src/game/layout.js";
 import {surfaceAt,waterAt} from "../src/environment/terrain.js";
 import {interactionFor} from "../src/game/campfire-state.js";
@@ -14,7 +14,7 @@ const put=(p,x,z)=>Object.assign(p.motion,createMotion(x,z,0));
 const cmd=(s,p,c)=>s.command(p.id,p.lastSequence+1,c);
 const tick=(s,n)=>{for(let i=0;i<n;i++)s.tick();};
 const near=(p,i)=>put(p,i.x,i.z);
-function opened(s,p){const basket=Object.values(s.state.items).find(i=>i.kind==="basket");near(p,basket);const r=cmd(s,p,{type:"pickup",id:basket.id});assert(r.ok,r.reason);return {basket,cloth:s.state.items[r.id]};}
+function opened(s,p){const basket=Object.values(s.state.items).find(i=>i.kind==="basket"&&basketFind(s.state.seed,i.id).kind==="cloth");near(p,basket);const r=cmd(s,p,{type:"pickup",id:basket.id});assert(r.ok,r.reason);return {basket,cloth:s.state.items[r.id]};}
 function groundAt(w,i,x,z){Object.assign(i,{x,z,supportId:"ground",surfaceY:surfaceAt(x,z).y,location:{type:"ground"}});itemsChanged(w,[i.id]);}
 function crafted(s,p){
   const {cloth}=opened(s,p),w=s.state,stick=w.items["stick-0"];
@@ -173,5 +173,31 @@ test("basket approach settles outside the wicker rim from all directions and bac
     assert(Math.hypot(target.x-m.position.x,target.z-m.position.z)<d);
     for(let i=0;i<60;i++)advanceMotion(m,1/60,{x:0,z:0},false,null,walkDefaults,null,[]);
     assert(Math.hypot(b.x-m.position.x,b.z-m.position.z)>=basketUse.min);
+  }
+});
+
+test("weighted basket finds are deterministic and thread/rope reuse transfer, storage and checkpoints",()=>{
+  const counts={cloth:0,thread:0,rope:0};
+  for(let seed=0;seed<2000;seed++)for(let b=0;b<12;b++){
+    const id="basket-"+b,find=basketFind(seed,id);
+    counts[find.kind]++;assert.equal(basketFind(seed,id),find);
+  }
+  for(const [kind,weight] of [["cloth",.65],["thread",.25],["rope",.10]])
+    assert(Math.abs(counts[kind]/24000-weight)<.035,kind+":"+counts[kind]);
+  const {w,s,a,b}=fixture();
+  for(const kind of ["thread","rope"]){
+    const basket=layout.items.find(i=>i.kind==="basket"&&basketFind(w.seed,i.id).kind===kind);
+    assert(basket,kind);near(a,basket);near(b,basket);
+    const opened=cmd(s,a,{type:"pickup",id:basket.id});assert(opened.ok,opened.reason);
+    const item=w.items[opened.id];assert.equal(item.kind,kind);assert(!cmd(s,b,{type:"pickup",id:basket.id}).ok);
+    near(a,item);assert(cmd(s,a,{type:"pickup",id:item.id}).ok);
+    assert.equal(a.slots[a.selected],item.id);
+    near(a,basket);assert(cmd(s,a,{type:"storeBasket",basketId:basket.id+":open",id:item.id,slot:a.selected}).ok);
+    const reopened=cmd(s,b,{type:"pickup",id:basket.id});assert(reopened.ok,reopened.reason);assert.equal(reopened.id,item.id);
+    near(b,item);assert(cmd(s,b,{type:"pickup",id:item.id}).ok);
+    put(b,-1.8,-1.4);const drop=cmd(s,b,{type:"drop",id:item.id,slot:b.selected,point:{x:-2.4,z:-1.4,supportId:"ground"}});
+    assert(drop.ok,drop.reason);tick(s,90);assert.equal(item.location.type,"ground");
+    assert.equal(Object.values(w.items).filter(i=>i.kind===kind).length,1);
+    assert.deepEqual(restoreWorld(s.checkpoint()),s.snapshot());
   }
 });

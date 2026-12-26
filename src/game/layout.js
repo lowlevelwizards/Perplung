@@ -131,7 +131,7 @@ export function generateGrass(anchors,placements,seed=0,options=null){
 // Per-family authored settings. Depth is a fraction of actual rotated height.
 // Habitat weights are authored per family; other fields describe grounding and appearance.
 export const profiles = {
-  basket:{align:.35,shadow:[.85,.85,.37]},openBasket:{align:.35,shadow:[.85,.85,.37]},cloth:{align:1,shadow:[.63,.55,.22]},torch:{align:.9,shadow:[.85,.38,.32],colors:true},
+  basket:{align:.35,shadow:[.85,.85,.37]},openBasket:{align:.35,shadow:[.85,.85,.37]},cloth:{align:1,shadow:[.63,.55,.22]},thread:{align:.78,shadow:[.56,.56,.30]},rope:{align:1,shadow:[1.03,.48,.32]},torch:{align:.9,shadow:[.85,.38,.32],colors:true},
   berry:{align:.4,shadow:[.85,.8,.27],bury:[.04,.04]},
   unripeBerry:{align:0,collectible:false,shadow:[0,0,0],bury:[0,0]},
   brambles:{align:.16,collectible:false,shadow:[.72,.66,.30],bury:[.015,.015]},

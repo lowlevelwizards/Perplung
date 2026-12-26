@@ -8,7 +8,7 @@ import { resolveItemSurface,waterSupport,groundSupport } from "./item-surfaces.j
 import { itemsChanged } from "./item-index.js";
 import { tickRate } from "./day-clock.js";
 
-const burialByKind={stick:.46,mushroom:.38,berry:.33,stone:.65,pot:.49};
+const burialByKind={stick:.46,mushroom:.38,berry:.33,thread:.48,rope:.56,stone:.65,pot:.49};
 export const floatBurial=kind=>burialByKind[kind]??.38;
 const hopTicks=18,updateTicks=6;
 const hashId=id=>{let h=2166136261;for(const c of id)h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0;};

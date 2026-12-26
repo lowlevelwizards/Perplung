@@ -41,8 +41,8 @@ export function createCraftingAssets(scene){
     for(let i=0;i<mesh.getTotalVertices();i++)v.push(c.r,c.g,c.b,1);
     mesh.setVerticesData(B.VertexBuffer.ColorKind,v);return mesh;
   }
-  function finish(parts,name){
-    const mesh=B.Mesh.MergeMeshes(parts,true,true);mesh.name=name;mesh.material=material;mesh.setEnabled(false);
+  function finish(parts,name,finishMaterial=material){
+    const mesh=B.Mesh.MergeMeshes(parts,true,true);mesh.name=name;mesh.material=finishMaterial;mesh.setEnabled(false);
     return {mesh,material,shade(){}};
   }
   function cylinder(name,top,bottom,height,y,hex){
@@ -98,6 +98,44 @@ export function createCraftingAssets(scene){
     }
     return finish(parts,"cloth scrap");
   }
+  // A stout turned wooden spool with an actual hollow core. The winding
+  // profile is one surface, not a collection of tiny individual threads.
+  function thread(){
+    const lathe=(name,profile,hex)=>color(B.MeshBuilder.CreateLathe(name,{shape:profile.map(([r,y])=>new B.Vector3(r,y,0)),tessellation:16,closed:true},scene),hex);
+    const core=lathe("spool wooden core",[[.125,.015],[.15,.015],[.41,.015],[.445,.015],[.48,.048],[.48,.15],[.45,.18],[.255,.18],[.255,.64],[.45,.64],[.48,.67],[.48,.77],[.445,.80],[.41,.80],[.15,.80],[.125,.80],[.125,.015]],"#BB7946");
+    const wraps=lathe("wound cream thread",[[.255,.18],[.351,.18],[.389,.22],[.397,.29],[.375,.33],[.397,.36],[.40,.43],[.375,.46],[.393,.49],[.389,.57],[.35,.64],[.255,.64]],"#E9D0A5");
+    const tail=B.MeshBuilder.CreateTube("loose thread tip",{path:[[.36,.29,.04],[.43,.21,.105],[.54,.13,.16],[.64,.095,.10],[.68,.11,.04]].map(p=>new B.Vector3(...p)),radius:.043,tessellation:8,cap:B.Mesh.CAP_ALL},scene);
+    return finish([core,wraps,color(tail,"#E9D0A5")],"thread spool");
+  }
+  function rope(){
+    // One tiny repeating pigment tile represents the twist. All the
+    // windings use the same surface, including the central tie and tail.
+    const size=32,pixels=new Uint8Array(size*size*4);
+    for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+      const stripe=(x+y)%size<11,c=stripe?[177,132,94]:[211,166,119];
+      pixels.set([...c,255],(y*size+x)*4);
+    }
+    const braid=B.RawTexture.CreateRGBATexture(pixels,size,size,scene,true,false,B.Texture.TRILINEAR_SAMPLINGMODE);
+    braid.wrapU=braid.wrapV=B.Texture.WRAP_ADDRESSMODE;
+    const finishMaterial=new B.StandardMaterial("muted braided rope",scene);finishMaterial.diffuseTexture=braid;setGloss(finishMaterial,.12);
+    const parts=[],loop=(fn,n=24)=>Array.from({length:n+1},(_,i)=>new B.Vector3(...fn(i/n*Math.PI*2)));
+    function tube(name,path,radius,repeats,cap=B.Mesh.NO_CAP){
+      const m=B.MeshBuilder.CreateTube(name,{path,radius,tessellation:8,cap},scene);
+      const uv=m.getVerticesData(B.VertexBuffer.UVKind);
+      for(let i=1;i<uv.length;i+=2)uv[i]*=repeats;
+      m.setVerticesData(B.VertexBuffer.UVKind,uv);
+      parts.push(color(m,"#FFFFFF"));
+    }
+    // Two stout lobes, three broad windings, with the crossing hidden
+    // under the pair of tightening wraps in the center.
+    for(const sign of [-1,1])for(let row=0;row<3;row++){
+      const y=.125+row*.17,x=sign*(.49+row*.008);
+      tube("rope lobe",loop(a=>[x+Math.cos(a)*(.46-row*.012),y,.31*Math.sin(a)]),.105,7);
+    }
+    for(const x of [-.095,.095])tube("rope binding",loop(a=>[x,.315+.272*Math.cos(a),.245*Math.sin(a)],16),.087,4);
+    tube("short rope end",[[.67,.18,-.25],[.84,.13,-.30],[.96,.115,-.37],[1.10,.11,-.37]].map(p=>new B.Vector3(...p)),.092,2,B.Mesh.CAP_ALL);
+    return finish(parts,"figure-eight rope coil",finishMaterial);
+  }
   function torch(){
     // A slightly crooked turned handle and rounded overlapping cloth
     // bands. Build both from broad rings, with one merged mesh.
@@ -122,5 +160,5 @@ export function createCraftingAssets(scene){
     parts.push(turned("upper folded hem",[[.53,.271,0,0],[.565,.284,.008,0],[.64,.283,-.008,0],[.67,.270,0,0]],"#D4B89B",12));
     const asset=finish(parts,"wrapped torch");asset.material=material.clone("torch head finish");asset.mesh.material=asset.material;installTorchCharMaterial(asset.material);return asset;
   }
-  return {...baskets(),cloth:cloth(),torch:torch()};
+  return {...baskets(),cloth:cloth(),thread:thread(),rope:rope(),torch:torch()};
 }

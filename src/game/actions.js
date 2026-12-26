@@ -28,7 +28,7 @@ export const consuming=(action,tick)=>!!action&&tick<action.startTick+consumeTic
 // One bounded physical pop: an airborne arc, a short contact hop and
 // a damped roll. Mass and launch height tune the same curve across all
 // presentations; the simulation still owns the accepted endpoint.
-const flingTumble={berry:.25,stick:.42,mushroom:.31,stone:.16,pot:.07,cloth:.38,torch:.24,burntTorch:.24};
+const flingTumble={berry:.25,stick:.42,mushroom:.31,stone:.16,pot:.07,cloth:.38,thread:.22,rope:.15,torch:.24,burntTorch:.24};
 export function flingSample(t,kind,mode="rebound",arcOverride=null){
   t=Math.max(0,Math.min(1,t));
   const heavy=kind==="pot",arc=arcOverride??(mode==="basket"?(heavy?.20:.47):mode==="roast"?.48:heavy?.10:.28);

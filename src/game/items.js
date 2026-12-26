@@ -108,7 +108,7 @@ export function commitGroundDrop(state,plan,colliders=[]){
 // Bounding circles are intentionally conservative: only a substantial
 // overlap with a different item triggers a rebound. Compatible crafting
 // ingredients and matching piles keep their existing contact behavior.
-const footprint={stick:.72,torch:.72,burntTorch:.72,pot:.60,basket:.50,openBasket:.50,cloth:.63,stone:.53,mushroom:.45,berry:.48};
+const footprint={stick:.72,torch:.72,burntTorch:.72,pot:.60,basket:.50,openBasket:.50,cloth:.63,thread:.55,rope:1.02,stone:.53,mushroom:.45,berry:.48};
 const radius=i=>(footprint[i.kind]??.50)*Math.max(i.scale?.[0]??.3,i.scale?.[2]??.3);
 const compatible=(a,b)=>recipeBook.some(r=>r.ingredients.includes(a.kind)&&r.ingredients.includes(b.kind)&&a.kind!==b.kind);
 function overlapping(state,item,point){

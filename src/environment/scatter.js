@@ -2,7 +2,7 @@ import { descriptorBounds } from "./streaming/lod.js";
 import { partitionRegions,renderRegionAt,regionMesh,residencySeconds,residencyGrace,residentActors,regionWanted,showRegion } from "./streaming/regions.js";
 import { countBufferUpload } from "../performance-metrics.js";
 import { setGloss } from "../materials.js";
-import { berryShape,cookedMushroomTint,itemMeshKind } from "../game/catalog.js";
+import { berryShape,cookedMushroomTint,itemMeshKind,dynamicCraftKinds,craftedMeshKinds } from "../game/catalog.js";
 import { itemSurfaceNormal,groundSupport,itemSupport,waterSupport } from "../game/item-surfaces.js";
 import { profiles } from "../game/layout.js";
 import { seatTerrain,terrainNormal,terrainHeight,tiltVector,waterAt } from "./terrain.js";
@@ -108,7 +108,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
   // regional instance pools. Meshes own their instance buffers, never IDs
   // or inventory. A dropped object may move to another pool in one sync.
   function family(template,kind,itemIndices){
-    if(!itemIndices.length&&!["cloth","torch","openBasket"].includes(kind)){template.dispose();return;}
+    if(!itemIndices.length&&!dynamicCraftKinds.includes(kind)){template.dispose();return;}
     template.setEnabled(false);
     const profile=profiles[kind],collectible=profile.collectible!==false,fruit=kind==="berry"||kind==="unripeBerry",hasColor=profile.colors||kind==="mushroom";
     const vertices=template.getVerticesData(BABYLON.VertexBuffer.PositionKind),regions=new Map(),emptyPools=new Set();
@@ -262,7 +262,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
       return record;
     }
     for(const i of itemIndices){const data=placements[kind][i];register(data,data.id??kind+"-"+i);}
-    if(["berry","cloth","torch","openBasket"].includes(kind))dynamicFamilies.set(kind,register);
+    if((kind==="berry"||dynamicCraftKinds.includes(kind)))dynamicFamilies.set(kind,register);
   }
   const all=kind=>(placements[kind]??[]).map((_,i)=>i);
   const stones=clone(assets.stone,"scattered stones");
@@ -306,7 +306,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
   family(assets.berry.unripe.clone("unripe blackberries",null,true),"unripeBerry",all("unripeBerry"));
   if(assets.brambles&&all("brambles").length)family(clone(assets.brambles,"bramble patches"),"brambles",all("brambles"));
   family(clone(assets.pot,"scattered pot"),"pot",all("pot"));
-  for(const kind of ["basket","openBasket","cloth","torch"])if(assets[kind])family(clone(assets[kind],"scattered "+kind),kind,all(kind));
+  for(const kind of craftedMeshKinds)if(assets[kind])family(clone(assets[kind],"scattered "+kind),kind,all(kind));
   flushUpdates();
   return {contacts,collectibles,mossTufts,flushUpdates,meshes,
     addItem(item){return dynamicFamilies.get(itemMeshKind(item.kind))?.(item,item.id)??null;},

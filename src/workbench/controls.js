@@ -1,3 +1,4 @@
+import { craftedMeshKinds } from "../game/catalog.js";
 import { formatHour } from "../game/day-clock.js";
 import { defaultGloss, setGloss } from "../materials.js";
 import { characterHeight } from "../character/rig.js";
@@ -22,7 +23,7 @@ export function bindControls(viewport, models) {
   qualitySelect.addEventListener("change",()=>viewport.quality.set(qualitySelect.value));
   const poseWorkbench = bindPoseWorkbench(viewport,character);
   const firepit=bindFirepit(viewport,camps,character);
-  const movement=bindMovement(viewport,character,poseWorkbench,{stick,stone,mushroom,pot,berry,basket:models.basket,openBasket:models.openBasket,cloth:models.cloth,torch:models.torch},firepit,surfaceEffects,client,foodEffects);
+  const movement=bindMovement(viewport,character,poseWorkbench,{stick,stone,mushroom,pot,berry,...Object.fromEntries(craftedMeshKinds.map(kind=>[kind,models[kind]]))},firepit,surfaceEffects,client,foodEffects);
   const pose=document.getElementById("character-pose");
   document.getElementById("pose-reset").addEventListener("click",()=>movement.reset());
   const outfitToggle = document.getElementById("character-outfit");
@@ -192,14 +193,16 @@ export function bindControls(viewport, models) {
     stone.mesh.setEnabled(model.value === "stone");
     mushroom.mesh.setEnabled(showMushroom);
     pot.mesh.setEnabled(showPot);
+    for(const kind of ["thread","rope"])models[kind].mesh.setEnabled(model.value===kind);
     woodPalette.hidden = !showStick && !showCampfire;
     finishControl.hidden = !showStick && !showMushroom && !showCampfire && !showPot;
     if (!finishControl.hidden) {
       finish.value = finishValues[showCampfire ? "stick" : model.value];
       applySelectedFinish();
     }
-    camera.radius = showCampfire ? 5.4 : showStick ? 5 : showPot ? 4.1 : 3.2;
+    camera.radius = showCampfire ? 5.4 : showStick ? 5 : showPot ? 4.1 : model.value==="rope" ? 5.2 : model.value==="thread" ? 3.7 : 3.2;
     updateEnvironment(true);
+    if(model.value==="thread"||model.value==="rope")camera.target.y=.32;
   }
   fireToggle.addEventListener("click",()=>{if(model.value==="campfire")campfire.togglePreview();else client.command({type:"toggleFire",pitId:firepit.campfire.id});updateFireState();});
   finish.addEventListener("input", applySelectedFinish);

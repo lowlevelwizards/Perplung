@@ -3,7 +3,7 @@ import { randomStream } from "../environment/generation.js";
 import { clearOfTrails,clearOfWater,playableExtent,waterAt } from "../environment/terrain.js";
 import { resolveItemSurface,pickupReachable,itemSupport,itemSurfaceY,waterSupport,groundSupport } from "./item-surfaces.js";
 import { itemIndex,itemsChanged,changedItemIdsSince } from "./item-index.js";
-import { basketSize } from "./catalog.js";
+import { basketSize,basketLoot,basketLootKinds } from "./catalog.js";
 import { tickRate } from "./day-clock.js";
 
 export const torchFuelTicks=90*tickRate;
@@ -51,13 +51,22 @@ export function addBaskets(layout){
   layout.placements.basket=chosen;layout.items.push(...chosen);
   return layout;
 }
+// A cache has one seeded find, not a reroll on each attempt to open.
+export function basketFind(seed,id){
+  let h=2166136261;
+  for(const c of id)h=Math.imul(h^c.charCodeAt(0),16777619);
+  h^=seed^0xb450a7;
+  h=Math.imul(h^(h>>>16),0x7feb352d);h=Math.imul(h^(h>>>15),0x846ca68b);h=(h^(h>>>16))>>>0;
+  let roll=h/4294967296*basketLoot.reduce((sum,row)=>sum+row.weight,0);
+  return basketLoot.find(row=>(roll-=row.weight)<0)??basketLoot.at(-1);
+}
 export function openBasket(state,basket,actor,hulls){
   if(!ground(basket)||basket.kind!=="basket")return null;
-  // Pop the scrap toward the visitor, without placing it inside the
+  // Pop the find toward the visitor, without placing it inside the
   // container or a nearby obstacle. Does not require a pocket slot.
   const a=Math.atan2(actor.z-basket.z,actor.x-basket.x);
   const stored=itemIndex(state).members(basket.id).find(i=>i.location.type==="basket");
-  const kind=stored?.kind??"cloth";
+  const find=basketFind(state.seed,basket.id),kind=stored?.kind??find.kind;
   let point=null,fallback=null;
   for(const r of [.94,1.12,1.32,.78,.69])for(const offset of [Math.PI/3,-Math.PI/3,Math.PI/2,-Math.PI/2,0,Math.PI*.75,-Math.PI*.75,Math.PI]){
     if(point)break;
@@ -71,12 +80,13 @@ export function openBasket(state,basket,actor,hulls){
   basket.location={type:"consumed"};
   const open=state.items[basket.id+":open"]??=makeItem("openBasket",basket.id+":open",basket,basket.scale,basket.rotation[1]);
   open.location={type:"ground"};
-  const outgoing=stored??makeItem("cloth",basket.id+":cloth",point,[.24,.24,.24],a,{popped:true,popFrom:{x:basket.x,z:basket.z,y:basket.surfaceY+.45}});
+  const outgoing=stored??makeItem(kind,basket.id+":"+kind,point,[find.scale,find.scale,find.scale],a,{popped:true,popFrom:{x:basket.x,z:basket.z,y:basket.surfaceY+.45}});
   if(stored)Object.assign(outgoing,{x:point.x,z:point.z,surfaceY:point.surfaceY,supportId:point.supportId,rotation:[0,a,0],location:{type:"ground"},burial:.025});
   state.items[outgoing.id]=outgoing;
   itemsChanged(state,[basket.id,open.id,outgoing.id]);return outgoing;
 }
-export const canStoreBasket=(basket,item)=>ground(basket)&&basket.kind==="openBasket"&&!!item&&["stick","stone","mushroom","berry","cloth","torch","burntTorch"].includes(item.kind)&&!item.burnUntil;
+const storableBasketKinds=new Set(["stick","stone","mushroom","berry",...basketLootKinds,"torch","burntTorch"]);
+export const canStoreBasket=(basket,item)=>ground(basket)&&basket.kind==="openBasket"&&!!item&&storableBasketKinds.has(item.kind)&&!item.burnUntil;
 export function closeBasket(state,open,item){
   if(!canStoreBasket(open,item))return false;
   const basket=state.items[open.id.slice(0,-5)];
