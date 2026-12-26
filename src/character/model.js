@@ -94,6 +94,31 @@ function loftBuilder(scene, rig, root) {
   return {vertical,arm,ear,mesh};
 }
 
+// Stylized skin scattering in the existing lit fragment, not a new light or
+// a glowing emissive layer. The light already includes real shadowing and
+// local firelight, so this remains subdued in darkness and under cover.
+function installSkinLighting(material) {
+  class SkinLighting extends BABYLON.MaterialPluginBase {
+    constructor(){super(material,"warm skin lighting",220,{},true,true);}
+    getClassName(){return "SkinLighting";}
+    getCustomCode(stage){
+      if(stage!=="fragment")return null;
+      return {CUSTOM_FRAGMENT_BEFORE_FOG:`
+        float skinLight=clamp(dot(diffuseBase,vec3(.2126,.7152,.0722)),0.,1.);
+        float skinResponse=skinLight*smoothstep(.08,.38,skinLight);
+        float skinShade=1.-smoothstep(.30,.90,skinLight);
+        float skinEdge=1.-clamp(dot(normalW,viewDirectionW),0.,1.);
+        // Warm wrap through the midtones; a restrained peach edge that
+        // follows the amount of actual light rather than glowing at night.
+        color.rgb=clamp(color.rgb+baseColor.rgb*skinResponse*(
+          skinShade*vec3(.36,.12,.035)+skinEdge*skinEdge*vec3(.16,.08,.035)
+        ),0.,1.);
+      `};
+    }
+  }
+  new SkinLighting();
+}
+
 export function createCharacter(scene) {
   const B=BABYLON, root=new B.TransformNode("character",scene), rig=createCharacterRig(scene);
   const matte=new B.StandardMaterial("character matte",scene);
@@ -101,7 +126,9 @@ export function createCharacter(scene) {
   matte.specularColor=B.Color3.Black();
   // Keep the mannequin readable in the neutral studio.
   matte.emissiveColor=new B.Color3(.055,.048,.044);
-  const satin=setGloss(matte.clone("skin and leather satin"));
+  const satin=setGloss(matte.clone("leather satin"));
+  const skinMaterial=setGloss(matte.clone("warm skin satin"));
+  installSkinLighting(skinMaterial);
   const body=loftBuilder(scene,rig,root);
   const ring=(x,y,z,rx,rz,w,c=skin)=>[[x,y,z],rx,rz,w,c];
   // Broad stout torso, slim neck and continuous two-bone limbs.
@@ -124,7 +151,7 @@ export function createCharacter(scene) {
     body.arm(colored(limb.arm,skin),limb.sign);
     body.vertical(colored(limb.leg,skin),10,.88);
   }
-  const skinMesh=body.mesh("character body",satin);
+  const skinMesh=body.mesh("character body",skinMaterial);
   // The head is a single low-resolution rounded-square surface (not a detailed face mesh).
   const head=loftBuilder(scene,rig,root);
   const headRing=(x,y,z,rx,rz)=>ring(x,y,z,rx,rz*headDepthScale,one("head"));
@@ -140,7 +167,7 @@ export function createCharacter(scene) {
     headRing(0,characterHeight,0,.018,.018)
   ],20,.77);
   head.ear(1);head.ear(-1);
-  const headMesh=head.mesh("character head",satin);
+  const headMesh=head.mesh("character head",skinMaterial);
   const top=loftBuilder(scene,rig,root);
   top.vertical([
     ring(0,.393,0,.306,.205,one("pelvis"),tunic),
