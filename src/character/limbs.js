@@ -92,9 +92,8 @@ export function createLimbProfiles(bind,side) {
     arm.fit(upper(.10/.195),.079,.081)
   ];
   const trouser=[
-    leg.fit(shin(.015/.15),.076,.08),
-    leg.fit(shin(.105/.15),.088,.087),
-    leg.fit(thigh(0),.095,.09),
+    // Short under-tunic trousers end just above the knee joint.
+    leg.fit(thigh(.025/.205),.101,.097),
     leg.fit(thigh(.095/.205),.112,.108),
     leg.fit(thigh(1+.03/.205),.113,.127)
   ];
