@@ -463,3 +463,28 @@ test("off-axis jump can catch from its first flight rather than requiring a face
   }
   assert(caught&&stood);assert.equal(m.lastJumpId,1);
 });
+
+test("walk, jog and run emit once when the swing foot actually plants",()=>{
+  for(const pace of [.20,.44,.73,1]){
+    const m=createMotion(),planted=new Set(),heard=new Set(),feet=[];
+    let pose;
+    const view={
+      step(t,dt,mYaw,m,targets){
+        pose=targets[m.step.swing];
+        if(pose.grounded&&!m.step.lowStep&&!m.step.turnOnly&&!m.step.settling&&m.step.average>.08)planted.add(m.step);
+      },
+      stepContact(point,speed,supportId){
+        assert.equal(pose.grounded,true);
+        assert.equal(point,pose.point);
+        assert.equal(supportId,pose.supportId);
+        assert.equal(speed,m.step.average);
+        assert.ok(!heard.has(m.step));
+        heard.add(m.step);feet.push(m.step.swing);
+      }
+    };
+    for(let i=0;i<240;i++)advanceMotion(m,1/60,{x:0,z:-pace},false,null,undefined,view);
+    assert.deepEqual(heard,planted);
+    assert.ok(heard.size>8);
+    assert.ok(feet.every((side,i)=>!i||side!==feet[i-1]));
+  }
+});

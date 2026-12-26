@@ -1,4 +1,3 @@
-import { createGrassFootsteps } from "../audio/footsteps.js";
 import { thumbstickStrength,thumbstickTravel,thumbstickDeadZone } from "./thumbstick.js";
 import { bindVitality } from "./vitality.js";
 import { createWalkController, walkDefaults } from "../character/walk.js";
@@ -11,8 +10,7 @@ import { bindPickups } from "./pickups.js";
 // Touch/keyboard only describe a camera-relative desired direction.
 // The locomotion controller alone owns step placement and the character root.
 export function bindMovement(viewport,character,poseWorkbench,assets,firepit,surfaceEffects,client,foodEffects){
-  const footsteps=createGrassFootsteps(viewport.surfaceAt);
-  const B=BABYLON,{camera}=viewport,walk=createWalkController(character,(point,heading,speed,supportId,landing)=>surfaceEffects?.footfall(point,heading,speed,supportId,landing),null,viewport.colliders,(point,speed,supportId)=>{if(active&&outdoors)footsteps.play(point,speed,supportId);});
+  const B=BABYLON,{camera}=viewport,walk=createWalkController(character,(point,heading,speed,supportId,landing)=>surfaceEffects?.footfall(point,heading,speed,supportId,landing),null,viewport.colliders);
   const byId=id=>document.getElementById(id);
   const stick=byId("move-stick"),knob=byId("move-knob"),panel=byId("walk-controls"),preview=byId("walk-preview");
   const inputs=[...panel.querySelectorAll("input")],keys=new Set();
