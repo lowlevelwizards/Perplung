@@ -20,7 +20,7 @@ export function createScenePicking({canvas,scene,engine,camera,terrain,layout,cu
   });
   scene.onBeforeRenderObservable.add(()=>{
     if(!tap?.hold||tap.completed)return;
-    const progress=Math.min(1,(performance.now()-tap.started)/craftHoldMs);
+    const progress=Math.min(1,(performance.now()-tap.started)/(tap.hold.duration??craftHoldMs));
     if(tap.hold.update(progress)===false){tap.completed=true;tap.hold.cancel();return;}
     if(progress>=1){tap.completed=true;tap.hold.complete();}
   });
@@ -30,11 +30,11 @@ export function createScenePicking({canvas,scene,engine,camera,terrain,layout,cu
     const t=tap;
     const ok=e.type==="pointerup"&&Math.hypot(e.clientX-t.x,e.clientY-t.y)<=9;
     const elapsed=performance.now()-t.started,held=ok&&elapsed>=holdGestureMs;
-    if(ok&&!t.completed&&t.hold&&elapsed>=craftHoldMs){t.completed=true;if(t.hold.update(1)!==false)t.hold.complete();else t.hold.cancel();}
+    if(ok&&!t.completed&&t.hold&&elapsed>=(t.hold.duration??craftHoldMs)){t.completed=true;if(t.hold.update(1)!==false)t.hold.complete();else t.hold.cancel();}
     abort();
     // A quick tap remains pickup. Cancelling a crafting hold never
     // accidentally collects or consumes one of its ingredients.
-    if(ok&&!t.completed&&(!t.hold||!held))for(const handler of tapHandlers)if(handler(e.clientX,e.clientY,held))break;
+    if(ok&&!t.completed){if(t.hold?.hint)t.hold.hint();else if(!t.hold||!held)for(const handler of tapHandlers)if(handler(e.clientX,e.clientY,held))break;}
   }
   for(const name of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(name,endTap);
   window.addEventListener("blur",()=>{contactsDown.clear();abort();});

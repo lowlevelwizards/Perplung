@@ -38,7 +38,7 @@ export function bindFirepit(viewport,campfire,character){
   function update(){
     const inRange=(outdoors||study)&&(near()||selected||hover);
     const action=inRange?(study?{ready:false}:actionSource(hover)):null;
-    const visible=!!action,ready=!!action?.ready;
+    const visible=!!action,ready=action?.mode==="light";
     if(visible){
       for(const {mesh,proxy} of outlines)if(mesh.isEnabled())proxy.show(mesh.computeWorldMatrix(),ready);else proxy.hide();
       shown=true;

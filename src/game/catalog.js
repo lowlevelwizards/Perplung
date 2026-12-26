@@ -20,3 +20,7 @@ export const cookedMushroomTint=[.68,.50,.37];
 
 // Stable authored visual families, independent of collectible identities.
 export const rockShapes=["round","slab","upright","fractured","irregular"];
+
+// A spent torch is a distinct item type using the same physical mesh.
+export const isTorchKind=kind=>kind==="torch"||kind==="burntTorch";
+export const itemMeshKind=kind=>isTorchKind(kind)?"torch":kind;

@@ -10,13 +10,13 @@ test("exhaustion shrinks cap once, does not repeatedly penalize empty stamina, a
   for(let i=0;i<70;i++)tick(v,{});assert(v.current>17.6);assert(!v.exhausted);
   spend(v,100,121);assert.equal(v.cap,76);
 });
-test("raw restores current; cooked repairs cap; soup grants a bounded dawn-expiring reserve spent first",()=>{
+test("raw restores current; cooked repairs cap; soup grants a timed well-fed exertion discount",()=>{
   const v=createVitality();v.cap=76;v.current=40;
   assert(nourish(v,"berry",0));assert.equal(v.current,52);assert.equal(v.cap,76);
   assert(nourish(v,"raw",0));assert.equal(v.current,72);
   assert(nourish(v,"roasted",0));assert.equal(v.cap,88);assert.equal(v.current,84);
   assert(nourish(v,"soup",0));assert.equal(v.cap,94);assert.equal(v.reserve,R.prepared);
-  spend(v,5,1);assert.equal(v.current,94);assert.equal(v.reserve,10);
+  spend(v,5,1);assert.equal(v.current,94-5*R.wellFedCost);assert.equal(v.reserve,R.prepared);
   tick(v,{tick:dawnAfter(0)});assert.equal(v.reserve,0);
   assert(!canNourish(createVitality(),"raw"));assert(canNourish(createVitality(),"soup"));
 });
@@ -68,5 +68,13 @@ test("steady running does not drain vitality or prepared reserves while traversa
   for(let i=0;i<600;i++)updateVitality(v,{tick:i,dt:1/60,speed:2.6,runEffort:1,runRequested:true});
   assert.equal(v.current,v.cap);assert.equal(v.reserve,R.prepared);assert(!v.exhausted);
   tick(v,{started:true,traversal:{kind:"air",jump:true}});
-  assert.equal(v.reserve,R.prepared-R.jumpCost);
+  assert.equal(v.reserve,R.prepared);assert.equal(v.current,v.cap-R.jumpCost*R.wellFedCost);
+});
+
+test("well-fed stamina lasts across exertion, not injury; warm rest regenerates faster",()=>{
+ const v=createVitality();nourish(v,"soup",0);spend(v,10,1);spend(v,10,2);assert.equal(v.current,100-20*R.wellFedCost);assert.equal(v.reserve,R.prepared);
+ spend(v,10,3,false);assert.equal(v.current,100-20*R.wellFedCost-10);
+ updateVitality(v,{tick:v.reserveUntil,dt:1/60});assert.equal(v.reserve,0);
+ const a=createVitality(),b=createVitality();a.current=b.current=20;
+ tick(a,{resting:true});tick(b,{resting:true,warmth:true});assert(b.current>a.current);
 });

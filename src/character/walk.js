@@ -14,12 +14,12 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
   const B=BABYLON,{root,rig}=character,{bones,ik}=rig;
   const {Vector3:V}=B;
   const {ankleY,hipY,width}=stanceDimensions;
-  let motion=createMotion(),settings={...walkDefaults},resolvedFeet={},carrying=null,carry=0;
+  let motion=createMotion(),settings={...walkDefaults},resolvedFeet={},carrying=null,carryingLeft=null,carry=0,carryLeft=0;
   let vitality=null,restBlend=0,fatigue=0,balanceBlend=0;
   let authority=null,handEntry=null,handEntryId=null;
   const armNames=["shoulderL","elbowL","wristL","shoulderR","elbowR","wristR"];
   const vec=p=>new V(p.x,p.y??0,p.z);
-  const carryPose={...heldPoses.stone};
+  const rightPose={...heldPoses.stone},leftPose={...heldPoses.torch};
   // Presentation follows the feet, but does not inherit their full frequency.
   // One time-based response per upper-body bone; no competing rig or animation.
   const visual={pelvisY:hipY,spineScale:1,headScale:1,spine:V.Zero(),chest:V.Zero(),head:V.Zero()};
@@ -83,7 +83,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     else {motion=authority.motion();root.position.x=motion.position.x;root.position.z=motion.position.z;root.rotation.y=motion.yaw;}
     setRootHeight(root.position.x,root.position.z);
     resolvedFeet={L:{...motion.feet.L},R:{...motion.feet.R}};
-    resetVisual();handEntry=null;handEntryId=null;carry=heldPoses[carrying]?1:0;rig.setPose("relaxed");carryRest();
+    resetVisual();handEntry=null;handEntryId=null;carry=heldPoses[carrying]?1:0;carryLeft=heldPoses[carryingLeft]?1:0;rig.setPose("relaxed");carryRest();
   }
   function configure(values){settings={...settings,...values};authority?.configure?.(values);}
   function renderLowStep(t,dt,m,targets){
@@ -98,7 +98,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     smoothRotation("head",new V(.07*phase,-.02*cycle,-.020*sign*cycle),dt,.08,1);
     smoothVolume("spine",1-.025*phase,dt,.075,1);smoothVolume("head",1,dt,.11,1);
     for(const side of ["L","R"]){
-      const sideSign=side==="L"?1:-1,held=side==="R"?carry:0,arm=sideSign*sign*.32*cycle;
+      const sideSign=side==="L"?1:-1,held=side==="R"?carry:carryLeft,carryPose=side==="R"?rightPose:leftPose,arm=sideSign*sign*.32*cycle;
       const alpha=response(dt,.055);
       armRotation("shoulder"+side,lerp(arm-.10*phase,carryPose.pitch+arm*.3,held),0,-sideSign*lerp(.98-.075*phase,carryPose.shoulder,held),alpha);
       armRotation("elbow"+side,0,sideSign*lerp(.14+.24*phase,carryPose.elbow,held),0,alpha);
@@ -151,7 +151,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
       -.038*headCycle*energy*elasticity+look*.70,-bodyRoll*.60+.020*headCycle*energy*elasticity),dt,.065,settlingFade);
     for(const side of ["L","R"]){
       const sign=side==="L"?1:-1;
-      const held=side==="R"?carry:0;
+      const held=side==="R"?carry:carryLeft,carryPose=side==="R"?rightPose:leftPose;
       const shoulderX=(.30+.04*style)*sign*armCycle*energy,freeBalance=balance*(1-held);
       // The free arms spread toward horizontal with a tiny seesaw
       // correction. A held object keeps its authored grip and trajectory.
@@ -169,7 +169,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     const alpha=dt>0?response(dt,.085):1;
     // The motor restores both arms, even following a two-handed action.
     for(const side of ["L","R"]){
-      const sign=side==="L"?1:-1,held=side==="R"?carry:0;
+      const sign=side==="L"?1:-1,held=side==="R"?carry:carryLeft,carryPose=side==="R"?rightPose:leftPose;
       armRotation("shoulder"+side,carryPose.pitch*held,0,-sign*lerp(lerp(.98,.18,balancing),carryPose.shoulder,held),alpha);
       armRotation("elbow"+side,0,sign*lerp(.12,carryPose.elbow,held),0,alpha);
       armRotation("wrist"+side,0,sign*carryPose.wrist*held,0,alpha);
@@ -225,14 +225,14 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     // Start from the free-hand resting gesture at each sample; a smooth
     // reach becomes an actual stationary two-hand IK contact, then releases.
     for(const side of ["L","R"]){
-      const sign=side==="L"?1:-1,held=side==="R"?carry*(1-stow):0;
+      const sign=side==="L"?1:-1,held=side==="L"&&carryingLeft==="torch"?carryLeft:(side==="R"?carry:carryLeft)*(1-stow),carryPose=side==="R"?rightPose:leftPose;
       // Carry the preparatory reach across the intermediate stance rather
       // than dropping both arms to idle and immediately raising them again.
       const seam=Math.max(stage.intermediate?smooth((t-.78)/.22):0,stage.fromLedge?1-smooth(t/.21):0);
       armRotation("shoulder"+side,lerp(-.34*arc-.27*seam,carryPose.pitch,held),0,-sign*lerp(.98,carryPose.shoulder,held),entry,handEntry["shoulder"+side]);
       armRotation("elbow"+side,0,sign*lerp(.12+.29*arc+.12*seam,carryPose.elbow,held),0,entry,handEntry["elbow"+side]);
       armRotation("wrist"+side,0,sign*carryPose.wrist*held,0,entry,handEntry["wrist"+side]);
-      if(p.handWeight>0){
+      if(p.handWeight>0&&!(side==="L"&&carryingLeft==="torch")){
         const hand=stage.hands[side],target=rotate(vec(mantleWrist(hand,stage.dir)).subtract(vec(m.position)),-m.yaw);
         ik.blendHand(side,target,p.handWeight,new V(sign*.65,-.55,.85));
         const bone=bones["wrist"+side],y=rotate(new V(...(hand.normal??[0,1,0])),-m.yaw);
@@ -271,7 +271,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     smoothVolume("spine",1+(air?.018*arc:-.045*Math.sin(Math.PI*t)*impact),dt,.06,1);
     smoothVolume("head",1+(air?.009*arc:-.018*Math.sin(Math.PI*t)*impact),dt,.085,1);
     for(const side of ["L","R"]){
-      const sign=side==="L"?1:-1,held=side==="R"?carry:0;
+      const sign=side==="L"?1:-1,held=side==="R"?carry:carryLeft,carryPose=side==="R"?rightPose:leftPose;
       const swing=air?(a.hop?(side===a.hop.lead?.48:-.55)*arc:-.85*arc-.17*speed*tuck):.24*Math.sin(Math.PI*t);
       const alpha=response(dt,.045);
       armRotation("shoulder"+side,lerp(swing,carryPose.pitch+swing*.23,held),0,-sign*lerp(.98-.20*tuck,carryPose.shoulder,held),alpha);
@@ -285,7 +285,8 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     restBlend=lerp(restBlend,vitality?.resting?1:0,response(dt,.16));
     fatigue=lerp(fatigue,vitality?Math.max(0,1-vitality.current/Math.max(1,vitality.cap*.45)):0,response(dt,.35));
     carry=lerp(carry,heldPoses[carrying]?1:0,response(dt,.10));
-    if(heldPoses[carrying])for(const key of ["pitch","shoulder","elbow","wrist"])carryPose[key]=lerp(carryPose[key],heldPoses[carrying][key],response(dt,.10));
+    carryLeft=lerp(carryLeft,heldPoses[carryingLeft]?1:0,response(dt,.10));
+    for(const [pose,kind] of [[rightPose,carrying],[leftPose,carryingLeft]])if(heldPoses[kind])for(const key of ["pitch","shoulder","elbow","wrist"])pose[key]=lerp(pose[key],heldPoses[kind][key],response(dt,.10));
   }
   function update(dt,direction,faceOnly=false,jumpId=0){
     updateCarry(dt);
@@ -301,5 +302,5 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
   function paceName(){return motionPace(motion,authority?.settings?.()??settings);}
   function bindAuthority(next){if(authority===next)return;authority=next;reset();}
   reset();
-  return {update,present,reset,configure,setVitality:value=>{vitality=value;},contacts,posePelvis,paceName,bindAuthority,setTerrain:next=>{ground=next;setRootHeight(root.position.x,root.position.z);},setCarrying:kind=>{carrying=heldPoses[kind]||kind==="pot"?kind:null;}};
+  return {update,present,reset,configure,setVitality:value=>{vitality=value;},contacts,posePelvis,paceName,bindAuthority,setTerrain:next=>{ground=next;setRootHeight(root.position.x,root.position.z);},setCarrying:kind=>{carrying=heldPoses[kind]||kind==="pot"?kind:null;},setLeftCarrying:kind=>{carryingLeft=heldPoses[kind]?kind:null;}};
 }

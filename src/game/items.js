@@ -1,3 +1,4 @@
+import { isTorchKind } from "./catalog.js";
 import { itemIndex,inventoryMembers,itemsChanged } from "./item-index.js";
 import { resolveItemSurface,itemSupport,itemSurfaceY,dropReachable,waterSupport } from "./item-surfaces.js";
 import { dropProfile } from "./actions.js";
@@ -5,7 +6,7 @@ import { beginWaterDrift,floatBurial } from "./floating-items.js";
 // IDs stay individual: a pocket slot points to its leading item, while all
 // stack members share the same authoritative inventory location.
 export const stackLimit=4;
-export const sameItem=(a,b)=>!!a&&!!b&&a.kind===b.kind&&a.kind!=="torch"&&!!a.cooked===!!b.cooked;
+export const sameItem=(a,b)=>!!a&&!!b&&a.kind===b.kind&&!isTorchKind(a.kind)&&!!a.cooked===!!b.cooked;
 const ground=i=>i?.location.type==="ground";
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 // Derive from the shared item index, keeping the representative first.
@@ -25,11 +26,17 @@ function availablePocket(slots,selected,item){
 export function pocketSlot(state,player,item,slots=inventorySlots(state,player)){
   return availablePocket(slots,player.selected,item);
 }
+export const handSlot=4;
+export const handItem=(state,p)=>state.items[p.slots[handSlot]];
+export const potInHands=(state,p)=>handItem(state,p)?.kind==="pot";
+export const usesHandSlot=(item,tick)=>item?.kind==="pot"||item?.kind==="torch"&&item.burnUntil>tick;
 export function planPickup(state,player,members){
   const slots=inventorySlots(state,player),assignments=[];
   let selected=player.selected;
   for(const item of members){
-    const slot=item.kind==="pot"?4:availablePocket(slots,selected,item);
+    const bulky=usesHandSlot(item,state.tick);
+    if(bulky&&slots[4].length)break;
+    const slot=bulky?4:availablePocket(slots,selected,item);
     if(slot<0)break;
     slots[slot].push(item);assignments.push({item,slot});selected=slot;
   }
@@ -42,7 +49,7 @@ export function pileMembers(state,item){
   return [item,...itemIndex(state).members(id).filter(i=>i.id!==item.id&&ground(i)&&i.location.containerId===id&&sameItem(i,item))];
 }
 export function pileTarget(state,item,point){
-  if(item.kind==="pot"||item.kind==="torch"||itemSupport(point)===waterSupport)return {point,existing:[]};
+  if(item.kind==="pot"||isTorchKind(item.kind)||itemSupport(point)===waterSupport)return {point,existing:[]};
   const radius=item.kind==="stick"?.56:.43;
   let near=null,best=radius;
   for(const i of itemIndex(state).near(point.x,point.z,radius)){

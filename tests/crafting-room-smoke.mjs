@@ -57,8 +57,8 @@ try{
   await wait(()=>b.state().items.get(torch.id)?.burnUntil>0);
   mirrorState(mirror,b.state(),b.id);assert.equal(mirror.items[torch.id].burnUntil,torch.burnUntil);
   c=await connectRoom("http://127.0.0.1:25679",{roomId:a.room.roomId});const late=await c.checkpoint();
-  assert.equal(late.items[torch.id].burnUntil,torch.burnUntil);assert.equal(late.items[torch.id].location.playerId,winner.id);
+  assert.equal(late.items[torch.id].burnUntil,torch.burnUntil);assert.equal(late.items[torch.id].location.playerId,winner.id);assert.equal(late.players[winner.id].slots[4],torch.id);
   w.tick=torch.burnUntil-1;await wait(()=>b.state().items.get(torch.id)?.fuelTicks===0);
-  mirrorState(mirror,b.state(),b.id);assert.equal(mirror.items[torch.id].burnUntil,0);assert.equal(mirror.items[torch.id].fuelTicks,0);
+  mirrorState(mirror,b.state(),b.id);assert.equal(mirror.items[torch.id].burnUntil,0);assert.equal(mirror.items[torch.id].fuelTicks,0);assert.equal(mirror.items[torch.id].kind,"burntTorch");
   console.log("Crafting room smoke: contested basket, new item replication, craft, ignition, late join, burnout passed");
 }finally{for(const cl of [a,b,c])if(cl)try{await cl.leave()}catch{};if(server)await server.gracefullyShutdown(false);}

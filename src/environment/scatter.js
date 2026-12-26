@@ -2,7 +2,7 @@ import { descriptorBounds } from "./streaming/lod.js";
 import { partitionRegions,renderRegionAt,regionMesh,residencySeconds,residencyGrace,residentActors,regionWanted,showRegion } from "./streaming/regions.js";
 import { countBufferUpload } from "../performance-metrics.js";
 import { setGloss } from "../materials.js";
-import { berryShape,cookedMushroomTint } from "../game/catalog.js";
+import { berryShape,cookedMushroomTint,itemMeshKind } from "../game/catalog.js";
 import { itemSurfaceNormal,groundSupport,itemSupport,waterSupport } from "../game/item-surfaces.js";
 import { profiles } from "../game/layout.js";
 import { seatTerrain,terrainNormal,terrainHeight,tiltVector,waterAt } from "./terrain.js";
@@ -307,7 +307,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
   for(const kind of ["basket","openBasket","cloth","torch"])if(assets[kind])family(clone(assets[kind],"scattered "+kind),kind,all(kind));
   flushUpdates();
   return {contacts,collectibles,mossTufts,flushUpdates,meshes,
-    addItem(item){return dynamicFamilies.get(item.kind)?.(item,item.id)??null;},
+    addItem(item){return dynamicFamilies.get(itemMeshKind(item.kind))?.(item,item.id)??null;},
     updateVisibility(dt,eye,actors){visibilityIn-=dt;if(visibilityIn>0||!visible)return;visibilityIn=residencySeconds;
       const relevant=residentActors(eye,actors);
       for(const update of updatePools)update(eye,relevant,residencySeconds);},

@@ -10,7 +10,7 @@ const icons={
   stone:'<svg viewBox="0 0 40 40"><path d="m5 26 5-14 15-5 11 11-4 13-18 4z" fill="currentColor"/><path d="m10 12 15-5 11 11-22 4z" fill="#ffffff" opacity=".24"/><path d="m5 26 9-4 18 9-18 4z" fill="#000000" opacity=".16"/></svg>',
   mushroom:'<svg viewBox="0 0 40 40"><path d="M17 19h7l3 14-7 3-7-3z" fill="#EBD8BE"/><path d="M5 19C5 4 35 3 35 19l-5 5H10z" fill="#D98B7D"/><path d="M9 16c2-6 9-8 14-7" fill="none" stroke="#ECA59A" stroke-width="3" stroke-linecap="round"/></svg>'
 };
-export const itemTitle=(kind,cooked=false)=>cooked?"Cooked mushroom":kind==="cloth"?"Cloth scrap":(kind==="basket"||kind==="openBasket")?"Wicker basket":kind[0].toUpperCase()+kind.slice(1);
+export const itemTitle=(kind,cooked=false)=>cooked?"Cooked mushroom":kind==="burntTorch"?"Burnt torch":kind==="torch"?"Unlit torch":kind==="cloth"?"Cloth scrap":(kind==="basket"||kind==="openBasket")?"Wicker basket":kind[0].toUpperCase()+kind.slice(1);
 const appearance=item=>item?JSON.stringify([item.kind,!!item.cooked,item.color??null,item.burnUntil??0,item.fuelTicks??null]):"";
 const itemIcon=item=>item.kind==="openBasket"?icons.basket:item.kind==="torch"?(item.fuelTicks===0?icons.torch.replace("#E4CEB2","#54463C").replace("#BE7847","#745749"):item.burnUntil?icons.torch.replace("</svg>",'<path d="M26 15Q18 8 29 1q-1 7 5 7 5 8-8 7" fill="#FFB94F"/><path d="M27 13q-3-4 1-7 6 6-1 7" fill="#FFF1AC"/></svg>'):icons.torch):item.cooked?icons.mushroom.replace("#D98B7D","#B67548").replace("#ECA59A","#E9A76B").replace("#EBD8BE","#DBBA88"):item.kind==="mushroom"?icons.mushroom.replace("#D98B7D",item.color||"#D98B7D"):item.kind==="stick"&&item.color?icons.stick.replace("#C17B4A",item.color):icons[item.kind];
 // DOM and gestures only. The controller owns the inventory and all world actions.
@@ -22,7 +22,7 @@ export function bindHotbar({state,onSelect,onDrop,onHover,onPickup,onEat}){
   function render(){
     const model=state(),{slots,counts,selected,equipWanted}=model;
     buttons.forEach((slot,i)=>{
-      const item=slots[i],equipped=i===selected&&equipWanted&&!!item,current=displayed[i],look=appearance(item),count=counts[i]??0,pressed=i===selected;
+      const item=slots[i],equipped=(i===selected&&equipWanted||i===4)&&!!item,current=displayed[i],look=appearance(item),count=counts[i]??0,pressed=i===selected||i===4&&!!item;
       if(current.appearance!==look){
         current.appearance=look;
         iconsBySlot[i].innerHTML=item?itemIcon(item):"";iconsBySlot[i].style.color=item?.color||"#99948b";
@@ -35,7 +35,7 @@ export function bindHotbar({state,onSelect,onDrop,onHover,onPickup,onEat}){
         current.count=count;slot.dataset.count=count;
         const pips=pipsBySlot[i];if(pips){for(let j=0;j<4;j++)pips.children[j].classList.toggle("filled",j<count);pips.hidden=count<2;}
       }
-      const label=`${i===4?"Hands":"Slot "+(i+1)}: ${item?itemTitle(item.kind,item.cooked):"Empty"}${count>1?", "+count+" items":""}${equipped?", equipped":""}`;
+      const label=`${i===4?(item?.kind==="torch"?"Left hand":"Hands"):"Slot "+(i+1)}: ${item?(item.burnUntil?"Lit torch":itemTitle(item.type??item.kind,item.cooked)):"Empty"}${count>1?", "+count+" items":""}${equipped?", equipped":""}`;
       if(current.label!==label){current.label=label;slot.setAttribute("aria-label",label);}
     });
     updateButton(model);
@@ -89,7 +89,7 @@ export function bindHotbar({state,onSelect,onDrop,onHover,onPickup,onEat}){
     const hidden=!enabled||!item&&!eat,disabled=!!busy||!!full&&!eat;
     if(button.hidden!==hidden)button.hidden=hidden;
     if(button.disabled!==disabled)button.disabled=disabled;
-    const label=eat?"Eat food":toss?"Dropping…":busy?"Picking up…":full?"Hotbar full":item?.kind==="openBasket"?"Store item":item?.kind==="basket"?"Open basket":item?`Pick up ${itemTitle(item.kind,item.cooked).toLowerCase()}`:"Pick up";
+    const label=eat?"Eat food":toss?"Dropping…":busy?"Picking up…":full?"Hotbar full":item?.kind==="openBasket"?"Store item":item?.kind==="basket"?"Open basket":item?`Pick up ${(item.burnUntil?"Lit torch":itemTitle(item.type??item.kind,item.cooked)).toLowerCase()}`:"Pick up";
     if(button.getAttribute("aria-label")!==label)button.setAttribute("aria-label",label);
     const visual=eat?"eat":appearance(item);
     if(buttonVisual!==visual){

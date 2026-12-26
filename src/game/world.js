@@ -1,4 +1,4 @@
-import { openBasket,closeBasket,canStoreBasket,craftGround,igniteTorch,extinguishTorch,advanceTorches } from "./crafting.js";
+import { openBasket,closeBasket,canStoreBasket,craftGround,igniteTorch,advanceTorches } from "./crafting.js";
 import { rememberSeededItems,compactWorld,applyWorldChanges,changedSeededItems } from "./world-checkpoint.js";
 import { itemsChanged } from "./item-index.js";
 import { indexHulls } from "./spatial.js";
@@ -11,14 +11,15 @@ import { angleDelta } from "../math.js";
 import { resolveItemSurface,pickupReachable,groundSupport } from "./item-surfaces.js";
 import { rockColliders } from "./collision.js";
 import * as fire from "./campfire-state.js";
-import { inventorySlots, slotItems, pocketSlot, planPickup, pileMembers, planItemDrop, planGroundDrop, commitGroundDrop } from "./items.js";
+import { isTorchKind } from "./catalog.js";
+import { handItem,potInHands,usesHandSlot,inventorySlots, slotItems, pocketSlot, planPickup, pileMembers, planItemDrop, planGroundDrop, commitGroundDrop } from "./items.js";
 
 import { createVitality,foodKind,canNourish,nourish,updateVitality } from "./vitality.js";
 import { tickRate } from "./day-clock.js";
 import { forgetWaterDrift,advanceFloatingItems } from "./floating-items.js";
 import { scheduleBerryGrowth,advanceBerryGrowth } from "./forage-growth.js";
 export { tickRate };
-export const tickSeconds=1/tickRate,protocolVersion=42;
+export const tickSeconds=1/tickRate,protocolVersion=43;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),origin={x:0,z:0};
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=terrainExtent&&Math.abs(p.z)<=terrainExtent;
@@ -49,16 +50,17 @@ export function joinPlayer(state,id){
     vitality:createVitality(),resting:false,transfer:null,foodAction:null,lastSequence:0,input:{x:0,z:0,faceOnly:false,jumpId:0,tick:state.tick},connected:true};
 }
 function receive(state,p,item,slot){
-  const old=state.items[p.slots[p.selected]];if(old!==item)extinguishTorch(state,old);
   scheduleBerryGrowth(state,item);forgetWaterDrift(state,item.id);
   p.slots[slot]??=item.id;if(slot===4&&p.selected<4)p.lastPocket=p.selected;
-  p.selected=slot;p.equipped=true;item.location={type:"inventory",playerId:p.id,slot};itemsChanged(state,[item.id]);
+  if(slot!==4||item.kind==="pot"){p.selected=slot;p.equipped=!(slot<4&&isTorchKind(item.kind)&&handItem(state,p));}
+  else if(isTorchKind(state.items[p.slots[p.selected]]?.kind))p.equipped=false;
+  item.location={type:"inventory",playerId:p.id,slot};itemsChanged(state,[item.id]);
   return accept({id:item.id,slot});
 }
 function setSelection(state,p,i){
-  if(i===4||p.slots[4]||p.transfer)return reject("Set the pot down first");
+  if(i===4||potInHands(state,p)||p.transfer)return reject("Set the pot down first");
   if(!slotNumber(i))return reject("Invalid slot");
-  extinguishTorch(state,state.items[p.slots[p.selected]]);
+  if(handItem(state,p)&&isTorchKind(state.items[p.slots[i]]?.kind))return reject("Set the carried torch down first");
   p.equipped=i===p.selected&&p.equipped?false:!!p.slots[i];p.selected=i;p.lastPocket=i;
   return accept();
 }
@@ -89,7 +91,7 @@ function beginDrop(state,p,cmd){
   if(!slotNumber(cmd.slot)||p.transfer)return reject("Item transfer in progress");
   const item=state.items[p.slots[cmd.slot]],requested=cmd.pitId===firepitId?state.campfire:cmd.point;
   if(!item||item.id!==cmd.id||item.location.type!=="inventory"||item.location.playerId!==p.id||item.location.slot!==cmd.slot)return reject("Item no longer available");
-  if(p.slots[4]&&cmd.slot!==4)return reject("Set the pot down first");
+  if(potInHands(state,p)&&cmd.slot!==4)return reject("Set the pot down first");
   if(cmd.pitId!=null&&cmd.pitId!==firepitId)return reject("Unknown firepit");
   if(!finitePoint(requested))return reject("Aim at the ground");
   const pos=p.motion.position,pot=item.kind==="pot",pit=cmd.pitId===firepitId;
@@ -186,7 +188,7 @@ export function execute(state,id,sequence,cmd){
     case "pickup":{
       const item=typeof cmd.id==="string"&&Object.hasOwn(state.items,cmd.id)?state.items[cmd.id]:null;
       if(!ground(item)||item.kind==="openBasket")return reject("Item no longer available");
-      if(p.slots[4])return reject("Set the pot down first");
+      if(potInHands(state,p)||usesHandSlot(item,state.tick)&&handItem(state,p))return reject("Hands occupied");
       if(!pickupReachable(pos,item,obstacles(state)))return reject("Move a little closer");
       if(item.kind==="basket"){const cloth=openBasket(state,item,pos,obstacles(state));return cloth?accept({opened:true,id:cloth.id}):reject("No clear spot");}
       const picked=planPickup(state,p,cmd.all===true?pileMembers(state,item).filter(i=>pickupReachable(pos,i,obstacles(state))):[item]);
@@ -195,12 +197,12 @@ export function execute(state,id,sequence,cmd){
       return accept({id:item.id,slot:picked.at(-1).slot,ids:picked.map(a=>a.item.id)});
     }
     case "craft":{
-      if(p.slots[4])return reject("Set the pot down first");
+      if(potInHands(state,p))return reject("Set the pot down first");
       const result=craftGround(state,cmd.ids,obstacles(state),pos);
       return result?accept({id:result.id}):reject("Ingredients no longer within reach");
     }
     case "storeBasket":{
-      if(p.slots[4]||!slotNumber(cmd.slot)||cmd.slot===4)return reject("Hands occupied");
+      if(potInHands(state,p)||!slotNumber(cmd.slot))return reject("Hands occupied");
       const basket=state.items[cmd.basketId],item=state.items[p.slots[cmd.slot]];
       if(item?.id!==cmd.id||item.location.type!=="inventory"||item.location.playerId!==p.id||!canStoreBasket(basket,item)||!pickupReachable(pos,basket,obstacles(state)))return reject("Basket or item unavailable");
       const remaining=slotItems(state,p,cmd.slot).filter(i=>i.id!==item.id);
@@ -211,7 +213,7 @@ export function execute(state,id,sequence,cmd){
     case "takeFuel":{
       if(cmd.pitId!==firepitId)return reject("Unknown firepit");
       if(distance(pos,origin)>pitReach)return reject("Move closer to the firepit");
-      if(p.slots[4])return reject("Set the pot down first");
+      if(potInHands(state,p))return reject("Set the pot down first");
       const next=state.items[state.campfire.fuel.at(-1)?.id];if(!next)return reject("No retrievable fuel");
       const slot=pocketSlot(state,p,next);if(slot<0)return reject("Hotbar full");
       const itemId=fire.takeFuel(state.campfire);if(itemId===null)return reject("No retrievable fuel");
@@ -228,7 +230,7 @@ export function execute(state,id,sequence,cmd){
     }
     case "stirSoup":case "serveSoup":{
       if(cmd.pitId!==firepitId||distance(pos,origin)>pitReach)return reject("Move closer to the pot");
-      if(p.slots[4]||p.equipped)return reject("Keep your hands free");
+      if(potInHands(state,p)||p.equipped)return reject("Keep your right hand free");
       if(!state.campfire.potId)return reject("No pot");
       if(cmd.type==="stirSoup")return fire.beginStir(state.campfire,state.tick)?accept():reject(state.campfire.lit?"Add three mushrooms":"Light the fire first");
       if(!canNourish(p.vitality,"soup"))return reject("Already nourished");
@@ -245,13 +247,17 @@ export function execute(state,id,sequence,cmd){
     }
     case "lightTorch":{
       if(cmd.pitId!==firepitId||distance(pos,origin)>pitReach)return reject("Move closer to the firepit");
-      const item=state.items[p.slots[p.selected]];
-      return p.equipped&&item?.id===cmd.id&&igniteTorch(state,item)?accept():reject("Equip an unlit torch beside a flame");
+      const left=handItem(state,p),item=left?.id===cmd.id?left:state.items[p.slots[p.selected]];
+      if((left&&left!==item)||item?.id!==cmd.id||(!p.equipped&&left!==item)||!igniteTorch(state,item))return reject("Equip an unlit torch beside a flame");
+      if(left!==item){
+        p.slots[p.selected]=null;p.equipped=false;p.slots[4]=item.id;item.location={type:"inventory",playerId:p.id,slot:4};itemsChanged(state,[item.id]);
+      }
+      return accept({slot:4});
     }
     case "light":case "toggleFire":{
       if(cmd.pitId!==firepitId)return reject("Unknown firepit");
       if(distance(pos,origin)>pitReach)return reject("Move closer to the firepit");
-      if(p.slots[4])return reject("Set the pot down first");
+      if(potInHands(state,p))return reject("Set the pot down first");
       return (cmd.type==="light"?fire.light(state.campfire):fire.toggle(state.campfire))?accept():reject("Three sticks required");
     }
     default:return reject("Unknown command");
@@ -268,7 +274,7 @@ export function disconnectPlayer(state,id){
   p.connected=false;p.input={x:0,z:0,faceOnly:false,jumpId:0,tick:state.tick};
 }
 export function movementMode(state,p,tick=state.tick){
-  const kind=p.slots[4]?"pot":p.transfer&&tick<p.transfer.releaseTick?state.items[p.transfer.id].kind:null;
+  const kind=potInHands(state,p)?"pot":p.transfer&&tick<p.transfer.releaseTick?state.items[p.transfer.id].kind:null;
   return {kind,obstacles:obstacles(state),vegetation:vegetationForLayout(layoutForWorld(state)),exhausted:!!p.vitality?.exhausted,locked:!!p.transfer?.pitId&&kind==="pot",jumpAllowed:!p.transfer&&!consuming(p.foodAction,tick)&&kind!=="pot",lowStepAllowed:!p.transfer&&!consuming(p.foodAction,tick)};
 }
 export function advancePlayerMotion(motion,dt,input,mode,settings=walkDefaults,view=null){

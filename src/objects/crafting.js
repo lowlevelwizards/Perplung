@@ -19,7 +19,7 @@ export function installTorchCharMaterial(material){
         #endif
       `};
       if(stage==="fragment")return {CUSTOM_FRAGMENT_DEFINITIONS:"varying vec2 torchCharData;",CUSTOM_FRAGMENT_UPDATE_DIFFUSE:`
-        float torchTint=max(.19,torchCharData.y*vDiffuseColor.r);
+        float torchTint=max(.10,torchCharData.y*vDiffuseColor.r);
         float head=smoothstep(.23,.50,torchCharData.x);
         baseColor.rgb/=torchTint;
         baseColor.rgb*=mix(vec3(1.),vec3(torchTint,torchTint*mix(1.,.85,1.-torchTint),torchTint*mix(1.,.74,1.-torchTint)),head);

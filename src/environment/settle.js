@@ -34,12 +34,12 @@ export function createItemSettling(scene,flush){
     for(const [id,s] of settling){
       const r=s.record;
       if(!r.active){settling.delete(id);continue;}
-      s.time+=dt;const t=Math.min(1,s.time/s.duration),ease=t*t*(3-2*t);
+      s.time+=dt;const t=Math.min(1,s.time/s.duration),craft=r.id.startsWith("craft:")&&s.start.y-s.end.y>.10,ease=craft?Math.min(1,(t/.59)**2):t*t*(3-2*t);
       if(t>=1){r.present(r.matrix,false);settling.delete(id);continue;}
       B.Vector3.LerpToRef(s.start,s.end,ease,s.position);
       B.Vector3.LerpToRef(s.s0,s.s1,ease,s.scale);
       const first=Math.sin(Math.PI*Math.min(1,t/.77)),bounce=t>.77?Math.sin(Math.PI*(t-.77)/.23):0;
-      s.position.y+=first*first*(r.kind==="stick"?.077:.105)+bounce*bounce*.022;
+      s.position.y+=craft?(t>.59?Math.sin(Math.PI*(t-.59)/.41)*.083:0):first*first*(r.kind==="stick"?.077:.105)+bounce*bounce*.022;
       const pop=1+.065*first*(1-t);
       s.scale.scaleInPlace(pop);
       B.Quaternion.SlerpToRef(s.q0,s.q1,ease,s.rotation);

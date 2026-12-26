@@ -39,14 +39,14 @@ export function createTorchEffects(scene,viewport,particles,world,actor){
     // Finished cloth/shaft tint follows the confirmed fuel state, including
     // a torch which burns out while held. No new materials at state change.
     for(const [id,mesh] of models){
-      const item=w.items[id];if(!item)continue;const tint=1-.78*Math.round(torchChar(item,w.tick)*40)/40;
+      const item=w.items[id];if(!item)continue;const tint=1-.88*Math.round(torchChar(item,w.tick)*40)/40;
       if(mesh.metadata.charTint!==tint){mesh.metadata.charTint=tint;mesh.material.diffuseColor.set(tint,tint,tint);}
     }
     const sources=activeTorches(w);if(!sources.length&&!light.isEnabled())return;const active=[];
     if(visible&&viewport.lighting.isOutdoor())for(const item of sources){
       if(item.burnUntil<=w.tick)continue;
       const held=models.get(item.id),record=viewport.getRecord(item.id);
-      if(record?.active){const tint=1-.78*Math.round(torchChar(item,w.tick)*40)/40;if(record.charTint!==tint){record.charTint=tint;record.tint(new B.Color3(tint,tint,tint));viewport.flushItems();}}
+      if(record?.active){const tint=1-.88*Math.round(torchChar(item,w.tick)*40)/40;if(record.charTint!==tint){record.charTint=tint;record.tint(new B.Color3(tint,tint,tint));viewport.flushItems();}}
       const matrix=held?.isEnabled()?held.computeWorldMatrix():item.location.type==="ground"&&record?.active&&record.pool?.mesh?.isEnabled()?(record.displayMatrix??record.matrix):null;
       if(!matrix)continue;
       B.Vector3.TransformCoordinatesToRef(tip,matrix,p);

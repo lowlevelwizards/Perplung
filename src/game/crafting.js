@@ -1,6 +1,6 @@
 import { ecologyAnchors,anchorPoint } from "../environment/ecology.js";
 import { randomStream } from "../environment/generation.js";
-import { clearOfTrails,clearOfWater,playableExtent } from "../environment/terrain.js";
+import { clearOfTrails,clearOfWater,playableExtent,waterAt } from "../environment/terrain.js";
 import { resolveItemSurface,pickupReachable,itemSupport,itemSurfaceY,waterSupport,groundSupport } from "./item-surfaces.js";
 import { itemIndex,itemsChanged,changedItemIdsSince } from "./item-index.js";
 import { tickRate } from "./day-clock.js";
@@ -63,7 +63,7 @@ export function openBasket(state,basket,actor,hulls){
   state.items[outgoing.id]=outgoing;
   itemsChanged(state,[basket.id,open.id,outgoing.id]);return outgoing;
 }
-export const canStoreBasket=(basket,item)=>ground(basket)&&basket.kind==="openBasket"&&!!item&&["stick","stone","mushroom","berry","cloth","torch"].includes(item.kind)&&!item.burnUntil;
+export const canStoreBasket=(basket,item)=>ground(basket)&&basket.kind==="openBasket"&&!!item&&["stick","stone","mushroom","berry","cloth","torch","burntTorch"].includes(item.kind)&&!item.burnUntil;
 export function closeBasket(state,open,item){
   if(!canStoreBasket(open,item))return false;
   const basket=state.items[open.id.slice(0,-5)];
@@ -113,7 +113,7 @@ export function igniteTorch(state,item){
 }
 export function extinguishTorch(state,item){
   if(!item?.burnUntil)return;
-  item.fuelTicks=fuelRemaining(item,state.tick);item.burnUntil=0;itemsChanged(state,[item.id]);
+  item.fuelTicks=fuelRemaining(item,state.tick);item.burnUntil=0;if(item.fuelTicks===0)item.kind="burntTorch";itemsChanged(state,[item.id]);
 }
 const activeCache=new WeakMap();
 export function activeTorches(state){
@@ -129,6 +129,27 @@ export function activeTorches(state){
   }
   return cache.items;
 }
+// Sample the actual head end, not the avatar's feet or the item's centre.
+// Ground torches use their shaft axis and floating wrap depth; the carried
+// head uses the authored left-hand carry envelope in authoritative motion.
+export function torchHeadSubmerged(state,item){
+  let x,z,y;
+  if(ground(item)){
+    const yaw=item.rotation[1],length=(item.scale?.[0]??.56)*.61;
+    x=item.x+Math.cos(yaw)*length;z=item.z-Math.sin(yaw)*length;
+    y=itemSurfaceY(item)+(itemSupport(item)===waterSupport?-.025:.08);
+  }else if(item.location.type==="inventory"||item.location.type==="transfer"){
+    const p=state.players[item.location.playerId];if(!p)return false;
+    const pos=p.motion.position,yaw=p.motion.yaw;
+    if(item.location.type==="transfer"&&p.transfer?.point&&state.tick>=p.transfer.finishTick-1){
+      const q=p.transfer.point;
+      x=q.x+Math.cos(p.transfer.yaw)*.34;z=q.z-Math.sin(p.transfer.yaw)*.34;y=(q.surfaceY??pos.y)-.025;
+    }else{
+      x=pos.x+.40*Math.cos(yaw)-.25*Math.sin(yaw);z=pos.z-.40*Math.sin(yaw)-.25*Math.cos(yaw);y=pos.y+1.03;
+    }
+  }else return false;
+  const w=waterAt(x,z);return !!w&&w.y>=y;
+}
 export function advanceTorches(state){
-  for(const item of activeTorches(state))if(item.burnUntil<=state.tick||ground(item)&&itemSupport(item)===waterSupport)extinguishTorch(state,item);
+  for(const item of activeTorches(state))if(item.burnUntil<=state.tick||torchHeadSubmerged(state,item))extinguishTorch(state,item);
 }

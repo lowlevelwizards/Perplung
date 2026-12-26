@@ -1,7 +1,7 @@
 import { throwArc } from "../game/actions.js";
 import { clamp } from "../math.js";
 import { tickRate } from "../game/day-clock.js";
-import { createHeldModel, disposeHeldModel, posePotCarry } from "./held.js";
+import { createHeldModel, disposeHeldModel, posePotCarry,handSide } from "./held.js";
 import { createPickupAction } from "./pickup.js";
 import { createThrowAction } from "./throw.js";
 const tumbleByItem={berry:.22,stick:.42,mushroom:.24,stone:.14,pot:0,cloth:.28,torch:.22};
@@ -65,8 +65,8 @@ export function createTransferView(character,assets,item,transfer,campfire,itemV
 }
 export function createTransferAction(character,s,release){
   const end=s.placement.matrix.getTranslation();
-  return s.style==="place"?createPickupAction(character,{kind:s.item.kind,x:s.point.x,y:end.y+.04,z:s.point.z},release,"R"):
-    createThrowAction(character,s.style,release,s.point);
+  return s.style==="place"?createPickupAction(character,{kind:s.item.kind,x:s.point.x,y:end.y+.04,z:s.point.z},release,handSide(s.item)):
+    createThrowAction(character,s.style,release,s.point,handSide(s.item));
 }
 function releaseOne(s){
   Object.assign(s,captureTransferFlight(s.mesh,s.placement));
@@ -116,7 +116,7 @@ export function updateTransferView(s,character,walk,campfire,current,tick,dt,tra
   if(!s.release)s.release=(preparePot=!timeline)=>{
     if(s.released)return;
     if(preparePot&&s.pot)posePotCarry(character,s.mesh,walk);
-    releaseTransferGroup(s,character,campfire);walk.setCarrying(false);
+    releaseTransferGroup(s,character,campfire);if(handSide(s.item)==="L")walk.setLeftCarrying(null);else walk.setCarrying(false);
   };
   if(!timeline&&traversing&&!s.released){
     if(tick<s.transfer.releaseTick)return;

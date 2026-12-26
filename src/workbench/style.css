@@ -51,7 +51,7 @@ input[type="range"] { width: 100%; margin: 0; accent-color: #c5c5c5; }
 #hotbar button { width: 51px; height: 51px; padding: 3px; border: 2px solid #fffd; border-radius: 23px; background: #25362c9e; position: relative; }
 #hotbar button[aria-pressed="true"] { border-color: #ffebac; background: #3c5131dc; }
 .slot-icon { display:grid;place-items:center;width:100%;height:100%; }
-.slot-icon svg { width:38px;height:38px;filter:drop-shadow(0 2px 1px #18140b88); }
+.slot-icon svg { width:40px;height:40px;filter:drop-shadow(0 2px 1px #18140b88); }
 #pickup-button { position:absolute; right:16px; bottom:89px; width:auto; min-width:106px; min-height:48px; padding:8px 12px; border:2px solid #ffedb2; border-radius:10px; background:#394c2ee8; color:#fff; font-weight:600; }
 #pickup-button:disabled { opacity:.75; }
 #pickup-feedback { position:absolute; bottom:70px; left:50%; transform:translateX(-50%); background:#233329d9; padding:5px 9px; border-radius:6px; white-space:nowrap; font-size:12px; color:#fff; pointer-events:none; }
@@ -125,9 +125,9 @@ input[type="range"] { width: 100%; margin: 0; accent-color: #c5c5c5; }
 
 /* World-projected, non-interactive hold feedback; no text or extra menu. */
 .craft-progress{
-  position:fixed;z-index:12;width:38px;height:38px;transform:translate(-50%,-50%);
-  pointer-events:none;border-radius:50%;background:conic-gradient(#ffdb6b var(--craft,0deg),#ffffff55 0);
-  -webkit-mask:radial-gradient(circle,transparent 57%,#000 60%);mask:radial-gradient(circle,transparent 57%,#000 60%);
+  position:fixed;z-index:12;width:40px;height:40px;transform:translate(-50%,-50%);
+  pointer-events:none;border-radius:50%;background:conic-gradient(var(--action-color,#ffdb6b) var(--craft,0deg),#ffffff55 0);
+  -webkit-mask:radial-gradient(circle,transparent 40%,#000 44%);mask:radial-gradient(circle,transparent 40%,#000 44%);
   filter:drop-shadow(0 1px 2px #53422d);
 }
 .craft-progress[hidden]{display:none}

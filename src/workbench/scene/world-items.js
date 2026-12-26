@@ -1,4 +1,5 @@
 import { createSpatialIndex,around } from "../../game/spatial.js";
+import { isTorchKind } from "../../game/catalog.js";
 import { torchChar } from "../../game/crafting.js";
 import { waterSupport } from "../../game/item-surfaces.js";
 import { changedItemIdsSince } from "../../game/item-index.js";
@@ -53,8 +54,8 @@ export function createWorldItemView(scene,terrain){
     }
     for(const state of changedRows){
       const record=records.get(state.id);if(!record)continue;
-      const onGround=state.location.type==="ground",spent=state.kind==="torch"&&state.fuelTicks===0,changedCook=!!record.cooked!==!!state.cooked||!!record.spent!==spent;
-      if(state.kind==="torch"){record.spent=spent;const tint=1-.78*torchChar(state,world.tick);if(record.charTint!==tint){record.charTint=tint;record.tint(new BABYLON.Color3(tint,tint,tint));}}
+      const onGround=state.location.type==="ground",spent=state.kind==="burntTorch",changedCook=!!record.cooked!==!!state.cooked||!!record.spent!==spent;
+      if(isTorchKind(state.kind)){record.spent=spent;const tint=1-.88*torchChar(state,world.tick);if(record.charTint!==tint){record.charTint=tint;record.tint(new BABYLON.Color3(tint,tint,tint));}}
       const pile=onGround?state.location.containerId??null:null,animate=onGround&&joining.has(pile);
       const priorContainer=record.containerId;record.containerId=state.location.type==="basket"?state.location.containerId:null;
       const l=record.pendingLanding,wasFloating=record.active&&record.supportId===waterSupport,nowFloating=state.supportId===waterSupport;

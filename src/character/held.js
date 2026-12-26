@@ -1,4 +1,4 @@
-import { cookedMushroomTint } from "../game/catalog.js";
+import { cookedMushroomTint,itemMeshKind,isTorchKind } from "../game/catalog.js";
 import { traversalStow } from "../game/mantle.js";
 import { installTorchCharMaterial } from "../objects/crafting.js";
 import { stickSize } from "../objects/stick.js";
@@ -13,10 +13,10 @@ export function itemViewLookup(world,recordFor,assets){
     let view=views.get(id);
     if(!view){
       const record=recordFor(id);if(!record)return null;
-      view={id,kind:item.kind,color:item.kind==="mushroom"?assets.mushroom.colorFor(id):item.color,scale:item.scale,record,cooked:false};
+      view={id,kind:itemMeshKind(item.kind),color:item.kind==="mushroom"?assets.mushroom.colorFor(id):item.color,scale:item.scale,record,cooked:false};
       views.set(id,view);
     }
-    view.cooked=!!item.cooked;view.fuelTicks=item.fuelTicks;view.burnUntil=item.burnUntil;return view;
+    view.type=item.kind;view.cooked=!!item.cooked;view.fuelTicks=item.fuelTicks;view.burnUntil=item.burnUntil;return view;
   };
 }
 // Authored resting hand poses and actual mesh-local grip points. Each grip
@@ -54,13 +54,14 @@ export function setGripScale(B,mesh,item,factor=1){
 const shownScale=new WeakMap();
 export function poseHeldTraversal(mesh,item,motion,pop=1){
   if(!mesh||!item||item.kind==="pot")return;
-  const scale=pop*(1-traversalStow(motion.traversal));
+  const scale=pop*(item.kind==="torch"&&item.burnUntil?1:1-traversalStow(motion.traversal));
   if(shownScale.get(mesh)===scale)return;
   shownScale.set(mesh,scale);
   mesh.setEnabled(scale>.012);
   setGripScale(BABYLON,mesh,item,Math.max(.012,scale));
 }
 
+export const handSide=item=>isTorchKind(item?.kind)?"L":"R";
 export function attachHeldModel(character,mesh,item,side,name){
   const B=BABYLON;
   mesh.name=name;mesh.parent=item.kind==="pot"?character.root:character.sockets["hand"+side];

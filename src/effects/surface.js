@@ -55,7 +55,7 @@ export function waterContact(previous,point,water,dt,out={}){
 // Nothing allocates or emits while the character stands still.
 export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameCircle},surfaceAt){
   const B=BABYLON;
-  let active=false,dust=null,grass=null,water=null,contacts=new WeakMap(),elapsed=0;
+  let active=false,dust=null,craftDust=null,grass=null,water=null,contacts=new WeakMap(),elapsed=0;
   const recent=[];
   function bladeTexture(){
     const w=16,h=28,pixels=new Uint8Array(w*h*4);
@@ -123,7 +123,6 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
       if(wet){
         const angle=random(0,Math.PI*2),r=random(.025,q.profile.radius);
         result.set(q.x+Math.cos(angle)*r,q.y+random(0,.015),q.z+Math.sin(angle)*r);
-      }else if(q.craft){const angle=random(0,Math.PI*2),r=random(0,.18);result.set(q.x+Math.cos(angle)*r,q.y+random(.035,.18),q.z+Math.sin(angle)*r);
       }else if(q.heavy){const angle=random(0,Math.PI*2),r=random(.32,.46);result.set(q.x+Math.cos(angle)*r,q.y,q.z+Math.sin(angle)*r);}
       else result.set(q.x+random(-.055,.055),q.y+random(0,.015),q.z+random(-.055,.055));
     };
@@ -134,7 +133,6 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
         result.set(x/length*speed+q.bx*.3,random(.53,1.38)*q.profile.lift,z/length*speed+q.bz*.3);
         let meta=splashParticles.get(particle);if(!meta)splashParticles.set(particle,meta={});
         meta.profile=q.profile;meta.applied=false;
-      }else if(q.craft){result.set(random(-.65,.65),random(.24,.53),random(-.65,.65));
       }else if(q.heavy){const x=particle.position.x-q.x,z=particle.position.z-q.z,length=Math.hypot(x,z)||1,speed=random(.22,.52);
         result.set(x/length*speed,random(.14,.46),z/length*speed);}
       else{const side=dirt?.24:.29;result.set(q.bx+random(-side,side),dirt?random(.17,.43):random(.50,.96),q.bz+random(-side,side));}
@@ -185,10 +183,20 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
   }
   return {
     update,waterImpact,
-    craftPoof(point,count=10){if(!active)return;dust??=make("dirt");dust.emit({x:point.x,y:point.y,z:point.z,craft:true},count);},
+    craftPoof(point,count=10){
+      if(!active)return;
+      if(!craftDust){
+        const s=fireParticles("crafting dust puffs",42,0,0,0,[.46,.76],[[-.25,.18,-.25],[.25,.42,.25]]);
+        s.renderingGroupId=1;s.addSizeGradient(0,.10,.16);s.addSizeGradient(.28,.22,.33);s.addSizeGradient(1,.25,.37);
+        s.addColorGradient(0,fireColor("#EED8AF",.14));s.addColorGradient(.18,fireColor("#F8E6CA",.68));s.addColorGradient(.58,fireColor("#E9D2AF",.38));s.addColorGradient(1,fireColor("#E9D2AF",0));
+        registerAmbient?.(s);craftDust=createParticleQueue(scene,s,(q,v)=>{const a=Math.random()*Math.PI*2,r=Math.random()*.12;v.set(q.x+Math.cos(a)*r,q.y+.07+Math.random()*.11,q.z+Math.sin(a)*r);},
+          (_q,v)=>v.set((Math.random()-.5)*.50,.18+Math.random()*.30,(Math.random()-.5)*.50));
+      }
+      craftDust.emit({x:point.x,y:point.y,z:point.z},count);
+    },
     setActive(on){
       if(active===on)return;active=on;
-      if(!on){contacts=new WeakMap();recent.length=0;for(const e of [dust,grass,water])e?.clear();}
+      if(!on){contacts=new WeakMap();recent.length=0;for(const e of [dust,craftDust,grass,water])e?.clear();}
     },
     footfall(point,heading,speed,supportId="ground",landing=null){
       if(!active)return;
