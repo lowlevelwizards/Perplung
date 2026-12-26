@@ -4,7 +4,7 @@ import { planLowStep,sampleLowStep } from "./low-step.js";
 import { planHandTraversal,planAirGrab,probeAirGrab,airGrabLimits,canQueueTraversalJump,planLower,handTraversalSample,isHandTraversal } from "./mantle.js";
 export { planMantle,planHandTraversal,isHandTraversal } from "./mantle.js";
 import { nearRock, resolveMove, supportOn, supportBelow, walkingObstacles, resolveAirMove, clearLanding, hullContains, bodyRadius, canCrossInFlight, sweepContact,ceilingLimit,clearUnder } from "./collision.js";
-import { surfaceAt,playableExtent,terrainSlope,reliefAt,steepTerrain,limitTerrainWalk,limitTerrainAir } from "../environment/terrain.js";
+import { surfaceAt,playableExtent,terrainSlope,terrainNormal,reliefAt,steepTerrain,limitTerrainWalk,limitTerrainAir } from "../environment/terrain.js";
 import { hullById,nearbyHulls,around } from "./spatial.js";
 import { clamp, lerp, smooth, angleDelta } from "../math.js";
 
@@ -89,10 +89,25 @@ function shouldProbe(m,obstacles,requested,yaw,air=false){
 }
 // The existing support sampler owns the safe edge. A weak or brief nudge
 // cannot send the actor off it; holding toward the same edge commits.
+// A strong, sustained downhill push can commit to a slide rather than
+// requiring a jump. Weak nudges, uphill motion and glancing along the rim
+// retain the previous edge guard.
+function downhillEntry(start,dir){
+  if(Math.abs(reliefAt(start.x,start.z))<.045&&Math.abs(reliefAt(start.x+dir.x*.33,start.z+dir.z*.33))<.045)return null;
+  for(const d of [.09,.17,.25,.33]){
+    const p={x:start.x+dir.x*d,z:start.z+dir.z*d};
+    if(!steepTerrain(p.x,p.z))continue;
+    const [sx,sz]=terrainSlope(p.x,p.z),grade=Math.hypot(sx,sz);
+    if(grade>.83&&(-sx*dir.x-sz*dir.z)/grade>.65&&surfaceAt(p.x,p.z).y<start.y-.025)return p;
+  }
+  return null;
+}
 function updateEdgeIntent(m,dt,direction,strength,faceOnly,obstacles){
   const dir=strength>.06?scale(direction,1/Math.max(.001,length(direction))):null;
-  if(m.supportId&&m.supportId!=="ground"&&!m.traversal&&!m.step?.lowStep&&dir&&!faceOnly&&strength>=.46&&
-    !supportOn(obstacles,m.supportId,m.position.x+dir.x*.48,m.position.z+dir.z*.48,true)){
+  const grounded=m.supportId==="ground",edge=dir&&!faceOnly&&!m.traversal&&!m.step?.lowStep&&
+    (grounded?strength>=.70&&downhillEntry(m.position,dir):
+      m.supportId&&strength>=.46&&!supportOn(obstacles,m.supportId,m.position.x+dir.x*.48,m.position.z+dir.z*.48,true));
+  if(edge){
     m.edgeTime=m.edgeDir&&dot(m.edgeDir,dir)>.84?(m.edgeTime??0)+dt:dt;
     m.edgeDir=dir;
   }else{m.edgeTime=0;m.edgeDir=null;}
@@ -215,6 +230,12 @@ function begin(m,direction,strength,faceOnly,settings,obstacles,carrying,lowStep
   if(m.supportId==="ground"){
     const requested=end;end=limitTerrainWalk(start,end);
     if(end!==requested){
+      if(automatic&&lowStepAllowed&&carrying!=="pot"&&!settling&&!braking&&!turnOnly&&!faceOnly&&length(direction)>=.70&&m.edgeTime>=.24){
+        const dir=scale(direction,1/length(direction)),entry=downhillEntry(start,dir);
+        if(entry&&resolveMove(obstacles,start,entry,bodyRadius,false)===entry){
+          beginGroundSlide(m,entry);return;
+        }
+      }
       goal=add(goal,sub(end,requested));
       if(!settling&&!braking&&!turnOnly&&distance(start,end)<.008){
         if(Math.abs(angleDelta(yaw,yawEnd))>.075){turnOnly=true;flight=0;energy=.22;}
@@ -347,6 +368,99 @@ function airContacts(m,a){
   const {feet}=airbornePose(m,a),c=Math.cos(m.yaw),s=Math.sin(m.yaw);
   return Object.fromEntries(Object.entries(feet).map(([side,f])=>[side,{point:{x:m.position.x+f.x*c+f.z*s,y:m.position.y+f.y,z:m.position.z-f.x*s+f.z*c},yaw:m.yaw,lift:0,pitch:0}]));
 }
+// A terrain slide is the contact phase of the existing airborne traversal,
+// not another movement controller. Sample actual world-space boot contacts
+// for both the local rig and a delayed multiplayer presentation.
+export function slopeSlidePose(m,a){
+  const slide=a.slopeSlide,elapsed=Math.max(0,a.elapsed-slide.startElapsed),
+    weight=smooth(elapsed/.13),[sx,sz]=terrainSlope(m.position.x,m.position.z),
+    grade=clamp(Math.hypot(sx,sz),.45,2.5),speed=clamp(grade*1.18,.7,2.5),
+    heading=Math.hypot(sx,sz)>.001?{x:-sx/Math.hypot(sx,sz),z:-sz/Math.hypot(sx,sz)}:forward(m.yaw);
+  const feet={},c=Math.cos(m.yaw),s=Math.sin(m.yaw),phase=elapsed*8,along=1/Math.sqrt(1+grade*grade);
+  for(const side of ["L","R"]){
+    const sign=side==="L"?1:-1,lead=side===slide.lead,start=slide.startFeet[side]??{x:sign*width,y:0,z:0};
+    // A staggered, shoulder-width brace; the leading boot tracks ahead
+    // while the trailing foot scrapes, without alternating walk strides.
+    const x=lerp(start.x,sign*(width+.032),weight),
+      // Keep the fore/aft stance measured along the hillside rather
+      // than stretched horizontally across a near-vertical bank.
+      z=lerp(start.z,((lead?-.125:.075)+Math.sin(phase+sign*.8)*.012)*along,weight),
+      p={x:m.position.x+x*c+z*s,z:m.position.z-x*s+z*c};
+    const y=surfaceAt(p.x,p.z).y,n=terrainNormal(p.x,p.z),
+      normal=[n[0]*weight,lerp(1,n[1],weight),n[2]*weight],norm=Math.hypot(...normal)||1;
+    const lift=Math.max(0,(start.y+m.position.y-y)*(1-weight));
+    feet[side]={point:{...p,y},supportId:"ground",lift:lift<.002?0:lift,
+      pitch:0,yaw:m.yaw,grounded:weight>.95&&lift<.002,normal:normal.map(n=>n/norm),ankleOnNormal:true};
+  }
+  const steepness=smooth((grade-.88)/1.35);
+  // The upper body may lean uphill on a gentle scrape, but has to lean
+  // away from the face of a cliff to keep the oversized head in free air.
+  const body={crouch:.105+.065*clamp(grade/1.7,.34,1),
+    pelvisZ:lerp(.025,-.065,steepness),spine:lerp(.27,-.34,steepness),
+    chest:lerp(.09,-.13,steepness),head:lerp(-.16,.18,steepness)};
+  return {feet,weight,grade,speed,heading,phase,body};
+}
+function beginGroundSlide(m,entry){
+  const startFeet=takeoffFeet(m),speed=clamp(m.lastSpeed??0,.65,1.40),id=++m.traversalSerial;
+  m.traversal={kind:"air",id,elapsed:0,baseY:m.position.y,fromSupport:"ground",
+    velocityX:0,velocityZ:0,launchSpeed:speed,jump:false,startFeet,sliding:true,
+    slopeSlide:{startElapsed:0,startFeet,lead:m.next,speed,entry}};
+  m.step=null;m.supportId=null;m.walking=false;m.supportLost=false;m.edgeTime=0;m.edgeDir=null;
+  m.velocityY=0;m.logTravel=0;m.idleTime=0;
+}
+function beginSlopeSlide(m,a,support){
+  const startFeet=airbornePose(m,a).feet;
+  m.position.y=support.y;
+  const slide={startElapsed:a.elapsed,startFeet,lead:a.lead??m.next,speed:clamp(Math.hypot(a.velocityX,a.velocityZ),.7,2.5)};
+  // New plan identity publishes the transition to remote playout. The
+  // display phase derives from authoritative elapsed time thereafter.
+  m.traversal={...a,slopeSlide:slide,sliding:true,crossingId:null,velocityX:0,velocityZ:0};
+  m.velocityY=Math.max(-3,m.velocityY);
+}
+function finishSlopeSlide(m,a,view,obstacles){
+  const support=supportOn(obstacles,"ground",m.position.x,m.position.z);
+  m.position.y=support.y;
+  const contacts=slopeSlidePose(m,a).feet;
+  m.supportId="ground";m.velocityY=0;settleFeet(m,obstacles);
+  // Retain the final stagger and actual sole contacts instead of snapping
+  // to parallel feet. A trailing boot still on the cliff uses safe footing.
+  for(const side of ["L","R"]){
+    const f=contacts[side];if(Math.abs(f.point.y-support.y)<.18&&!steepTerrain(f.point.x,f.point.z))
+      m.feet[side]={point:f.point,supportId:"ground",yaw:m.yaw,lift:0,pitch:0,heel:0,grounded:true};
+  }
+  const speed=a.slopeSlide.speed,heading=forward(m.yaw),impact=Math.min(3,Math.max(.8,speed*.85));
+  m.traversal={kind:"landing",id:a.id,elapsed:0,impact,velocityX:heading.x*speed,velocityZ:heading.z*speed,
+    launchSpeed:a.launchSpeed,baseY:support.y,jump:a.jump,slideExit:true,retained:.30,duration:.27,severity:.25};
+  view?.footfall?.(m.position,heading,impact,"ground",{drop:0});
+}
+function advanceSlopeSlide(m,a,dt,view,obstacles){
+  a.elapsed+=dt;
+  const slide=a.slopeSlide,start=m.position,[sx,sz]=terrainSlope(start.x,start.z),grade=Math.hypot(sx,sz);
+  // Once committed, a slightly lower exit threshold prevents a lip
+  // or signed relief zero-crossing from alternating slide and landing.
+  if(steepTerrain(start.x,start.z))slide.entry=null;
+  if(grade<.70&&!slide.entry){
+    finishSlopeSlide(m,a,view,obstacles);view?.traverse?.(dt,m,m.traversal,obstacles);return true;
+  }
+  const heading=slide.entry?scale(sub(slide.entry,start),1/Math.max(.001,distance(slide.entry,start))):{x:-sx/grade,z:-sz/grade};
+  const speed=slide.speed=lerp(slide.speed,slide.entry?.94:clamp(grade*1.18,.7,2.5),1-Math.exp(-dt/.09));
+  m.yaw+=clamp(angleDelta(m.yaw,Math.atan2(-heading.x,-heading.z)),-dt*8,dt*8);
+  const step=slide.entry?Math.min(speed*dt,distance(slide.entry,start)):speed*dt,
+    wanted={x:start.x+heading.x*step,z:start.z+heading.z*step,y:start.y},
+    bottom=Math.min(start.y,surfaceAt(wanted.x,wanted.z).y),
+    end=resolveMove(obstacles,start,wanted,bodyRadius,true,h=>!h.surface||bottom<h.maxY+.014);
+  const height=surfaceAt(end.x,end.z).y;
+  if(distance(start,end)<1e-5||height>start.y+.025){
+    // A real obstacle may interrupt the scrape. Never push through it or
+    // trap the traversal in an endless slide against the same tree.
+    finishSlopeSlide(m,a,view,obstacles);
+  }else{
+    m.position={x:end.x,y:height,z:end.z};
+    m.velocityY=Math.max(-3,Math.min(0,(height-start.y)/dt));
+    if(!slide.entry&&Math.hypot(...terrainSlope(end.x,end.z))<.70)finishSlopeSlide(m,a,view,obstacles);
+  }
+  view?.traverse?.(dt,m,m.traversal,obstacles);return true;
+}
 // A soft running touchdown plants one boot ahead and keeps the other
 // airborne. Its actual world contact and lift feed the next ordinary
 // stride (or the next buffered jump); no second presentation-only gait.
@@ -386,6 +500,7 @@ function advanceTraversal(m,dt,direction,strength,settings,view,obstacles,automa
     }
     return true;
   }
+  if(a.slopeSlide)return advanceSlopeSlide(m,a,dt,view,obstacles);
   if(a.kind==="landing"){
     const duration=a.duration??jumpSettings.landingTime,step=Math.min(dt,Math.max(0,duration-a.elapsed));
     a.elapsed+=step;
@@ -411,7 +526,7 @@ function advanceTraversal(m,dt,direction,strength,settings,view,obstacles,automa
       m.pace=Math.min(m.pace,lerp(.28,1,a.retained??.82));
       if(a.lead)m.next=other(a.lead);
       // A buffered jump is still handled by the normal entry path next tick.
-      if(!aligned)settleFeet(m,obstacles);
+      if(!aligned&&!a.slideExit)settleFeet(m,obstacles);
     }
     return true;
   }
@@ -510,20 +625,11 @@ function advanceTraversal(m,dt,direction,strength,settings,view,obstacles,automa
     const ground=supportOn(obstacles,"ground",m.position.x,m.position.z);
     if(!support&&m.position.y<=ground.y)support=ground;
     if(support&&m.position.y<=support.y){
-      // A steep terrain face is not a safe place to plant both feet.
-      // Briefly slide toward the lower ground using the ordinary airborne
-      // state and solid sweep; a real flat floor then owns the touchdown.
+      // Contact on an actual too-steep terrain bank starts the
+      // continuous rooted scrape, rather than replaying the jump pose.
       if(support.id==="ground"&&steepTerrain(m.position.x,m.position.z)){
-        const [sx,sz]=terrainSlope(m.position.x,m.position.z),grade=Math.hypot(sx,sz),speed=clamp(grade*1.18,.7,2.5);
-        const start={...m.position,y:support.y},wanted={x:start.x-sx/grade*speed*dt,z:start.z-sz/grade*speed*dt,y:support.y};
-        const slide=resolveMove(solids,start,wanted,bodyRadius,false);
-        if(distance(start,slide)>1e-5){
-          const y=surfaceAt(slide.x,slide.z).y;
-          m.position={x:slide.x,z:slide.z,y:Math.max(y,Math.min(old.y,support.y))};
-          a.velocityX=0;a.velocityZ=0;a.sliding=true;a.crossingId=null;
-          m.velocityY=Math.max(-3,m.velocityY);
-          view?.traverse?.(dt,m,a,obstacles);return true;
-        }
+        beginSlopeSlide(m,a,support);
+        view?.traverse?.(dt,m,m.traversal,obstacles);return true;
       }
       const impact=-m.velocityY,clear=clearLanding(obstacles,{...m.position,y:support.y},support.id);
       const correction=Math.hypot(clear.x-m.position.x,clear.z-m.position.z);
@@ -557,7 +663,7 @@ export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settin
   const lookYaw=strength>.06?Math.atan2(-direction.x,-direction.z):null;
   if(jumpId>(m.lastJumpId??0)){m.lastJumpId=jumpId;m.jumpBuffer=jumpAllowed&&carrying!=="pot"?jumpSettings.buffer:0;}
   if(!jumpAllowed||carrying==="pot"||!canQueueTraversalJump(m.traversal))m.jumpBuffer=0;
-  if(m.jumpBuffer>0&&!m.step?.lowStep&&(!m.traversal||m.traversal.kind==="air"&&!m.traversal.jump&&!m.traversal.hop&&m.traversal.elapsed<.085)){
+  if(m.jumpBuffer>0&&!m.step?.lowStep&&(!m.traversal||m.traversal.kind==="air"&&!m.traversal.jump&&!m.traversal.hop&&!m.traversal.slopeSlide&&m.traversal.elapsed<.085)){
     if(m.traversal)m.supportId=m.traversal.fromSupport;
     m.jumpBuffer=0;
     const mantle=!m.traversal&&!faceOnly&&planHandTraversal(m,direction,obstacles);
@@ -617,7 +723,7 @@ export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settin
   return changed;
 }
 export function paceName(m,settings=walkDefaults){
-  if(m.traversal)return m.traversal.kind==="lower"?"Lowering":m.traversal.kind==="climb"?"Climbing":m.traversal.kind==="mantle"?"Mantling":m.traversal.kind==="air"?"Airborne":"Landing";
+  if(m.traversal)return m.traversal.slopeSlide?"Sliding":m.traversal.kind==="lower"?"Lowering":m.traversal.kind==="climb"?"Climbing":m.traversal.kind==="mantle"?"Mantling":m.traversal.kind==="air"?"Airborne":"Landing";
   const s=m.step;if(s?.lowStep)return s.lowStep.kind==="up"?"Step up":s.lowStep.kind==="down"?"Step down":"Step over";
   return s?(s.settling||s.braking?"Stopping":s.turnOnly?"Turning":s.gait.name):m.walking?gaitAt(m.pace,settings).name:"Idle";
 }

@@ -30,7 +30,7 @@ export function motionTrack(){
       // when that step began, even between patch times.
       let f=frames[0];
       for(const x of frames){
-        const start=x.tick-(x.plan.step||x.plan.traversal?x.elapsed:x.idleTime)*tickRate;
+        const start=x.tick-(x.plan.step||x.plan.traversal?x.elapsed-(x.plan.traversal?.slopeSlide?.startElapsed??0):x.idleTime)*tickRate;
         if(x.tick<=t||x.plan!==f.plan&&start<=t)f=x;else break;
       }
       const age=(t-f.tick)/tickRate,motion={...f.plan,position:{...f.plan.position}};
@@ -54,7 +54,7 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
   function make(id){
     const character=createCharacter(scene);viewport.lighting.registerCharacter(character);character.root.name="remote-player:"+id;
     character.root.position.y=viewport.referenceSpot.y;
-    const walk=createWalkController(character,null,viewport.surfaceAt,viewport.colliders),shadow=viewport.createPlayerShadow();
+    const walk=createWalkController(character,null,viewport.surfaceAt,viewport.colliders,null,(point,heading,speed)=>surfaceEffects?.slopeContact(point,heading,speed)),shadow=viewport.createPlayerShadow();
     const actor={id,character,walk,shadow,eating:createEatingPresenter(character,assets,itemView,foodEffects),track:motionTrack(),held:null,heldId:null,leftHeld:null,leftId:null,transfer:null,plan:null,slots:[],pickup:null};
     return actor;
   }

@@ -7,8 +7,8 @@ import {generateLayout} from "../src/game/layout.js";
 import {bodyRadius,hullContains,resolveMove} from "../src/game/collision.js";
 import {nearbyHulls,around} from "../src/game/spatial.js";
 const [ravine,bluff]=landforms,layout=generateLayout(0);
-function drive(f,u,v,du,dv,seconds,jumpAt=-1){
-  const p=reliefWorld(f,u,v),dir={x:du*f.c+dv*f.s,z:-du*f.s+dv*f.c},m=createMotion(p.x,p.z,Math.atan2(-dir.x,-dir.z));
+function drive(f,u,v,du,dv,seconds,jumpAt=-1,strength=1){
+  const p=reliefWorld(f,u,v),dir={x:(du*f.c+dv*f.s)*strength,z:(-du*f.s+dv*f.c)*strength},m=createMotion(p.x,p.z,Math.atan2(-dir.x,-dir.z));
   let min=m.position.y,max=min;
   for(let i=0;i<seconds*60;i++){
     advanceMotion(m,1/60,dir,false,null,undefined,null,[],jumpAt>=0&&i>=jumpAt?1:0,true,true,true);
@@ -29,9 +29,10 @@ test("landforms have distinct physical profiles and no steep trail cuts",()=>{
   assert(trailSegments.every(s=>!steepTerrain((s.a[0]+s.b[0])/2,(s.a[1]+s.b[1])/2)));
   assert(layout.items.filter(i=>i.supportId==="ground").every(i=>!steepTerrain(i.x,i.z)));
 });
-test("ravine banks block walking, but a deliberate jump descends and a walk-in end remains available",()=>{
-  const edge=drive(ravine,4,0,-1,0,5);
+test("ravine banks guard relaxed walking, deliberate jumping or downhill input can descend",()=>{
+  const edge=drive(ravine,4,0,-1,0,5,-1,.44);
   assert(edge.u>1.9&&edge.min>-.3&&!edge.m.traversal);
+  const intentional=drive(ravine,4,0,-1,0,5);assert(intentional.min<-2.2&&!intentional.m.traversal);
   const floor=drive(ravine,0,11,0,-1,5);
   assert(floor.min<-2.2);
   const leap=drive(ravine,4,0,-1,0,6,60);

@@ -79,7 +79,7 @@ export function limitTerrainWalk(start,end){
 }
 // The camera uses the same height samples. Raise only the limiting
 // orbit angle when a ridge would occlude the player or bury the eye.
-export function terrainOrbitLimit(target,alpha,radius){
+export function terrainOrbitLimit(target,alpha,radius,focus=null){
   const base=Math.PI/2-.025,c=Math.cos(alpha),s=Math.sin(alpha);
   let beta=base;
   for(let d=.30;d<radius;d+=.30){
@@ -91,6 +91,27 @@ export function terrainOrbitLimit(target,alpha,radius){
     // If the camera is closer in horizontal projection than this
     // sample, it cannot intersect it. Otherwise its sightline must rise.
     beta=Math.min(beta,Math.max(Math.asin(Math.max(0,d-.15)/radius),Math.atan2(d,rise)));
+  }
+  // The camera target eases behind the actor during a fast descent.
+  // In a steep ravine, test the ray from the actual lower body to the
+  // candidate eye as well; a clear target alone can hide most of the rig.
+  if(focus){
+    const fromY=focus.y+.15;
+    const clear=angle=>{
+      const reach=radius*Math.sin(angle),ex=target.x+c*reach,ez=target.z+s*reach,ey=target.y+radius*Math.cos(angle),
+        dx=ex-focus.x,dz=ez-focus.z,dist=Math.hypot(dx,dz),n=Math.max(1,Math.ceil(dist/.16));
+      for(let i=1;i<=n;i++){
+        const t=i/n;
+        if(lerp(fromY,ey,t)<terrainHeight(focus.x+dx*t,focus.z+dz*t)+.07+.06*t)return false;
+      }
+      return true;
+    };
+    if(!clear(beta)){
+      let lo=.045,hi=beta;
+      if(!clear(lo))return lo;
+      for(let i=0;i<8;i++){const middle=(lo+hi)*.5;if(clear(middle))lo=middle;else hi=middle;}
+      beta=lo;
+    }
   }
   return beta;
 }

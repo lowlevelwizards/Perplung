@@ -1,6 +1,6 @@
 import { fireColor,createParticleQueue } from "./particles.js";
 import { clamp } from "../math.js";
-import { waterAt,terrainHeight } from "../environment/terrain.js";
+import { waterAt,terrainHeight,terrainSlope } from "../environment/terrain.js";
 import { throwArc } from "../game/actions.js";
 
 // One bounded authored response: visible size, number, arc height and
@@ -124,7 +124,10 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
         const angle=random(0,Math.PI*2),r=random(.025,q.profile.radius);
         result.set(q.x+Math.cos(angle)*r,q.y+random(0,.015),q.z+Math.sin(angle)*r);
       }else if(q.heavy){const angle=random(0,Math.PI*2),r=random(.32,.46);result.set(q.x+Math.cos(angle)*r,q.y,q.z+Math.sin(angle)*r);}
-      else result.set(q.x+random(-.055,.055),q.y+random(0,.015),q.z+random(-.055,.055));
+      else if(q.slide){
+        const x=q.x+random(-.045,.045),z=q.z+random(-.045,.045);
+        result.set(x,surfaceAt(x,z).y+.045+random(0,.025),z);
+      }else result.set(q.x+random(-.055,.055),q.y+random(0,.015),q.z+random(-.055,.055));
     };
     const direction=(q,result,particle)=>{
       if(wet){
@@ -135,18 +138,26 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
         meta.profile=q.profile;meta.applied=false;
       }else if(q.heavy){const x=particle.position.x-q.x,z=particle.position.z-q.z,length=Math.hypot(x,z)||1,speed=random(.22,.52);
         result.set(x/length*speed,random(.14,.46),z/length*speed);}
-      else{const side=dirt?.24:.29;result.set(q.bx+random(-side,side),dirt?random(.17,.43):random(.50,.96),q.bz+random(-side,side));}
+      else{
+        const side=dirt?.24:.29,vx=q.bx+random(-side,side),vz=q.bz+random(-side,side);
+        // Lift the spray above the actual incline, not into the uphill
+        // face. The ordinary dust/grass lifetimes and gravity still apply.
+        const rise=q.slide?Math.max(0,q.sx*vx+q.sz*vz):0;
+        result.set(vx,rise+(dirt?random(.17,.43):random(.50,.96)),vz);
+      }
     };
     return createParticleQueue(scene,system,position,direction);
   }
-  function burst(point,heading,count,heavy=false,supportId="ground",profile=null){
+  function burst(point,heading,count,heavy=false,supportId="ground",profile=null,slide=false){
     if(!active)return;
     const surface=surfaceAt(point.x,point.z),kind=supportId==="ground"?surface.kind:"dirt";
     if(heavy&&kind!=="dirt")return;
     let emitter=kind==="water"?water:kind==="dirt"?dust:grass;
     if(!emitter){emitter=make(kind);if(kind==="water")water=emitter;else if(kind==="dirt")dust=emitter;else grass=emitter;}
     const dirt=kind==="dirt";
-    emitter.emit({x:point.x,y:(supportId==="ground"?surface.waterY??surface.y:point.y)+.035,z:point.z,heavy,profile,bx:heading?-heading.x*(dirt?.25:.56):0,bz:heading?-heading.z*(dirt?.25:.56):0},count);
+    const [sx,sz]=slide?terrainSlope(point.x,point.z):[0,0];
+    const trail=slide?(dirt?.50:.65):(dirt?.25:.56);
+    emitter.emit({x:point.x,y:(supportId==="ground"?surface.waterY??surface.y:point.y)+.035,z:point.z,heavy,profile,slide,sx,sz,bx:heading?-heading.x*trail:0,bz:heading?-heading.z*trail:0},count);
   }
   function waterImpact(x,z,strength=1,heading=null){
     if(!active||!waterAt(x,z))return false;
@@ -204,6 +215,10 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
         actorImpact(point.x,point.z,landing?actorSplashStrength(speed,landing.drop):clamp(speed*.45,.35,1.1),heading,landing?"landing":"step");return;
       }
       burst(point,heading,supportId==="ground"?(speed>2.1?6:4):3,false,supportId);
+    },
+    slopeContact(point,heading,speed){
+      if(!active||waterAt(point.x,point.z))return;
+      burst(point,heading,speed>1.75?4:3,false,"ground",null,true);
     },
     potImpact(x,z){burst(new B.Vector3(x,0,z),null,13,true);}
   };

@@ -10,7 +10,7 @@ import { bindPickups } from "./pickups.js";
 // Touch/keyboard only describe a camera-relative desired direction.
 // The locomotion controller alone owns step placement and the character root.
 export function bindMovement(viewport,character,poseWorkbench,assets,firepit,surfaceEffects,client,foodEffects){
-  const B=BABYLON,{camera}=viewport,walk=createWalkController(character,(point,heading,speed,supportId,landing)=>surfaceEffects?.footfall(point,heading,speed,supportId,landing),null,viewport.colliders);
+  const B=BABYLON,{camera}=viewport,walk=createWalkController(character,(point,heading,speed,supportId,landing)=>surfaceEffects?.footfall(point,heading,speed,supportId,landing),null,viewport.colliders,null,(point,heading,speed)=>surfaceEffects?.slopeContact(point,heading,speed));
   const byId=id=>document.getElementById(id);
   const stick=byId("move-stick"),knob=byId("move-knob"),panel=byId("walk-controls"),preview=byId("walk-preview");
   const inputs=[...panel.querySelectorAll("input")],keys=new Set();
@@ -157,8 +157,8 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
       const dx=character.root.position.x-beforeX,dy=character.root.position.y-beforeY,dz=character.root.position.z-beforeZ;
       camera.target.x+=dx;camera.target.z+=dz;
       if(outdoors){
-        const m=client.motion(),target=m.traversal?.kind==="air"?viewport.cameraSupportHeight(m.position):m.position.y;
-        const next=cameraHeight+(target-cameraHeight)*(1-Math.exp(-dt*10));camera.target.y+=next-cameraHeight;cameraHeight=next;
+        const m=client.motion(),sliding=!!m.traversal?.slopeSlide,target=m.traversal?.kind==="air"&&!sliding?viewport.cameraSupportHeight(m.position):m.position.y;
+        const next=cameraHeight+(target-cameraHeight)*(1-Math.exp(-dt*(sliding?24:10)));camera.target.y+=next-cameraHeight;cameraHeight=next;
       }else camera.target.y+=dy;
       if(dx||dy||dz)viewport.moveReferenceShadow(character.root.position);
       poseWorkbench.updateWalkOverlay();
