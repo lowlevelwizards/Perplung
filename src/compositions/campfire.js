@@ -1,3 +1,4 @@
+import { flingSample } from "../game/actions.js";
 import { cookedMushroomTint } from "../game/catalog.js";
 import { firepitScale, firepitRadius } from "../game/layout.js";
 import * as rules from "../game/campfire-state.js";
@@ -200,9 +201,10 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
       if(!mesh.isEnabled())mesh.setEnabled(true);
       const t=r.ejectTick?clamp((tick-r.ejectTick)/Math.max(1,r.landTick-r.ejectTick),0,1):0;
       if(t!==view.lastT){
-        view.lastT=t;B.Vector3.LerpToRef(from,end,t,mesh.position);
-        mesh.position.y+=(.40+.004*Math.max(0,r.landTick-r.ejectTick))*4*t*(1-t);
-        mesh.rotation.set(record.rotation[0]+Math.sin(Math.PI*t)*.45,record.rotation[1],record.rotation[2]);
+        const sample=flingSample(t,"mushroom","roast");
+        view.lastT=t;B.Vector3.LerpToRef(from,end,sample.travel,mesh.position);
+        mesh.position.y+=sample.lift;
+        mesh.rotation.set(record.rotation[0]+sample.tumble,record.rotation[1],record.rotation[2]);
       }
       const elapsed=Math.max(0,tick-r.startTick),toast=r.ejectTick?(r.cooked?1:0):clamp(elapsed/rules.recipe.roastTicks,0,1);
       if(toast!==view.lastToast){view.lastToast=toast;mesh.material.diffuseColor.set(lerp(1,cookedMushroomTint[0],toast),lerp(1,cookedMushroomTint[1],toast),lerp(1,cookedMushroomTint[2],toast));}

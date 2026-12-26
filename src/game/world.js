@@ -86,7 +86,7 @@ function pitBounceLandings(state,ids,pos,yaw,hulls){
   }
   return points;
 }
-const pitBounceSeconds=.38;
+const pitBounceSeconds=.43;
 function beginDrop(state,p,cmd){
   if(!slotNumber(cmd.slot)||p.transfer)return reject("Item transfer in progress");
   const item=state.items[p.slots[cmd.slot]],requested=cmd.pitId===firepitId?state.campfire:cmd.point;
@@ -116,13 +116,13 @@ function beginDrop(state,p,cmd){
   // Incoming props land near the requested point, then join the final
   // compact layout with a visual-only magnetic hop.
   const landings=plan?plan.landings.filter(l=>ids.includes(l.id)).map(l=>{
-    if(!plan.pileId)return l;
+    if(!plan.pileId||drop.groundBounce)return l;
     const q=resolveItemSurface(hulls,{supportId:l.supportId,x:l.x+(drop.requested.x-point.x)*.65,z:l.z+(drop.requested.z-point.z)*.65},item.kind);
     return q?{...l,x:q.x,z:q.z,surfaceY:q.surfaceY}:l;
   }):bounceLandings??[];
-  const impactTick=state.tick+ticks(profile.duration)+1,willBounce=pitItems?.some(e=>e.destination==="bounce");
-  const transfer={id:item.id,ids,landings,requested:drop?.requested??{x:requested.x,z:requested.z},fallback:plan?{point,pileId:plan.pileId,landings:plan.landings.filter(l=>ids.includes(l.id))}:null,slot:cmd.slot,pitId:pit?firepitId:null,destination,point:{x:point.x,z:point.z,...(!pit?{supportId:point.supportId,surfaceY:point.surfaceY}:{})},...profile,startTick:state.tick,
-    releaseTick:state.tick+ticks(profile.release),finishTick:impactTick+(willBounce?ticks(pitBounceSeconds):0),...(pit?{pitItems,impactTick,impacted:false,bounceFlight:pitBounceSeconds}:{})};
+  const impactTick=state.tick+ticks(profile.duration)+1,willBounce=!!drop?.groundBounce||pitItems?.some(e=>e.destination==="bounce");
+  const transfer={id:item.id,ids,landings,requested:drop?.requested??{x:requested.x,z:requested.z},fallback:plan?{point,pileId:plan.pileId,landings:plan.landings.filter(l=>ids.includes(l.id))}:null,slot:cmd.slot,pitId:pit?firepitId:null,destination,point:drop?.groundBounce??{x:point.x,z:point.z,...(!pit?{supportId:point.supportId,surfaceY:point.surfaceY}:{})},...profile,startTick:state.tick,
+    releaseTick:state.tick+ticks(profile.release),finishTick:impactTick+(willBounce?ticks(pitBounceSeconds):0),...(drop?.groundBounce?{groundBounce:drop.groundBounce,impactTick,bounceFlight:pitBounceSeconds}:{}),...(pit?{pitItems,impactTick,impacted:false,bounceFlight:pitBounceSeconds}:{})};
   p.transfer=transfer;p.slots[cmd.slot]=members.find(i=>!ids.includes(i.id))?.id??null;
   if(p.selected===cmd.slot)p.equipped=!!p.slots[cmd.slot];
   if(pot){p.selected=Number.isInteger(cmd.nextSlot)&&cmd.nextSlot>=0&&cmd.nextSlot<4?cmd.nextSlot:p.lastPocket;p.equipped=cmd.nextSlot===p.selected&&!!p.slots[p.selected];}
@@ -164,7 +164,7 @@ function finishDrop(state,p){
   }
   // A nearby pile may have changed in flight. Repick only on the same
   // support; the accepted incoming placements always remain a safe fallback.
-  const plan=planGroundDrop(state,t.ids,t.requested,t.yaw,obstacles(state));
+  const plan=t.groundBounce?t.fallback:planGroundDrop(state,t.ids,t.requested,t.yaw,obstacles(state));
   commitGroundDrop(state,plan??t.fallback,obstacles(state));
 
 }

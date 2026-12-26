@@ -29,6 +29,10 @@ export function installTorchCharMaterial(material){
   }
   new TorchChar();
 }
+// Hinge point remains attached to the right edge of the bowl.
+export function basketLidPose(open){
+  const angle=1.52*open;return {x:.43*(1-Math.cos(angle)),y:.37+.43*Math.sin(angle),angle:-angle};
+}
 export function createCraftingAssets(scene){
   const B=BABYLON;
   const material=new B.StandardMaterial("crafted goods",scene);material.diffuseColor=B.Color3.White();setGloss(material,.12);
@@ -57,7 +61,7 @@ export function createCraftingAssets(scene){
     const m=new B.Mesh(name,scene),normals=[];B.VertexData.ComputeNormals(positions,indices,normals);
     const vd=new B.VertexData();Object.assign(vd,{positions,indices,normals,colors,uvs:Array(positions.length/3*2).fill(0)});vd.applyToMesh(m);return m;
   }
-  function basket(open){
+  function baskets(){
     const parts=[weave("wicker bowl",[[.29,0],[.40,.055],[.47,.13],[.49,.22],[.49,.30],[.46,.36],[.40,.36]]),
       cylinder("basket floor",.78,.60,.038,.045,"#986538"),
       weave("basket inner lining",[[.38,.065],[.42,.14],[.43,.30],[.40,.36]].reverse())];
@@ -65,8 +69,20 @@ export function createCraftingAssets(scene){
     const lid=[weave("woven lid",[[.48,0],[.47,.055],[.40,.10],[.30,.13],[.17,.15],[.025,.16]]),
       cylinder("lid underside",.88,.88,.035,.014,"#C49256")];
     const handle=B.MeshBuilder.CreateTorus("loop handle",{diameter:.24,thickness:.075,tessellation:12},scene);handle.rotation.x=Math.PI/2;handle.position.y=.22;lid.push(color(handle,"#A86C3D"));
-    const cap=B.Mesh.MergeMeshes(lid,true,true);cap.rotation.z=open?-.88:0;cap.position.set(open?.43:0,open?.43:.37,0);parts.push(cap);
-    return finish(parts,open?"opened wicker basket":"wicker basket");
+    const body=finish(parts,"wicker bowl template").mesh,cap=finish(lid,"wicker lid template").mesh;
+    function positionLid(mesh,amount){const pose=basketLidPose(amount);mesh.position.set(pose.x,pose.y,0);mesh.rotation.z=pose.angle;}
+    function staticBasket(open){
+      const b=body.clone("basket body",null,true),l=cap.clone("basket lid",null,true);
+      b.setEnabled(true);l.setEnabled(true);positionLid(l,open?1:0);
+      return finish([b,l],open?"opened wicker basket":"wicker basket");
+    }
+    function animate(matrix){
+      const root=new B.TransformNode("basket lid motion",scene),b=body.clone("animated wicker bowl",root,true),l=cap.clone("animated wicker lid",root,true);
+      root.rotationQuaternion=B.Quaternion.Identity();matrix.decompose(root.scaling,root.rotationQuaternion,root.position);
+      b.isPickable=l.isPickable=false;b.setEnabled(true);l.setEnabled(true);
+      return {pose(amount,visible){root.setEnabled(visible);positionLid(l,amount);},dispose(){root.dispose();}};
+    }
+    return {basket:{...staticBasket(false),animate},openBasket:staticBasket(true)};
   }
   function cloth(){
     const parts=[];
@@ -106,5 +122,5 @@ export function createCraftingAssets(scene){
     parts.push(turned("upper folded hem",[[.53,.271,0,0],[.565,.284,.008,0],[.64,.283,-.008,0],[.67,.270,0,0]],"#D4B89B",12));
     const asset=finish(parts,"wrapped torch");asset.material=material.clone("torch head finish");asset.mesh.material=asset.material;installTorchCharMaterial(asset.material);return asset;
   }
-  return {basket:basket(false),openBasket:basket(true),cloth:cloth(),torch:torch()};
+  return {...baskets(),cloth:cloth(),torch:torch()};
 }

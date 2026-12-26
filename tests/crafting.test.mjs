@@ -120,3 +120,33 @@ test("a burning ground torch is retrievable even with every pocket occupied",()=
  w.tick=torch.burnUntil-1;advanceWorld(w);assert.equal(torch.kind,"burntTorch");
  const open=Object.values(w.items).find(i=>i.kind==="openBasket");near(b,open);assert(cmd(s,b,{type:"storeBasket",basketId:open.id,id:torch.id,slot:4}).ok);assert.equal(torch.location.type,"basket");
 });
+
+test("basket lid rotates around its rim; shared fling has a second small contact hop and exact endpoints",async()=>{
+  const {basketLidPose}=await import("../src/objects/crafting.js"),{flingSample}=await import("../src/game/actions.js");
+  for(const amount of [0,.25,.5,.75,1]){
+    const p=basketLidPose(amount);
+    assert(Math.abs(p.x+.43*Math.cos(p.angle)-.43)<1e-8);
+    assert(Math.abs(p.y+.43*Math.sin(p.angle)-.37)<1e-8);
+  }
+  for(const mode of ["basket","roast","rebound","throw"]){
+    const start=flingSample(0,"mushroom",mode),end=flingSample(1,"mushroom",mode);
+    assert.equal(start.travel,0);assert.equal(end.travel,1);
+    assert.equal(start.lift,0);assert(Math.abs(end.lift)<1e-10);
+    assert(flingSample(.36,"mushroom",mode).lift>.20);
+    if(mode!=="throw")assert(flingSample(.89,"mushroom",mode).lift>flingSample(.78,"mushroom",mode).lift);
+  }
+  assert(flingSample(.4,"mushroom","basket").lift>flingSample(.4,"pot","basket").lift);
+});
+test("a directly overlapping unrelated item rebounds with exactly one authoritative landing; recipes still join",()=>{
+  const {w,s,a}=fixture(),stick=w.items["stick-0"],stone=w.items["stone-0"];
+  groundAt(w,stone,-2.4,-1.4);groundAt(w,stick,-2.5,-1.45);
+  near(a,stick);assert(cmd(s,a,{type:"pickup",id:stick.id}).ok);put(a,-1.8,-1.4);
+  const res=cmd(s,a,{type:"drop",id:stick.id,slot:a.selected,point:{x:stone.x,z:stone.z,supportId:"ground"}});
+  assert(res.ok,res.reason);assert(res.transfer.groundBounce);assert(res.transfer.finishTick>res.transfer.impactTick);
+  const end=res.transfer.fallback.landings[0];
+  assert(Math.hypot(end.x-stone.x,end.z-stone.z)>.25);
+  const copy=createSession(restoreWorld(s.checkpoint()));
+  tick(s,100);tick(copy,100);
+  assert.equal(stick.location.type,"ground");assert.equal(stick.x,end.x);assert.equal(stick.z,end.z);
+  assert.equal(stone.x,-2.4);assert.equal(stone.z,-1.4);assert.deepEqual(s.snapshot(),copy.snapshot());
+});

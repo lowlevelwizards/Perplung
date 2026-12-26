@@ -1,6 +1,7 @@
 import { isTorchKind } from "./catalog.js";
 import { itemIndex,inventoryMembers,itemsChanged } from "./item-index.js";
 import { resolveItemSurface,itemSupport,itemSurfaceY,dropReachable,waterSupport } from "./item-surfaces.js";
+import { recipeBook } from "./crafting.js";
 import { dropProfile } from "./actions.js";
 import { beginWaterDrift,floatBurial } from "./floating-items.js";
 // IDs stay individual: a pocket slot points to its leading item, while all
@@ -104,6 +105,31 @@ export function commitGroundDrop(state,plan,colliders=[]){
   itemsChanged(state,plan.landings.map(l=>l.id));
 }
 
+// Bounding circles are intentionally conservative: only a substantial
+// overlap with a different item triggers a rebound. Compatible crafting
+// ingredients and matching piles keep their existing contact behavior.
+const footprint={stick:.72,torch:.72,burntTorch:.72,pot:.60,basket:.50,openBasket:.50,cloth:.63,stone:.53,mushroom:.45,berry:.48};
+const radius=i=>(footprint[i.kind]??.50)*Math.max(i.scale?.[0]??.3,i.scale?.[2]??.3);
+const compatible=(a,b)=>recipeBook.some(r=>r.ingredients.includes(a.kind)&&r.ingredients.includes(b.kind)&&a.kind!==b.kind);
+function overlapping(state,item,point){
+  return itemIndex(state).near(point.x,point.z,1.1).filter(i=>i.id!==item.id&&ground(i)&&!sameItem(i,item)&&!compatible(i,item)&&
+    itemSupport(i)===itemSupport(point)&&Math.abs(itemSurfaceY(i)-itemSurfaceY(point))<.16&&distance(i,point)<.64*(radius(item)+radius(i)))
+    .sort((a,b)=>distance(a,point)-distance(b,point)||a.id.localeCompare(b.id))[0];
+}
+function reboundDrop(state,ids,item,position,yaw,surface,colliders){
+  if(itemSupport(surface)===waterSupport)return null;
+  const hit=overlapping(state,item,surface);if(!hit)return null;
+  const dx=surface.x-hit.x,dz=surface.z-hit.z,angle=Math.hypot(dx,dz)>.035?Math.atan2(dz,dx):Math.atan2(surface.z-position.z,surface.x-position.x);
+  for(const multiplier of [1.05,1.40,1.75])for(const offset of [0,.55,-.55,1.1,-1.1,Math.PI]){
+    const a=angle+offset,r=(radius(item)+radius(hit)+.16)*multiplier;
+    const q=resolveItemSurface(colliders,{x:hit.x+Math.cos(a)*r,z:hit.z+Math.sin(a)*r,supportId:surface.supportId},item.kind,false);
+    if(!q||q.supportId!==surface.supportId||Math.abs(q.surfaceY-surface.surfaceY)>.20||overlapping(state,item,q))continue;
+    const plan=planGroundDrop(state,ids,q,dropProfile(item.kind,position,yaw,surface).yaw,colliders,{point:q,existing:[]});
+    if(plan&&plan.landings.every(l=>!overlapping(state,item,l))&&dropReachable(position,q,item.kind,dropProfile(item.kind,position,yaw,q),colliders))return {plan,hit};
+  }
+  return null;
+}
+
 // Both drag preview and the authoritative command choose the same support,
 // pile and flight profile. The camera supplies a request, not a destination.
 export function planItemDrop(state,ids,position,yaw,requested,colliders){
@@ -113,6 +139,12 @@ export function planItemDrop(state,ids,position,yaw,requested,colliders){
   let profile=dropProfile(item.kind,position,yaw,surface);
   let plan=planGroundDrop(state,ids,surface,profile.yaw,colliders);
   if(!plan)return null;
+  const bounce=!plan.existing.length?reboundDrop(state,ids,item,position,yaw,surface,colliders):null;
+  if(bounce){
+    const contact={...surface,lift:Math.min(.20,radius(bounce.hit)*.43)};
+    if(!dropReachable(position,surface,item.kind,profile,colliders))return null;
+    return {requested:surface,point:bounce.plan.point,profile,plan:bounce.plan,groundBounce:contact};
+  }
   profile=dropProfile(item.kind,position,yaw,plan.point);
   if(!dropReachable(position,surface,item.kind,dropProfile(item.kind,position,yaw,surface),colliders)||
      !dropReachable(position,plan.point,item.kind,profile,colliders))return null;

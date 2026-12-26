@@ -83,7 +83,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     const dynamic=new Set(collectibles.map(item=>item.contact)),shadowMaterial=createContactMaterial(scene);
     lighting.registerContact(shadowMaterial);
     shadow=createRegionalContactShadows(scene,receiver,[...dynamic],shadowMaterial);
-    items.initialize(outdoor,shadow);
+    items.initialize(outdoor,shadow,assets.basket?.animate);
     const staticContacts=[...contacts,...propContacts,...outdoor.contacts].filter(c=>!dynamic.has(c));
     for(const [key,rows] of partitionRegions(staticContacts,c=>({x:c[0],z:c[1]}))){
       const make=detail=>{

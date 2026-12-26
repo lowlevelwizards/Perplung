@@ -1,23 +1,23 @@
-import { throwArc } from "../game/actions.js";
+import { throwArc,flingSample } from "../game/actions.js";
 import { clamp } from "../math.js";
 import { tickRate } from "../game/day-clock.js";
 import { createHeldModel, disposeHeldModel, posePotCarry,handSide } from "./held.js";
 import { createPickupAction } from "./pickup.js";
 import { createThrowAction } from "./throw.js";
-const tumbleByItem={berry:.22,stick:.42,mushroom:.24,stone:.14,pot:0,cloth:.28,torch:.22};
+
 // The same authored flight, tumble and short-path rotation for all clients.
 export function poseTransferFlight(s,time){
   const B=BABYLON;
   const duration=s.transfer.flight;
   const t=clamp(time/duration,0,1);
-  B.Vector3.LerpToRef(s.start,s.end,t,s.mesh.position);
-  const arc=throwArc[s.style]??.65;
-  s.mesh.position.y+=arc*4*t*(1-t);
+  const sample=flingSample(t,s.item.kind,"throw",throwArc[s.style]??.65);
+  B.Vector3.LerpToRef(s.start,s.end,sample.travel,s.mesh.position);
+  s.mesh.position.y+=sample.lift;
   B.Vector3.LerpToRef(s.startScale,s.endScale,t,s.mesh.scaling);
   // One brief wobble, scaled by throw distance and mass; the shortest
   // quaternion path restores the real ground orientation without full spins.
-  const amount=s.style==="place"?0:(tumbleByItem[s.item.kind]??.2)*Math.min(1,s.reach/2);
-  B.Quaternion.RotationAxisToRef(B.Axis.Z,Math.sin(Math.PI*t)*amount,s.tumble);
+  const amount=s.style==="place"||s.item.kind==="pot"?0:sample.tumble*Math.min(1,s.reach/2);
+  B.Quaternion.RotationAxisToRef(B.Axis.Z,amount,s.tumble);
   B.Quaternion.SlerpToRef(s.startQ,s.endQ,s.style==="place"?t:Math.min(1,t*.8+t*t*.2),s.rotation);
   s.rotation.multiplyToRef(s.tumble,s.mesh.rotationQuaternion);
   return t;
@@ -39,10 +39,17 @@ function groundTransferPlacement(item,transfer){
   return p?item.record.prepareDrop(p.x,p.z,p.yaw,p.burial,p):item.record?.prepareDrop(transfer.point.x,transfer.point.z,transfer.yaw,.025,transfer.point);
 }
 function transferPlacement(item,transfer,campfire){
-  return transfer.pitId?campfire.nextDrop(item,transfer):groundTransferPlacement(item,transfer);
+  if(transfer.pitId)return campfire.nextDrop(item,transfer);
+  if(transfer.groundBounce){
+    const q=transfer.groundBounce,p=item.record.prepareDrop(q.x,q.z,transfer.yaw,.025,q),v=p.matrix.getTranslation();
+    // Ground placement resolves terrain, so lift the first contact to
+    // the top of the struck object without creating a second support.
+    p.matrix.setTranslationFromFloats(v.x,v.y+(q.lift??.12),v.z);return p;
+  }
+  return groundTransferPlacement(item,transfer);
 }
 function descriptor(item,mesh,placement,transfer){
-  const rebound=transfer.pitId?groundTransferPlacement(item,transfer):null;
+  const rebound=transfer.pitId||transfer.groundBounce?groundTransferPlacement(item,transfer):null;
   return {item,mesh,placement,rebound,transfer,style:transfer.style,reach:transfer.reach,released:false};
 }
 function createTransferExtras(character,assets,transfer,itemView,campfire){
@@ -87,15 +94,17 @@ function poseBounce(s,time,duration){
   const B=BABYLON,t=clamp(time/duration,0,1);
   // A short outward hop from the actual contact point. The destination
   // comes from the same authority-owned ground support as the world item.
-  B.Vector3.LerpToRef(s.end,s.bounceEnd,t,s.mesh.position);
-  s.mesh.position.y+=(s.item.kind==="pot"?.10:.24)*4*t*(1-t);
+  const sample=flingSample(t,s.item.kind);
+  B.Vector3.LerpToRef(s.end,s.bounceEnd,sample.travel,s.mesh.position);
+  s.mesh.position.y+=sample.lift;
   B.Vector3.LerpToRef(s.endScale,s.bounceScale,t,s.mesh.scaling);
   B.Quaternion.SlerpToRef(s.endQ,s.bounceQ,t,s.rotation);
-  B.Quaternion.RotationAxisToRef(B.Axis.Z,Math.sin(Math.PI*t)*(tumbleByItem[s.item.kind]??.14),s.tumble);
+  B.Quaternion.RotationAxisToRef(B.Axis.Z,sample.tumble,s.tumble);
   s.rotation.multiplyToRef(s.tumble,s.mesh.rotationQuaternion);
   return t;
 }
 function poseOne(s,time,current,tick){
+  if(current?.groundBounce&&tick>=current.impactTick&&s.bounceEnd)return poseBounce(s,Math.max(0,(tick-current.impactTick)/tickRate),current.bounceFlight);
   if(current?.pitId&&current.impacted&&tick>=current.impactTick){
     const entry=current.pitItems?.find(e=>e.id===s.item.id);
     if(entry?.destination!=="bounce"){s.mesh.setEnabled(false);return 1;}

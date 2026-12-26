@@ -46,7 +46,7 @@ export function openBasket(state,basket,actor,hulls){
   const stored=itemIndex(state).members(basket.id).find(i=>i.location.type==="basket");
   const kind=stored?.kind??"cloth";
   let point=null,fallback=null;
-  for(const r of [.69,.82,.96])for(const offset of [Math.PI/3,-Math.PI/3,Math.PI/2,-Math.PI/2,0,Math.PI*.75,-Math.PI*.75,Math.PI]){
+  for(const r of [.94,1.12,1.32,.78,.69])for(const offset of [Math.PI/3,-Math.PI/3,Math.PI/2,-Math.PI/2,0,Math.PI*.75,-Math.PI*.75,Math.PI]){
     if(point)break;
     const b=a+offset,x=basket.x+Math.cos(b)*r,z=basket.z+Math.sin(b)*r;
     const q=resolveItemSurface(hulls,{x,z,supportId:groundSupport},kind);

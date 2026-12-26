@@ -9,8 +9,9 @@ import { itemSplashStrength } from "../../effects/surface.js";
 // Presentation mirror only. One item ID, one render record, one spatial
 // entry and one revision cursor shared by local and online world updates.
 export function createWorldItemView(scene,terrain){
-  let outdoor,shadow,collectibles=[],records=new Map(),itemSpatial=createSpatialIndex(3),lastItemRevision=-1;
-  function initialize(scatter,contacts){
+  let outdoor,shadow,animateBasket,collectibles=[],records=new Map(),itemSpatial=createSpatialIndex(3),lastItemRevision=-1;
+  function initialize(scatter,contacts,makeBasketAnimation){
+    animateBasket=makeBasketAnimation;
     outdoor=scatter;shadow=contacts;collectibles=outdoor.collectibles;
     records=new Map(collectibles.map((record,order)=>{record.spatialOrder=order;return [record.id,record];}));
     lastItemRevision=-1;itemSpatial=createSpatialIndex(3);
@@ -28,6 +29,12 @@ export function createWorldItemView(scene,terrain){
     const initial=lastItemRevision<0,ids=initial?null:changedItemIdsSince(world,lastItemRevision);
     const changedRows=ids?ids.map(id=>world.items[id]).filter(Boolean):Object.values(world.items);
     lastItemRevision=world.itemRevision;
+    const lidChanges=[];
+    if(!initial&&animateBasket)for(const state of changedRows){
+      if(state.location.type!=="ground"||!["basket","openBasket"].includes(state.kind))continue;
+      const open=state.kind==="openBasket",previous=records.get(open?state.id.slice(0,-5):state.id+":open");
+      if(previous?.active&&terrain.isEnabled()&&previous.pool?.mesh?.isEnabled())lidChanges.push({id:state.id,open});
+    }
     // Renewable fruit may receive a new identity while its previous item
     // remains in inventory. Register it through the same regional pool.
     for(const state of changedRows){
@@ -37,7 +44,7 @@ export function createWorldItemView(scene,terrain){
       if(state.location.type==="ground"){
         itemSpatial.set(record.id,record,around(record.x,record.z),record.spatialOrder);
         if(record.supportId!==waterSupport)shadow?.moveContact(record.contact,[...record.contact]);
-        if(!initial&&state.popped){const from=record.matrix.clone();if(state.popFrom)from.setTranslationFromFloats(state.popFrom.x,state.popFrom.y,state.popFrom.z);settling.start(record,from);}
+        if(!initial&&state.popped){const from=record.matrix.clone();if(state.popFrom)from.setTranslationFromFloats(state.popFrom.x,state.popFrom.y,state.popFrom.z);settling.start(record,from,state.id.startsWith("craft:")?null:"basket");}
       }
     }
     // Keep the pre-confirmed endpoint for incoming props. A late-joining
@@ -76,9 +83,10 @@ export function createWorldItemView(scene,terrain){
       }
       if(record.active&&(changed||initial))itemSpatial.set(record.id,record,around(record.x,record.z),record.spatialOrder);
       if(animate&&!nowFloating&&!wasFloating&&record.active)settling.start(record,from??record.matrix);
-      if(!initial&&priorContainer&&onGround&&record.active){const basket=world.items[priorContainer];if(basket){const pop=record.matrix.clone();pop.setTranslationFromFloats(basket.x,basket.surfaceY+.45,basket.z);settling.start(record,pop);}}
+      if(!initial&&priorContainer&&onGround&&record.active){const basket=world.items[priorContainer];if(basket){const pop=record.matrix.clone();pop.setTranslationFromFloats(basket.x,basket.surfaceY+.45,basket.z);settling.start(record,pop,"basket");}}
       record.pendingLanding=null;record.pendingSplash=null;
     }
+    for(const {id,open} of lidChanges){const record=records.get(id);if(record?.active)settling.basket(record,open,animateBasket);}
     outdoor?.flushUpdates();shadow?.flushContacts();
   }
   return {initialize,syncWorld,flushItems:()=>outdoor?.flushUpdates(),stopItemSettling:id=>settling.stop(id),getCollectibles:()=>collectibles,

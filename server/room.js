@@ -88,7 +88,7 @@ export class PerplungRoom extends Room {
       row.elapsed=m.traversal?.elapsed??m.step?.elapsed??0;row.idleTime=m.idleTime;
       row.lookYaw=Math.hypot(p.input.x,p.input.z)>.06?Math.atan2(-p.input.x,-p.input.z):m.yaw;
       row.motorState=motorState;
-      if(row.transferId!==(t?.id??"")||row.transferStartTick!==(t?.startTick??0)||row.transferImpacted!==!!t?.impacted)row.transferPlan=t?JSON.stringify({ids:t.ids,landings:t.landings,point:t.point,pitItems:t.pitItems,impactTick:t.impactTick,impacted:t.impacted,bounceFlight:t.bounceFlight}):"";
+      if(row.transferId!==(t?.id??"")||row.transferStartTick!==(t?.startTick??0)||row.transferImpacted!==!!t?.impacted)row.transferPlan=t?JSON.stringify({ids:t.ids,landings:t.landings,point:t.point,groundBounce:t.groundBounce,pitItems:t.pitItems,impactTick:t.impactTick,impacted:t.impacted,bounceFlight:t.bounceFlight}):"";
       Object.assign(row,{x:m.position.x,y:m.position.y,z:m.position.z,yaw:m.yaw,speed:m.traversal?.launchSpeed??m.step?.average??0,phase:m.step?m.step.elapsed/m.step.duration:0,swing:m.step?.swing??"",
         vitalCurrent:p.vitality.current,vitalCap:p.vitality.cap,vitalReserve:p.vitality.reserve,vitalExhausted:p.vitality.exhausted,resting:p.vitality.resting,
         selected:p.selected,equipped:p.equipped,connected:p.connected,sequence:p.lastSequence,

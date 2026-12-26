@@ -23,3 +23,18 @@ export function dropProfile(kind,position,yaw,point){
 // One brief upper-body food gesture. Inventory/servings commit at acceptance.
 export const consumeTicks=38;
 export const consuming=(action,tick)=>!!action&&tick<action.startTick+consumeTicks;
+
+// One bounded physical pop: an airborne arc, a short contact hop and
+// a damped roll. Mass and launch height tune the same curve across all
+// presentations; the simulation still owns the accepted endpoint.
+const flingTumble={berry:.25,stick:.42,mushroom:.31,stone:.16,pot:.07,cloth:.38,torch:.24,burntTorch:.24};
+export function flingSample(t,kind,mode="rebound",arcOverride=null){
+  t=Math.max(0,Math.min(1,t));
+  const heavy=kind==="pot",arc=arcOverride??(mode==="basket"?(heavy?.20:.47):mode==="roast"?.48:heavy?.10:.28);
+  const hit=mode==="throw"?1:.78,air=Math.min(1,t/hit),settle=Math.max(0,(t-hit)/Math.max(.01,1-hit));
+  // The primary flight crosses most of the distance; the second little
+  // bounce carries the remaining momentum instead of stopping dead.
+  const travel=mode==="throw"?air:.91*air+.09*(1-(1-settle)**2);
+  return {travel,lift:4*arc*air*(1-air)+4*arc*.15*settle*(1-settle),
+    tumble:(flingTumble[kind]??.22)*(Math.sin(Math.PI*air)+.26*Math.sin(Math.PI*settle)),pop:1+.045*Math.sin(Math.PI*air)*(1-t)};
+}
