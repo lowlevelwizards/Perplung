@@ -13,7 +13,13 @@ export const ruinKinds=["fieldstone","hewn","megalithic"];
 // Each precinct reads as one local stone source. Individual blocks vary
 // subtly through pigment, not alternating unrelated minerals.
 const palettes={fieldstone:stonePalette.gray,hewn:stonePalette.dustyTan,megalithic:stonePalette.slate};
-const hints=[[-12,-26],[-32,8],[28,25]],radii=[4.75,5.25,4.25];
+// Deliberate destinations: the gorge divides two elevated precincts,
+// while the megalithic clearing stays in the lower eastern woodland.
+const precincts={
+  fieldstone:{hint:[-34,-23],radius:4.75,region:(x,z,y)=>z<=-12&&y>=4.3},
+  hewn:{hint:[-34,27],radius:5.25,region:(x,z,y)=>z>=12&&y>=4.3},
+  megalithic:{hint:[28.7,27.3],radius:4.25,region:(x,z)=>x>=23&&Math.hypot(x,z)>=39.4}
+};
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 
 // The same pieces compose deliberately uneven courses, snapped hewn
@@ -146,7 +152,7 @@ export function composeRuin(site,seed){
 export function generateRuins(seed,occupied=[]){
   const sites=[],parts=[],hulls=[];
   for(let i=0;i<ruinKinds.length;i++){
-    const kind=ruinKinds[i],radius=radii[i],hint=hints[i],rng=randomStream(coordinateSeed(seed,i,0,0x7a190));
+    const kind=ruinKinds[i],{radius,hint,region}=precincts[kind],rng=randomStream(coordinateSeed(seed,i,0,0x7a190));
     const candidates=trailSegments.map((segment,index)=>({segment,index,rank:Math.hypot((segment.a[0]+segment.b[0])*.5-hint[0],(segment.a[1]+segment.b[1])*.5-hint[1])+rng()*.65})).sort((a,b)=>a.rank-b.rank);
     let placed=null;
     for(const {segment,index} of candidates){
@@ -155,7 +161,9 @@ export function generateRuins(seed,occupied=[]){
       for(const gap of [1.10,2.0,3.0])for(const side of [i%2?1:-1,i%2?-1:1]){
         if(placed)continue;
         const d=radius+segment.width+gap,x=mx+dz/len*d*side,z=mz-dx/len*d*side;
-        if(Math.max(Math.abs(x),Math.abs(z))<campExtent+radius+.15||Math.max(Math.abs(x),Math.abs(z))+radius+.8>playableExtent||
+        const elevation=terrainHeight(x,z);
+        if(!region(x,z,elevation)||
+          Math.max(Math.abs(x),Math.abs(z))<campExtent+radius+.15||Math.max(Math.abs(x),Math.abs(z))+radius+.8>playableExtent||
           !clearOfWater(x,z,radius+.35)||!clearOfTrails(x,z,radius+.08)||Math.hypot(...terrainSlope(x,z))>.19||
           [...occupied,...sites].some(o=>distance(o,{x,z})<o.radius+radius+.30)||sites.some(o=>distance(o,{x,z})<14))continue;
         const heights=[];for(const a of [0,Math.PI/2,Math.PI,Math.PI*1.5])for(const d of [radius*.48,radius*.75])heights.push(terrainHeight(x+Math.cos(a)*d,z+Math.sin(a)*d));

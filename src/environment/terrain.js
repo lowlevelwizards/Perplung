@@ -1,5 +1,5 @@
 import { createWatershed } from "./watershed.js";
-import {landforms,terrainRelief} from "./terrain-relief.js";
+import {localRelief,regionalRelief,regionalCrossings} from "./terrain-relief.js";
 import { outerHill } from "./landscape.js";
 import { chunkBounds,chunkKey,chunkSize,createSpatialIndex,around } from "../game/spatial.js";
 import { clamp,smooth,lerp } from "../math.js";
@@ -144,9 +144,19 @@ const routes=[
   [[-2,1],[-4.2,2.7],[-6.2,4.7],[-7.6,8],[-6.5,12],[-10,18],[-12,23]],
   [[-3.3,-9.3],[.4,-10.4],[4.9,-8.0],[7.8,-3.6],[6.6,1.8]],
   // Continue the original routes into three connected outer woodland loops.
-  [[-7,-23],[-10,-31],[-17,-36],[-26,-33],[-34,-22],[-38,-10],[-32,0],[-31,12],[-21,27],[-12,23]],
+  // The western loop climbs at either end of the escarpment and crosses
+  // the gorge at its far end. No trail is carved straight through a cliff.
+  [[-7,-23],[-10,-31],[-17,-37],[-24,-41],[-32,-39],[-37,-32],[-40,-24],[-42,-15],[-43,-7],[-42,4],[-40,14],[-37,25],[-33,35],[-27,41],[-20,40],[-14,33],[-12,23]],
   [[23,10],[31,13],[37,22],[31,34],[19,39],[4,34],[-12,23]],
-  [[-7,-23],[2,-28],[14,-35],[28,-31],[35,-18],[31,-4],[23,10]]
+  [[-7,-23],[2,-28],[14,-35],[28,-31],[35,-18],[31,-4],[23,10]],
+  // Two trailhead pairs approach future traversal routes without
+  // falsely drawing walkable trails across their cliff faces.
+  [[-10,18],[-13,19],[-16,20],regionalCrossings.escarpment.lower],
+  [[-40,14],[-36.4,14.3],[-31.0,16.5],[-26.6,19.1],regionalCrossings.escarpment.upper],
+  [[-42,-15],[-38.8,-13.2],[-35.9,-11.9],regionalCrossings.gorge.north],
+  [[-42,4],[-38.5,3.4],[-35.2,.5],regionalCrossings.gorge.south],
+  // A walkable gorge outlet prevents the floor becoming a trap.
+  [[-3.3,-9.3],[-7.8,-7.4],[-12,-3.9],[-17,-3],[-20,-5.5],[-25,-6.1],[-30,-6.2],[-34,-6.4],[-38,-6.1]]
 ];
 export const trailSegments=[];
 function curve(a,b,c,d,t){
@@ -157,7 +167,7 @@ routes.forEach((route,index)=>{
   for(let i=0;i<route.length-1;i++)for(let j=1;j<=8;j++){
     const next=curve(route[Math.max(0,i-1)],route[i],route[i+1],route[Math.min(route.length-1,i+2)],j/8);
     distance+=Math.hypot(next[0]-previous[0],next[1]-previous[1]);
-    const width=(index===3?.40:.58)+.085*Math.sin(distance*.74+index)+.048*Math.cos(distance*1.61-index);
+    const width=(index===3||index>=7?.40:.58)+.085*Math.sin(distance*.74+index)+.048*Math.cos(distance*1.61-index);
     trailSegments.push({a:previous,b:next,width});previous=next;
   }
 });
@@ -206,14 +216,16 @@ paint(-clearingRadius,clearingRadius,-clearingRadius,clearingRadius,(x,z)=>clear
 // triangle interpolation for the visible bank, authoritative floor and depth.
 for(let j=0;j<stride;j++)for(let i=0;i<stride;i++){
   const x=i*terrainStep-terrainExtent,z=j*terrainStep-terrainExtent,k=j*stride+i;
-  let delta=terrainRelief(x,z);
+  const regional=regionalRelief(x,z);
+  let delta=localRelief(x,z);
   if(delta!==0){
     // Main paths remain real walkaround routes, not narrow cuts through
     // the cliff. Leave the original creek corridor and camp untouched.
     let gap=Infinity;for(const s of trailIndex.query(around(x,z,4)))gap=Math.min(gap,segmentDistance(x,z,s)-s.width);
     delta*=smooth((gap-.75)/2.8)*smooth((Math.hypot(x,z)-7)/4)*smooth((terrainExtent-Math.max(Math.abs(x),Math.abs(z)))/3);
-    if(x>=3&&x<=23&&z>=-15&&z<=46)delta=0;
   }
+  delta+=regional*smooth((Math.hypot(x,z)-7)/4)*smooth((terrainExtent-Math.max(Math.abs(x),Math.abs(z)))/3);
+  if(x>=3&&x<=23&&z>=-15&&z<=46)delta=0;
   reliefSamples[k]=delta;
   const p=watershed.form(x,z,hill(x,z)+delta,x>=3&&x<=23&&z>=-15&&z<=46?pathCoverage(x,z):0);
   heights[k]=p.height;waterLevels[k]=p.level;waterDepths[k]=p.level-p.height;
@@ -233,26 +245,17 @@ for(const s of trailSegments){
 // Bare earth and exposed stone follow the actual sculpted slopes. The
 // old dirt coverage still owns ecology/footsteps; stone is a pigment
 // channel in the same terrain material, not extra rock-wall meshes.
-for(const f of landforms){
-  const r=f.radius;
-  const exposure=(x,z)=>{
-    const influence=smooth((Math.abs(reliefAt(x,z))-.09)/.27);
-    if(influence<=0)return [0,0];
-    const [sx,sz]=terrainSlope(x,z),grade=Math.hypot(sx,sz);
-    const irregular=.055*Math.sin(x*2.45+z*.75)+.045*Math.sin(z*3.45-x*1.8);
-    const dirt=influence*smooth((grade-.28+irregular)/.32);
-    const patches=.74+.26*smooth(.48+.32*Math.sin(x*.95+z*1.65)+.26*Math.cos(x*1.85-z*.87));
-    const stone=(f.kind==="bluff"||f.kind==="ravine"?1:0)*influence*smooth((grade-.62+irregular)/.38)*patches;
-    return [Math.max(dirt,stone),stone];
-  };
-  // One bounded pass writes both pigment channels from the same sample.
-  const loX=Math.max(0,Math.floor((f.x-r+terrainExtent)/maskStep)),hiX=Math.min(dirtMaskSize-1,Math.ceil((f.x+r+terrainExtent)/maskStep));
-  const loZ=Math.max(0,Math.floor((f.z-r+terrainExtent)/maskStep)),hiZ=Math.min(dirtMaskSize-1,Math.ceil((f.z+r+terrainExtent)/maskStep));
-  for(let j=loZ;j<=hiZ;j++)for(let i=loX;i<=hiX;i++){
-    const x=(i+.5)*maskStep-terrainExtent,z=(j+.5)*maskStep-terrainExtent,k=j*dirtMaskSize+i,[earth,stone]=exposure(x,z);
-    dirtMask[k]=Math.max(dirtMask[k],Math.round(earth*255));
-    rockMask[k]=Math.max(rockMask[k],Math.round(stone*255));
-  }
+for(let j=0;j<dirtMaskSize;j++)for(let i=0;i<dirtMaskSize;i++){
+  const x=(i+.5)*maskStep-terrainExtent,z=(j+.5)*maskStep-terrainExtent,k=j*dirtMaskSize+i;
+  const influence=smooth((Math.abs(reliefAt(x,z))-.09)/.27);
+  if(influence<=0)continue;
+  const [sx,sz]=terrainSlope(x,z),grade=Math.hypot(sx,sz);
+  const irregular=.055*Math.sin(x*2.45+z*.75)+.045*Math.sin(z*3.45-x*1.8);
+  const dirt=influence*smooth((grade-.28+irregular)/.32);
+  const patches=.74+.26*smooth(.48+.32*Math.sin(x*.95+z*1.65)+.26*Math.cos(x*1.85-z*.87));
+  const stone=influence*smooth((grade-.62+irregular)/.38)*patches;
+  dirtMask[k]=Math.max(dirtMask[k],Math.round(Math.max(dirt,stone)*255));
+  rockMask[k]=Math.max(rockMask[k],Math.round(stone*255));
 }
 // A route is the compacted winding trail, not the entire campsite
 // clearing. The same indexed segments paint the terrain mask.
@@ -325,7 +328,14 @@ export function seatTerrain(points,x,z,surface,burial){
 export const terrainTileCells=chunkSize/terrainStep;
 export function terrainTileDescriptors(){
   const first=-terrainExtent/chunkSize,last=terrainExtent/chunkSize,tiles=[];
-  for(let z=first;z<last;z++)for(let x=first;x<last;x++)tiles.push({key:chunkKey(x,z),x,z,bounds:chunkBounds(x,z)});
+  for(let z=first;z<last;z++)for(let x=first;x<last;x++){
+    const bounds=chunkBounds(x,z),n=terrainTileCells,base=latticeIndex(bounds.minX,bounds.minZ);
+    let minY=Infinity,maxY=-Infinity;
+    for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
+      const height=heights[base+j*stride+i];minY=Math.min(minY,height);maxY=Math.max(maxY,height);
+    }
+    tiles.push({key:chunkKey(x,z),x,z,bounds,minY,maxY});
+  }
   return tiles;
 }
 function meshBuilder(){
@@ -390,7 +400,13 @@ const latticeIndex=(x,z)=>Math.round((z+terrainExtent)/terrainStep)*stride+Math.
 export function terrainTileHasRelief(tile){
   const {minX,minZ}=tile.bounds,n=terrainTileCells,base=latticeIndex(minX,minZ);
   // Sharp ridges must not turn into flat planes in coarse terrain tiles.
-  for(let j=0;j<=n;j++)for(let i=0;i<=n;i++)if(Math.abs(reliefSamples[base+j*stride+i])>.65)return true;
+  for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
+    const k=base+j*stride+i;
+    // High flat ground is still cheap at distance. Only terrain whose
+    // actual local slope demands full geometry keeps the exact tile.
+    if(i<n&&Math.max(Math.abs(reliefSamples[k]),Math.abs(reliefSamples[k+1]))>.045&&Math.abs(heights[k+1]-heights[k])>.40||
+       j<n&&Math.max(Math.abs(reliefSamples[k]),Math.abs(reliefSamples[k+stride]))>.045&&Math.abs(heights[k+stride]-heights[k])>.40)return true;
+  }
   return false;
 }
 export function waterTileHasWater(tile){

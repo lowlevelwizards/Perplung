@@ -15,7 +15,7 @@ test("three widely separated camps include optional ruin courtyards and remote w
   const l=seed===0?layout:generateLayout(seed),sites=l.campsites,mask=dirtMaskForLayout(l);
   assert.equal(sites.length,2);assert.equal(new Set(sites.map(c=>c.id)).size,2);
   assert(sites.filter(c=>c.ruinId).length>=1);
-  if(seed===0)assert.deepEqual(new Set(sites.map(c=>c.ruinId)),new Set(["ruin-hewn","ruin-megalithic"]));
+  if(seed===0)assert.deepEqual(new Set(sites.map(c=>c.ruinId)),new Set(["ruin-fieldstone","ruin-megalithic"]));
   assert.equal(dirtMaskForLayout(l),mask);assert.deepEqual(dirtMask,base);
   for(const [i,c] of sites.entries()){
    assert(c.stones.length===8);assert(clearOfWater(c.x,c.z,1.65));

@@ -55,16 +55,32 @@ export function createTerrainRenderer(scene,lods,coverageMask=dirtMask){
         }
         // The same continuous coverage rendered and sampled by gameplay.
         if(exposure.r>0.0){
-          vec3 earth=TEXRD(terrainDirt,(vPositionW.xz+vec2(${campExtent.toFixed(1)}))*(0.25/4.4)).rgb;
-          // Broad gray-tan rock pigment with shallow horizontal strata
-          // and the same graphic dirt variation; no additional sampler.
-          if(exposure.g>0.001){
+          vec2 earthUV=(vPositionW.xz+vec2(${campExtent.toFixed(1)}))*(0.25/4.4);
+          // On a cliff, project the existing texture up the face rather
+          // than stretching its flat xz projection over six vertical metres.
+          // One sample, no extra texture or material/pass.
+          float face=clamp(exposure.g/max(exposure.r,.001),0.0,1.0);
+          if(face>.001){
+            float along=abs(normalW.x)>abs(normalW.z)?vPositionW.z:vPositionW.x;
+            vec2 cliffUV=vec2(along+sin(vPositionW.y*.78)*.48,vPositionW.y)*.13;
+            earthUV=mix(earthUV,cliffUV,face*smoothstep(.18,.64,1.0-abs(normalW.y)));
+          }
+          vec3 earth=TEXRD(terrainDirt,earthUV).rgb;
+          // Broad mineral patches, chipped discontinuous strata and
+          // subtle scuffs derived from the same illustrated dirt texture.
+          if(face>.001){
+            vec3 p=vPositionW;
             float pigment=dot(earth,vec3(.30,.56,.14));
-            float phase=vPositionW.y*10.5+sin(vPositionW.x*.65+vPositionW.z*.78)*.83+sin(vPositionW.x*1.69-vPositionW.z*1.31)*.29;
-            float strata=smoothstep(.82,.98,sin(phase))*smoothstep(-.4,.65,sin(vPositionW.x*1.15+vPositionW.z*.81));
-            float mineralPatch=smoothstep(-.45,.62,sin(vPositionW.x*1.4+vPositionW.z*.64)+sin(vPositionW.z*1.12-vPositionW.y*1.75)*.55);
-            vec3 rock=mix(vec3(.50,.52,.51),vec3(.68,.62,.51),mineralPatch)*(0.77+pigment*.42+strata*.085);
-            earth=mix(earth*terrainDirtTint,rock,exposure.g/max(exposure.r,.001));
+            float warp=sin(p.x*.63+p.z*.74)*1.1+sin(p.x*1.65-p.z*1.31)*.46;
+            float phase=p.y*7.8+warp;
+            float fracture=sin(p.x*1.8+p.z*1.45+p.y*.82);
+            float strata=smoothstep(.75,.97,sin(phase))*smoothstep(-.25,.65,fracture);
+            float seam=smoothstep(.87,.99,sin(phase-.8))*smoothstep(-.5,.6,fracture);
+            float mineralPatch=smoothstep(-.50,.57,sin(p.x*1.14+p.z*.76+p.y*.59)+sin(p.z*.89-p.y*1.50)*.63);
+            float scuff=smoothstep(.48,.79,pigment);
+            vec3 rock=mix(vec3(.48,.51,.54),vec3(.69,.60,.48),mineralPatch);
+            rock*=.73+pigment*.48+strata*.12-seam*.09+scuff*.045;
+            earth=mix(earth*terrainDirtTint,rock,face);
           }else earth*=terrainDirtTint;
           baseColor.rgb=mix(baseColor.rgb*terrainGrassTint,earth,exposure.r);
         }else{
@@ -96,7 +112,7 @@ export function createTerrainRenderer(scene,lods,coverageMask=dirtMask){
     // distance, so coarse approximations never erase cliffs or shorelines.
     const exact=waterTileHasWater(tile)||terrainTileHasRelief(tile);
     const fallback=make("terrain "+tile.key+" distant",terrainTileData(tile,exact?1:8));
-    const entry=exact?{mesh:fallback,fallback}:lods.registerDescriptor({min:[b.minX,-4,b.minZ],max:[b.maxX,4,b.maxZ]},
+    const entry=exact?{mesh:fallback,fallback}:lods.registerDescriptor({min:[b.minX,tile.minY,b.minZ],max:[b.maxX,tile.maxY,b.maxZ]},
       level=>make("terrain "+tile.key+(level?" L"+level:""),terrainTileData(tile,2**level)),{size:.07,protect:9,fallback});
     return {tile,entry};
   });

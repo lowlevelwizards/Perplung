@@ -72,11 +72,11 @@ test("actual portal gaps are walkable, walls are solid, and overhead masonry blo
 });
 
 test("uneven ruin blocks accept more real approach angles, with valid elevated support",()=>{
-  const cases=[["ruin-fieldstone:rubble-east",4],["ruin-hewn:fallen-column",5],["ruin-megalithic:monolith-4",6]];
-  for(const [id,minMounts] of cases){
+  const cases=[["ruin-fieldstone:rubble-east",4,2.064062482046243],["ruin-hewn:fallen-column",5,-1.1632570626448395],["ruin-megalithic:monolith-4",6,-2.158652233848668]];
+  for(const [id,minMounts,oldYaw] of cases){
     const h=layout.ruinHulls.find(h=>h.id===id);let mounted=0;
     for(let i=0;i<8;i++){
-      const a=i*Math.PI/4,dx=Math.cos(a),dz=Math.sin(a);
+      const a=i*Math.PI/4-(layout.landmarks.find(s=>s.id===h.ruinId).yaw-oldYaw),dx=Math.cos(a),dz=Math.sin(a);
       const radius=Math.min(...h.edges.filter(e=>e.nx*dx+e.nz*dz>1e-7).map(e=>(e.offset+bodyRadius-e.nx*h.x-e.nz*h.z)/(e.nx*dx+e.nz*dz)));
       const x=h.x+dx*(radius+.040),z=h.z+dz*(radius+.040);
       if(layout.solidHulls.some(k=>hullContains(k,x,z,bodyRadius-.002)&&!clearUnder(k,surfaceAt(x,z).y)))continue;
@@ -97,11 +97,12 @@ test("uneven ruin blocks accept more real approach angles, with valid elevated s
 
 test("air catches link actual ruin crowns and preserve the narrow timing of an existing route",()=>{
   const cases=[
-    ["ruin-fieldstone:east","ruin-fieldstone:back",{x:.6407518971720649,z:.47899583116181665},1],
-    ["ruin-megalithic:altar","ruin-megalithic:monolith-4",{x:-.77993325959572,z:-.1780564814220344},0]
+    ["ruin-fieldstone:east","ruin-fieldstone:back",{x:.6407518971720649,z:.47899583116181665},1,2.064062482046243],
+    ["ruin-megalithic:altar","ruin-megalithic:monolith-4",{x:-.8,z:0},0,-2.2167220128274927]
   ];
-  for(const [from,to,d,jumpId] of cases){
-    const h=layout.ruinHulls.find(h=>h.id===from),m=createMotion(h.x,h.z,Math.atan2(-d.x,-d.z));
+  for(const [from,to,oldDirection,jumpId,oldYaw] of cases){
+    const h=layout.ruinHulls.find(h=>h.id===from),angle=layout.landmarks.find(s=>s.id===h.ruinId).yaw-oldYaw,c=Math.cos(angle),s=Math.sin(angle),
+      d={x:oldDirection.x*c+oldDirection.z*s,z:-oldDirection.x*s+oldDirection.z*c},m=createMotion(h.x,h.z,Math.atan2(-d.x,-d.z));
     m.position.y=supportOn(layout.solidHulls,h.id,h.x,h.z,true).y;m.supportId=from;
     for(const f of Object.values(m.feet)){f.point.y=supportOn(layout.solidHulls,from,f.point.x,f.point.z)?.y??m.position.y;f.supportId=from;}
     let caught=false,stood=false;

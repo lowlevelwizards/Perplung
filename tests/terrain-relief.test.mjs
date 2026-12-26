@@ -25,7 +25,7 @@ test("landforms have distinct physical profiles and no steep trail cuts",()=>{
   assert(landforms.every(f=>Math.abs(reliefAt(f.x,f.z))>.08));
   assert(rockMask.some(v=>v>220));
   for(let i=0;i<rockMask.length;i++)assert(rockMask[i]<=dirtMask[i]);
-  assert(terrainTileDescriptors().filter(terrainTileHasRelief).length<20);
+  assert(terrainTileDescriptors().filter(terrainTileHasRelief).length<32); // broad regions retain LOD on at least half the world
   assert(trailSegments.every(s=>!steepTerrain((s.a[0]+s.b[0])/2,(s.a[1]+s.b[1])/2)));
   assert(layout.items.filter(i=>i.supportId==="ground").every(i=>!steepTerrain(i.x,i.z)));
 });
@@ -33,7 +33,7 @@ test("ravine banks guard relaxed walking, deliberate jumping or downhill input c
   const edge=drive(ravine,4,0,-1,0,5,-1,.44);
   assert(edge.u>1.9&&edge.min>-.3&&!edge.m.traversal);
   const intentional=drive(ravine,4,0,-1,0,5);assert(intentional.min<-2.2&&!intentional.m.traversal);
-  const floor=drive(ravine,0,11,0,-1,5);
+  const floor=drive(ravine,0,-11,0,1,5);
   assert(floor.min<-2.2);
   const leap=drive(ravine,4,0,-1,0,6,60);
   assert(leap.min<-2.2&&!leap.m.traversal&&!steepTerrain(leap.m.position.x,leap.m.position.z));

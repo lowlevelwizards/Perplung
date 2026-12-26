@@ -3,17 +3,27 @@
 import {createMotion,advanceMotion,isTraversing} from "./motor.js";
 import {planHandTraversal} from "./mantle.js";
 import {planLowStep} from "./low-step.js";
-import {landforms,reliefWorld} from "../environment/terrain-relief.js";
+import {landforms,reliefWorld,regionalCrossings} from "../environment/terrain-relief.js";
 import {bodyRadius,hullContains} from "./collision.js";
 const dt=1/60,zero={x:0,z:0};
 function startFor(kind,hulls,spot){
   if(kind==="slide"){
-    const ravine=landforms.find(f=>f.kind==="ravine"),dir={x:-ravine.c,z:ravine.s};
-    for(const v of [0,1.2,-1.2,2.4,-2.4]){
-      const p=reliefWorld(ravine,3.7,v),m=createMotion(p.x,p.z,Math.atan2(-dir.x,-dir.z));
+    const ravine=landforms.find(f=>f.kind==="ravine"),{upper,lower}=regionalCrossings.escarpment;
+    // Prefer the new bluff's real, cleared approach. Fall back to the
+    // older ravine if a seed happens to obstruct the pose preview.
+    const dx=lower[0]-upper[0],dz=lower[1]-upper[1],d=Math.hypot(dx,dz),candidates=[
+      {p:{x:upper[0],z:upper[1]},dir:{x:dx/d,z:dz/d}},
+      ...[0,1.2,-1.2,2.4,-2.4].map(v=>({p:reliefWorld(ravine,3.7,v),dir:{x:-ravine.c,z:ravine.s}}))
+    ];
+    for(const {p,dir} of candidates){
+      const m=createMotion(p.x,p.z,Math.atan2(-dir.x,-dir.z));
       if(hulls.some(h=>hullContains(h,p.x,p.z,bodyRadius)))continue;
-      const trial=structuredClone(m);
-      for(let i=0;i<140;i++){advanceMotion(trial,dt,dir,false,null,undefined,null,hulls,0,true,true,true);if(trial.traversal?.slopeSlide)return {m,dir};}
+      const trial=structuredClone(m);let seen=false;
+      for(let i=0;i<170;i++){
+        advanceMotion(trial,dt,seen?zero:dir,false,null,undefined,null,hulls,0,true,true,true);
+        if(trial.traversal?.slopeSlide)seen=true;
+        if(seen&&trial.traversal?.slideExit)return {m,dir};
+      }
     }
     return null;
   }
