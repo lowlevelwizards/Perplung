@@ -3,6 +3,13 @@ import { sampleDay } from "./day-palette.js";
 import { createSky } from "./sky.js";
 import { distanceToBounds } from "./streaming/lod.js";
 
+// A guard band keeps the local atlas still across ordinary walking.
+// Recenter only after meaningful travel, not every half-meter of movement.
+export function shadowFocus(target,previous){
+  if(previous&&Math.hypot(target.x-previous.x,target.z-previous.z)<3.5&&Math.abs(target.y-previous.y)<1.5)return previous;
+  return {x:Math.round(target.x*2)*.5||0,y:Math.round(target.y*2)*.5||0,z:Math.round(target.z*2)*.5||0};
+}
+
 // Single presentation owner for global lighting. The world clock is a
 // pure function of authoritative ticks; preview scrubbing is local only.
 export function createLighting(scene,seed,camera=null,quality=null){
@@ -16,7 +23,9 @@ export function createLighting(scene,seed,camera=null,quality=null){
   // High-only presentation. A single local directional shadow atlas and
   // one inexpensive color pass; no new per-object lights, SSAO or bloom.
   const casters=new Set();
-  let rich=false,shadow=null,grade=null,shadowScan=0;
+  let rich=false,shadow=null,grade=null,shadowScan=0,shadowCenter=null;
+  const shadowDirection=new B.Vector3(Infinity,Infinity,Infinity);
+  let shadowMembers=new Set();
   function registerShadowMesh(mesh,cast=true,receive=true){
     if(!mesh)return;
     mesh.receiveShadows=receive;
@@ -27,11 +36,11 @@ export function createLighting(scene,seed,camera=null,quality=null){
   function syncQuality(){
     const wanted=active&&!!camera&&quality?.name()==="high"&&scene.getEngine().webGLVersion>=2;
     if(wanted===rich)return;
-    rich=wanted;dirty=true;shadowScan=0;
+    rich=wanted;dirty=true;shadowScan=0;shadowCenter=null;shadowDirection.set(Infinity,Infinity,Infinity);shadowMembers.clear();
     if(!rich){shadow?.dispose();shadow=null;grade?.dispose(camera);grade=null;return;}
     key.shadowFrustumSize=38;key.autoUpdateExtends=false;key.autoCalcShadowZBounds=false;
     key.shadowMinZ=1;key.shadowMaxZ=80;
-    shadow=new B.ShadowGenerator(1024,key);
+    shadow=new B.ShadowGenerator(768,key);
     shadow.usePercentageCloserFiltering=true;shadow.filteringQuality=B.ShadowGenerator.QUALITY_MEDIUM;
     shadow.bias=.0018;shadow.normalBias=.045;shadow.setDarkness(.15);
     shadow.getShadowMap().refreshRate=2;
@@ -58,19 +67,28 @@ export function createLighting(scene,seed,camera=null,quality=null){
   }
   function updateShadow(dt){
     if(!shadow)return;
-    // Keep the small atlas centered on the player/camera target. The
-    // bounded caster region includes nearby upstream branches.
-    const x=Math.round(camera.target.x*2)*.5,z=Math.round(camera.target.z*2)*.5,y=Math.round(camera.target.y*2)*.5;
-    const px=x-key.direction.x*34,py=y-key.direction.y*34,pz=z-key.direction.z*34;
-    if(key.position.x!==px||key.position.y!==py||key.position.z!==pz)key.position.set(px,py,pz);
-    shadowScan-=dt;if(shadowScan>0)return;shadowScan=.18;
-    const list=shadow.getShadowMap().renderList;
-    list.length=0;
-    const point={x,y,z};
+    const map=shadow.getShadowMap(),center=shadowFocus(camera.target,shadowCenter),recentered=center!==shadowCenter;
+    const directionChanged=!key.direction.equals(shadowDirection);
+    if(recentered||directionChanged){
+      shadowCenter=center;shadowDirection.copyFrom(key.direction);
+      key.position.set(center.x-key.direction.x*34,center.y-key.direction.y*34,center.z-key.direction.z*34);
+      // Babylon recomputes the transform on the main pass even when the
+      // shadow target skipped a frame. Force a draw whenever its projection
+      // changes; otherwise the old depth texture is sampled in a new space.
+      map.resetRefreshCounter();
+    }
+    shadowScan-=dt;if(!recentered&&shadowScan>0)return;shadowScan=.18;
+    const next=new Set();
     for(const mesh of casters){
       if(mesh.isDisposed()||!mesh.isEnabled()||!mesh.isVisible||!mesh.getTotalVertices())continue;
       const bounds=mesh.getBoundingInfo().boundingBox;
-      if(distanceToBounds(point,bounds,true)<24)list.push(mesh);
+      // Don't churn batches near the edge as the player changes direction.
+      if(distanceToBounds(center,bounds,true)<(shadowMembers.has(mesh)?27:24))next.add(mesh);
+    }
+    if(next.size!==shadowMembers.size||[...next].some(m=>!shadowMembers.has(m))){
+      // Replace only on actual membership changes. Never empty/repopulate
+      // an observed render list each scan; that invalidates light variants.
+      shadowMembers=next;map.renderList=[...next];map.resetRefreshCounter();
     }
   }
   function color(out,v){out.set(v[0],v[1],v[2]);}
@@ -87,7 +105,11 @@ export function createLighting(scene,seed,camera=null,quality=null){
     }
   }
   function styleContact(m){
-    if(active){color(m.emissiveColor,frame.contact);m.alpha=frame.contactStrength;}
+    if(active){
+      color(m.emissiveColor,frame.contact);
+      if(rich){const d=frame.daylight;m.emissiveColor.r*=1-.13*d;m.emissiveColor.b*=1+.27*d;}
+      m.alpha=frame.contactStrength;
+    }
     else{m.emissiveColor.set(.1372549,.2156863,.1843137);m.alpha=1;}
   }
   function registerContact(m){if(contact.has(m))return;contact.add(m);styleContact(m);m.onDisposeObservable.addOnce(()=>contact.delete(m));}
@@ -99,9 +121,19 @@ export function createLighting(scene,seed,camera=null,quality=null){
     // background that can diverge from atmospheric fog.
     for(const name of ["horizon","middle","zenith"]){const v=frame[name];v[0]=Math.min(1,v[0]*tint.r);v[1]=Math.min(1,v[1]*tint.g);v[2]=Math.min(1,v[2]*tint.b);}
     color(fill.diffuse,frame.fill);fill.specular.copyFrom(fill.diffuse);color(fill.groundColor,frame.bounce);fill.intensity=frame.fillStrength*(1-frame.daylight*(rich?.28:.08));
-    if(rich)fill.groundColor.scaleInPlace(1-frame.daylight*.18);
+    if(rich){
+      // Sunlit surfaces keep a touch of warm direct light. In shade only
+      // the cooler skylight/bounce remains, rather than a gray multiplier.
+      const d=frame.daylight;
+      fill.diffuse.r*=1-.18*d;fill.diffuse.g*=1-.065*d;fill.diffuse.b*=1+.11*d;
+      fill.specular.copyFrom(fill.diffuse);
+      fill.groundColor.scaleInPlace(1-.18*d);
+      fill.groundColor.r*=1-.16*d;fill.groundColor.b*=1+.24*d;
+    }
     key.direction.set(-frame.direction[0],-frame.direction[1],-frame.direction[2]);key.intensity=frame.keyStrength*(1+frame.daylight*(rich?.19:.05));
-    color(key.diffuse,frame.key);key.specular.copyFrom(key.diffuse);
+    color(key.diffuse,frame.key);
+    if(rich){key.diffuse.r*=1+.025*frame.daylight;key.diffuse.b*=1-.065*frame.daylight;}
+    key.specular.copyFrom(key.diffuse);
     scene.fogColor.set(...frame.horizon);scene.fogStart=frame.fogStart;scene.fogEnd=frame.fogEnd;
     scene.clearColor.set(...frame.horizon,1);
     for(const m of contact)styleContact(m);
@@ -128,9 +160,9 @@ export function createLighting(scene,seed,camera=null,quality=null){
       effectTint.set(1,1,1);for(const m of contact)styleContact(m);
     }
   }
-  return {frame,effectTint,registerCharacter,registerContact,registerShadowMesh,setEnvironment,isOutdoor:()=>active,
+  return {frame,effectTint,registerCharacter,registerContact,registerShadowMesh,updateShadow,setEnvironment,isOutdoor:()=>active,
     hour:()=>override??worldHour(tick),previewing:()=>override!==null,
     setPreview(hour){override=hour===null?null:wrapHour(hour);dirty=true;if(active)apply();},
-    update(dt,worldTick){tick=worldTick;syncQuality();elapsed-=dt;if(active&&(dirty||elapsed<=0)){elapsed=.065;apply();}updateShadow(dt);}
+    update(dt,worldTick){tick=worldTick;syncQuality();elapsed-=dt;if(active&&(dirty||elapsed<=0)){elapsed=.065;apply();}}
   };
 }

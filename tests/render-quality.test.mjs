@@ -1,3 +1,4 @@
+import {shadowFocus} from "../src/environment/lighting.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {qualityProfiles,qualityProfile,createQuality,renderScale} from "../src/environment/streaming/render-quality.js";
@@ -32,4 +33,14 @@ test("desktop can default to High while saved preferences and mobile defaults wi
   assert.equal(createQuality(engine,storage,()=>1,"high").name(),"high");
   assert.equal(createQuality(engine,storage,()=>3).name(),"balanced");
   assert.equal(createQuality(engine,{getItem:()=>"economy"},()=>1,"high").name(),"economy");
+});
+
+test("shadow focus stays stable within its guard band and recenters after meaningful travel",()=>{
+  const start=shadowFocus({x:.13,y:.1,z:-.1},null);
+  assert.deepEqual(start,{x:0,y:0,z:0});
+  for(let i=0;i<34;i++)assert.equal(shadowFocus({x:i*.1,y:.4,z:0},start),start);
+  const next=shadowFocus({x:3.61,y:.1,z:0},start);
+  assert.notEqual(next,start);assert.deepEqual(next,{x:3.5,y:0,z:0});
+  assert.equal(shadowFocus({x:3.3,y:.2,z:0},next),next);
+  assert.notEqual(shadowFocus({x:3.3,y:1.8,z:0},next),next);
 });
