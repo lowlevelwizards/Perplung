@@ -152,16 +152,16 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     for(const side of ["L","R"]){
       const sign=side==="L"?1:-1;
       const held=side==="R"?carry:carryLeft,carryPose=side==="R"?rightPose:leftPose;
-      const shoulderX=(.30+.04*style)*sign*armCycle*energy,freeBalance=balance*(1-held);
-      // The free arms spread toward horizontal with a tiny seesaw
-      // correction. A held object keeps its authored grip and trajectory.
+      const shoulderX=(.30+.04*style)*sign*armCycle*energy,freeBalance=balance;
+      // Balance opens both shoulders; carried objects retain their grip,
+      // with a slightly bent elbow instead of pinning one arm down.
       const balancingRoll=-.13+.065*sign*armCycle;
       const normalRoll=-.98+(.07-.29*style)*blend+.025*armCycle*sign*energy;
       const alpha=response(dt,.075);
-      armRotation("shoulder"+side,lerp(lerp(shoulderX,.045*sign*armCycle,freeBalance),carryPose.pitch+shoulderX*.43,held),0,
-        sign*lerp(lerp(normalRoll,balancingRoll,freeBalance),-carryPose.shoulder,held),alpha);
+      armRotation("shoulder"+side,lerp(lerp(shoulderX,carryPose.pitch+shoulderX*.43,held),.045*sign*armCycle,freeBalance),0,
+        sign*lerp(lerp(normalRoll,-carryPose.shoulder,held),balancingRoll-.07*held,freeBalance),alpha);
       const normalElbow=.12+(.12+.62*style)*energy+.09*handCycle*sign*energy;
-      armRotation("elbow"+side,0,sign*lerp(lerp(normalElbow,.14+.045*sign*armCycle,freeBalance),carryPose.elbow+.07*handCycle*sign*energy,held),0,alpha);
+      armRotation("elbow"+side,0,sign*lerp(lerp(normalElbow,carryPose.elbow+.07*handCycle*sign*energy,held),.14+.20*held+.045*sign*armCycle,freeBalance),0,alpha);
       armRotation("wrist"+side,0,sign*(.065*handCycle*energy*(1-.5*style)*(1-held)*(1-freeBalance)+(carryPose.wrist+.04*handCycle*energy)*held),.02*cycle*energy*(1-.65*held),response(dt,.09));
     }
   }

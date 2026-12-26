@@ -22,7 +22,7 @@ export function itemViewLookup(world,recordFor,assets){
 // Authored resting hand poses and actual mesh-local grip points. Each grip
 // moves with the same character socket; no separate item animation rig.
 export const heldPoses={
-  torch:{pitch:.34,shoulder:1.05,elbow:.88,wrist:.08,grip:[-.57,0,0]},
+  torch:{pitch:.24,shoulder:.92,elbow:.64,wrist:.08,grip:[-.66,.006,0]},
   cloth:{pitch:.20,shoulder:1.16,elbow:.50,wrist:0,grip:[0,.10,0]},
   stick:{pitch:.29,shoulder:1.06,elbow:.92,wrist:.08,grip:[-.57,-.025,0]},
   berry:{pitch:.24,shoulder:1.10,elbow:.78,wrist:0,grip:[0,.51,.05]},
@@ -38,7 +38,7 @@ export function gripRotation(B,kind,side){
     .multiply(Q.RotationYawPitchRoll(sign*p.wrist,0,0));
   let desired=Q.Identity();
   if(kind==="stick"||kind==="torch"){
-    const x=new V(sign*.22,kind==="torch"?.94:.77,kind==="torch"?-.32:-.60).normalize(),z=V.Cross(x,V.Up()).normalize(),y=V.Cross(z,x).normalize();
+    const x=new V(sign*(kind==="torch"?.46:.22),kind==="torch"?.84:.77,kind==="torch"?-.28:-.60).normalize(),z=V.Cross(x,V.Up()).normalize(),y=V.Cross(z,x).normalize();
     desired=Q.RotationQuaternionFromAxis(x,y,z);
   }else if(kind==="mushroom")desired=Q.RotationYawPitchRoll(0,-.08,sign*.04);
   return hand.conjugate().multiply(desired);

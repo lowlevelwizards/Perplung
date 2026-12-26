@@ -4,6 +4,7 @@ import {generateLayout,surfaceAt} from "../src/game/layout.js";
 import {createWorld,createSession,joinPlayer,advanceWorld,execute,persistentCheckpoint,restoreWorld,layoutForWorld,tickRate} from "../src/game/world.js";
 import {createMotion} from "../src/game/motor.js";
 import {berryGrowthSeconds,berrySource} from "../src/game/forage-growth.js";
+import {isBlackberryBush} from "../src/environment/foliage-shape.js";
 import {mirrorState} from "../src/network/online-client.js";
 
 const move=(p,item)=>Object.assign(p.motion,createMotion(item.x,item.z));
@@ -19,6 +20,11 @@ test("blackberry yields remain sparse and at most three visible fruits per bush"
     assert([...counts.values()].every(n=>n>=1&&n<=3));
     assert(l.bushes.length-counts.size+[...counts.values()].filter(n=>n===1).length>l.bushes.length*.85);
     assert(l.placements.berry.length>8);
+    const berryBushes=l.bushes.filter(isBlackberryBush),shrubs=l.bushes.filter(b=>!isBlackberryBush(b));
+    assert(berryBushes.length>0&&shrubs.length>0);
+    const fruitSupports=new Set(berryBushes.map(b=>b.supportId));
+    assert([...counts.keys()].every(id=>fruitSupports.has(id)));
+    assert(Math.min(...berryBushes.map(b=>b.width))>Math.max(...shrubs.map(b=>b.width)));
   }
 });
 test("harvesting schedules renewal; a held fruit is never duplicated or removed",()=>{

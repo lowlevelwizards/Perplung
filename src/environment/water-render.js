@@ -15,7 +15,7 @@ const fragment=`
 precision highp float;
 varying vec3 vWorld;varying vec2 vData;varying vec4 vColor;
 uniform float time;uniform vec3 eye;uniform vec3 daylight;uniform vec3 fog;
-uniform vec2 fogRange;uniform vec3 sky;uniform vec4 wakes[4];uniform vec2 wakeDirections[4];
+uniform vec2 fogRange;uniform vec3 sky;uniform vec4 wakes[4];uniform vec2 wakeDirections[4];uniform vec4 entries[3];
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
 return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
@@ -37,6 +37,24 @@ float wake(vec4 event,vec2 flow,vec2 direction){
   float width=mix(.028,.015,age/1.80)*taper;
   float ring=1.-smoothstep(width,width+.012,abs(r+warp-radius));
   return ring*taper*smoothstep(0.,.19,age)*(1.-smoothstep(.55,1.80,age))*event.w;
+}
+// Cascading circular crests diverge from a landing's fixed water contact,
+ // separate from the tapered locomotion wakes.
+float entryRipple(vec4 event,vec2 flow){
+  float age=time-event.z;
+  if(event.w<=0.||age<0.||age>2.2)return 0.;
+  float r=length(vWorld.xz-event.xy-flow*age*.018);
+  if(r>2.4)return 0.;
+  float crest=0.;
+  for(int j=0;j<3;j++){
+    float t=age-float(j)*.20;
+    if(t<0.)continue;
+    float radius=.13+(.59+.16*event.w)*t;
+    float width=mix(.035,.014,clamp(t/1.8,0.,1.));
+    float ring=1.-smoothstep(width,width+.012,abs(r-radius));
+    crest=max(crest,ring*smoothstep(0.,.10,t)*(1.-smoothstep(.65,1.75,t))*(1.-float(j)*.19));
+  }
+  return crest*event.w;
 }
 void main(){
   float depth=max(0.,vData.x),speed=vData.y;
@@ -80,6 +98,7 @@ void main(){
     smoothstep(.34,.64,shoreNoise)*mix(.62,.19,smoothstep(.15,.65,speed));
   float ripple=0.;
   for(int i=0;i<4;i++)ripple=max(ripple,wake(wakes[i],flow,wakeDirections[i]));
+  for(int i=0;i<3;i++)ripple=max(ripple,entryRipple(entries[i],flow));
   float white=max(max(streak*.29,foam),max(bank*.48,max(fan,ripple*.86)));
   float crest=(1.-smoothstep(.022,.070,abs(bankPhase-.5)))*
     smoothstep(.60,.81,shoreNoise)*smoothstep(.025,.05,depth)*(1.-smoothstep(.10,.18,depth));
@@ -98,10 +117,10 @@ void main(){
 export function createWaterRenderer(scene,lighting,layout){
   const B=BABYLON;
   const material=new B.ShaderMaterial("woodland water",scene,{vertexSource:vertex,fragmentSource:fragment},{
-    attributes:["position","uv","color"],uniforms:["worldViewProjection","time","eye","daylight","fog","fogRange","sky","wakes","wakeDirections"],needAlphaBlending:true
+    attributes:["position","uv","color"],uniforms:["worldViewProjection","time","eye","daylight","fog","fogRange","sky","wakes","wakeDirections","entries"],needAlphaBlending:true
   });
   material.backFaceCulling=false;material.alphaMode=B.Engine.ALPHA_COMBINE;material.disableDepthWrite=true;
-  const vegetation=vegetationForLayout(layout),meshes=[],eye=B.Vector3.Zero(),tint=B.Vector3.One(),sky=B.Vector3.Zero(),fog=B.Vector3.Zero(),fogRange=new B.Vector2(30,94),wakeData=new Float32Array(16),wakeDirections=new Float32Array(8);
+  const vegetation=vegetationForLayout(layout),meshes=[],eye=B.Vector3.Zero(),tint=B.Vector3.One(),sky=B.Vector3.Zero(),fog=B.Vector3.Zero(),fogRange=new B.Vector2(30,94),wakeData=new Float32Array(16),wakeDirections=new Float32Array(8),entryData=new Float32Array(12);
   for(const tile of terrainTileDescriptors()){
     const data=waterTileData(tile);if(!data)continue;
     // An inexpensive baked canopy tint gives pools pockets of shade and
@@ -143,7 +162,8 @@ export function createWaterRenderer(scene,lighting,layout){
     const mesh=new B.Mesh("creek "+tile.key,scene),v=new B.VertexData();Object.assign(v,data);v.applyToMesh(mesh);
     mesh.material=material;mesh.isPickable=false;mesh.freezeWorldMatrix();mesh.setEnabled(false);meshes.push(mesh);
   }
-  let elapsed=0,last=null,travel=0,nextWake=0,lastEmission=-10;
+  let elapsed=0,last=null,travel=0,nextWake=0,nextEntry=0,lastEmission=-10;
+  function entry(x,z,strength){const i=(nextEntry++%3)*4;entryData[i]=x;entryData[i+1]=z;entryData[i+2]=elapsed;entryData[i+3]=Math.min(1,.60+strength*.12);}
   function update(dt,actor,active){
     if(!active)return;
     elapsed+=dt;
@@ -173,8 +193,8 @@ export function createWaterRenderer(scene,lighting,layout){
       }
     }else travel=0;
     if(actor){last??={x:0,z:0};last.x=actor.x;last.z=actor.z;}else last=null;
-    material.setFloat("time",elapsed);material.setVector3("eye",eye);material.setVector3("daylight",tint);material.setVector3("sky",sky);material.setVector3("fog",fog);material.setVector2("fogRange",fogRange);material.setArray4("wakes",wakeData);material.setArray2("wakeDirections",wakeDirections);
+    material.setFloat("time",elapsed);material.setVector3("eye",eye);material.setVector3("daylight",tint);material.setVector3("sky",sky);material.setVector3("fog",fog);material.setVector2("fogRange",fogRange);material.setArray4("wakes",wakeData);material.setArray2("wakeDirections",wakeDirections);material.setArray4("entries",entryData);
 
   }
-  return {meshes,setEnabled(on){for(const m of meshes)m.setEnabled(on);},update};
+  return {meshes,entry,setEnabled(on){for(const m of meshes)m.setEnabled(on);},update};
 }

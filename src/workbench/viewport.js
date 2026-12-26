@@ -140,7 +140,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
   setEnvironment(false, "#AAED71", "#7FD4E9");
   const {initialize:_,...itemAPI}=items;
   return { engine, scene, camera, quality, wind, lighting,terrain,sceneryMetrics, colliders:layout.solidHulls, surfaceAt,outlines,setEnvironment, buildOutdoorDetails, referenceSpot,
-    ...picking,...itemAPI,
+    ...picking,...itemAPI,waterEntryRipple:waterways.entry,
     reactVegetation(dt,actors,tick){
       wind.update(dt,tick);lighting.update(dt,tick);waterways.update(dt,actors[0],terrain.isEnabled());
       cutaway.focus(actors[0]??null,dt);

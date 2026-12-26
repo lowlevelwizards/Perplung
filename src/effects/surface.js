@@ -53,7 +53,7 @@ export function waterContact(previous,point,water,dt,out={}){
 
 // Three lazy, bounded emitters shared by running foot contacts and heavy drops.
 // Nothing allocates or emits while the character stands still.
-export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameCircle},surfaceAt){
+export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameCircle},surfaceAt,onWaterEntry=null){
   const B=BABYLON;
   let active=false,dust=null,craftDust=null,grass=null,water=null,contacts=new WeakMap(),elapsed=0;
   const recent=[];
@@ -161,7 +161,7 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
       const landingPair=(r.kind==="entry"&&kind==="landing")||(r.kind==="landing"&&kind==="entry");
       return elapsed-r.t<(landingPair?.30:.085)&&Math.hypot(x-r.x,z-r.z)<(landingPair?.42:.24);
     }))return;
-    if(waterImpact(x,z,strength,heading)){recent.push({x,z,t:elapsed,kind});if(recent.length>12)recent.shift();}
+    if(waterImpact(x,z,strength,heading)){if((kind==="entry"||kind==="landing")&&strength>1.1)onWaterEntry?.(x,z,strength);recent.push({x,z,t:elapsed,kind});if(recent.length>12)recent.shift();}
   }
   function update(dt,actors){
     if(!active)return;

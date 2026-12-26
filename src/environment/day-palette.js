@@ -9,7 +9,7 @@ import { wrapHour } from "../game/day-clock.js";
 const anchors=[
   // hour, name, horizon, middle, zenith, fill, bounce, key, fill/key power,
   // contact + opacity, cloud top/bottom, fog start/end, stars, effect light, sun glow
-  [0,    "Midnight",  "#303D68","#212C59","#121A3B","#8599DE","#45486C","#ADC5FF",.24,.26,"#272B49",.67,"#4D5886","#2F365E",34,85,1,.42,"#BAC6FF"],
+  [0,    "Midnight",  "#18253F","#101A35","#080E23","#7792CF","#26304D","#91B4F6",.16,.17,"#182039",.82,"#28334B","#151D32",10,37,1,.24,"#BAC6FF"],
   [4.75, "Dawn",      "#D695AA","#8272AC","#3D5389","#D3B9F5","#776D9A","#FFC0BA",.40,.20,"#4A405E",.73,"#E6A1B7","#8D77A5",23,81,.48,.56,"#FF9FBA"],
   [6.40, "Sunrise",   "#FFD1A1","#F0ACB5","#77ABD8","#F5D8EF","#B8A5BE","#FFB966",.61,.52,"#64536C",.86,"#FFF3C9","#E5A1A5",24,88,0,.80,"#FFAD69"],
   [9,    "Morning",   "#7FD4E9","#6AC6E2","#55B8DD","#E4F0FF","#B2C3A4","#FFF0D0",.76,.60,"#23372F",1,"#FFF8E8","#C2DDE2",30,94,0,1,"#FFE8B3"],
@@ -17,8 +17,8 @@ const anchors=[
   [15,   "Afternoon", "#D0E6CD","#9ED9DA","#5DA8D7","#F9E8CB","#B9B6AB","#FFD49B",.73,.65,"#544D65",.98,"#FFF2C2","#C8C8CA",31,94,0,.98,"#FFD08B"],
   [17.55,"Sunset",    "#FFB36D","#E888A7","#7469AA","#F4BDE6","#8F83B2","#FF994C",.58,.55,"#625071",.91,"#FFD19A","#B96791",23,84,0,.85,"#FF884F"],
   [18.65,"Twilight",  "#DF83B6","#8469B1","#3D4B91","#CEAFFA","#6C6C9B","#F0B8EA",.43,.10,"#493C69",.79,"#E2A1CF","#735F99",23,80,.22,.66,"#F991B6"],
-  [19.85,"Dusk",      "#7777BC","#4F63A9","#273E77","#B1B9F2","#526589","#A6B8F4",.33,.22,"#35446A",.71,"#9095D0","#4C5D8D",27,83,.78,.51,"#B8A3EA"],
-  [21.5, "Night",     "#435D92","#304B83","#1D305F","#9BBEEB","#4C6C87","#B7D5FA",.27,.28,"#2C435D",.65,"#6D85B5","#3B507A",31,86,.98,.45,"#AECEFF"],
+  [19.85,"Dusk",      "#45547E","#2F416C","#1B284C","#9DAFEF","#3E486F","#A6B8F4",.26,.18,"#28334F",.78,"#56658C","#35435F",17,58,.78,.39,"#B8A3EA"],
+  [21.5, "Night",     "#253752","#192847","#0E1831","#779DD9","#344261","#A2C1F8",.20,.20,"#202E46",.78,"#384963","#232E47",12,44,.98,.29,"#AECEFF"],
 ];
 const colorNames=["horizon","middle","zenith","fill","bounce","key","contact","cloudTop","cloudBottom","sunGlow"];
 const scalarNames=["fillStrength","keyStrength","contactStrength","fogStart","fogEnd","stars","effectBrightness"];

@@ -48,3 +48,15 @@ test("ten distinct authored looks color sky, ambient, direct light and effects c
   assert(twilight.horizon[0]>twilight.horizon[1]&&twilight.zenith[2]>twilight.zenith[0]);
   assert(noon.effectBrightness>twilight.effectBrightness&&twilight.effectBrightness>frames[0].effectBrightness);
 });
+
+test("night and midnight darken the whole atmospheric palette and pull in the distance fog",()=>{
+  const noon=sampleDay(12),dusk=sampleDay(19.85),night=sampleDay(21.5),midnight=sampleDay(0);
+  for(const frame of [night,midnight]){
+    assert(frame.fillStrength+frame.keyStrength<.42);
+    assert(frame.fogStart<15&&frame.fogEnd<45);
+    assert(frame.zenith.every(v=>v<.20));
+    assert(frame.bounce[2]>frame.bounce[0]&&frame.fill[2]>frame.fill[0]);
+    assert(frame.effectBrightness<dusk.effectBrightness);
+  }
+  assert(midnight.fogEnd<night.fogEnd&&night.fogEnd<noon.fogEnd);
+});

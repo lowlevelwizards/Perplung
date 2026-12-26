@@ -51,7 +51,7 @@ try {
   const leaves=createLeafEffects(scene,particles,layout,viewport.wind,viewport.lighting);
   const fire = createFire(scene, campfire, particles,viewport.wind,viewport.lighting);
   const heat = createHeat(scene, particles.fireParticles, water.mesh,particles.registerAmbient);
-  const surfaceEffects=createSurfaceEffects(scene,particles,viewport.surfaceAt),foodEffects=createFoodEffects(scene,particles);
+  const surfaceEffects=createSurfaceEffects(scene,particles,viewport.surfaceAt,viewport.waterEntryRipple),foodEffects=createFoodEffects(scene,particles);
   viewport.setWaterSplash?.(surfaceEffects.waterImpact);
   viewport.syncWorld(client.world());
   const remotes=online?createRemotePlayers(viewport,client,{stick,stone,mushroom,pot,berry,...crafting},campfire,surfaceEffects,foodEffects):null;

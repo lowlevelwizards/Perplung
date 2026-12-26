@@ -1,5 +1,5 @@
 import { terrainHeight } from "./terrain.js";
-import { foliageLayers,foliagePoint,foliageSurface,berryFoliage } from "./foliage-shape.js";
+import { foliageLayers,foliagePoint,foliageSurface,berryFoliage,shrubFoliage,isBlackberryBush } from "./foliage-shape.js";
 import { plantRenderer } from "./plant-render.js";
 import { attachWind,treeWindWeight,bushWindWeights } from "./wind.js";
 import { randomStream } from "./generation.js";
@@ -8,7 +8,7 @@ import { treeSpecies } from "./wood-geometry.js";
 
 // Four leaf tiles plus a solid pigment tile. Rectangular power-of-two
 // atlas; no per-species material or separate decoration draw.
-const tile=128,atlasWidth=512,atlasHeight=256,atlasCells={oak:[0,0],berry:[1,0],hazel:[0,1],elder:[1,1],solid:[2,0]};
+const tile=128,atlasWidth=512,atlasHeight=256,atlasCells={oak:[0,0],berry:[1,0],hazel:[0,1],elder:[1,1],solid:[2,0],shrub:[2,1]};
 const atlasUV=(kind,u,v)=>{const [x,y]=atlasCells[kind];return [(x*tile+.5+u*(tile-1))/atlasWidth,(y*tile+.5+v*(tile-1))/atlasHeight];};
 const solidUV=atlasUV("solid",.5,.5);
 // Broad overlapping painted leaf silhouettes, shared by every card.
@@ -19,12 +19,12 @@ function leafTexture(scene){
   const ctx=canvas.getContext("2d");
   function swatch(kind){
     const berry=kind==="berry",hazel=kind==="hazel",elder=kind==="elder",[cx,cy]=atlasCells[kind],ox=cx*tile,oy=cy*tile;
-    const random=randomStream(40217),palette=berry?berryFoliage.leafColors:treeSpecies[kind].leafColors;
+    const random=randomStream(40217),palette=berry?berryFoliage.leafColors:kind==="shrub"?shrubFoliage.leafColors:treeSpecies[kind].leafColors;
     ctx.save();ctx.translate(ox,oy);ctx.beginPath();ctx.rect(0,0,tile,tile);ctx.clip();
     function leaf(x,y,angle,length,width,color){
       ctx.save();ctx.translate(x,y);ctx.rotate(angle);
       ctx.beginPath();ctx.moveTo(-length*.48,0);
-      if(berry||elder){
+      if(berry||elder||kind==="shrub"){
         ctx.bezierCurveTo(-length*.22,-width*.62,length*.08,-width*.59,length*.32,-width*.37);
         ctx.quadraticCurveTo(length*.44,-width*.22,length*.51,-width*.07);
         ctx.quadraticCurveTo(length*.55,0,length*.51,width*.07);
@@ -83,7 +83,7 @@ function leafTexture(scene){
     }
     leaf(64,64,2.1,41,33,palette[2]);ctx.restore();
   }
-  swatch("oak");swatch("berry");swatch("hazel");swatch("elder");
+  swatch("oak");swatch("berry");swatch("hazel");swatch("elder");swatch("shrub");
   // Solid white atlas cell: internal canopy volumes share the exact card material.
   ctx.fillStyle="#FFFFFF";ctx.fillRect(2*tile,0,tile,tile);
   const pixels=ctx.getImageData(0,0,atlasWidth,atlasHeight).data;
@@ -100,7 +100,7 @@ export function createBushPatches(scene,groundY,rows,wind,resources,system,detai
     const crown=bush.y!=null;
     const {x,z,width,depth,height,layers,color,yaw}=bush;
     const plant={...bush,displayY:crown?bush.y:terrainHeight(x,z),contactRadius:crown||detail?0:Math.max(width,depth)*.61+.36,contactFrequency:17,contactDamping:.58};
-    const tree=bush.windTree,kind=crown?bush.foliage:"berry",baseHex=crown?treeSpecies[kind].leaf:berryFoliage.leaf;
+    const tree=bush.windTree,kind=crown?bush.foliage:isBlackberryBush(bush)?"berry":"shrub",baseHex=crown?treeSpecies[kind].leaf:kind==="berry"?berryFoliage.leaf:shrubFoliage.leaf;
     const pigment=[parseInt(baseHex.slice(1,3),16)/255,parseInt(baseHex.slice(3,5),16)/255,parseInt(baseHex.slice(5,7),16)/255];
     const bottom=crown?bush.y-height*.64:groundY,top=crown?bush.y+height*.62:groundY+height;
     function addVertex(wx,wy,wz,localY,edge,uv,normal,card,accent=null,tier=null){

@@ -83,14 +83,27 @@ export function createCraftingAssets(scene){
     return finish(parts,"cloth scrap");
   }
   function torch(){
-    const shaft=B.MeshBuilder.CreateCylinder("torch wooden shaft",{diameterTop:.18,diameterBottom:.24,height:1.48,tessellation:8},scene);
-    shaft.rotation.z=-Math.PI/2;shaft.position.x=-.05;
-    const parts=[color(shaft,"#BE7847")];
-    for(let n=0;n<3;n++){
-      const wrap=B.MeshBuilder.CreateCylinder("chunky cloth wrap",{diameterTop:.43+n*.025,diameterBottom:.40+n*.025,height:.18,tessellation:9},scene);
-      wrap.rotation.z=-Math.PI/2;wrap.position.x=.38+n*.145;wrap.rotation.y=(n-1)*.05;parts.push(color(wrap,n%2?"#C9AB8D":"#E4CEB2"));
+    // A slightly crooked turned handle and rounded overlapping cloth
+    // bands. Build both from broad rings, with one merged mesh.
+    function turned(name,rings,hex,sides=10){
+      const positions=[],indices=[],normals=[],uvs=[];
+      for(const [x,r,cy,cz] of rings)for(let j=0;j<sides;j++){
+        const a=j/sides*Math.PI*2;positions.push(x,cy+r*Math.cos(a),cz+r*Math.sin(a));uvs.push(j/sides,x);
+      }
+      for(let i=0;i<rings.length-1;i++)for(let j=0;j<sides;j++){
+        const a=i*sides+j,b=i*sides+(j+1)%sides;indices.push(a,b+sides,b,a,a+sides,b+sides);
+      }
+      // Close both ends without adding a separate cap mesh.
+      for(let j=1;j<sides-1;j++)indices.push(0,j,j+1,(rings.length-1)*sides,(rings.length-1)*sides+j+1,(rings.length-1)*sides+j);
+      B.VertexData.ComputeNormals(positions,indices,normals);
+      const m=new B.Mesh(name,scene),vd=new B.VertexData();Object.assign(vd,{positions,indices,normals,uvs});vd.applyToMesh(m);return color(m,hex);
     }
-    const tie=B.MeshBuilder.CreateCylinder("cloth binding",{diameter:.46,height:.065,tessellation:9},scene);tie.rotation.z=-Math.PI/2;tie.position.x=.34;parts.push(color(tie,"#A58462"));
+    const parts=[turned("crooked torch handle",[[-.79,.10,0,0],[-.75,.155,0,0],[-.65,.145,.006,0],[-.52,.114,.018,.006],[-.25,.101,.04,.014],[.04,.093,.018,.008],[.31,.085,0,0],[.70,.078,0,0]],"#BE7847",9)];
+    parts.push(turned("wrapped cloth core",[[.24,.11,0,0],[.30,.21,0,0],[.43,.257,0,0],[.58,.277,0,0],[.72,.255,0,0],[.84,.17,0,0],[.87,.075,0,0]],"#E4CEB2",12));
+    // Two broad overlapping hems follow the rounded silhouette rather
+    // than reading as three separate straight cylinders.
+    parts.push(turned("lower folded hem",[[.30,.208,0,0],[.34,.242,.005,0],[.405,.254,-.003,0],[.43,.257,0,0]],"#C9AB8D",12));
+    parts.push(turned("upper folded hem",[[.53,.271,0,0],[.565,.284,.008,0],[.64,.283,-.008,0],[.67,.270,0,0]],"#D4B89B",12));
     const asset=finish(parts,"wrapped torch");asset.material=material.clone("torch head finish");asset.mesh.material=asset.material;installTorchCharMaterial(asset.material);return asset;
   }
   return {basket:basket(false),openBasket:basket(true),cloth:cloth(),torch:torch()};

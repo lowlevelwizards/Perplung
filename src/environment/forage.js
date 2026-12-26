@@ -3,7 +3,7 @@
 // transaction moves the item into inventory. Nothing grows on bare ground.
 import { randomStream } from "./generation.js";
 import { surfaceAt,playableExtent } from "./terrain.js";
-import { foliageLayers,foliageSurface } from "./foliage-shape.js";
+import { foliageLayers,foliageSurface,isBlackberryBush } from "./foliage-shape.js";
 import { berryShape } from "../game/catalog.js";
 import { pickupReachable } from "../game/item-surfaces.js";
 import { indexHulls,nearbyHulls,around } from "../game/spatial.js";
@@ -18,7 +18,7 @@ export function addForage(layout){
     const roll=random(),count=roll<.65?0:roll<.91?1:roll<.985?2:3;
     const supportId="bush:"+ (bush.id??"camp-"+i);
     bush.supportId=supportId;
-    if(!count)continue;
+    if(!isBlackberryBush(bush)||!count)continue;
     const red=count>=2&&random()<.36;
     const layers=foliageLayers(bush),phase=random()*Math.PI*2,sockets=[];
     for(let j=0;j<count;j++){

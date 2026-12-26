@@ -1,7 +1,11 @@
 import { randomStream } from "./generation.js";
 import { terrainHeight,groundY as terrainBase } from "./terrain.js";
 
-export const berryFoliage={leaf:"#79B968",leafColors:["#599D64","#6BB06A","#79B968","#9DCF79","#69AA68"]};
+export const berryFoliage={leaf:"#5AAE8A",leafColors:["#378E75","#4DA582","#67BA96","#91D4A8","#57A890"]};
+
+export const shrubFoliage={leaf:"#91B85B",leafColors:["#719D47","#8EBD55","#A0C765","#BDD77C","#84AC4E"]};
+// Large, cool brambles remain recognizable even when the crop is empty.
+export const isBlackberryBush=bush=>bush.width>=1.60;
 
 // The same deterministic layered geometry serves tree crowns, bushes and
 // attached fruit. Fruit anchors are sampled from the cards, not estimated
