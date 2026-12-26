@@ -37,7 +37,7 @@ export function createPerformanceCapture(scene,initial){
       `Time: ${initial.lighting?.hour().toFixed(2)??"—"} · ${scene.lights.filter(l=>l.isEnabled()).length} active lights · ${scene.getLightByName("firelight")?.includedOnlyMeshes.length??0} local receivers`,
       `World: ${initial.solids} solids · ${initial.items} items · terrain tiles ${terrain?.visible??0} visible / ${terrain?.resident??0} detailed resident / ${terrain?.baseline??0} coarse baseline`,
       `Scenery regions: ${scenery?.visible??0} visible / ${scenery?.resident??0} resident · ${scenery?.batches??0} regional batches`,
-      `Detail batches (near/mid/low/far): ${scenery?.detail?.byLevel?.join("/")??"—"} · ${scenery?.detail?.queued??0} queued · ${scenery?.detail?.resident??0}/${scenery?.detail?.total??0} resident`,
+      `Detail batches (near/mid/low/far): ${scenery?.detail?.byLevel?.join("/")??"—"} · ${scenery?.detail?.queued??0} queued · ${scenery?.detail?.resident??0}/${scenery?.detail?.total??0} resident · scans ${scenery?.detail?.scans??0} / ${scenery?.detail?.skippedScans??0} skipped`,
       `Frames: ${frames} · RAF >=33ms: ${spikes33} · >=67ms: ${spikes67}`,
       ...rows,...spikes.slice(0,5).map(({j,age})=>`-${age.toFixed(1)}s RAF ${columns.raf[j].toFixed(1)}ms | prior CPU ${["simulation","presentation","environment","render"].map(k=>columns[k][(j+capacity-1)%capacity].toFixed(1)).join("/")}ms`),
       "CPU phases: simulation / presentation / environment / render. Uploads = authored dynamic buffer updates. GPU time not inferred."].join("\n");

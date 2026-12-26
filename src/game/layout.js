@@ -6,7 +6,7 @@ import { indexHulls } from "./spatial.js";
 import { randomStream, sampleAnnulus, createAnchorSampler, footprintIndex } from "../environment/generation.js";
 import { ecologyAnchors, habitatSampler, bushRadius, createCrownSampler, reachableCrown, habitatRules, anchorPoint, weightedHabitat, resourceAnchorId, meadowPatchCandidates, quietMeadowCenters } from "../environment/ecology.js";
 import { rockWorldVertices, sampleRockTop } from "../environment/rock-geometry.js";
-import { placedWood, woodGeometry, woodForms, treeDimensions,woodFamilies } from "../environment/wood-geometry.js";
+import { placedWood, woodGeometry, rememberTreeFacts, woodForms, treeDimensions,woodFamilies } from "../environment/wood-geometry.js";
 import { seededItemSurface } from "./item-surfaces.js";
 import { bodyRadius, rockColliders, solidHull } from "./collision.js";
 import { stickSize, potSize, stonePalette, rockShapes, blackberryBushScale } from "./catalog.js";
@@ -464,7 +464,7 @@ function generateTrees(rocks,wood,seed){
     spot??=anchor(min,max,radius)??anchor(6,16,radius)??anchor(8,28.5,radius);
     if(!spot)continue;
     [spec.x,spec.z]=spot;
-    const geo=placedWood(spec,surfaceAt(spec.x,spec.z).y,local);
+    const geo=placedWood(spec,surfaceAt(spec.x,spec.z).y,local);rememberTreeFacts(spec,geo);
     // Store the real central trunk mesh for visual ray/support queries,
     // while movement uses only its lower, body-height cross sections.
     const hull=solidHull(geo.collisionPoints,spec.x,spec.z,{id:"tree-"+specs.length,indices:[]});

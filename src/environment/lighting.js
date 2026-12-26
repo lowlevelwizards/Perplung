@@ -173,6 +173,6 @@ export function createLighting(scene,seed,camera=null,quality=null,desktop=true,
   return {frame,effectTint,registerCharacter,registerContact,registerShadowMesh,updateShadow,setEnvironment,isOutdoor:()=>active,
     hour:()=>override??worldHour(tick),previewing:()=>override!==null,
     setPreview(hour){override=hour===null?null:wrapHour(hour);dirty=true;if(active)apply();},
-    update(dt,worldTick){tick=worldTick;syncQuality();elapsed-=dt;if(active&&(dirty||elapsed<=0)){elapsed=.065;apply();}}
+    update(dt,worldTick){tick=worldTick;syncQuality();elapsed-=dt;if(active&&(dirty||elapsed<=0)){elapsed=.065;if(dirty||frame.hour!==(override??worldHour(tick)))apply();else sky.drift(tick/daySettings.tickRate);}}
   };
 }

@@ -291,12 +291,6 @@ export function advancePlayerMotion(motion,dt,input,mode,settings=walkDefaults,v
   if(Math.abs(x)>playableExtent||Math.abs(z)>playableExtent)Object.assign(motion,createMotion(Math.max(-playableExtent,Math.min(playableExtent,x)),Math.max(-playableExtent,Math.min(playableExtent,z)),motion.yaw));
   return changed;
 }
-function brambleAt(state,pos){
-  for(const b of layoutForWorld(state).brambles??[]){
-    if((pos.x-b.x)**2+(pos.z-b.z)**2<b.radius**2&&pos.y<surfaceAt(pos.x,pos.z).y+.38)return b.id;
-  }
-  return null;
-}
 export function movePlayer(state,p,view=null){
   const input=p.connected&&state.tick-p.input.tick<=ticks(.30)?p.input:{x:0,z:0,faceOnly:false};
   const m=p.motion,old={x:m.position.x,z:m.position.z},serial=m.traversalSerial,prior=m.traversal;
@@ -308,7 +302,7 @@ export function movePlayer(state,p,view=null){
     started:m.traversalSerial!==serial,landingImpact:m.traversal?.kind==="landing"&&prior?.kind==="air"?landingInjuryImpact(m.traversal.impact,prior.jump):0,
     resting:rest,warmth:!!near,
     flame:!!near?.lit&&distance(m.position,near)<firepitRadius*.75&&m.position.y<(near.y??surfaceAt(near.x,near.z).y)+.5,
-    brambleId:brambleAt(state,m.position),runRequested:Math.hypot(input.x,input.z)>.86});
+    brambleId:vegetationForLayout(layoutForWorld(state)).brambleAt(m.position),runRequested:Math.hypot(input.x,input.z)>.86});
   return changed;
 }
 export function advanceWorld(state){

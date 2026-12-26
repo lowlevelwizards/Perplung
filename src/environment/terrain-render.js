@@ -1,4 +1,5 @@
 import { groundY,campExtent,terrainExtent,dirtMask,dirtMaskSize,terrainTileDescriptors,terrainTileData,terrainBackdropData,waterTileHasWater } from "./terrain.js";
+import { sceneMeshBounds } from "./streaming/mesh-bounds.js";
 import { createGrassGroundTexture } from "./grass.js";
 
 // One opaque StandardMaterial and one mask. World-space UVs preserve the
@@ -70,7 +71,7 @@ export function createTerrainRenderer(scene,lods,coverageMask=dirtMask){
     const mesh=new B.Mesh(name,scene),vertexData=new B.VertexData();
     Object.assign(vertexData,data);vertexData.applyToMesh(mesh);
     mesh.position.y=groundY;mesh.material=material;mesh.isPickable=true;mesh.receiveShadows=true;mesh.freezeWorldMatrix();
-    mesh.metadata={terrain:true};meshes.push(mesh);
+    mesh.metadata={terrain:true};meshes.push(mesh);sceneMeshBounds(scene).register(mesh);
     mesh.onDisposeObservable.addOnce(()=>{
       const i=meshes.indexOf(mesh);if(i>=0)meshes.splice(i,1);
     });

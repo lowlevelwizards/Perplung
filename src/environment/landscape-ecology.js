@@ -4,7 +4,7 @@ import { coordinateSeed,chunkRandom,woodlandDensity,landscapeNoise } from "./lan
 import { campExtent,terrainExtent,playableExtent,surfaceAt,clearOfTrails,trailsInBounds,sampleLocalTrail,terrainSlope,clearOfWater } from "./terrain.js";
 import { chunkSize,chunkBounds,chunkEntityId,createSpatialIndex,around,indexHulls } from "../game/spatial.js";
 import { rockWorldVertices,rockGeometry } from "./rock-geometry.js";
-import { placedWood,woodGeometry,woodForms,treeDimensions } from "./wood-geometry.js";
+import { placedWood,woodGeometry,rememberTreeFacts,woodForms,treeDimensions } from "./wood-geometry.js";
 import { ecologyAnchors,bushRadius,habitatRules,weightedHabitat,anchorPoint } from "./ecology.js";
 import { stonePalette,rockShapes,blackberryBushScale } from "../game/catalog.js";
 import { solidHull } from "../game/collision.js";
@@ -92,6 +92,7 @@ function hullFor(row){
   }
   const geo=placedWood(spec,surfaceAt(spec.x,spec.z).y,row.geo??woodGeometry(spec));
   if(kind==="tree"){
+    rememberTreeFacts(spec,geo);
     const h=solidHull(geo.collisionPoints,spec.x,spec.z,{id,indices:[]});
     h.surface={points:geo.points.slice(0,geo.trunkVertices),indices:geo.indices.slice(0,geo.trunkIndices)};
     h.maxY=Math.max(...h.surface.points.map(p=>p.y));h.traversable=false;

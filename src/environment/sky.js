@@ -79,11 +79,14 @@ export function createSky(scene,seed){
   material.backFaceCulling=false;material.disableDepthWrite=true;material.setTexture("skyMotifs",texture);mesh.material=material;mesh.setEnabled(false);
   const vectors=new Map();
   function vector(name,value){let v=vectors.get(name);if(!v){v=new B.Vector3();vectors.set(name,v);}v.set(...value);material.setVector3(name,v);}
-  return {mesh,setEnabled:on=>mesh.setEnabled(on),update(frame,seconds){
+  function drift(seconds){
+    const sign=Math.cos(((seed^0x7f31b)>>>0)%360*Math.PI/180)>=0?1:-1;
+    material.setFloat("cloudOffset",((seconds*.00075*sign)%1+1)%1);
+  }
+  return {mesh,setEnabled:on=>mesh.setEnabled(on),drift,update(frame,seconds){
     vector("horizon",frame.horizon);vector("middle",frame.middle);vector("zenith",frame.zenith);vector("sunGlow",frame.sunGlow);vector("sunDirection",frame.sun);vector("moonDirection",frame.moon);vector("cloudTop",frame.cloudTop);vector("cloudBottom",frame.cloudBottom);
     for(const key of ["stars","sunOpacity","moonOpacity","twilight"])material.setFloat(key,frame[key]);
     // Stable drift along the prevailing seeded breeze; no mutation of the sky geometry.
-    const sign=Math.cos(((seed^0x7f31b)>>>0)%360*Math.PI/180)>=0?1:-1;
-    material.setFloat("cloudOffset",((seconds*.00075*sign)%1+1)%1);
+    drift(seconds);
   }};
 }

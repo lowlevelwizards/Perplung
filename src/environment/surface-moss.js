@@ -36,7 +36,7 @@ export function mossProjection(spec,geo,surface,verticalScale){
   const minX=Math.min(...xs),maxX=Math.max(...xs),minZ=Math.min(...zs),maxZ=Math.max(...zs);
   const stump=woodForms[spec.form]?.kind==="stump",crownY=geo.groundLift+spec.height;
   const normal=stump?null:terrainNormal(spec.x,spec.z),diameter=Math.max(.01,spec.diameter);
-  const halfLength=Math.max(.01,(maxZ-minZ)*.5),midZ=(minZ+maxZ)*.5;
+  const groundLift=geo.groundLift,halfLength=Math.max(.01,(maxZ-minZ)*.5),midZ=(minZ+maxZ)*.5;
   function project(p,inside=false){
     const [x,z]=local(p);
     let u=.05+.90*(x-minX)/Math.max(.01,maxX-minX),v=.05+.90*(z-minZ)/Math.max(.01,maxZ-minZ);
@@ -54,7 +54,7 @@ export function mossProjection(spec,geo,surface,verticalScale){
       // as a rounded barrel. Develop the side field laterally and turn
       // it along the length at either end, using the terrain-aligned
       // vertical axis so hills don't distort the pigment.
-      const y=(p.x-spec.x)*normal[0]+(p.y-geo.groundLift)*normal[1]+(p.z-spec.z)*normal[2];
+      const y=(p.x-spec.x)*normal[0]+(p.y-groundLift)*normal[1]+(p.z-spec.z)*normal[2];
       const spread=.72*unit(.46-y/diameter);
       const axial=(z-midZ)/halfLength,end=smooth((Math.abs(axial)-.56)/.44);
       u+=spread*clamp(x/(diameter*.45),-1,1)*(1-end);
@@ -146,6 +146,7 @@ export function applySurfaceMoss(mesh,material,attributes){
       if(stage==="fragment")return {
         CUSTOM_FRAGMENT_DEFINITIONS:"varying vec4 vSurfaceMoss; uniform sampler2D surfaceMossSampler;",
         CUSTOM_FRAGMENT_UPDATE_DIFFUSE:`
+          if(vSurfaceMoss.w>=.5){
           vec2 mossUV=vSurfaceMoss.xy;
           vec2 mossAtlasUV=(vec2((${tile}.0*max(0.,vSurfaceMoss.w-1.)),0.)+vec2(${gutter+.5})+
             clamp(mossUV,0.,1.)*${tile-2*gutter-1}.0)/vec2(${tile*swatches}.0,${tile}.0);
@@ -155,6 +156,7 @@ export function applySurfaceMoss(mesh,material,attributes){
           vec3 mossTint=mix(vec3(${surfaceTintStops[0].join(",")}),vec3(${surfaceTintStops[1].join(",")}),mossHeight);
           float mossMask=smoothstep(.36,.62,mossHeight)*step(.5,vSurfaceMoss.w)*smoothstep(0.,.018,edge);
           baseColor.rgb=mix(baseColor.rgb,min(vec3(1.),mossPigment.rgb*mossTint),mossPigment.a*mossMask);
+          }
         `
       };
       return null;

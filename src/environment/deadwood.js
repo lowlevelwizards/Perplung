@@ -1,4 +1,4 @@
-import { placedWood,woodGeometry,woodFamily,woodForms,treeAge,woodAtlasPanels } from "./wood-geometry.js";
+import { placedWood,woodGeometry,woodFamily,woodForms,treeAge,woodAtlasPanels,treePlacementFacts } from "./wood-geometry.js";
 import { attachWind,treeWindWeight } from "./wind.js";
 import { setGloss } from "../materials.js";
 import { mossProjection, plantSurfaceTufts, applySurfaceMoss } from "./surface-moss.js";
@@ -99,6 +99,20 @@ export function createWoodBatch(scene,specs,surfaceAt,contacts,tufts,mushrooms,w
     const first=indices.length;
     const surface=surfaceAt(spec.x,spec.z).y,kind=woodForms[spec.form].kind,stump=kind==="stump",tree=kind==="tree",age=tree?treeAge(spec):null;
     let baseline=woodBaselines.get(spec),full=prepared?.get(spec);
+    // The initial decoration pass needs only the already-generated tree
+    // contact footprint. Actual visible geometry is built at the chosen LOD.
+    const facts=tree&&treePlacementFacts(spec);
+    if(facts){
+      baseline??={groundLift:facts.groundLift,height:facts.height,projection:null};
+      woodBaselines.set(spec,baseline);
+      if(collectOnly){
+        if(!detail&&decorate){
+          contacts.push([spec.x,spec.z,spec.diameter*.86,spec.diameter*.86,.48,spec.yaw]);
+          contacts.push([spec.x-spec.height*.12,spec.z-spec.height*.12,facts.spread,facts.spread*.87,.36,spec.yaw]);
+        }
+        continue;
+      }
+    }
     if(!baseline||!detail)full??=placedWood(spec,surface);
     if(!baseline){
       baseline={groundLift:full.groundLift,height:full.height,projection:tree?null:mossProjection(spec,full,surface,stump?spec.height:spec.diameter)};

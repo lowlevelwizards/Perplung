@@ -409,3 +409,15 @@ export function placedWood(spec,surface=0,geo=woodGeometry(spec),baseLift=null){
   const collisionPoints=geo.collisionPositions?.map(p=>{const q=transform(p);q.y+=lift;return q;});
   return {...geo,points,height:max-min,groundLift:lift,...(crowns?{crowns,collisionPoints,windTree}:{})};
 }
+
+
+// Generation already poses each accepted tree to establish its collision and
+// crowns. Keep just the immutable grounding/footprint facts (not vertex arrays).
+// A cloned or independently authored spec simply falls back to the normal pose.
+const treeFacts=new WeakMap();
+export function rememberTreeFacts(spec,geo){
+  if(woodForms[spec.form].kind!=="tree")return;
+  treeFacts.set(spec,{groundLift:geo.groundLift,height:geo.height,
+    spread:Math.max(...geo.crowns.map(c=>Math.hypot(c.x-spec.x,c.z-spec.z)+c.width*.45))});
+}
+export const treePlacementFacts=spec=>treeFacts.get(spec);

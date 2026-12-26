@@ -1,3 +1,4 @@
+import { sceneMeshBounds } from "./mesh-bounds.js";
 import { qualityProfiles } from "./render-quality.js";
 // Shared art-aware LOD policy. Distance uses the actual batch bounds rather
 // than a chunk center; screen size uses the current camera and viewport.
@@ -32,8 +33,9 @@ export function densityKeep(x,z,level){
 }
 
 export function createDetailManager(scene,camera,start={x:0,z:0,y:0},quality=()=>qualityProfiles.balanced){
-  const B=BABYLON,entries=[],materials=new WeakSet(),transitions=new Set();let enabled=false,elapsed=0,queue=[];
-  const duration=.18;
+  const B=BABYLON,entries=[],materials=new WeakSet(),transitions=new Set();let enabled=false,elapsed=0,queue=[],waitingEviction=false;
+  let previousView=null,scans=0,skippedScans=0;
+  const duration=.18,boundsIndex=sceneMeshBounds(scene);
   function materialPlugin(material){
     if(!material||materials.has(material))return;materials.add(material);
     class DetailFade extends B.MaterialPluginBase{
@@ -74,7 +76,7 @@ export function createDetailManager(scene,camera,start={x:0,z:0,y:0},quality=()=
     if(entry.level===level)return;
     if(entry.transition)finish(entry);
     const old=entry.mesh,mesh=level===3&&entry.fallback?entry.fallback:entry.build(level);
-    if(mesh){materialPlugin(mesh.material);mesh.metadata??={};mesh.metadata.detailLevel=level;entry.onBuild?.(mesh,level);}
+    if(mesh){materialPlugin(mesh.material);mesh.metadata??={};mesh.metadata.detailLevel=level;entry.onBuild?.(mesh,level);boundsIndex.register(mesh);}
     entry.level=level;entry.mesh=mesh;entry.from=old;entry.time=0;entry.transition=old!==mesh&&!!(old||mesh);
     if(instant||!enabled||!entry.transition){finish(entry);show(mesh,enabled);return;}
     transitions.add(entry);show(old,true);show(mesh,true);fade(old,0,-1);fade(mesh,0,1);
@@ -82,16 +84,16 @@ export function createDetailManager(scene,camera,start={x:0,z:0,y:0},quality=()=
   function registerDescriptor(bounds,build,{size=.10,protect=8,max=3,onBuild=null,initial=null,key=null,fallback=null}={}){
     const info=bounds instanceof B.BoundingInfo?bounds:new B.BoundingInfo(new B.Vector3(...bounds.min),new B.Vector3(...bounds.max));
     const entry={build,size,protect,max,info,bounds:info.boundingBox,onBuild,key,fallback,mesh:initial??fallback,level:initial?0:fallback?3:-1,target:0,transition:false,from:null,time:0,idle:0};
-    entries.push(entry);
-    if(fallback){fallback.metadata??={};fallback.metadata.detailLevel=3;materialPlugin(fallback.material);show(fallback,enabled);}
-    if(initial){initial.metadata??={};initial.metadata.detailLevel=0;materialPlugin(initial.material);onBuild?.(initial,0);show(initial,enabled);}
+    entries.push(entry);previousView=null;
+    if(fallback){fallback.metadata??={};fallback.metadata.detailLevel=3;materialPlugin(fallback.material);boundsIndex.register(fallback);show(fallback,enabled);}
+    if(initial){initial.metadata??={};initial.metadata.detailLevel=0;materialPlugin(initial.material);onBuild?.(initial,0);boundsIndex.register(initial);show(initial,enabled);}
     const distance=distanceToBounds(start,entry.bounds,true);
     if(distance<=protect+3&&entry.level!==0)switchTo(entry,0,true);
     else if(distance>24&&initial)unload(entry);
     return entry;
   }
   function setEnabled(value){
-    enabled=value;queue=[];elapsed=0;
+    enabled=value;queue=[];elapsed=0;previousView=null;waitingEviction=false;
     for(const e of entries){if(e.transition)finish(e);show(e.mesh,value);if(e.fallback&&e.fallback!==e.mesh)show(e.fallback,false);}
   }
   function update(dt,actors){
@@ -99,36 +101,45 @@ export function createDetailManager(scene,camera,start={x:0,z:0,y:0},quality=()=
     const eye=camera.globalPosition,profile=quality();
     elapsed-=dt;
     if(elapsed<=0){
-      const span=profile.scanSeconds;elapsed=span;queue=[];
+      const span=profile.scanSeconds;elapsed=span;
       const engine=scene.getEngine(),canvas=engine.getRenderingCanvas();
       // CSS pixels, not internal render pixels. The gameplay camera uses
       // horizontal FOV; studio uses vertical. Read layout only on a scan.
       const spanPixels=camera.fovMode===B.Camera.FOVMODE_HORIZONTAL_FIXED?canvas.clientWidth:canvas.clientHeight;
       const focal=(spanPixels||engine.getRenderHeight()*engine.getHardwareScalingLevel())/(2*Math.tan(camera.fov/2));
-      const planes=B.Frustum.GetPlanes(scene.getTransformMatrix());
+      const matrix=scene.getTransformMatrix();
       // Only nearby remote actors need visual detail. Their authority and
       // full collision surfaces remain independent of this camera.
       const relevant=actors.filter((p,i)=>i===0||Math.hypot(p.x-eye.x,p.z-eye.z)<28);
-      for(const e of entries){
-        let actorDistance=Infinity;
-        for(const p of relevant)actorDistance=Math.min(actorDistance,distanceToBounds(p,e.bounds,true));
-        const near=actorDistance<=e.protect,prewarm=actorDistance<=e.protect+3;
-        // Protected detail needs no projection or frustum test.
-        const distance=prewarm?0:distanceToBounds(eye,e.bounds);
-        const wanted=prewarm||distance<12||e.info.isInFrustum(planes);
-        if(!wanted){
-          e.idle+=span;if(e.idle>1.1&&e.level>=0&&e.mesh!==e.fallback)unload(e);continue;
+      // Once all resident/queued work settles, the same camera, actors,
+      // projection and quality yield exactly the same desired detail.
+      const inputs=[...matrix.m,eye.x,eye.y,eye.z,focal,...relevant.flatMap(p=>[p.x,p.z])];
+      const same=previousView?.profile===profile&&inputs.length===previousView.inputs.length&&inputs.every((v,i)=>v===previousView.inputs[i]);
+      if(same&&!queue.length&&!waitingEviction&&!transitions.size)skippedScans++;
+      else{
+        previousView={profile,inputs};scans++;waitingEviction=false;queue=[];
+        const planes=B.Frustum.GetPlanes(matrix);
+        for(const e of entries){
+          let actorDistance=Infinity;
+          for(const p of relevant)actorDistance=Math.min(actorDistance,distanceToBounds(p,e.bounds,true));
+          const near=actorDistance<=e.protect,prewarm=actorDistance<=e.protect+3;
+          // Protected detail needs no projection or frustum test.
+          const distance=prewarm?0:distanceToBounds(eye,e.bounds);
+          const wanted=prewarm||distance<12||e.info.isInFrustum(planes);
+          if(!wanted){
+            e.idle+=span;if(e.level>=0&&e.mesh!==e.fallback){if(e.idle>1.1)unload(e);else waitingEviction=true;}continue;
+          }
+          e.idle=0;
+          const projected=e.size*focal/Math.max(.1,distance);
+          e.target=prewarm?0:Math.min(e.max,chooseDetail(distance,projected,near,Math.max(0,e.level),profile));
+          if(e.target===e.level)continue;
+          // A sudden teleport or a remote join inside interaction range
+          // must never leave collision or an interactable visually absent.
+          if(near&&actorDistance<=5){switchTo(e,0,true);continue;}
+          queue.push({e,distance:prewarm?actorDistance-100:distance});
         }
-        e.idle=0;
-        const projected=e.size*focal/Math.max(.1,distance);
-        e.target=prewarm?0:Math.min(e.max,chooseDetail(distance,projected,near,Math.max(0,e.level),profile));
-        if(e.target===e.level)continue;
-        // A sudden teleport or a remote join inside interaction range
-        // must never leave collision or an interactable visually absent.
-        if(near&&actorDistance<=5){switchTo(e,0,true);continue;}
-        queue.push({e,distance:prewarm?actorDistance-100:distance});
+        queue.sort((a,b)=>a.distance-b.distance);
       }
-      queue.sort((a,b)=>a.distance-b.distance);
     }
     // Bounded visible-region generation, prioritized ahead of the player.
     // Cold geometry is rebuilt directly at its desired detail, never
@@ -150,7 +161,7 @@ export function createDetailManager(scene,camera,start={x:0,z:0,y:0},quality=()=
       resident++;if(e.key!=null)regions.add(e.key);
       if(active.contains(e.mesh))byLevel[e.level]++;
     }
-    return {byLevel,fading:transitions.size,queued:queue.length,resident,total:entries.length,regions:[...regions]};
+    return {byLevel,scans,skippedScans,fading:transitions.size,queued:queue.length,resident,total:entries.length,regions:[...regions]};
   }
   return {registerDescriptor,setEnabled,update,metrics};
 

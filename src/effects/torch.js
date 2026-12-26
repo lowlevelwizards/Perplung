@@ -1,4 +1,5 @@
-import { activeTorches,fuelRemaining,torchFuelTicks,torchChar } from "../game/crafting.js";
+import { activeTorches,fuelRemaining,torchFuelTicks } from "../game/crafting.js";
+import { torchDisplayTint } from "../objects/crafting.js";
 import { tickRate } from "../game/day-clock.js";
 import { visibleTorchModels } from "../character/held.js";
 import { createLocalReceivers } from "../environment/local-light.js";
@@ -76,19 +77,20 @@ export function createTorchEffects(scene,viewport,particles,world,actor){
     // Finished cloth/shaft tint follows the confirmed fuel state, including
     // a torch which burns out while held. No new materials at state change.
     for(const [id,mesh] of models){
-      const item=w.items[id];if(!item)continue;const tint=1-.88*Math.round(torchChar(item,w.tick)*40)/40;
+      const item=w.items[id];if(!item)continue;const tint=torchDisplayTint(item,w.tick);
       if(mesh.metadata.charTint!==tint){mesh.metadata.charTint=tint;mesh.material.diffuseColor.set(tint,tint,tint);}
     }
-    const sources=activeTorches(w);if(!sources.length&&!light.isEnabled()&&!seen.size&&!smolder.size)return;const active=[];
+    const sources=activeTorches(w);if(!sources.length&&!light.isEnabled()&&!seen.size&&!smolder.size)return;const active=[];let changedTint=false;
     if(visible&&viewport.lighting.isOutdoor())for(const item of sources){
       if(item.burnUntil<=w.tick)continue;
       const record=viewport.getRecord(item.id);
-      if(record?.active){const tint=1-.88*Math.round(torchChar(item,w.tick)*40)/40;if(record.charTint!==tint){record.charTint=tint;record.tint(new B.Color3(tint,tint,tint));viewport.flushItems();}}
+      if(record?.active){const tint=torchDisplayTint(item,w.tick);if(record.charTint!==tint){record.charTint=tint;record.tint(new B.Color3(tint,tint,tint));changedTint=true;}}
       if(!headPoint(item))continue;
       const d=B.Vector3.DistanceSquared(p,actor.root.position);if(d>22**2)continue;
       const left=fuelRemaining(item,w.tick),strength=Math.min(1,.52+.48*left/torchFuelTicks,Math.max(.05,left/(tickRate*5)));
       active.push({id:item.id,x:p.x,y:p.y+.005,z:p.z,d,strength});
     }
+    if(changedTint)viewport.flushItems();
     active.sort((a,b)=>a.d-b.d);
     updateSmolder(w,dt,visible&&viewport.lighting.isOutdoor(),active);
     const nearest=active[0];

@@ -54,7 +54,13 @@ export function mossPattern(seed){
       const angle=a+.7+(random()-.5)*1.3;
       tips.push({x:x+Math.cos(t)*off,y:y+Math.sin(t)*off,rx:rr*1.48,ry:rr*.62,c:Math.cos(angle),s:Math.sin(angle)});
     }
-    clumps.push({x,y,r,c,s,lobes,tips});
+    // Conservative bounds of the rotated ellipses. Reject empty
+    // spaces before testing six lobes, retaining the exact pigment math.
+    const minX=Math.min(...lobes.map(b=>b.x-Math.max(b.rx,b.ry)));
+    const maxX=Math.max(...lobes.map(b=>b.x+Math.max(b.rx,b.ry)));
+    const minY=Math.min(...lobes.map(b=>b.y-Math.max(b.rx,b.ry)));
+    const maxY=Math.max(...lobes.map(b=>b.y+Math.max(b.rx,b.ry)));
+    clumps.push({x,y,r,c,s,lobes,tips,minX,maxX,minY,maxY});
   }
   // Side drapes and smaller colonies first; overlapping crown cushions
   // then sit visibly on top. No independent color spots on bare mineral.
@@ -66,7 +72,7 @@ export function mossPattern(seed){
   cushion(phase-.22,.12,.27);
   return (u,v,includeFlecks=true)=>{
     for(let i=clumps.length-1;i>=0;i--){
-      const q=clumps[i];let depth=-1;
+      const q=clumps[i];if(u<q.minX||u>q.maxX||v<q.minY||v>q.maxY)continue;let depth=-1;
       for(const b of q.lobes){
         const dx=u-b.x,dy=v-b.y,x=(dx*b.c+dy*b.s)/b.rx,y=(-dx*b.s+dy*b.c)/b.ry;
         depth=Math.max(depth,(1-x*x-y*y)*Math.min(b.rx,b.ry)*.5);

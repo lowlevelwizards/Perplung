@@ -1,9 +1,12 @@
+import { torchChar } from "../game/crafting.js";
 // Small shared, vertex-colored meshes. All ground props enter the same
 // regional thin-instance pools as stones and sticks.
 import { setGloss } from "../materials.js";
 // The red instance (or material) tint carries a single char factor. Undo
 // the general tint on the shaft; darkening is localized to the wrap.
 const charMaterials=new WeakSet();
+export const torchDisplayTint=(item,tick)=>1-.88*Math.round(torchChar(item,tick)*40)/40;
+
 export function installTorchCharMaterial(material){
   if(charMaterials.has(material))return;charMaterials.add(material);
   const B=BABYLON;
