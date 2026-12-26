@@ -63,7 +63,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
   camera.attachControl(canvas, true);
   const cutaway=createCutaway(scene,camera);
 
-  const lighting=createLighting(scene,layout.seed,camera,quality),windTrails=createWindTrails(scene,wind,layout.seed,lighting);
+  const lighting=createLighting(scene,layout.seed,camera,quality,desktop),windTrails=createWindTrails(scene,wind,layout.seed,lighting);
   lighting.update(0,startTick);
   // Default controls leave the painted colors intact; other values tint relative to them.
   function terrainTint(value, baseline) {

@@ -12,7 +12,7 @@ export function shadowFocus(target,previous){
 
 // Single presentation owner for global lighting. The world clock is a
 // pure function of authoritative ticks; preview scrubbing is local only.
-export function createLighting(scene,seed,camera=null,quality=null){
+export function createLighting(scene,seed,camera=null,quality=null,desktop=true){
   const B=BABYLON,fill=new B.HemisphericLight("fill",B.Vector3.Up(),scene),
     key=new B.DirectionalLight("key",new B.Vector3(-1,-2,-1),scene),sky=createSky(scene,seed);
   const neutral=B.Color3.White(),dark=B.Color3.Black(),characterBounce=B.Color3.FromHexString("#A8A8A8");
@@ -40,10 +40,13 @@ export function createLighting(scene,seed,camera=null,quality=null){
     if(!rich){shadow?.dispose();shadow=null;grade?.dispose(camera);grade=null;return;}
     key.shadowFrustumSize=38;key.autoUpdateExtends=false;key.autoCalcShadowZBounds=false;
     key.shadowMinZ=1;key.shadowMaxZ=80;
-    shadow=new B.ShadowGenerator(768,key);
+    // A single atlas must sample the same skinned pose as the main pass.
+    // Mobile trades a little resolution for temporal coherence: 512² each
+    // frame is fewer atlas texels over two frames than 768² every other.
+    shadow=new B.ShadowGenerator(desktop?768:512,key);
     shadow.usePercentageCloserFiltering=true;shadow.filteringQuality=B.ShadowGenerator.QUALITY_MEDIUM;
     shadow.bias=.0018;shadow.normalBias=.045;shadow.setDarkness(.15);
-    shadow.getShadowMap().refreshRate=2;
+    shadow.getShadowMap().refreshRate=1;
     // Operate on the already-rendered colors. This doesn't change the
     // color space of our custom sky/water shaders or workbench materials.
     B.Effect.ShadersStore.perplungOutdoorGradeFragmentShader=`
@@ -72,10 +75,6 @@ export function createLighting(scene,seed,camera=null,quality=null){
     if(recentered||directionChanged){
       shadowCenter=center;shadowDirection.copyFrom(key.direction);
       key.position.set(center.x-key.direction.x*34,center.y-key.direction.y*34,center.z-key.direction.z*34);
-      // Babylon recomputes the transform on the main pass even when the
-      // shadow target skipped a frame. Force a draw whenever its projection
-      // changes; otherwise the old depth texture is sampled in a new space.
-      map.resetRefreshCounter();
     }
     shadowScan-=dt;if(!recentered&&shadowScan>0)return;shadowScan=.18;
     const next=new Set();
@@ -88,7 +87,7 @@ export function createLighting(scene,seed,camera=null,quality=null){
     if(next.size!==shadowMembers.size||[...next].some(m=>!shadowMembers.has(m))){
       // Replace only on actual membership changes. Never empty/repopulate
       // an observed render list each scan; that invalidates light variants.
-      shadowMembers=next;map.renderList=[...next];map.resetRefreshCounter();
+      shadowMembers=next;map.renderList=[...next];
     }
   }
   function color(out,v){out.set(v[0],v[1],v[2]);}
