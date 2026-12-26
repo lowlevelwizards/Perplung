@@ -7,7 +7,7 @@ import { createWaterRenderer } from "../environment/water-render.js";
 import { createTerrainRenderer } from "../environment/terrain-render.js";
 import { indexHulls,chunkAt } from "../game/spatial.js";
 import { generateLayout,spawn } from "../game/layout.js";
-import { groundY,surfaceAt,terrainNormal } from "../environment/terrain.js";
+import { groundY,surfaceAt as baseSurfaceAt,dirtMaskForLayout,terrainNormal } from "../environment/terrain.js";
 import { groundSupport } from "../game/item-surfaces.js";
 import { supportBelow,climbContact } from "../game/collision.js";
 import { createOutlines } from "./outline.js";
@@ -23,6 +23,7 @@ import { createScenePicking } from "./scene/picking.js";
 
 export function createViewport(canvas,layout=generateLayout(),start=spawn,startTick=0) {
   indexHulls(layout.solidHulls);
+  const dirtMask=dirtMaskForLayout(layout),surfaceAt=(x,z)=>baseSurfaceAt(x,z,dirtMask);
   const engine = new BABYLON.Engine(canvas, true),quality=createQuality(engine);
   const scene = new BABYLON.Scene(engine);
   const wind=createWind(layout.seed);
@@ -49,7 +50,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     const base = BABYLON.Color3.FromHexString(baseline);
     return new BABYLON.Color3(color.r / base.r, color.g / base.g, color.b / base.b);
   }
-  const lods=createDetailManager(scene,camera,start,quality.profile),terrain=createTerrainRenderer(scene,lods),waterways=createWaterRenderer(scene,lighting,layout);
+  const lods=createDetailManager(scene,camera,start,quality.profile),terrain=createTerrainRenderer(scene,lods,dirtMask),waterways=createWaterRenderer(scene,lighting,layout);
   const contacts = [];
   const items=createWorldItemView(scene,terrain);
   const picking=createScenePicking({canvas,scene,engine,camera,terrain,layout,cutaway,items});

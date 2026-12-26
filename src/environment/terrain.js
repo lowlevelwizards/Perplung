@@ -115,11 +115,11 @@ const maskStep=terrainExtent*2/dirtMaskSize;
 // Rasterize just each segment's bounding rectangle. This is a startup-only
 // CPU mask that both the material and ecology/surface queries consume.
 export const dirtMask=new Uint8Array(dirtMaskSize*dirtMaskSize);
-function paint(minX,maxX,minZ,maxZ,coverage){
+function paint(minX,maxX,minZ,maxZ,coverage,mask=dirtMask){
   const from=(x)=>Math.max(0,Math.floor((x+terrainExtent)/maskStep)),to=(x)=>Math.min(dirtMaskSize-1,Math.ceil((x+terrainExtent)/maskStep));
   for(let j=from(minZ);j<=to(maxZ);j++)for(let i=from(minX);i<=to(maxX);i++){
     const x=(i+.5)*maskStep-terrainExtent,z=(j+.5)*maskStep-terrainExtent,k=j*dirtMaskSize+i;
-    dirtMask[k]=Math.max(dirtMask[k],Math.round(255*coverage(x,z)));
+    mask[k]=Math.max(mask[k],Math.round(255*coverage(x,z)));
   }
 }
 const clearingRadius=clearingSize/2;
@@ -150,19 +150,37 @@ export function pathCoverage(x,z){
   for(const s of trailIndex.query(around(x,z,.14)))cover=Math.max(cover,smooth((s.width+.14-segmentDistance(x,z,s))/.29));
   return cover*(1-clearingCoverage(x/clearingRadius,z/clearingRadius));
 }
-export function dirtCoverage(x,z){
+// Same authored irregular clearing edge, expressed as a rotated ellipse.
+// Generated paint changes the material only, not the shared height field.
+export function campsiteCoverage(x,z,site){
+  const {rx,rz,yaw}=site.clearing,c=Math.cos(yaw),s=Math.sin(yaw),dx=x-site.x,dz=z-site.z;
+  return clearingCoverage((dx*c-dz*s)/rx,(dx*s+dz*c)/rz);
+}
+const layoutMasks=new WeakMap();
+export function dirtMaskForLayout(layout){
+  if(!layout.campsites?.length)return dirtMask;
+  let mask=layoutMasks.get(layout);
+  if(mask)return mask;
+  mask=dirtMask.slice();
+  for(const site of layout.campsites){
+    const r=Math.max(site.clearing.rx,site.clearing.rz);
+    paint(site.x-r,site.x+r,site.z-r,site.z+r,(x,z)=>campsiteCoverage(x,z,site),mask);
+  }
+  layoutMasks.set(layout,mask);return mask;
+}
+export function dirtCoverage(x,z,mask=dirtMask){
   if(Math.abs(x)>=terrainExtent||Math.abs(z)>=terrainExtent)return 0;
   const gx=(x+terrainExtent)/maskStep-.5,gz=(z+terrainExtent)/maskStep-.5;
   const i=clamp(Math.floor(gx),0,dirtMaskSize-1),j=clamp(Math.floor(gz),0,dirtMaskSize-1),
     ii=Math.min(i+1,dirtMaskSize-1),jj=Math.min(j+1,dirtMaskSize-1),
     u=clamp(gx-i,0,1),v=clamp(gz-j,0,1);
-  return lerp(lerp(dirtMask[j*dirtMaskSize+i],dirtMask[j*dirtMaskSize+ii],u),lerp(dirtMask[jj*dirtMaskSize+i],dirtMask[jj*dirtMaskSize+ii],u),v)/255;
+  return lerp(lerp(mask[j*dirtMaskSize+i],mask[j*dirtMaskSize+ii],u),lerp(mask[jj*dirtMaskSize+i],mask[jj*dirtMaskSize+ii],u),v)/255;
 }
-export function surfaceAt(x,z){
-  const dirt=dirtCoverage(x,z)>=.5;
+export function surfaceAt(x,z,mask=dirtMask){
+  const originalDirt=dirtCoverage(x,z)>=.5,dirt=mask===dirtMask?originalDirt:dirtCoverage(x,z,mask)>=.5;
   const water=waterAt(x,z);
   return water?{kind:"water",y:terrainHeight(x,z),waterY:water.y,depth:water.depth,flow:[water.dx,water.dz]}:
-    {kind:dirt?"dirt":"grass",y:terrainHeight(x,z)+(dirt?clearingLift:0)};
+    {kind:dirt?"dirt":"grass",y:terrainHeight(x,z)+(originalDirt?clearingLift:0)};
 }
 
 // Seat rigid geometry against the ground at its actual vertex locations,

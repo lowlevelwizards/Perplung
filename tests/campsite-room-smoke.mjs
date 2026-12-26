@@ -12,6 +12,7 @@ try{
  server=await startServer(25680);a=await connectRoom("http://127.0.0.1:25680");
  b=await connectRoom("http://127.0.0.1:25680",{roomId:a.room.roomId});
  const mirror=await b.checkpoint(),host=matchMaker.getLocalRoomById(a.room.roomId),w=host.sim.state,camp=w.campfires["campfire-1"];
+ camp.stones=[true,true,true,true,true,true,null,null];
  const p=w.players[a.id],items=Object.values(w.items).filter(i=>i.kind==="stone").slice(0,4);
  Object.assign(p.motion,createMotion(camp.x+1,camp.z,Math.PI/2));
  for(const i of items)i.location={type:"inventory",playerId:p.id,slot:0};

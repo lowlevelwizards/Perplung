@@ -5,23 +5,35 @@ import { campsiteSpacing } from "../src/environment/campsites.js";
 import { createSession,createWorld,restoreWorld,advanceWorld,joinPlayer,execute } from "../src/game/world.js";
 import { createMotion } from "../src/game/motor.js";
 import { allCampfires,completeRing,planPitItems,pendingDrops } from "../src/game/campfire-state.js";
-import { clearOfTrails,clearOfWater,surfaceAt } from "../src/environment/terrain.js";
-import { hullContains } from "../src/game/collision.js";
+import { clearOfTrails,clearOfWater,surfaceAt,dirtMask,dirtMaskForLayout,dirtCoverage,campsiteCoverage } from "../src/environment/terrain.js";
+import { hullContains,sweepContact } from "../src/game/collision.js";
 import { itemsChanged } from "../src/game/item-index.js";
 const layout=generateLayout(0);
-test("five deterministic, separated campsites have worsening maintenance and safe clearings",()=>{
+test("four total camps include distant ruin courtyards and one woodland clearing with shared dirt coverage",()=>{
+ const base=dirtMask.slice();
  for(const seed of [0,1,9,17]){
-  const l=seed===0?layout:generateLayout(seed),sites=l.campsites;
-  assert.equal(sites.length,5);assert.equal(new Set(sites.map(c=>c.id)).size,5);
+  const l=seed===0?layout:generateLayout(seed),sites=l.campsites,mask=dirtMaskForLayout(l);
+  assert.equal(sites.length,3);assert.equal(new Set(sites.map(c=>c.id)).size,3);
+  assert.equal(sites.filter(c=>c.ruinId).length,2);
+  assert.equal(dirtMaskForLayout(l),mask);assert.deepEqual(dirtMask,base);
   for(const [i,c] of sites.entries()){
-   assert(c.stones.length===8);assert(clearOfTrails(c.x,c.z,1.18));assert(clearOfWater(c.x,c.z,1.65));
-   assert(!l.solidHulls.some(h=>hullContains(h,c.x,c.z,1.48)));
+   assert(c.stones.length===8);assert(clearOfWater(c.x,c.z,1.65));
+   assert(clearOfTrails(c.x,c.z,1.05));assert(!l.solidHulls.some(h=>hullContains(h,c.x,c.z,.88)));
    assert(sites.slice(0,i).every(q=>Math.hypot(c.x-q.x,c.z-q.z)>=campsiteSpacing));
    assert(Math.hypot(c.x,c.z)>=campsiteSpacing);
-   assert(l.grass.tufts.every(g=>g.rootY!=null||Math.hypot(g.x-c.x,g.z-c.z)>1.02));
+   assert(dirtCoverage(c.x,c.z,mask)>.99);assert.equal(surfaceAt(c.x,c.z,mask).kind,"dirt");
+   assert.equal(surfaceAt(c.x,c.z,mask).y,surfaceAt(c.x,c.z).y);
+   assert(l.grass.tufts.every(g=>g.rootY!=null||campsiteCoverage(g.x,g.z,c)<=.24));
+   if(c.ruinId){
+     const ruin=l.landmarks.find(r=>r.id===c.ruinId);assert(ruin);
+     const dx=ruin.entry.x-c.x,dz=ruin.entry.z-c.z,d=Math.hypot(dx,dz),q={x:c.x+dx/d*1.12,z:c.z+dz/d*1.12};q.y=surfaceAt(q.x,q.z).y;
+     const entry={...ruin.entry,y:surfaceAt(ruin.entry.x,ruin.entry.z).y};
+     assert(!sweepContact(l.solidHulls,entry,q));
+   }else assert(!l.solidHulls.some(h=>hullContains(h,c.x,c.z,2.22)));
   }
   assert(sites[0].stones.filter(s=>!s).length<=2);
-  assert(sites[4].stones.filter(s=>!s).length>=5);
+  assert(sites[2].stones.filter(s=>!s).length>=5);
+  assert.equal(dirtCoverage(0,0,mask),dirtCoverage(0,0));
  }
  assert.deepEqual(generateLayout(0).campsites,layout.campsites);
 });
@@ -37,7 +49,7 @@ function drop(w,p,c,all=true,slot=0){return command(w,p,{type:"drop",slot,id:p.s
 function settle(w){for(let i=0;i<150;i++)advanceWorld(w);}
 test("a remote site takes only missing stones, reserves concurrent stacks, bounces overflow, and stays restored across checkpoints",()=>{
  const w=createWorld(0,layout),c=w.campfires["campfire-1"],a=joinPlayer(w,"a"),b=joinPlayer(w,"b");
- assert.equal(c.stones.filter(s=>!s).length,2);place(a,c);place(b,c);
+ c.stones=[true,true,true,true,true,true,null,null];place(a,c);place(b,c);
  const aa=pocket(w,a,"stone",4),bb=pocket(w,b,"stone",4);
  const first=drop(w,a,c),second=drop(w,b,c);
  assert(first.ok&&second.ok);assert.equal(first.transfer.pitItems.filter(e=>e.destination==="stone").length,2);
@@ -53,7 +65,7 @@ test("a remote site takes only missing stones, reserves concurrent stacks, bounc
 });
 test("incomplete sites reject sticks, and repaired sites cook and light independently at their actual coordinates",()=>{
  const w=createWorld(0,layout),c=w.campfires["campfire-1"],p=joinPlayer(w,"a");
- place(p,c);pocket(w,p,"stick",3);const rejected=drop(w,p,c);
+ c.stones=[true,true,true,true,true,true,null,null];place(p,c);pocket(w,p,"stick",3);const rejected=drop(w,p,c);
  assert(rejected.ok&&rejected.transfer.pitItems.every(e=>e.destination==="bounce"));settle(w);assert(!c.fuel.length);
  pocket(w,p,"stone",2);assert(drop(w,p,c).ok);settle(w);assert(completeRing(c));
  pocket(w,p,"stick",3);assert(drop(w,p,c).ok);settle(w);assert.equal(c.fuel.length,3);
@@ -66,5 +78,21 @@ test("incomplete sites reject sticks, and repaired sites cook and light independ
  assert(command(w,p,{type:"stirSoup",pitId:c.id}).ok);settle(w);assert.equal(c.servings,4);
  assert(command(w,p,{type:"serveSoup",pitId:c.id}).ok);assert.equal(c.servings,3);
  Object.assign(p.motion,createMotion(0,0,0));assert(!command(w,p,{type:"toggleFire",pitId:c.id}).ok);
- assert(allCampfires(w).length===6);
+ assert(allCampfires(w).length===4);
+});
+
+test("ruin courtyard repairs accept stacks and valid overflow from the actual doorway side",()=>{
+ const w=createWorld(0,layout),p=joinPlayer(w,"a");
+ for(const c of Object.values(w.campfires).filter(c=>c.ruinId)){
+  const ruin=layout.landmarks.find(r=>r.id===c.ruinId),dx=ruin.entry.x-c.x,dz=ruin.entry.z-c.z,d=Math.hypot(dx,dz);
+  Object.assign(p.motion,createMotion(c.x+dx/d*1.12,c.z+dz/d*1.12,Math.atan2(dx,dz)));
+  while(!completeRing(c)){
+   const stones=pocket(w,p,"stone",4),missing=c.stones.filter(s=>!s).length,r=drop(w,p,c);
+   assert(r.ok,r.reason);settle(w);
+   assert.equal(stones.filter(i=>i.location.type==="consumed").length,Math.min(4,missing));
+   assert(stones.filter(i=>i.location.type==="ground").every(i=>Math.hypot(i.x-c.x,i.z-c.z)>.76));
+  }
+  pocket(w,p,"stick",3);assert(drop(w,p,c).ok);settle(w);
+  assert(command(w,p,{type:"light",pitId:c.id}).ok);
+ }
 });

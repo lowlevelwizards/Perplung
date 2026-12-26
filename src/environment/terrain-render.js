@@ -3,7 +3,7 @@ import { createGrassGroundTexture } from "./grass.js";
 
 // One opaque StandardMaterial and one mask. World-space UVs preserve the
 // existing textures/painted trails across tiles and future LOD swaps.
-export function createTerrainRenderer(scene,lods){
+export function createTerrainRenderer(scene,lods,coverageMask=dirtMask){
   const B=BABYLON;
   function asset(name){
     const url=new URL("../../assets/textures/"+name+".webp",import.meta.url),fresh=new URL(import.meta.url).searchParams.get("_fresh");
@@ -17,10 +17,10 @@ export function createTerrainRenderer(scene,lods){
   dirt.wrapU=dirt.wrapV=B.Texture.WRAP_ADDRESSMODE;dirt.anisotropicFilteringLevel=4;
   const engine=scene.getEngine();
   let mask;
-  if(engine.webGLVersion>=2&&B.RawTexture.CreateRTexture)mask=B.RawTexture.CreateRTexture(dirtMask,dirtMaskSize,dirtMaskSize,scene,true,false,B.Texture.BILINEAR_SAMPLINGMODE,B.Constants.TEXTURETYPE_UNSIGNED_BYTE);
+  if(engine.webGLVersion>=2&&B.RawTexture.CreateRTexture)mask=B.RawTexture.CreateRTexture(coverageMask,dirtMaskSize,dirtMaskSize,scene,true,false,B.Texture.BILINEAR_SAMPLINGMODE,B.Constants.TEXTURETYPE_UNSIGNED_BYTE);
   else{
-    const pixels=new Uint8Array(dirtMaskSize*dirtMaskSize*4);
-    for(let i=0;i<dirtMask.length;i++){pixels[i*4]=pixels[i*4+1]=pixels[i*4+2]=dirtMask[i];pixels[i*4+3]=255;}
+    const pixels=new Uint8Array(coverageMask.length*4);
+    for(let i=0;i<coverageMask.length;i++){pixels[i*4]=pixels[i*4+1]=pixels[i*4+2]=coverageMask[i];pixels[i*4+3]=255;}
     mask=B.RawTexture.CreateRGBATexture(pixels,dirtMaskSize,dirtMaskSize,scene,true,false,B.Texture.BILINEAR_SAMPLINGMODE);
   }
   mask.wrapU=mask.wrapV=B.Texture.CLAMP_ADDRESSMODE;
