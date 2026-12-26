@@ -130,13 +130,14 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     const turnRate=lerp(s.fromTurn,s.angularSpeed*s.turnEnd,smooth(t))+
       Math.sin(phase)*s.angularSpeed*(1-s.turnEnd);
     const bank=clamp(turnRate*.019,-.065,.065)*blend;
-    // Running needs more transverse motion, not more vertical bounce.
+    // A run drives alternating shoulder rotation and arm swing, not a
+    // side-to-side see-saw of the shoulders.
     // Flight is already a continuous pace/turn blend from the motor.
     // Suppress the extra swing when balance takes over or a step settles.
     const runAccent=style*blend*(1-.80*balance);
-    const strideRoll=-swingSign*Math.sin(phase)*.105*runAccent*energy;
+    const strideRoll=-swingSign*Math.sin(phase)*.014*runAccent*energy;
     const bodyRoll=.045*shift/.024+bank+fatigue*.025*Math.sin(phase)*swingSign+balance*.025*Math.sin(phase)*swingSign+strideRoll;
-    const chestRoll=bank*.28-swingSign*Math.sin(phase-.30)*.065*runAccent*energy;
+    const chestRoll=bank*.28-swingSign*Math.sin(phase-.30)*.010*runAccent*energy;
     const impact=Math.cos(2*phase-.42);
     // Tiny volume-preserving deformation follows a continuous time response.
     // At a run, it is deliberately quieter than at a walk.
@@ -154,19 +155,21 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     smoothRotation("chest",new V((.01-.08*style)*blend+.021*Math.sin(2*phase-.42)*blend*energy*elasticity,
       (.046*elasticity+.155*runAccent)*armCycle*energy+look*.18,chestRoll),dt,.095,settlingFade);
     smoothRotation("head",new V((.06*style+.025*Math.sin(2*phase-1)*elasticity)*blend*energy,
-      -(.038*elasticity+.13*runAccent)*headCycle*energy+look*.70,-bodyRoll*.60-(chestRoll-bank*.28)*.78+.020*headCycle*energy*elasticity),dt,.065,settlingFade);
+      -(.038*elasticity+.17*runAccent)*headCycle*energy+look*.70,-bodyRoll*.60-(chestRoll-bank*.28)*.78+.020*headCycle*energy*elasticity),dt,.065,settlingFade);
     for(const side of ["L","R"]){
       const sign=side==="L"?1:-1;
       const held=side==="R"?carry:carryLeft,carryPose=side==="R"?rightPose:leftPose;
-      const shoulderX=(.30+.04*style+.105*runAccent)*sign*armCycle*energy,freeBalance=balance;
+      const carriedSwing=(.30+.04*style+.105*runAccent)*sign*armCycle*energy;
+      const shoulderX=carriedSwing+(.235*sign*armCycle*energy+.035)*runAccent;
+      const freeBalance=balance;
       // Balance opens both shoulders; carried objects retain their grip,
       // with a slightly bent elbow instead of pinning one arm down.
       const balancingRoll=-.13+.065*sign*armCycle;
       const normalRoll=-.98+(.07-.29*style)*blend+.025*armCycle*sign*energy;
       const alpha=response(dt,.075);
-      armRotation("shoulder"+side,lerp(lerp(shoulderX,carryPose.pitch+shoulderX*.43,held),.045*sign*armCycle,freeBalance),0,
+      armRotation("shoulder"+side,lerp(lerp(shoulderX,carryPose.pitch+carriedSwing*.43,held),.045*sign*armCycle,freeBalance),0,
         sign*lerp(lerp(normalRoll,-carryPose.shoulder,held),balancingRoll-.07*held,freeBalance),alpha);
-      const normalElbow=.12+(.12+.62*style)*energy+.09*handCycle*sign*energy;
+      const normalElbow=.12+(.12+.62*style)*energy+(.09+.19*runAccent)*handCycle*sign*energy;
       armRotation("elbow"+side,0,sign*lerp(lerp(normalElbow,carryPose.elbow+.07*handCycle*sign*energy,held),.14+.20*held+.045*sign*armCycle,freeBalance),0,alpha);
       armRotation("wrist"+side,0,sign*(.065*handCycle*energy*(1-.5*style)*(1-held)*(1-freeBalance)+(carryPose.wrist+.04*handCycle*energy)*held),.02*cycle*energy*(1-.65*held),response(dt,.09));
     }
