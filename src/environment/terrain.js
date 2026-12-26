@@ -1,4 +1,5 @@
 import { createWatershed } from "./watershed.js";
+import {landforms,terrainRelief} from "./terrain-relief.js";
 import { outerHill } from "./landscape.js";
 import { chunkBounds,chunkKey,chunkSize,createSpatialIndex,around } from "../game/spatial.js";
 import { clamp,smooth,lerp } from "../math.js";
@@ -8,7 +9,7 @@ import { clamp,smooth,lerp } from "../math.js";
 export const groundY=-.225,clearingLift=.007,clearingSize=4.4*Math.sqrt(3);
 export const campExtent=24,terrainExtent=48,terrainStep=.75,terrainCells=terrainExtent*2/terrainStep;
 export const playableExtent=terrainExtent-.25;
-const stride=terrainCells+1,heights=new Float64Array(stride*stride);
+const stride=terrainCells+1,heights=new Float64Array(stride*stride),reliefSamples=new Float32Array(stride*stride);
 function hill(x,z){
   const r=Math.hypot(x,z),fade=smooth((r-4.35)/3.75)*(1-smooth((r-18)/5));
   return groundY+.85*fade*(.22+.58*Math.sin(.29*x+.17*z)+.40*Math.cos(.34*z-.12*x)+.20*Math.sin(.47*z-.12*x))+outerHill(x,z,terrainExtent);
@@ -38,6 +39,7 @@ export function waterAt(x,z){
   const p=waterProfile(z);
   return {depth,y:latticeSample(x,z,waterLevels),dx:p?.dx??0,dz:p?.dz??1,speed:p?.speed??0};
 }
+export const reliefAt=(x,z)=>latticeSample(x,z,reliefSamples);
 export function terrainSlope(x,z){
   const step=.22;
   return [(terrainHeight(x+step,z)-terrainHeight(x-step,z))/(2*step),
@@ -47,6 +49,60 @@ export function terrainNormal(x,z,amount=1){
   const [sx,sz]=terrainSlope(x,z),nx=-sx*amount,nz=-sz*amount,l=Math.hypot(nx,1,nz);
   return [nx/l,1/l,nz/l];
 }
+
+// Only the new landforms impose steep-face limits. Ordinary paths, existing
+// water and gentle hills retain their original movement behavior.
+export function steepTerrain(x,z){
+  return Math.abs(reliefAt(x,z))>.045&&Math.hypot(...terrainSlope(x,z))>.83;
+}
+export function clearOfSteepTerrain(x,z,radius=0){
+  // Test the footprint rather than just the prop's center. Avoid rooting
+  // large trees/loot in the face of a cliff or hanging above a ditch.
+  if(steepTerrain(x,z))return false;
+  const r=Math.min(radius,.95);
+  return !r||[[r,0],[-r,0],[0,r],[0,-r]].every(([dx,dz])=>!steepTerrain(x+dx,z+dz));
+}
+export function limitTerrainWalk(start,end){
+  const dx=end.x-start.x,dz=end.z-start.z,d=Math.hypot(dx,dz);
+  if(d<1e-7)return end;
+  // Most movement never enters relief; use the baked lattice, not a new
+  // per-frame procedural hill or collision mesh.
+  if(Math.abs(reliefAt(start.x,start.z))<.045&&Math.abs(reliefAt(end.x,end.z))<.045)return end;
+  const n=Math.max(1,Math.ceil(d/.085)),startedSteep=steepTerrain(start.x,start.z),base=terrainHeight(start.x,start.z);
+  let safe=0;
+  for(let i=1;i<=n;i++){
+    const t=i/n,x=start.x+dx*t,z=start.z+dz*t;
+    if(steepTerrain(x,z)&&!(startedSteep&&terrainHeight(x,z)<=base+.005))break;
+    safe=t;
+  }
+  return safe===1?end:{...end,x:start.x+dx*safe,z:start.z+dz*safe};
+}
+// The camera uses the same height samples. Raise only the limiting
+// orbit angle when a ridge would occlude the player or bury the eye.
+export function terrainOrbitLimit(target,alpha,radius){
+  const base=Math.PI/2-.025,c=Math.cos(alpha),s=Math.sin(alpha);
+  let beta=base;
+  for(let d=.30;d<radius;d+=.30){
+    const height=terrainHeight(target.x+c*d,target.z+s*d);
+    // Aim clearance below the center, so the bank does not hide the
+    // character’s legs while leaving only its head visible.
+    const rise=height-target.y+.52+.10*d/radius;
+    if(rise<=0)continue;
+    // If the camera is closer in horizontal projection than this
+    // sample, it cannot intersect it. Otherwise its sightline must rise.
+    beta=Math.min(beta,Math.max(Math.asin(Math.max(0,d-.15)/radius),Math.atan2(d,rise)));
+  }
+  return beta;
+}
+export function limitTerrainAir(start,end){
+  // An airborne actor may fall into a valley or cross a ledge only once
+  // its soles actually clear the rising bank. Don't snap onto its crown.
+  if(!steepTerrain(end.x,end.z))return end;
+  const ground=terrainHeight(end.x,end.z);
+  return ground>Math.max(start.y,end.y)+.025&&ground>terrainHeight(start.x,start.z)+.015?
+    {...end,x:start.x,z:start.z}:end;
+}
+
 // Rotate a vector from world up to the surface normal without changing yaw
 // or scale. Used by shared placement geometry and presentation matrices.
 export function tiltVector(x,y,z,[nx,ny,nz]){
@@ -115,6 +171,7 @@ const maskStep=terrainExtent*2/dirtMaskSize;
 // Rasterize just each segment's bounding rectangle. This is a startup-only
 // CPU mask that both the material and ecology/surface queries consume.
 export const dirtMask=new Uint8Array(dirtMaskSize*dirtMaskSize);
+export const rockMask=new Uint8Array(dirtMask.length);
 function paint(minX,maxX,minZ,maxZ,coverage,mask=dirtMask){
   const from=(x)=>Math.max(0,Math.floor((x+terrainExtent)/maskStep)),to=(x)=>Math.min(dirtMaskSize-1,Math.ceil((x+terrainExtent)/maskStep));
   for(let j=from(minZ);j<=to(maxZ);j++)for(let i=from(minX);i<=to(maxX);i++){
@@ -128,7 +185,16 @@ paint(-clearingRadius,clearingRadius,-clearingRadius,clearingRadius,(x,z)=>clear
 // triangle interpolation for the visible bank, authoritative floor and depth.
 for(let j=0;j<stride;j++)for(let i=0;i<stride;i++){
   const x=i*terrainStep-terrainExtent,z=j*terrainStep-terrainExtent,k=j*stride+i;
-  const p=watershed.form(x,z,hill(x,z),x>=3&&x<=23&&z>=-15&&z<=46?pathCoverage(x,z):0);
+  let delta=terrainRelief(x,z);
+  if(delta!==0){
+    // Main paths remain real walkaround routes, not narrow cuts through
+    // the cliff. Leave the original creek corridor and camp untouched.
+    let gap=Infinity;for(const s of trailIndex.query(around(x,z,4)))gap=Math.min(gap,segmentDistance(x,z,s)-s.width);
+    delta*=smooth((gap-.75)/2.8)*smooth((Math.hypot(x,z)-7)/4)*smooth((terrainExtent-Math.max(Math.abs(x),Math.abs(z)))/3);
+    if(x>=3&&x<=23&&z>=-15&&z<=46)delta=0;
+  }
+  reliefSamples[k]=delta;
+  const p=watershed.form(x,z,hill(x,z)+delta,x>=3&&x<=23&&z>=-15&&z<=46?pathCoverage(x,z):0);
   heights[k]=p.height;waterLevels[k]=p.level;waterDepths[k]=p.level-p.height;
   waterFlow.set([p.dx,p.dz,p.speed],k*3);
 }
@@ -142,6 +208,30 @@ for(const s of trailSegments){
   const r=s.width+.25;
   paint(Math.min(s.a[0],s.b[0])-r,Math.max(s.a[0],s.b[0])+r,Math.min(s.a[1],s.b[1])-r,Math.max(s.a[1],s.b[1])+r,
     (x,z)=>smooth((s.width+.14-segmentDistance(x,z,s))/.29));
+}
+// Bare earth and exposed stone follow the actual sculpted slopes. The
+// old dirt coverage still owns ecology/footsteps; stone is a pigment
+// channel in the same terrain material, not extra rock-wall meshes.
+for(const f of landforms){
+  const r=f.radius;
+  const exposure=(x,z)=>{
+    const influence=smooth((Math.abs(reliefAt(x,z))-.09)/.27);
+    if(influence<=0)return [0,0];
+    const [sx,sz]=terrainSlope(x,z),grade=Math.hypot(sx,sz);
+    const irregular=.055*Math.sin(x*2.45+z*.75)+.045*Math.sin(z*3.45-x*1.8);
+    const dirt=influence*smooth((grade-.28+irregular)/.32);
+    const patches=.74+.26*smooth(.48+.32*Math.sin(x*.95+z*1.65)+.26*Math.cos(x*1.85-z*.87));
+    const stone=(f.kind==="bluff"||f.kind==="ravine"?1:0)*influence*smooth((grade-.62+irregular)/.38)*patches;
+    return [Math.max(dirt,stone),stone];
+  };
+  // One bounded pass writes both pigment channels from the same sample.
+  const loX=Math.max(0,Math.floor((f.x-r+terrainExtent)/maskStep)),hiX=Math.min(dirtMaskSize-1,Math.ceil((f.x+r+terrainExtent)/maskStep));
+  const loZ=Math.max(0,Math.floor((f.z-r+terrainExtent)/maskStep)),hiZ=Math.min(dirtMaskSize-1,Math.ceil((f.z+r+terrainExtent)/maskStep));
+  for(let j=loZ;j<=hiZ;j++)for(let i=loX;i<=hiX;i++){
+    const x=(i+.5)*maskStep-terrainExtent,z=(j+.5)*maskStep-terrainExtent,k=j*dirtMaskSize+i,[earth,stone]=exposure(x,z);
+    dirtMask[k]=Math.max(dirtMask[k],Math.round(earth*255));
+    rockMask[k]=Math.max(rockMask[k],Math.round(stone*255));
+  }
 }
 // A route is the compacted winding trail, not the entire campsite
 // clearing. The same indexed segments paint the terrain mask.
@@ -276,6 +366,12 @@ const waterTileCandidate=({bounds:b})=>!(b.maxX<3||b.minX>23||b.maxZ<-15||b.minZ
 const latticeIndex=(x,z)=>Math.round((z+terrainExtent)/terrainStep)*stride+Math.round((x+terrainExtent)/terrainStep);
 // Terrain streaming only needs to know whether its detailed shore is
 // required. Do not allocate and clip a second full water mesh for that test.
+export function terrainTileHasRelief(tile){
+  const {minX,minZ}=tile.bounds,n=terrainTileCells,base=latticeIndex(minX,minZ);
+  // Sharp ridges must not turn into flat planes in coarse terrain tiles.
+  for(let j=0;j<=n;j++)for(let i=0;i<=n;i++)if(Math.abs(reliefSamples[base+j*stride+i])>.65)return true;
+  return false;
+}
 export function waterTileHasWater(tile){
   if(!waterTileCandidate(tile))return false;
   const {minX,minZ}=tile.bounds,n=terrainTileCells,base=latticeIndex(minX,minZ);

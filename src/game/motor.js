@@ -4,7 +4,7 @@ import { planLowStep,sampleLowStep } from "./low-step.js";
 import { planHandTraversal,planAirGrab,probeAirGrab,airGrabLimits,canQueueTraversalJump,planLower,handTraversalSample,isHandTraversal } from "./mantle.js";
 export { planMantle,planHandTraversal,isHandTraversal } from "./mantle.js";
 import { nearRock, resolveMove, supportOn, supportBelow, walkingObstacles, resolveAirMove, clearLanding, hullContains, bodyRadius, canCrossInFlight, sweepContact,ceilingLimit,clearUnder } from "./collision.js";
-import { surfaceAt,playableExtent,terrainSlope } from "../environment/terrain.js";
+import { surfaceAt,playableExtent,terrainSlope,reliefAt,steepTerrain,limitTerrainWalk,limitTerrainAir } from "../environment/terrain.js";
 import { hullById,nearbyHulls,around } from "./spatial.js";
 import { clamp, lerp, smooth, angleDelta } from "../math.js";
 
@@ -212,6 +212,17 @@ function begin(m,direction,strength,faceOnly,settings,obstacles,carrying,lowStep
     }
     goal=resolveMove(obstacles,end,goal,.075,false);
   }
+  if(m.supportId==="ground"){
+    const requested=end;end=limitTerrainWalk(start,end);
+    if(end!==requested){
+      goal=add(goal,sub(end,requested));
+      if(!settling&&!braking&&!turnOnly&&distance(start,end)<.008){
+        if(Math.abs(angleDelta(yaw,yawEnd))>.075){turnOnly=true;flight=0;energy=.22;}
+        else{begin(m,direction,0,false,settings,allObstacles,carrying,lowStepAllowed,automatic,guard);return;}
+      }
+    }
+    goal=limitTerrainWalk(end,goal);
+  }
   // Cushion an uncommitted edge approach. Keep the requested planted
   // stride where it still fits, and use the real crown for both contacts.
   if(raised&&!canLeave){
@@ -229,7 +240,7 @@ function begin(m,direction,strength,faceOnly,settings,obstacles,carrying,lowStep
   let curve=dist>1e-6?scale(sub(lastVelocity,scale(heading,along)),duration):v();
   const curveLength=length(curve);if(curveLength>.09)curve=scale(curve,.09/curveLength);
   // A curving stride may bow into a rock even if its endpoints clear.
-  if(raised||obstacles?.length&&curveLength>1e-6&&nearRock(obstacles,start,end,bodyRadius*2+.09))curve=v();
+  if(raised||Math.abs(reliefAt(start.x,start.z))>.045||Math.abs(reliefAt(end.x,end.z))>.045||obstacles?.length&&curveLength>1e-6&&nearRock(obstacles,start,end,bodyRadius*2+.09))curve=v();
   const startSlope=average>1e-6?clamp(along/average,0,2):0,endSlope=settling||braking?0:1;
   const turnAngle=angleDelta(yaw,yawEnd),angularSpeed=turnAngle/duration;
   const turnStart=Math.abs(angularSpeed)>1e-5?clamp(lastTurn/angularSpeed,0,1.7):0;
@@ -385,7 +396,7 @@ function advanceTraversal(m,dt,direction,strength,settings,view,obstacles,automa
       if(amount>0){
         const start=m.position,wanted=add(start,scale(velocity,amount/speed));
         let end=resolveMove(walkingObstacles(obstacles,m.supportId),start,wanted,bodyRadius,false);
-        if(m.supportId!=="ground")end=supportedEnd(obstacles,m.supportId,start,end);
+        if(m.supportId!=="ground")end=supportedEnd(obstacles,m.supportId,start,end);else end=limitTerrainWalk(start,end);
         const contact=supportOn(obstacles,m.supportId,end.x,end.z,true);
         if(contact){a.travel=(a.travel??0)+distance(start,end);m.position={x:end.x,y:contact.y,z:end.z};}
       }
@@ -454,7 +465,7 @@ function advanceTraversal(m,dt,direction,strength,settings,view,obstacles,automa
     if(canCrossInFlight(h,solids,old,a.velocityX,a.velocityZ,vy,jumpSettings.gravity))crossings.push(h);
     else blocked.push(h.id);
   }
-  m.position=resolveAirMove(solids,old,end,a.crossingId,blocked);
+  m.position=limitTerrainAir(old,resolveAirMove(solids,old,end,a.crossingId,blocked));
   for(const h of crossings)if(hullContains(h,m.position.x,m.position.z,bodyRadius)){a.crossingId=h.id;break;}
   if(Math.hypot(m.position.x-end.x,m.position.z-end.z)>1e-5){
     a.velocityX=(m.position.x-old.x)/dt;a.velocityZ=(m.position.z-old.z)/dt;
@@ -499,6 +510,21 @@ function advanceTraversal(m,dt,direction,strength,settings,view,obstacles,automa
     const ground=supportOn(obstacles,"ground",m.position.x,m.position.z);
     if(!support&&m.position.y<=ground.y)support=ground;
     if(support&&m.position.y<=support.y){
+      // A steep terrain face is not a safe place to plant both feet.
+      // Briefly slide toward the lower ground using the ordinary airborne
+      // state and solid sweep; a real flat floor then owns the touchdown.
+      if(support.id==="ground"&&steepTerrain(m.position.x,m.position.z)){
+        const [sx,sz]=terrainSlope(m.position.x,m.position.z),grade=Math.hypot(sx,sz),speed=clamp(grade*1.18,.7,2.5);
+        const start={...m.position,y:support.y},wanted={x:start.x-sx/grade*speed*dt,z:start.z-sz/grade*speed*dt,y:support.y};
+        const slide=resolveMove(solids,start,wanted,bodyRadius,false);
+        if(distance(start,slide)>1e-5){
+          const y=surfaceAt(slide.x,slide.z).y;
+          m.position={x:slide.x,z:slide.z,y:Math.max(y,Math.min(old.y,support.y))};
+          a.velocityX=0;a.velocityZ=0;a.sliding=true;a.crossingId=null;
+          m.velocityY=Math.max(-3,m.velocityY);
+          view?.traverse?.(dt,m,a,obstacles);return true;
+        }
+      }
       const impact=-m.velocityY,clear=clearLanding(obstacles,{...m.position,y:support.y},support.id);
       const correction=Math.hypot(clear.x-m.position.x,clear.z-m.position.z);
       if(correction>dt*3.2){

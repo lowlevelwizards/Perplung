@@ -1,4 +1,4 @@
-import { groundY,campExtent,terrainExtent,dirtMask,dirtMaskSize,terrainTileDescriptors,terrainTileData,terrainBackdropData,waterTileHasWater } from "./terrain.js";
+import { groundY,campExtent,terrainExtent,dirtMask,rockMask,dirtMaskSize,terrainTileDescriptors,terrainTileData,terrainBackdropData,waterTileHasWater,terrainTileHasRelief } from "./terrain.js";
 import { sceneMeshBounds } from "./streaming/mesh-bounds.js";
 import { createGrassGroundTexture } from "./grass.js";
 
@@ -17,13 +17,16 @@ export function createTerrainRenderer(scene,lods,coverageMask=dirtMask){
   const dirt=new B.Texture(asset("dirt"),scene,false,true,B.Texture.TRILINEAR_SAMPLINGMODE);
   dirt.wrapU=dirt.wrapV=B.Texture.WRAP_ADDRESSMODE;dirt.anisotropicFilteringLevel=4;
   const engine=scene.getEngine();
-  let mask;
-  if(engine.webGLVersion>=2&&B.RawTexture.CreateRTexture)mask=B.RawTexture.CreateRTexture(coverageMask,dirtMaskSize,dirtMaskSize,scene,true,false,B.Texture.BILINEAR_SAMPLINGMODE,B.Constants.TEXTURETYPE_UNSIGNED_BYTE);
-  else{
-    const pixels=new Uint8Array(coverageMask.length*4);
-    for(let i=0;i<coverageMask.length;i++){pixels[i*4]=pixels[i*4+1]=pixels[i*4+2]=coverageMask[i];pixels[i*4+3]=255;}
-    mask=B.RawTexture.CreateRGBATexture(pixels,dirtMaskSize,dirtMaskSize,scene,true,false,B.Texture.BILINEAR_SAMPLINGMODE);
+  // Green stores rock exposure beside the existing dirt coverage.
+  // WebGL2 uses two bytes/texel, WebGL1 falls back to the existing RGBA path.
+  const rg=engine.webGLVersion>=2&&B.Constants.TEXTUREFORMAT_RG!==undefined,channels=rg?2:4;
+  const pixels=new Uint8Array(coverageMask.length*channels);
+  for(let i=0;i<coverageMask.length;i++){
+    pixels[i*channels]=coverageMask[i];pixels[i*channels+1]=rockMask[i];
+    if(!rg)pixels[i*channels+3]=255;
   }
+  const mask=rg?new B.RawTexture(pixels,dirtMaskSize,dirtMaskSize,B.Constants.TEXTUREFORMAT_RG,scene,true,false,B.Texture.BILINEAR_SAMPLINGMODE,B.Constants.TEXTURETYPE_UNSIGNED_BYTE):
+    B.RawTexture.CreateRGBATexture(pixels,dirtMaskSize,dirtMaskSize,scene,true,false,B.Texture.BILINEAR_SAMPLINGMODE);
   mask.wrapU=mask.wrapV=B.Texture.CLAMP_ADDRESSMODE;
   const material=new B.StandardMaterial("shared terrain surface",scene);
   material.diffuseTexture=grass;material.specularColor=B.Color3.Black();material.backFaceCulling=false;
@@ -46,14 +49,24 @@ export function createTerrainRenderer(scene,lods,coverageMask=dirtMask){
         uniform vec3 terrainDirtTint;
       `,CUSTOM_FRAGMENT_UPDATE_DIFFUSE:`
         vec2 terrainUV=(vPositionW.xz+vec2(${terrainExtent.toFixed(1)}))/${(terrainExtent*2).toFixed(1)};
-        float cover=0.0;
+        vec2 exposure=vec2(0.0);
         if(all(greaterThanEqual(terrainUV,vec2(0.0))) && all(lessThan(terrainUV,vec2(1.0)))){
-          cover=TEXRD(terrainMask,terrainUV).r;
+          exposure=TEXRD(terrainMask,terrainUV).rg;
         }
         // The same continuous coverage rendered and sampled by gameplay.
-        if(cover>0.0){
+        if(exposure.r>0.0){
           vec3 earth=TEXRD(terrainDirt,(vPositionW.xz+vec2(${campExtent.toFixed(1)}))*(0.25/4.4)).rgb;
-          baseColor.rgb=mix(baseColor.rgb*terrainGrassTint,earth*terrainDirtTint,cover);
+          // Broad gray-tan rock pigment with shallow horizontal strata
+          // and the same graphic dirt variation; no additional sampler.
+          if(exposure.g>0.001){
+            float pigment=dot(earth,vec3(.30,.56,.14));
+            float phase=vPositionW.y*10.5+sin(vPositionW.x*.65+vPositionW.z*.78)*.83+sin(vPositionW.x*1.69-vPositionW.z*1.31)*.29;
+            float strata=smoothstep(.82,.98,sin(phase))*smoothstep(-.4,.65,sin(vPositionW.x*1.15+vPositionW.z*.81));
+            float mineralPatch=smoothstep(-.45,.62,sin(vPositionW.x*1.4+vPositionW.z*.64)+sin(vPositionW.z*1.12-vPositionW.y*1.75)*.55);
+            vec3 rock=mix(vec3(.50,.52,.51),vec3(.68,.62,.51),mineralPatch)*(0.77+pigment*.42+strata*.085);
+            earth=mix(earth*terrainDirtTint,rock,exposure.g/max(exposure.r,.001));
+          }else earth*=terrainDirtTint;
+          baseColor.rgb=mix(baseColor.rgb*terrainGrassTint,earth,exposure.r);
         }else{
           baseColor.rgb*=terrainGrassTint;
         }
@@ -79,12 +92,12 @@ export function createTerrainRenderer(scene,lods,coverageMask=dirtMask){
   }
   const tiles=terrainTileDescriptors().map(tile=>{
     const b=tile.bounds;
-    // Wet tiles retain the exact shoreline lattice even at distance.
-    // A coarse approximation could otherwise rise through the water.
-    const wet=waterTileHasWater(tile);
-    const fallback=make("terrain "+tile.key+" distant",terrainTileData(tile,wet?1:8));
-    const entry=wet?{mesh:fallback,fallback}:lods.registerDescriptor({min:[b.minX,-4,b.minZ],max:[b.maxX,4,b.maxZ]},
-      level=>make("terrain "+tile.key+(level?" L"+level:""),terrainTileData(tile,wet?1:2**level)),{size:.07,protect:9,fallback});
+    // Water and prominent relief retain exact lattice geometry even at
+    // distance, so coarse approximations never erase cliffs or shorelines.
+    const exact=waterTileHasWater(tile)||terrainTileHasRelief(tile);
+    const fallback=make("terrain "+tile.key+" distant",terrainTileData(tile,exact?1:8));
+    const entry=exact?{mesh:fallback,fallback}:lods.registerDescriptor({min:[b.minX,-4,b.minZ],max:[b.maxX,4,b.maxZ]},
+      level=>make("terrain "+tile.key+(level?" L"+level:""),terrainTileData(tile,2**level)),{size:.07,protect:9,fallback});
     return {tile,entry};
   });
   const backdrop=make("terrain horizon",terrainBackdropData());backdrop.metadata.horizon=true;

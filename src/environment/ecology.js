@@ -3,7 +3,7 @@ import { coordinateSeed,landscapeNoise } from "./landscape.js";
 import { rockColliders } from "../game/collision.js";
 import { pickupReachable } from "../game/item-surfaces.js";
 import { indexHulls } from "../game/spatial.js";
-import { surfaceAt } from "./terrain.js";
+import { surfaceAt,clearOfSteepTerrain } from "./terrain.js";
 
 // A bush's rotated, layered crown (including offset leaves) fits this
 // conservative envelope. Rocks use their exact authored projected hull.
@@ -119,7 +119,7 @@ export function habitatSampler(random,anchors,terrain,occupied=[]){
     return sampleAnnulus(random,edgeRadius+.2,max);
   }
   function free(x,z,radius){
-    return anchors.clear(x,z,radius)&&footprints.near(x,z,radius).every(([px,pz,r])=>(x-px)**2+(z-pz)**2>(r+radius)**2);
+    return clearOfSteepTerrain(x,z,radius)&&anchors.clear(x,z,radius)&&footprints.near(x,z,radius).every(([px,pz,r])=>(x-px)**2+(z-pz)**2>(r+radius)**2);
   }
   function sample(options,radius,max=12,gap=[.07,.72],reserve=true,usage=null,allowed=null){
     const first=weightedHabitat(random,options),order=[first,...options.map(([kind])=>kind).filter(k=>k!==first)];

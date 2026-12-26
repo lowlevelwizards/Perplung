@@ -1,7 +1,7 @@
 import { nearbyHulls,hullById,around,sweptBounds } from "./spatial.js";
 // One support contract for collectible generation, drop previews and authority.
 // The renderer can decorate a contact, but never choose a different landing.
-import { surfaceAt,terrainNormal,terrainExtent,waterAt } from "../environment/terrain.js";
+import { surfaceAt,terrainNormal,terrainExtent,waterAt,clearOfSteepTerrain } from "../environment/terrain.js";
 import { climbContact,hullContains,clearUnder } from "./collision.js";
 import { pickupReach,throwReach,throwArc,isBasket,basketUse,basketContact } from "./actions.js";
 
@@ -37,7 +37,7 @@ function exactSurface(colliders,p,kind,id){
       return contact(p.x,p.z,waterSupport,water.y,[0,1,0]);
     }
     if(id===waterSupport||nearbyHulls(colliders,around(p.x,p.z,r.radius*2)).some(h=>!(h.overhead&&clearUnder(h,surfaceAt(p.x,p.z).y,.40))&&hullContains(h,p.x,p.z,r.radius*.6)))return null;
-    const n=terrainNormal(p.x,p.z);if(n[1]<r.slope)return null;
+    const n=terrainNormal(p.x,p.z);if(n[1]<r.slope||!clearOfSteepTerrain(p.x,p.z,r.radius))return null;
     return contact(p.x,p.z,id,surfaceAt(p.x,p.z).y,n);
   }
   const h=hullById(colliders,id),q=h&&climbContact(h,p.x,p.z,r.slope);

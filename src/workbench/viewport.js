@@ -7,7 +7,7 @@ import { createWaterRenderer } from "../environment/water-render.js";
 import { createTerrainRenderer } from "../environment/terrain-render.js";
 import { indexHulls,chunkAt } from "../game/spatial.js";
 import { generateLayout,spawn } from "../game/layout.js";
-import { groundY,surfaceAt as baseSurfaceAt,dirtMaskForLayout,terrainNormal } from "../environment/terrain.js";
+import { groundY,surfaceAt as baseSurfaceAt,dirtMaskForLayout,terrainNormal,terrainOrbitLimit } from "../environment/terrain.js";
 import { groundSupport } from "../game/item-surfaces.js";
 import { supportBelow,climbContact } from "../game/collision.js";
 import { createOutlines } from "./outline.js";
@@ -141,6 +141,15 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     camera.upperBetaLimit = active ? Math.PI / 2 - 0.025 : null;
     if (active) camera.beta = Math.min(camera.beta, camera.upperBetaLimit);
   }
+  let orbitCache=null;
+  function protectTerrainView(){
+    const {x,y,z}=camera.target,a=camera.alpha,r=camera.radius;
+    const old=orbitCache;
+    if(!old||old.x!==x||old.y!==y||old.z!==z||old.a!==a||old.r!==r)
+      orbitCache={x,y,z,a,r,beta:terrainOrbitLimit(camera.target,a,r)};
+    camera.upperBetaLimit=orbitCache.beta;
+    if(camera.beta>orbitCache.beta){camera.beta=orbitCache.beta;camera.inertialBetaOffset=0;}
+  }
   let supportCache=null;
   function visualSupport(point){
     const {x,y,z}=point;
@@ -168,7 +177,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
       wind.update(dt,tick);lighting.update(dt,tick);waterways.update(dt,actors[0],terrain.isEnabled());
       cutaway.focus(actors[0]??null,dt);
       const active=terrain.isEnabled();
-      if(active){lods.update(dt,actors);outdoor?.updateVisibility(dt,camera.globalPosition,actors);shadow?.updateVisibility(dt,camera.globalPosition,actors);plants.react(dt,actors);outdoor?.swayFruit();}
+      if(active){if(actors.length)protectTerrainView();lods.update(dt,actors);outdoor?.updateVisibility(dt,camera.globalPosition,actors);shadow?.updateVisibility(dt,camera.globalPosition,actors);plants.react(dt,actors);outdoor?.swayFruit();}
       // Snapshot shadow casters after regional LOD construction/disposal,
       // so the depth pass sees the same resident geometry as the main pass.
       lighting.updateShadow(dt);

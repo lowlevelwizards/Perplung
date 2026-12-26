@@ -1,3 +1,4 @@
+import {steepTerrain} from "../environment/terrain.js";
 import { stanceDimensions,standingLegReach } from "./stance.js";
 import { clamp,lerp,smooth,angleDelta } from "../math.js";
 import { bodyRadius,hullContains,supportOn,resolveMove,sweepContact,climbContact,clearUnder } from "./collision.js";
@@ -23,7 +24,7 @@ function interval(h,start,dir,radius){
 }
 function stand(colliders,id,p,yaw,lead,leadOffset=0){
   const center=supportOn(colliders,id,p.x,p.z,true);
-  if(!center)return null;
+  if(!center||id==="ground"&&steepTerrain(p.x,p.z))return null;
   const feet={};
   for(const side of sides){
     const pos=foot(p,yaw,side,side===lead?leadOffset:0),contact=supportOn(colliders,id,pos.x,pos.z);
