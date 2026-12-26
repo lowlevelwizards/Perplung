@@ -38,7 +38,26 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
   );
   camera.lowerRadiusLimit = 1.5;
   camera.upperRadiusLimit = desktop?23:12;
-  if(desktop){camera.wheelDeltaPercentage=.022;camera.angularSensibilityX=1750;camera.angularSensibilityY=1850;}
+  let zoomTarget=null;
+  if(desktop){
+    camera.angularSensibilityX=1750;camera.angularSensibilityY=1850;
+    // Babylon's native wheel inertia depends on accumulated frame inputs.
+    // Use one bounded logarithmic target, so a notch is the same size on
+    // a 30Hz and a 144Hz monitor. Touch pinch keeps its native input.
+    camera.inputs.removeByType("ArcRotateCameraMouseWheelInput");
+    canvas.addEventListener("wheel",e=>{
+      e.preventDefault();
+      const pixels=e.deltaY*(e.deltaMode===1?40:e.deltaMode===2?canvas.clientHeight:1);
+      const delta=Math.max(-180,Math.min(180,pixels));
+      zoomTarget=Math.max(camera.lowerRadiusLimit,Math.min(camera.upperRadiusLimit,(zoomTarget??camera.radius)*Math.exp(delta*.00065)));
+    },{passive:false});
+    canvas.addEventListener("pointerdown",()=>{zoomTarget=null;});
+    scene.onBeforeRenderObservable.add(()=>{
+      if(zoomTarget===null)return;
+      camera.radius+=(zoomTarget-camera.radius)*(1-Math.exp(-Math.min(.20,engine.getDeltaTime()/1000)*15));
+      if(Math.abs(zoomTarget-camera.radius)<.004){camera.radius=zoomTarget;zoomTarget=null;}
+    });
+  }
   camera.panningSensibility = 0;
   camera.useNaturalPinchZoom = true;
   camera.attachControl(canvas, true);
@@ -118,7 +137,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     const grassTint=terrainTint(groundColor, "#AAED71");desiredGrassTint=grassTint;
     terrain.setTint(grassTint,terrainTint(dirtColor, "#D4BA8E"));
     if(grassMaterial)grassMaterial.diffuseColor = tuftColor.multiply(grassTint);
-    camera.upperRadiusLimit=desktop&&active?23:12;
+    zoomTarget=null;camera.upperRadiusLimit=desktop&&active?23:12;
     camera.upperBetaLimit = active ? Math.PI / 2 - 0.025 : null;
     if (active) camera.beta = Math.min(camera.beta, camera.upperBetaLimit);
   }
