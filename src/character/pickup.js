@@ -1,11 +1,12 @@
-import { reachSeconds, recoverSeconds, pickupContactSeconds } from "../game/actions.js";
+import { reachSeconds, recoverSeconds, pickupContactSeconds,isBasket,basketContact } from "../game/actions.js";
 import { clamp, smooth } from "../math.js";
 
 // Layer a quick reach over the motor's current frame, keeping its foot
 // contacts. The target is resampled as the character approaches or walks on.
 export function createPickupAction(character,item,onGrab,forcedSide=null){
   const B=BABYLON,{root,rig}=character,{bones,ik}=rig,V=B.Vector3;
-  const targetWorld=new V(item.x,item.y,item.z);
+  const basket=isBasket(item.kind),contact=basket?basketContact(root.position,item):item;
+  const targetWorld=new V(contact.x,contact.y,contact.z);
   const localTarget=()=>V.TransformCoordinates(targetWorld,root.computeWorldMatrix(true).clone().invert());
   const twoHanded=item.kind==="pot",initial=localTarget(),side=forcedSide||(initial.x>.055?"L":"R");
 
@@ -37,7 +38,7 @@ export function createPickupAction(character,item,onGrab,forcedSide=null){
     const target=localTarget();
     if(!grabbed){
       const weight=smooth(elapsed/reachTime);apply(weight,target,walk);
-      if((elapsed>=(twoHanded?reachTime:pickupContactSeconds)&&Math.hypot(target.x,target.z)<(twoHanded?.57:.70))||(forcedSide&&elapsed>=reachTime)){
+      if((elapsed>=(twoHanded?reachTime:pickupContactSeconds)&&Math.hypot(target.x,target.z)<(twoHanded?.57:basket?.86:.70))||(forcedSide&&elapsed>=reachTime)){
         onGrab(side);grabbed=true;recovery=0;
       }else if(elapsed>=1.0||(elapsed>.16&&Math.hypot(target.x,target.z)>1.15)){grabbed=true;recovery=0;}
     }else{

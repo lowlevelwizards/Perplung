@@ -3,6 +3,7 @@ import { randomStream } from "../environment/generation.js";
 import { clearOfTrails,clearOfWater,playableExtent,waterAt } from "../environment/terrain.js";
 import { resolveItemSurface,pickupReachable,itemSupport,itemSurfaceY,waterSupport,groundSupport } from "./item-surfaces.js";
 import { itemIndex,itemsChanged,changedItemIdsSince } from "./item-index.js";
+import { basketSize } from "./catalog.js";
 import { tickRate } from "./day-clock.js";
 
 export const torchFuelTicks=90*tickRate;
@@ -29,7 +30,7 @@ export function addBaskets(layout){
         const a=rng()*Math.PI*2,[x,z]=anchorPoint(hull,a,.52,.22+n*.045);
         if(Math.max(Math.abs(x),Math.abs(z))>playableExtent-1||!clearOfWater(x,z,.55)||!clearOfTrails(x,z,.48)||chosen.some(b=>dist(b,{x,z})<5)||!anchors.clear(x,z,.52)||layout.items.some(i=>dist(i,{x,z})<.55))continue;
         const p=resolveItemSurface(layout.solidHulls,{x,z,supportId:groundSupport},"basket");
-        if(p&&p.supportId===groundSupport){found=makeItem("basket","basket-"+sector,p,[.96,.96,.96],rng()*Math.PI*2);break;}
+        if(p&&p.supportId===groundSupport){found=makeItem("basket","basket-"+sector,p,[basketSize,basketSize,basketSize],rng()*Math.PI*2);break;}
       }
       if(found)break;
     }

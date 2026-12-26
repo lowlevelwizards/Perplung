@@ -1,6 +1,7 @@
 // Shared authored dimensions and palette for generation and presentation.
 export const stickSize={length:.53,thickness:.46,variation:.055,handScale:.83};
 export const potSize=.73;
+export const basketSize=.84;
 export const blackberryBushScale=1.28;
 export const berryShape=Object.freeze({bottom:-.522,stemY:.98,stemZ:0});
 export const stonePalette = {

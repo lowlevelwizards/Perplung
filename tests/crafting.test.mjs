@@ -150,3 +150,28 @@ test("a directly overlapping unrelated item rebounds with exactly one authoritat
   assert.equal(stick.location.type,"ground");assert.equal(stick.x,end.x);assert.equal(stick.z,end.z);
   assert.equal(stone.x,-2.4);assert.equal(stone.z,-1.4);assert.deepEqual(s.snapshot(),copy.snapshot());
 });
+
+test("basket approach settles outside the wicker rim from all directions and backs out if already inside",async()=>{
+  const {basketApproach,basketUse,basketContact}=await import("../src/game/actions.js"),
+    {advanceMotion,walkDefaults}=await import("../src/game/motor.js"),{pickupReachable}=await import("../src/game/item-surfaces.js"),
+    {basketSize}=await import("../src/game/catalog.js");
+  const b={kind:"basket",x:-2.4,z:-1.4,supportId:"ground",surfaceY:surfaceAt(-2.4,-1.4).y,scale:[basketSize,basketSize,basketSize]};
+  assert.equal(basketSize,.84);
+  for(const r of [.15,.50,.76,1.2,2.8,4.2])for(let n=0;n<8;n++)for(const facing of [0,1.3,3]){
+    const angle=n*Math.PI/4,m=createMotion(b.x+Math.cos(angle)*r,b.z+Math.sin(angle)*r,angle+facing);
+    let ready=false;
+    for(let i=0;i<500;i++){
+      const c=basketApproach(m.position,m.yaw,b,m.step?.end,m.walking);
+      if(c.ready){ready=true;break;}
+      advanceMotion(m,1/60,c,c.faceOnly,null,walkDefaults,null,[],0,true,true,true);
+    }
+    assert(ready,"could not reach basket");
+    const d=Math.hypot(b.x-m.position.x,b.z-m.position.z);
+    assert(d>=basketUse.readyMin&&d<=basketUse.reach);
+    assert(pickupReachable(m.position,b,[]));
+    const target=basketContact(m.position,b);
+    assert(Math.hypot(target.x-m.position.x,target.z-m.position.z)<d);
+    for(let i=0;i<60;i++)advanceMotion(m,1/60,{x:0,z:0},false,null,walkDefaults,null,[]);
+    assert(Math.hypot(b.x-m.position.x,b.z-m.position.z)>=basketUse.min);
+  }
+});

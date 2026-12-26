@@ -3,7 +3,7 @@ import { foodKind,canNourish } from "../game/vitality.js";
 import { isTraversing,planHandTraversal } from "../game/motor.js";
 import { createTransferView, updateTransferView, disposeTransferGroup } from "../character/transfer-view.js";
 import { createEatingPresenter } from "../character/eating.js";
-import { consuming, consumeTicks, throwReach, pitReach } from "../game/actions.js";
+import { consuming, consumeTicks, throwReach, pitReach,isBasket,basketUse,basketApproach } from "../game/actions.js";
 import { dropAvailability, pendingDrops, canTakeFuel, interactionFor } from "../game/campfire-state.js";
 import { pickupReachable,itemSurfaceNormal,itemSurfaceY,resolveItemSurface,groundSupport } from "../game/item-surfaces.js";
 import { changedItemIdsSince } from "../game/item-index.js";
@@ -260,10 +260,10 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     // invalidates the check; explicit taps can still force an exact query.
     if(!force&&probe.valid&&probe.revision===revision&&probe.rx===root.position.x&&probe.rz===root.position.z&&
        probe.x===position.x&&probe.y===position.y&&probe.z===position.z)return;
-    let nearest=null,best=range,nearestCraft=null,bestCraft=range;
-    for(const item of viewport.nearbyCollectibles(root.position.x,root.position.z,range)){
+    let nearest=null,best=Infinity,nearestCraft=null,bestCraft=range;
+    for(const item of viewport.nearbyCollectibles(root.position.x,root.position.z,basketUse.reach)){
       if(!item.active||item.kind==="openBasket"&&!canStoreBasket(stateItem(item),stateItem(storeHand())))continue;
-      const d=distance(item);if(d>=range||!reachable(item,position))continue;
+      const d=distance(item);if(d>=(isBasket(item.kind)?basketUse.reach:range)||!reachable(item,position))continue;
       if(d<best){best=d;nearest=item;}
       if(!craftBusy&&d<bestCraft){const match=recipeFor(item);if(match){bestCraft=d;nearestCraft=match;}}
     }
@@ -574,6 +574,21 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(pending.pit)return advancePit(dt);
     if(pending.potDrop){const p=pending,dir=new B.Vector3(p.point.x-root.position.x,0,p.point.z-root.position.z);if(dir.length()>.52){walk.update(dt,dir.normalize().scale(.35));return true;}pending=null;startDrop(p.index,p.point,false);return true;}
     const item=pending.item,d=distance(item);
+    if(isBasket(item.kind)){
+      // Ordinary pickups may reach while jogging. Container interactions
+      // must stop beside the rim; manual movement cancels the assist.
+      if(manual.lengthSquared()>.01&&!pending.requesting){cancel(null,false);walk.update(dt,manual);return true;}
+      if(!item.active&&!pending.grabbed&&!pending.requesting){cancel("Basket no longer available",false);return true;}
+      const m=client.motion(),control=basketApproach(m.position,m.yaw,item,m.step?.end,m.walking);
+      walk.update(dt,pending.action?B.Vector3.Zero():new B.Vector3(control.x,0,control.z),!pending.action&&control.faceOnly);
+      if(isTraversing(client.motion()))return true;
+      if(pending.readySide){
+        pending.readyAge+=dt;if(pending.readyAge>.6){cancel("Move a little closer",false);return true;}grab(pending.readySide);
+      }
+      if(!pending.action&&control.ready&&reachable(item))pending.action=createPickupAction(character,item,grab,pending.store?(slots[pending.slot]?.kind==="torch"?"L":"R"):slots[4]?"R":null);
+      if(pending.action&&pending.action.update(dt,walk)&&!pending.requesting&&!pending.readySide)cancel(pending.grabbed?null:"Move a little closer",false);
+      return true;
+    }
     if(!pending.action&&manual.lengthSquared()>.01&&d>1.1){cancel(null,false);walk.update(dt,manual);return true;}
     if(!item.active&&!pending.grabbed&&!pending.requesting){cancel("Item no longer available",false);return true;}
     const direction=new B.Vector3(item.x-root.position.x,0,item.z-root.position.z);

@@ -3,7 +3,7 @@ import { nearbyHulls,hullById,around,sweptBounds } from "./spatial.js";
 // The renderer can decorate a contact, but never choose a different landing.
 import { surfaceAt,terrainNormal,terrainExtent,waterAt } from "../environment/terrain.js";
 import { climbContact,hullContains } from "./collision.js";
-import { pickupReach,throwReach,throwArc } from "./actions.js";
+import { pickupReach,throwReach,throwArc,isBasket,basketUse,basketContact } from "./actions.js";
 
 export const groundSupport="ground",waterSupport="water";
 const rules={basket:{slope:.83,radius:.48},openBasket:{slope:.83,radius:.48},cloth:{slope:.65,radius:.05},torch:{slope:.65,radius:.07},burntTorch:{slope:.65,radius:.07},berry:{slope:.64,radius:.035},stick:{slope:.62,radius:.06},stone:{slope:.64,radius:.055},mushroom:{slope:.64,radius:.04},pot:{slope:.92,radius:.22}};
@@ -126,13 +126,14 @@ export function rayItemSurface(colliders,o,d,max=Infinity,visible=null){
 export function pickupReachable(position,item,colliders=[]){
   const y=itemSurfaceY(item),dy=y-position.y,d=dist(position,item),pot=item.kind==="pot";
   if(!Number.isFinite(dy)||dy<(pot?-.23:-.36)||dy>(pot?(itemSupport(item)===waterSupport?.60:.36):.83))return false;
-  const range=pot?.62:pickupReach;
+  const basket=isBasket(item.kind),range=basket?basketUse.reach:pot?.62:pickupReach;
   if(d>range-Math.max(0,Math.abs(dy-.18)-.38)*.30)return false;
   // Reject reaching through an intervening solid. The target's own upper
   // surface may be touched from beside it, when the hand path can clear.
-  const y0=position.y+.66,y1=y+.13;
+  const target=basket?basketContact(position,{...item,surfaceY:y}):{x:item.x,z:item.z,y:y+.13};
+  const y0=position.y+.66,y1=target.y;
   for(let i=1;i<6;i++){
-    const t=i/6,x=position.x+(item.x-position.x)*t,z=position.z+(item.z-position.z)*t,hand=y0+(y1-y0)*t;
+    const t=i/6,x=position.x+(target.x-position.x)*t,z=position.z+(target.z-position.z)*t,hand=y0+(y1-y0)*t;
     for(const h of nearbyHulls(colliders,around(x,z))){const q=climbContact(h,x,z,.01);if(q&&hand<q.y-.07)return false;}
   }
   return true;
