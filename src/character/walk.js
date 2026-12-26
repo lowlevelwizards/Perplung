@@ -261,7 +261,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
       t=air?sample.t:clamp(a.elapsed/(a.duration??jumpSettings.landingTime),0,1),
       take=sample?.take??1,reach=sample?.reach??0,arc=sample?.arc??Math.sin(Math.PI*t),
       tuck=sample?.tuck??0,impact=air?0:clamp(a.impact/4,.25,1),
-      crouch=air?0:(a.hop?.032:.045+.095*(a.severity??0))*Math.sin(Math.PI*t)**.85*impact;
+      crouch=air?0:(a.hop||a.bound?.032:.045+.095*(a.severity??0))*Math.sin(Math.PI*t)**.85*impact;
     const speed=clamp(a.launchSpeed/2.6,0,1);
     const pelvis=new V(0,hipY+(air?.022*arc-.024*(1-take):-crouch),air?-.028*speed*arc:-.035*speed*Math.sin(Math.PI*t));
     if(air){
@@ -272,7 +272,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
       }
     }else{
       const targets={};
-      for(const side of ["L","R"])targets[side]={point:m.feet[side].point,supportId:m.supportId,lift:a.hop&&side!==a.lead?.075*(1-smooth(t)):0,pitch:0,yaw:m.yaw,grounded:!a.hop||side===a.lead};
+      for(const side of ["L","R"])targets[side]={point:m.feet[side].point,supportId:m.supportId,lift:a.bound?m.feet[side].lift:a.hop&&side!==a.lead?.075*(1-smooth(t)):0,pitch:0,yaw:m.yaw,grounded:!(a.hop||a.bound)||side===a.lead};
       solveContacts(horizontal(root.position),pelvis,targets,1);
     }
     visual.pelvisY=pelvis.y;
@@ -284,7 +284,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     smoothVolume("head",1+(air?.009*arc:-.018*Math.sin(Math.PI*t)*impact),dt,.085,1);
     for(const side of ["L","R"]){
       const sign=side==="L"?1:-1,held=side==="R"?carry:carryLeft,carryPose=side==="R"?rightPose:leftPose;
-      const swing=air?(a.hop?(side===a.hop.lead?.48:-.55)*arc:-.85*arc-.17*speed*tuck):.24*Math.sin(Math.PI*t);
+      const swing=air?((a.hop||a.bound)?(side===(a.hop?.lead??a.lead)?.48:-.55)*arc:-.85*arc-.17*speed*tuck):a.bound?(side===a.lead?.28:-.32)*Math.sin(Math.PI*t):.24*Math.sin(Math.PI*t);
       const alpha=response(dt,.045);
       armRotation("shoulder"+side,lerp(swing,carryPose.pitch+swing*.23,held),0,-sign*lerp(.98-.20*tuck,carryPose.shoulder,held),alpha);
       armRotation("elbow"+side,0,sign*lerp(.16+.48*tuck+.18*crouch,carryPose.elbow,held),0,alpha);

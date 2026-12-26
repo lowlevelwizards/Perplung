@@ -4,7 +4,7 @@ import { masonryGeometry,rockWorldVertices } from "../src/environment/rock-geome
 import { generateLayout,generateCampLayout } from "../src/game/layout.js";
 import { ruinKinds } from "../src/environment/ruins.js";
 import { clearOfTrails,clearOfWater,surfaceAt,terrainHeight } from "../src/environment/terrain.js";
-import { sweepContact,hullContains,bodyClearance,ceilingLimit,clearUnder,supportOn } from "../src/game/collision.js";
+import { sweepContact,hullContains,bodyRadius,bodyClearance,ceilingLimit,clearUnder,supportOn } from "../src/game/collision.js";
 import { resolveItemSurface } from "../src/game/item-surfaces.js";
 import { createMotion,advanceMotion,walkDefaults } from "../src/game/motor.js";
 
@@ -68,5 +68,29 @@ test("actual portal gaps are walkable, walls are solid, and overhead masonry blo
     assert(wall.surface.points.length>0&&wall.maxY>wall.minY);
     const standable=layout.ruinHulls.filter(h=>h.ruinId===site.id&&!h.overhead).some(h=>supportOn(layout.solidHulls,h.id,h.x,h.z,true));
     assert(standable);
+  }
+});
+
+test("uneven ruin blocks accept more real approach angles, with valid elevated support",()=>{
+  const cases=[["ruin-fieldstone:rubble-east",4],["ruin-hewn:fallen-column",5],["ruin-megalithic:monolith-4",6]];
+  for(const [id,minMounts] of cases){
+    const h=layout.ruinHulls.find(h=>h.id===id);let mounted=0;
+    for(let i=0;i<8;i++){
+      const a=i*Math.PI/4,dx=Math.cos(a),dz=Math.sin(a);
+      const radius=Math.min(...h.edges.filter(e=>e.nx*dx+e.nz*dz>1e-7).map(e=>(e.offset+bodyRadius-e.nx*h.x-e.nz*h.z)/(e.nx*dx+e.nz*dz)));
+      const x=h.x+dx*(radius+.040),z=h.z+dz*(radius+.040);
+      if(layout.solidHulls.some(k=>hullContains(k,x,z,bodyRadius-.002)&&!clearUnder(k,surfaceAt(x,z).y)))continue;
+      const m=createMotion(x,z,Math.atan2(dx,dz));
+      for(let t=0;t<135;t++){
+        const before={...m.position};
+        advanceMotion(m,1/60,{x:-dx*.8,z:-dz*.8},false,null,walkDefaults,null,layout.solidHulls,1,true,true,true);
+        assert(Math.hypot(m.position.x-before.x,m.position.z-before.z)<.15,"no lateral teleport");
+        if(m.supportId===h.id&&!m.traversal&&!m.step?.lowStep){
+          const hit=supportOn(layout.solidHulls,h.id,m.position.x,m.position.z,true);
+          assert(hit&&Math.abs(hit.y-m.position.y)<1e-6,"actual standable crown");mounted++;break;
+        }
+      }
+    }
+    assert(mounted>=minMounts,id+": "+mounted);
   }
 });

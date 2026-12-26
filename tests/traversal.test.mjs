@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {createMotion,advanceMotion,jumpSettings,presentMotion,logSupport,logArmBalance,downhillArmBalance,landingProfile} from "../src/game/motor.js";
+import {createMotion,advanceMotion,jumpSettings,presentMotion,logSupport,logArmBalance,downhillArmBalance,landingProfile,landingInjuryImpact} from "../src/game/motor.js";
 import {sampleLowStep} from "../src/game/low-step.js";
 import {solidHull,hullContains,bodyRadius,supportOn,clearUnder} from "../src/game/collision.js";
 import {surfaceAt} from "../src/environment/terrain.js";
@@ -24,6 +24,7 @@ test("jump responds on the first tick, has a physical apex and one landing per p
     last=m.traversal?.kind;
   }
   assert(Math.abs(peak-base-jumpSettings.velocity**2/(2*jumpSettings.gravity))<.01);
+  assert(peak-base>.68,"jump raises the physical root, not just the pose");
   assert.equal(landings,1);assert.equal(m.position.y,base);assert.equal(m.traversal,null);
   tick(m,zero,2);assert(m.traversal?.kind==="air");
 });
@@ -351,6 +352,43 @@ test("a running jump carries momentum through a soft touchdown; harder drops abs
     else if(landed)break;
   }
   assert(landed&&moved>.10&&m.lastSpeed>launch*.70);
+});
+test("running touchdown keeps one planted lead and transfers a lifted trailing boot into the next stride",()=>{
+  const m=createMotion(),d={x:0,z:-1};
+  for(let i=0;i<45;i++)tick(m,d);
+  let lead=null,trail=null,planted=null,initialTrail=null,landingFrames=0,lastTrail=null;
+  for(let i=0;i<100;i++){
+    tick(m,d,1);
+    if(m.traversal?.kind==="landing"){
+      const a=m.traversal;assert(a.bound);lead??=a.lead;trail=lead==="L"?"R":"L";
+      planted??={...m.feet[lead].point};initialTrail??={...m.feet[trail].point};
+      assert.deepEqual(m.feet[lead].point,planted);
+      assert.equal(m.feet[trail].grounded,false);assert(m.feet[trail].lift>.05);
+      lastTrail={...m.feet[trail].point};landingFrames++;
+    }else if(lead&&m.step){
+      assert.equal(m.step.swing,trail);assert(m.step.fromLift>.05);
+      assert(Math.hypot(lastTrail.x-initialTrail.x,lastTrail.z-initialTrail.z)>.08);
+      assert(m.lastSpeed>1.4&&landingFrames<9);return;
+    }
+  }
+  assert.fail("no handoff to the next running stride");
+});
+test("buffered running jumps alternate the landing foot and retain momentum without repeat presses",()=>{
+  const m=createMotion(-4.5,0,-Math.PI/2),d={x:1,z:0};
+  for(let i=0;i<45;i++)tick(m,d);
+  let id=1,queued=0,leads=[],lastLanding=0;
+  const duration=2*jumpSettings.velocity/jumpSettings.gravity;
+  for(let i=0;i<240;i++){
+    tick(m,d,id);
+    const a=m.traversal;
+    if(a?.kind==="air"&&a.bound&&a.elapsed>duration-.13&&queued!==a.id&&id<3){queued=a.id;id++;}
+    if(a?.kind==="landing"&&a.id!==lastLanding){lastLanding=a.id;assert(a.bound);assert(a.retained>.75);leads.push(a.lead);}
+    if(leads.length===3&&!m.traversal)break;
+  }
+  assert.equal(m.traversalSerial,3);assert.equal(leads.length,3);
+  assert.notEqual(leads[0],leads[1]);assert.equal(leads[0],leads[2]);
+  assert.equal(landingInjuryImpact(6,false),6);
+  assert(Math.abs(landingInjuryImpact(jumpSettings.velocity,true)-3.15)<1e-8);
 });
 test("weak input and a brief nudge do not walk off a crown; sustained intent does",()=>{
   const h=platform(0,0,.52,.52,.35),m=createMotion(0,-.18,0);m.supportId=h.id;m.position.y=h.maxY;

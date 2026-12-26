@@ -162,19 +162,35 @@ function climbFrom(m,colliders,a){
   return {kind:"climb",obstacleId:a.h.id,fromSupport:m.supportId,start:first.start,end:finish.end,segments,
     duration:segments.reduce((n,stage)=>n+stage.duration,0),elapsed:0,lead:finish.lead,launchSpeed:m.lastSpeed??0};
 }
+// Broken masonry has uneven, often narrow courses. Search a short
+// approach cone for a genuine paired boot/palm landing on the same ruin
+// segment. The existing contact-fit proof still owns every reserved path.
+function reachableMantle(m,colliders,a,options={},air=false){
+  if(!a)return null;
+  const ruin=a.h.kind==="ruin"&&!a.h.overhead;
+  if(!ruin&&a.h.maxY-a.start.y>mantleLimits.maxRise+(air?.18:.13))return null;
+  const direct=segment(m,colliders,a,options);
+  if(direct||!ruin)return direct;
+  for(const offset of [-.20,.20,-.36,.36]){
+    const alternate=approach(m,forward(a.yaw+offset),colliders,air);
+    if(alternate?.h!==a.h)continue;
+    const result=segment(m,colliders,alternate,options);
+    if(result)return result;
+  }
+  return null;
+}
 export function planHandTraversal(m,direction,colliders){
   const a=approach(m,direction,colliders);if(!a)return null;
-  const mantle=a.h.maxY-a.start.y<=mantleLimits.maxRise+.13?segment(m,colliders,a):null;
-  return mantle??climbFromApproach(m,colliders,a);
+  return reachableMantle(m,colliders,a)??climbFromApproach(m,colliders,a);
 }
 // A jump uses the same contact solver, but starts from actual airborne
 // boots, not an imaginary floor. Only deliberate movement into the face
 // qualifies; a leap which is already clearing the crown stays a leap.
 export function planAirGrab(m,direction,colliders,feet){
   const a=approach(m,direction,colliders,true);
-  if(!a||a.h.maxY-m.position.y>mantleLimits.maxRise+.18)return null;
+  if(!a||a.h.kind!=="ruin"&&a.h.maxY-m.position.y>mantleLimits.maxRise+.18)return null;
   const actor={...m,step:null,feet,supportId:null};
-  return segment(actor,colliders,a,{fromAir:true,minRise:.10,maxRise:mantleLimits.maxRise})??
+  return reachableMantle(actor,colliders,a,{fromAir:true,minRise:.10,maxRise:mantleLimits.maxRise},true)??
     climbFrom(actor,colliders,{...a,fromAir:true});
 }
 function turnPlan(colliders,center,fromYaw,toYaw,fromFeet,toFeet,id){

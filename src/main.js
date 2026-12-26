@@ -18,7 +18,7 @@ import { createCampfire } from "./compositions/campfire.js";
 import { createWater } from "./effects/water.js";
 import { createParticleFactory } from "./effects/particles.js";
 import { createTorchEffects } from "./effects/torch.js";
-import { createFire } from "./effects/fire.js";
+import { createFire,firePrepareDistance } from "./effects/fire.js";
 import { createFoodEffects } from "./effects/food.js";
 import { createSurfaceEffects } from "./effects/surface.js";
 import { createLeafEffects } from "./effects/leaves.js";
@@ -58,8 +58,8 @@ try {
   const water = createWater(scene);
   const particles = createParticleFactory(scene, campfire.root.position.y,viewport.lighting);
   const leaves=createLeafEffects(scene,particles,layout,viewport.wind,viewport.lighting);
-  const fire = createFire(scene, campfire, particles,viewport.wind,viewport.lighting),extraEffects=new Map();
-  function updateCamps(dt,gameVisible){
+  const fire = createFire(scene, campfire, particles,viewport.wind,viewport.lighting,viewport.surfaceAt),extraEffects=new Map();
+  function updateCamps(dt,gameVisible,actors){
     // Keep the original study view intact, but cull the home fire by the
     // same distance rule as remote camps during actual play.
     if(gameVisible){
@@ -73,8 +73,8 @@ try {
       if(c.root.isEnabled()!==visible){c.root.setEnabled(visible);c.update(0);}
       if(visible)c.update(dt,foodEffects);
       let effect=extraEffects.get(c.id);
-      if(!effect&&visible&&(c.lit||c.ember>0)){effect=createFire(scene,c,particles,viewport.wind,viewport.lighting);extraEffects.set(c.id,effect);}
-      if(effect){effect.configureCookingFire(c.potVisible);effect.setFireActive(visible&&c.lit,c.lit);effect.update(dt);}
+      if(!effect&&visible&&(c.lit||c.ember>0||Math.hypot(p.x-q.x,p.z-q.z)<firePrepareDistance)){effect=createFire(scene,c,particles,viewport.wind,viewport.lighting,viewport.surfaceAt);extraEffects.set(c.id,effect);}
+      if(effect){effect.configureCookingFire(c.potVisible);effect.setFireActive(visible&&c.lit,c.lit);effect.update(dt,actors);}
     }
   }
   const heat = createHeat(scene, particles.fireParticles, water.mesh,particles.registerAmbient);
@@ -109,8 +109,8 @@ try {
     if(controls.gameVisible()){vegetationActors.push(character.root.position);remotes?.appendPositions(vegetationActors);}
     viewport.reactVegetation(dt,vegetationActors,client.world().tick);leaves.update(dt,vegetationActors);surfaceEffects.update(dt,vegetationActors);
     controls.updateTime(dt);particles.updateAmbient();
-    updateCamps(dt,controls.gameVisible());controls.updateFireState(dt);
-    fire.update(dt);torches.update(dt,controls.gameVisible());
+    updateCamps(dt,controls.gameVisible(),vegetationActors);controls.updateFireState(dt);
+    fire.update(dt,vegetationActors);torches.update(dt,controls.gameVisible());
     controls.updateWater(dt);
     controls.updateHeat(dt);
     const environmentEnd=perf?performance.now():0;

@@ -3,7 +3,7 @@ import { rememberSeededItems,compactWorld,applyWorldChanges,changedSeededItems }
 import { itemsChanged } from "./item-index.js";
 import { indexHulls } from "./spatial.js";
 import { dropProfile, consuming, pitReach } from "./actions.js";
-import { createMotion, advanceMotion, walkDefaults, isTraversing } from "./motor.js";
+import { createMotion, advanceMotion, walkDefaults, isTraversing, landingInjuryImpact } from "./motor.js";
 import { generateLayout, layoutVersion, spawn, firepitId, firepitRadius } from "./layout.js";
 import { vegetationForLayout,terrainPace } from "../environment/vegetation-query.js";
 import { surfaceAt,terrainExtent,playableExtent } from "../environment/terrain.js";
@@ -19,7 +19,7 @@ import { tickRate } from "./day-clock.js";
 import { forgetWaterDrift,advanceFloatingItems } from "./floating-items.js";
 import { scheduleBerryGrowth,advanceBerryGrowth } from "./forage-growth.js";
 export { tickRate };
-export const tickSeconds=1/tickRate,protocolVersion=45;
+export const tickSeconds=1/tickRate,protocolVersion=46;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=terrainExtent&&Math.abs(p.z)<=terrainExtent;
@@ -305,7 +305,7 @@ export function movePlayer(state,p,view=null){
   const speed=Math.hypot(m.position.x-old.x,m.position.z-old.z)/tickSeconds,near=fire.allCampfires(state).find(c=>(c.lit||c.ember>0)&&distance(m.position,c)<2.8);
   const rest=p.resting&&!m.step&&!m.traversal&&!m.walking&&!p.transfer&&!consuming(p.foodAction,state.tick);
   updateVitality(p.vitality??=createVitality(),{tick:state.tick,dt:tickSeconds,speed,runEffort:Math.max(0,Math.min(1,(m.pace-.80)/.20)),traversal:m.traversal,
-    started:m.traversalSerial!==serial,landingImpact:m.traversal?.kind==="landing"&&prior?.kind==="air"?m.traversal.impact:0,
+    started:m.traversalSerial!==serial,landingImpact:m.traversal?.kind==="landing"&&prior?.kind==="air"?landingInjuryImpact(m.traversal.impact,prior.jump):0,
     resting:rest,warmth:!!near,
     flame:!!near?.lit&&distance(m.position,near)<firepitRadius*.75&&m.position.y<(near.y??surfaceAt(near.x,near.z).y)+.5,
     brambleId:brambleAt(state,m.position),runRequested:Math.hypot(input.x,input.z)>.86});

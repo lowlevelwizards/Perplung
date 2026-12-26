@@ -42,3 +42,18 @@ test("authored burn phases keep one- and two-stick flames visible until the fina
     const next=flameSizeForFuel(i/600);assert(next>=prev-1e-9&&next-prev<.09);prev=next;
   }
 });
+
+test("local fire shadows project away from the source and vanish outside the light",async()=>{
+  const {projectedFireFootprint}=await import("../src/environment/fire-shadows.js");
+  const source={x:0,y:.32,z:0},caster={x:1,y:0,z:.35},row=new Float64Array(6);
+  assert(projectedFireFootprint(source,caster,.22,1.2,3.3,.6,0,row));
+  assert(row[0]>caster.x&&row[1]>caster.z&&row[2]>0&&row[3]>0);
+  const distance=Math.hypot(row[0],row[1]);
+  assert(distance<3.3&&row[4]>0&&row[4]<.6);
+  const body=[...row];
+  assert(projectedFireFootprint(source,caster,.27,1.45,3.3,.5,1,row));
+  assert(Math.hypot(row[0],row[1])>distance);
+  assert(Math.cos(body[5]-row[5])>.9999);
+  assert(!projectedFireFootprint(source,{x:3.4,y:0,z:0},.22,1.2,3.3,.6,0,row));
+  assert(!projectedFireFootprint(source,caster,.22,1.2,3.3,0,0,row));
+});

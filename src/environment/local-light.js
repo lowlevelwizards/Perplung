@@ -4,10 +4,11 @@ import { distanceToBounds } from "./streaming/lod.js";
 // streamed instances as a batch, unregister disposed meshes, and leave
 // the existing pot cavity and unlit effects outside the light.
 export function createLocalReceivers(scene,light,root,excluded=[],outdoors=()=>true){
-  const blocked=new Set(excluded),members=new Set(),point=light.position;
+  const blocked=new Set(excluded),point=light.position;
+  let members=new Set(),membershipDirty=false;
   let inSeconds=0,wasOutdoor=outdoors();
   const removed=scene.onMeshRemovedObservable.add(mesh=>{
-    if(members.delete(mesh)){const i=light.includedOnlyMeshes.indexOf(mesh);if(i>=0)light.includedOnlyMeshes.splice(i,1);}
+    if(members.delete(mesh)){membershipDirty=true;inSeconds=0;}
   });
   function isCamp(mesh){for(let p=mesh;p;p=p.parent)if(p===root)return true;return false;}
   function eligible(mesh){
@@ -27,10 +28,11 @@ export function createLocalReceivers(scene,light,root,excluded=[],outdoors=()=>t
     inSeconds=.20;
     const desired=new Set();
     for(const mesh of scene.meshes)if(eligible(mesh))desired.add(mesh);
-    for(const mesh of members)if(!desired.has(mesh)){
-      const i=light.includedOnlyMeshes.indexOf(mesh);if(i>=0)light.includedOnlyMeshes.splice(i,1);members.delete(mesh);
+    // Babylon resynchronizes every scene mesh on each includedOnlyMeshes
+    // push/splice. Commit the changed set once, and never churn it otherwise.
+    if(membershipDirty||desired.size!==members.size||[...desired].some(m=>!members.has(m))){
+      members=desired;light.includedOnlyMeshes=[...desired];membershipDirty=false;
     }
-    for(const mesh of desired)if(!members.has(mesh)){members.add(mesh);light.includedOnlyMeshes.push(mesh);}
   }
   scene.onDisposeObservable.addOnce(()=>{scene.onMeshRemovedObservable.remove(removed);members.clear();});
   return {update};

@@ -1,4 +1,5 @@
 import { createLocalReceivers } from "../environment/local-light.js";
+import { createFireShadows } from "../environment/fire-shadows.js";
 import { lerp, smooth, clamp } from "../math.js";
 import { fireColor } from "./particles.js";
 import { retainedEmber } from "../game/campfire-state.js";
@@ -32,7 +33,8 @@ export const fireVisualProfiles={
   open:{flameRate:34,smokeRate:3.8,sparkRate:5,lightColor:"#FF7828",lightHeight:.48,intensity:1.48,glowHeight:.15,glowAlpha:.30},
   covered:{flameRate:12,smokeRate:2.4,sparkRate:3,lightColor:"#FF651E",lightHeight:.23,intensity:2.70,glowHeight:.15,glowAlpha:.26}
 };
-export function createFire(scene, composition, { circle, flameCircle, fireParticles,registerAmbient },wind=null,lighting=null) {
+export const firePrepareDistance=12;
+export function createFire(scene, composition, { circle, flameCircle, fireParticles,registerAmbient },wind=null,lighting=null,surfaceAt=null) {
   const campfire=composition.root,scale=composition.scale;
   const particles=(...args)=>{
     const s=fireParticles(...args,scale);
@@ -125,9 +127,22 @@ export function createFire(scene, composition, { circle, flameCircle, firePartic
   firelight.diffuse = BABYLON.Color3.FromHexString(open.lightColor);
   firelight.specular = firelight.diffuse.scale(.18);
   firelight.range=5.0*scale;
-  firelight.intensity = open.intensity;
+  firelight.intensity = 0;
   glow.setEnabled(false);
   firelight.setEnabled(false);
+  const shadows=surfaceAt?createFireShadows(scene,composition,surfaceAt,lighting):null;
+  // Resolve one unlit shader at a time, before an ignition event. The
+  // nearby zero-intensity light also lets actual scene materials prepare
+  // their lit variants naturally; ignition only changes intensity.
+  const warmup=[...fireSystems.map(system=>()=>system.isReady()),()=>glowMaterial.isReady(glow),()=>shadows?.warm()??true];
+  let warmStage=0;
+  function prepare(dt,enabled){
+    receivers.update(dt,enabled);
+    if(enabled!==firelight.isEnabled()){
+      firelight.intensity=0;firelight.setEnabled(enabled);
+    }
+    if(enabled&&warmStage<warmup.length&&warmup[warmStage]())warmStage++;
+  }
 
   let potOn=false,fireActive=false,wasLit=false,fireTime=0,burstTime=0,visualStrength=0,wasVisible=false,sparkRunning=false,smokeRunning=false,coalVisual=0,smokeScale=1;
   const openColor=BABYLON.Color3.FromHexString(open.lightColor),coveredColor=BABYLON.Color3.FromHexString(covered.lightColor),coalColor=BABYLON.Color3.FromHexString("#FF8732");
@@ -247,21 +262,20 @@ export function createFire(scene, composition, { circle, flameCircle, firePartic
     smokeRunning=on;smoke.emitRate=0;
     if(on)smoke.start();else smoke.stop();
   }
-  function updateFire(dt){
+  function updateFire(dt,actors=[]){
     const visible=campfire.isEnabled(),ember=visible?composition.ember:0;
     if(!visible){
       if(wasVisible){runSparks(false);runSmoke(false);for(const system of fireSystems)system.reset();wasVisible=false;}
       if(glow.isEnabled())glow.setEnabled(false);
-      if(firelight.isEnabled())firelight.setEnabled(false);
-      receivers.update(dt,false);return;
+      shadows?.hide();prepare(dt,false);return;
     }
     if(!wasVisible){coalVisual=composition.coalStrength;}
     wasVisible=true;
     const heat=fireActive?composition.strength:0,flameSize=flameSizeForFuel(heat),glowOn=fireActive||ember>0;
     runSparks(glowOn);runSmoke(glowOn);
     if(glow.isEnabled()!==glowOn)glow.setEnabled(glowOn);
-    receivers.update(dt,glowOn);
-    if(firelight.isEnabled()!==glowOn)firelight.setEnabled(glowOn);
+    const nearby=actors.some(p=>Math.hypot(p.x-campfire.position.x,p.z-campfire.position.z)<firePrepareDistance);
+    prepare(dt,glowOn||nearby||!(lighting?.isOutdoor()??true));
     // Continue fading existing flame circles and smoke after extinction.
     fireTime+=dt;
     const pulse=steadyFirePulse(fireTime);
@@ -269,7 +283,7 @@ export function createFire(scene, composition, { circle, flameCircle, firePartic
     visualStrength=lerp(visualStrength,flameSize*ignition,1-Math.exp(-dt*9));
     coalVisual=lerp(coalVisual,composition.coalStrength,1-Math.exp(-dt*5));
     smokeScale=lerp(smokeScale,fireActive?1:.54,1-Math.exp(-dt*2.8));
-    if(!glowOn)return;
+    if(!glowOn){firelight.intensity=0;shadows?.hide();return;}
     if(wind){
       const flow=wind.sample(campfire.position.x,campfire.position.z,smokeWind);
       smoke.gravity.set(flow.x*.24,0,flow.z*.24);
@@ -293,6 +307,7 @@ export function createFire(scene, composition, { circle, flameCircle, firePartic
     BABYLON.Color3.LerpToRef(coalColor,potOn?coveredColor:openColor,clamp(flameSize*1.5,0,1),firelight.diffuse);
     firelight.specular.copyFrom(firelight.diffuse).scaleInPlace(.18);
     firelight.intensity=profile.intensity*brightness;
+    shadows?.update(firelight,brightness,actors);
     glowMaterial.alpha=profile.glowAlpha*coalVisual;
     glow.scaling.setAll(.84+.20*coalVisual);
     if(fireActive){

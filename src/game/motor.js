@@ -272,12 +272,18 @@ function sample(m,t,settings,obstacles){
   Object.assign(s,{supportPoint,supportLift,supportPitch,swingPoint,swingLift:lift});
   return {[s.swing]:{point:swingPoint,supportId:swingSupport,lift,pitch,yaw:swingYaw,grounded:swingT===1},[s.support]:{point:supportPoint,supportId,lift:supportLift,pitch:supportPitch,yaw:foot.yaw,grounded:release<1e-5}};
 }
-export const jumpSettings={velocity:3.15,gravity:10.5,landingTime:.15,buffer:.13,airSteer:3.4};
+export const jumpSettings={velocity:3.85,gravity:10.5,landingTime:.15,buffer:.22,airSteer:3.4};
 // A level jump rolls into the next stride; increasing drop/impact
 // progressively absorbs velocity and lengthens recovery instead of a binary stun.
 export function landingProfile(drop,impact,hop=false){
   const severity=smooth(Math.max(drop/.95,(impact-jumpSettings.velocity)/3.5));
   return {retained:hop?.95:lerp(.96,.05,severity),duration:hop?.075:lerp(.085,.46,severity),severity};
+}
+// Preserve the existing fall-injury balance when takeoff gets taller.
+// A deliberate jump adds more vertical energy than a walk-off fall; the
+// extra launch energy alone must not make ordinary landings injure players.
+export function landingInjuryImpact(impact,jump){
+  return jump?Math.sqrt(Math.max(0,impact*impact-jumpSettings.velocity**2+3.15**2)):impact;
 }
 export const isTraversing=m=>!!(m.traversal||m.step?.lowStep);
 function settleFeet(m,obstacles){
@@ -307,8 +313,9 @@ function beginAir(m,direction,strength,settings,jump=true){
   // step falling out from underneath the character. It retains momentum.
   const dismount=!jump&&from!=="ground"&&strength>.16;
   m.velocityY=jump?jumpSettings.velocity:dismount?.72:0;
+  const bound=jump&&strength>.58&&length(velocity)>1.35;
   m.traversal={kind:"air",id:++m.traversalSerial,elapsed:0,baseY:m.position.y,fromSupport:from,
-    velocityX:velocity.x,velocityZ:velocity.z,launchSpeed:Math.hypot(velocity.x,velocity.z),jump,dismount,startFeet};
+    velocityX:velocity.x,velocityZ:velocity.z,launchSpeed:Math.hypot(velocity.x,velocity.z),jump,dismount,startFeet,...(bound?{bound:true,lead:m.next}:{})};
   m.supportId=null;m.supportLost=false;m.step=null;m.walking=false;m.idleTime=0;m.logTravel=0;
 }
 // Both renderer and a midair catch use exactly the same boot positions.
@@ -317,8 +324,8 @@ export function airbornePose(m,a){
   const take=smooth(t/.14),reach=smooth((t-.70)/.30),arc=Math.sin(Math.PI*t),
     tuck=arc*(1-.70*reach)*(a.dismount?.65:1),speed=clamp(a.launchSpeed/2.6,0,1),feet={};
   for(const side of ["L","R"]){
-    const sign=side==="L"?1:-1,lead=(a.hop?.lead??m.next)===side?1:-1,start=a.startFeet?.[side]??{x:sign*width,y:0,z:0};
-    feet[side]=a.hop?{x:lerp(start.x,sign*width*.52,take),y:lerp(start.y,lead>0?.15*tuck:.24*tuck+.075*reach,take),
+    const sign=side==="L"?1:-1,lead=(a.hop?.lead??a.lead??m.next)===side?1:-1,start=a.startFeet?.[side]??{x:sign*width,y:0,z:0};
+    feet[side]=a.hop||a.bound?{x:lerp(start.x,sign*width*(a.hop?.52:1),take),y:lerp(start.y,lead>0?.15*tuck:.24*tuck+.075*reach,take),
       z:lerp(start.z,-lead*(.13+.055*arc)-.025*arc,take)}:
       {x:lerp(start.x,sign*(width+.013*tuck),take),y:lerp(start.y,.155*tuck+.036*lead*tuck+.020*arc,take),
       z:lerp(start.z,-lead*(.09+.045*speed)*tuck-.027*speed*arc,take)};
@@ -328,6 +335,28 @@ export function airbornePose(m,a){
 function airContacts(m,a){
   const {feet}=airbornePose(m,a),c=Math.cos(m.yaw),s=Math.sin(m.yaw);
   return Object.fromEntries(Object.entries(feet).map(([side,f])=>[side,{point:{x:m.position.x+f.x*c+f.z*s,y:m.position.y+f.y,z:m.position.z-f.x*s+f.z*c},yaw:m.yaw,lift:0,pitch:0}]));
+}
+// A soft running touchdown plants one boot ahead and keeps the other
+// airborne. Its actual world contact and lift feed the next ordinary
+// stride (or the next buffered jump); no second presentation-only gait.
+function beginBoundLanding(m,a,obstacles,lead=m.next){
+  const tail=other(lead),heading=forward(m.yaw);
+  const front=add(absoluteFoot(m.position,m.yaw,lead),scale(heading,.13));
+  const rear=add(absoluteFoot(m.position,m.yaw,tail),scale(heading,-.13));
+  const frontSupport=supportOn(obstacles,m.supportId,front.x,front.z);
+  const rearSupport=supportOn(obstacles,m.supportId,rear.x,rear.z);
+  if(!frontSupport||!rearSupport||Math.abs(frontSupport.y-m.position.y)>.12||Math.abs(rearSupport.y-m.position.y)>.12)return false;
+  m.feet[lead]={point:{...front,y:frontSupport.y},supportId:m.supportId,yaw:m.yaw,lift:0,pitch:0,heel:0,grounded:true};
+  m.feet[tail]={point:{...rear,y:rearSupport.y},supportId:m.supportId,yaw:m.yaw,lift:.075,pitch:0,heel:0,grounded:false};
+  a.lead=lead;a.bound=true;
+  return true;
+}
+function advanceBoundTrail(m,a,t,obstacles){
+  const tail=other(a.lead),f=m.feet[tail],point=add(absoluteFoot(m.position,m.yaw,tail),scale(forward(m.yaw),lerp(-.13,-.035,smooth(t))));
+  const contact=supportOn(obstacles,m.supportId,point.x,point.z);
+  if(contact&&Math.abs(contact.y-m.position.y)<.15){
+    f.point={...point,y:contact.y};f.lift=.075+.025*Math.sin(Math.PI*t);f.grounded=false;
+  }
 }
 function advanceTraversal(m,dt,direction,strength,settings,view,obstacles,automatic=false){
   const a=m.traversal;
@@ -361,9 +390,11 @@ function advanceTraversal(m,dt,direction,strength,settings,view,obstacles,automa
         if(contact){a.travel=(a.travel??0)+distance(start,end);m.position={x:end.x,y:contact.y,z:end.z};}
       }
     }
+    if(a.bound&&aligned)advanceBoundTrail(m,a,clamp(a.elapsed/duration,0,1),obstacles);
     view?.traverse?.(dt,m,a,obstacles);
     if(a.elapsed>=duration-1e-8){
-      m.traversal=null;m.idleTime=0;m.walking=aligned;m.lastFlight=m.lastTurn=0;
+      m.traversal=null;m.idleTime=0;m.walking=aligned;m.lastTurn=0;
+      m.lastFlight=aligned&&a.bound?gaitAt(strength,settings).flight*(a.retained??.82):0;
       m.lastVelocity=aligned?scale(velocity,a.retained??.82):v();m.lastSpeed=length(m.lastVelocity);
       m.lastEnergy=aligned?clamp(m.lastSpeed/1.4,.25,1.15):0;
       m.pace=Math.min(m.pace,lerp(.28,1,a.retained??.82));
@@ -474,6 +505,10 @@ function advanceTraversal(m,dt,direction,strength,settings,view,obstacles,automa
       m.position.y=support.y;m.supportId=support.id;m.velocityY=0;settleFeet(m,obstacles);
       m.traversal={kind:"landing",id:a.id,elapsed:0,impact,velocityX:a.velocityX,velocityZ:a.velocityZ,
         launchSpeed:a.launchSpeed,baseY:support.y,jump:a.jump,...landingProfile(Math.max(0,a.baseY-support.y),impact)};
+      const landing=m.traversal,velocity=v(a.velocityX,a.velocityZ);
+      if(a.bound&&landing.retained>.75&&strength>.58&&length(velocity)>1.15&&dot(velocity,direction)/Math.max(.001,strength*length(velocity))>.72){
+        beginBoundLanding(m,landing,obstacles,a.lead);
+      }
       view?.footfall?.(m.position,forward(m.yaw),impact,support.id,{drop:Math.max(0,a.baseY-support.y)});
       view?.traverse?.(dt,m,m.traversal,obstacles);return true;
     }
