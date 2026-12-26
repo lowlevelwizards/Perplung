@@ -68,7 +68,9 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
   }
   function release(){pointer=null;setStick(0,0);keys.clear();shift=false;client.stop();}
   const pickups=bindPickups(viewport,character,walk,release,assets,firepit,surfaceEffects,client,foodEffects);
-  restButton.addEventListener("click",()=>{if(!active||!outdoors||restButton.disabled)return;release();client.command({type:"rest"});});
+  const restBlocked=()=>{const p=client.player();return !!p.equipped||!!p.slots[4]||pickups.busy()||isTraversing(client.motion());};
+  function requestRest(){if(!active||!outdoors||restBlocked())return;release();client.command({type:"rest"});}
+  restButton.addEventListener("click",requestRest);
   const jumpBlocked=()=>!movementMode(client.world(),client.player()).jumpAllowed||pickups.jumpBlocked()||isHandTraversal(client.motion().traversal);
   function requestJump(){
     if(!active||!outdoors||jumpBlocked())return;
@@ -88,10 +90,14 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
   const mapping={KeyW:[0,-1],ArrowUp:[0,-1],KeyS:[0,1],ArrowDown:[0,1],KeyA:[-1,0],ArrowLeft:[-1,0],KeyD:[1,0],ArrowRight:[1,0]};
   window.addEventListener("keydown",e=>{
     shift=e.shiftKey;
-    if(e.code==="Space"&&active&&outdoors&&!["INPUT","SELECT","TEXTAREA","BUTTON"].includes(e.target.tagName)){
+    const editing=e.target.isContentEditable||["INPUT","SELECT","TEXTAREA"].includes(e.target.tagName);
+    if(e.code==="KeyR"&&active&&outdoors&&!editing&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+      e.preventDefault();if(!e.repeat)requestRest();return;
+    }
+    if(e.code==="Space"&&active&&outdoors&&!editing&&e.target.tagName!=="BUTTON"){
       e.preventDefault();if(!e.repeat)requestJump();return;
     }
-    if(!active||!outdoors||!mapping[e.code]||["INPUT","SELECT","BUTTON"].includes(e.target.tagName))return;
+    if(!active||!outdoors||!mapping[e.code]||editing||e.target.tagName==="BUTTON")return;
     e.preventDefault();pickups.interruptApproach();keys.add(e.code);
   });
   window.addEventListener("keyup",e=>{keys.delete(e.code);shift=e.shiftKey;});
@@ -117,8 +123,9 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
     if(active&&outdoors){character.root.position.x=client.motion().position.x;character.root.position.z=client.motion().position.z;character.root.position.y=client.motion().position.y;character.root.rotation.y=client.motion().yaw;}
     pickups.setActive(active&&outdoors);surfaceEffects?.setActive(active&&outdoors);if(!active||!outdoors)foodEffects?.clear();
     cameraHeight=character.root.position.y; jumpId=client.motion().lastJumpId??0;
-    jumpButton.hidden=!(active&&outdoors);restButton.hidden=!(active&&outdoors);
-    stick.hidden=!(active&&outdoors);panel.hidden=!active||(client.online&&outdoors);preview.hidden=outdoors;byId("preview-pace-control").hidden=outdoors;
+    const touchControls=active&&outdoors&&!viewport.desktop;
+    jumpButton.hidden=restButton.hidden=stick.hidden=!touchControls;
+    panel.hidden=!active||(client.online&&outdoors);preview.hidden=outdoors;byId("preview-pace-control").hidden=outdoors;
   }
   function reset(){
     if(previewActive){scrub.value=0;shownFrame=-1;showTraversal();return;}
@@ -156,20 +163,24 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
       poseWorkbench.updateWalkOverlay();
     }
     pickups.update(dt);
-    const player=client.player(),restDisabled=!!player.equipped||!!player.slots[4]||pickups.busy()||isTraversing(client.motion());
-    if(restButton.disabled!==restDisabled)restButton.disabled=restDisabled;
-    const resting=String(!!player.resting);if(restButton.getAttribute("aria-pressed")!==resting)restButton.setAttribute("aria-pressed",resting);
-    const blocked=jumpBlocked();
-    if(jumpButton.disabled!==blocked)jumpButton.disabled=blocked;
-    cueAge+=dt;
-    if(outdoors&&cueAge>=.12){
-      cueAge=0;
-      const m=client.motion(),key=[blocked,m.position.x,m.position.y,m.position.z,m.yaw,direction.x,direction.z,m.supportId,m.traversal?.kind,m.step?.lowStep?.kind].map(v=>typeof v==="number"?Math.round(v*24):v).join("|");
-      const next=key===cueKey?mantleCue:blocked?null:isHandTraversal(m.traversal)?m.traversal.kind:planHandTraversal(m,direction,viewport.colliders)?.kind??null;
-      cueKey=key;
-      if(next!==mantleCue){
-        mantleCue=next;jumpButton.setAttribute("aria-label",next==="climb"?"Climb":next?"Mantle":"Jump");
-        jumpIcon.setAttribute("d",next==="climb"?"M5 27h7V19h7V11h8M11 10l6-6 6 6M17 4v10":next?"M5 26h10V15h12M11 12l6-6 6 6M17 6v13":jumpPath);
+    // These cues are exclusively for the touch controls; keyboard actions
+    // use the same authority without probing a hidden icon every tick.
+    if(!viewport.desktop){
+      const player=client.player(),restDisabled=restBlocked();
+      if(restButton.disabled!==restDisabled)restButton.disabled=restDisabled;
+      const resting=String(!!player.resting);if(restButton.getAttribute("aria-pressed")!==resting)restButton.setAttribute("aria-pressed",resting);
+      const blocked=jumpBlocked();
+      if(jumpButton.disabled!==blocked)jumpButton.disabled=blocked;
+      cueAge+=dt;
+      if(outdoors&&cueAge>=.12){
+        cueAge=0;
+        const m=client.motion(),key=[blocked,m.position.x,m.position.y,m.position.z,m.yaw,direction.x,direction.z,m.supportId,m.traversal?.kind,m.step?.lowStep?.kind].map(v=>typeof v==="number"?Math.round(v*24):v).join("|");
+        const next=key===cueKey?mantleCue:blocked?null:isHandTraversal(m.traversal)?m.traversal.kind:planHandTraversal(m,direction,viewport.colliders)?.kind??null;
+        cueKey=key;
+        if(next!==mantleCue){
+          mantleCue=next;jumpButton.setAttribute("aria-label",next==="climb"?"Climb":next?"Mantle":"Jump");
+          jumpIcon.setAttribute("d",next==="climb"?"M5 27h7V19h7V11h8M11 10l6-6 6 6M17 4v10":next?"M5 26h10V15h12M11 12l6-6 6 6M17 6v13":jumpPath);
+        }
       }
     }
     const gait=pickups.busy()?"Picking up":walk.paceName();if(gait!==lastPace){lastPace=gait;paceLabel.textContent=gait;}
