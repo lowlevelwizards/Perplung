@@ -83,7 +83,9 @@ export function composeRuin(site,seed){
     pier("gate-left",-1.17,-1.65,true);pier("gate-right",1.17,-1.65,true);
     piece("lintel","capstone",0,-1.65,2.16,3.52,.49,1.05,{overhead:true,moss:true});
     rubble("fallen",2.08,-1.59,1.08,.39,.76,.30);
-    rubble("rubble-west",-2.2,-1.09,.68,.27,.51,-.28);
+    // This fallen stone is embedded in the low end of the west course.
+    // It is the same contiguous support, not a second blocking hull.
+    rubble("west",-2.2,-1.09,.68,.27,.51,-.28);
     rubble("rubble-east",2.72,-.69,.63,.29,.49,.70);
     site.cache=world(-1.38,1.10);site.entry=world(0,-2.65);site.interior=world(0,.02);
   }else if(site.kind==="hewn"){

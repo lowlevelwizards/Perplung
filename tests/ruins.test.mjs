@@ -116,3 +116,31 @@ test("air catches link actual ruin crowns and preserve the narrow timing of an e
     assert(supportOn(layout.solidHulls,to,m.position.x,m.position.z,true));
   }
 });
+
+test("the low end of the fieldstone west wall is accessible by walking or jumping",()=>{
+  const site=layout.landmarks.find(s=>s.kind==="fieldstone"),h=layout.ruinHulls.find(h=>h.id===site.id+":west");
+  // Approach the exposed single course beside the embedded rubble, from
+  // both outside the wall and its end. The upper course is much higher.
+  const c=Math.cos(site.yaw),s=Math.sin(site.yaw);
+  const world=(x,z)=>({x:site.x+x*c+z*s,z:site.z-x*s+z*c});
+  const target=world(-2.25,-.93);
+  for(const [lx,lz] of [[-1,0],[0,-1]])for(const jumpId of [0,1]){
+    const dx=lx*c+lz*s,dz=-lx*s+lz*c;
+    const radius=Math.min(...h.edges.filter(e=>e.nx*dx+e.nz*dz>1e-7).map(e=>(e.offset+bodyRadius-e.nx*target.x-e.nz*target.z)/(e.nx*dx+e.nz*dz)));
+    const m=createMotion(target.x+dx*(radius+.04),target.z+dz*(radius+.04),Math.atan2(dx,dz)),initial=m.position.y;
+    assert(!layout.solidHulls.some(k=>hullContains(k,m.position.x,m.position.z,bodyRadius-.002)&&!clearUnder(k,m.position.y)));
+    let mounted=false;
+    for(let t=0;t<135;t++){
+      const before={...m.position};
+      advanceMotion(m,1/60,{x:-dx*.8,z:-dz*.8},false,null,walkDefaults,null,layout.solidHulls,jumpId,true,true,true);
+      assert(Math.hypot(m.position.x-before.x,m.position.z-before.z)<.15);
+      if(m.supportId===h.id&&!m.traversal&&!m.step?.lowStep){
+        const hit=supportOn(layout.solidHulls,h.id,m.position.x,m.position.z,true);
+        assert(hit&&Math.abs(hit.y-m.position.y)<1e-6);
+        assert(m.position.y-initial>.15&&m.position.y-initial<.48,"low course, not the high wall");
+        mounted=true;break;
+      }
+    }
+    assert(mounted,"approach "+[lx,lz,jumpId]);
+  }
+});
