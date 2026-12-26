@@ -148,7 +148,7 @@ export function createBushPatches(scene,groundY,rows,wind,resources,system,detai
       if(!selected)continue;
       const start=positions.length/3,segments=detail?2:crown?3:4,stride=segments+1;
       for(let row=0;row<=segments;row++)for(let col=0;col<=segments;col++){
-        const u=col/segments,v=row/segments,{x:wx,y:wy,z:wz,localY:y,edge,normal}=foliagePoint(shape,u,v,crown&&!detail);
+        const u=col/segments,v=row/segments,{x:wx,y:wy,z:wz,localY:y,edge,normal}=foliagePoint(shape,u,v,true);
         // Soft analytic normals shade whole curves rather than individual triangles.
         addVertex(wx,wy,wz,y,edge,atlasUV(kind,u,v),normal??[0,1,0],true,null,t);
         if(row<segments&&col<segments){const n=start+row*stride+col;indices.push(n,n+stride,n+stride+1,n,n+stride+1,n+1);}

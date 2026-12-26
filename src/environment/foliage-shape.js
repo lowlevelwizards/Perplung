@@ -33,7 +33,10 @@ export function foliagePoint(row,u,v,withNormal=false){
   const y=rise-droop+(u*2-1)*tiltX+(v*2-1)*tiltZ,wx=cx+dx*c+dz*s,wz=cz-dx*s+dz*c;
   const point={x:wx,z:wz,y:crown?y:y+terrainHeight(wx,wz)-terrainBase,localY:y,edge};
   if(withNormal){
-    const f=r<1?depth*power*r**(power-2):0,nx=-(tiltX-f*a)/rx*.6,nz=-(tiltZ-f*b)/rz*.6;
+    // Continue the curved normal at the visible rim instead of resetting
+    // to vertical there. Low-detail cards sample mostly these vertices,
+    // so the same smooth profile must work at every detail level.
+    const f=depth*power*Math.min(1,r)**(power-2)/Math.max(1,r),nx=-(tiltX-f*a)/rx*.6,nz=-(tiltZ-f*b)/rz*.6;
     const len=Math.hypot(nx,1,nz);
     point.normal=[(nx*c+nz*s)/len,1/len,(-nx*s+nz*c)/len];
   }

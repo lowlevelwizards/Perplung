@@ -105,3 +105,20 @@ test("tree cards stay broad, shallow and tightly layered with smooth upward norm
     }
   }
 });
+
+test("foliage receives smooth radial normals even on the coarsest card grid",()=>{
+  const examples=[
+    {x:0,y:5,z:0,width:3,depth:2.7,height:1.5,layers:5,yaw:.7,seed:37,foliage:"oak"},
+    {x:0,z:0,width:1.5,depth:1.25,height:.9,layers:5,yaw:.3,seed:12}
+  ];
+  for(const bush of examples)for(const row of foliageLayers(bush)){
+    const center=foliagePoint(row,.5,.5,true);
+    for(const [u,v] of [[0,.5],[1,.5],[.5,0],[.5,1]]){
+      const point=foliagePoint(row,u,v,true),{normal,...geometry}=point;
+      assert.deepEqual(geometry,foliagePoint(row,u,v,false));
+      assert(Math.abs(Math.hypot(...normal)-1)<1e-8);
+      assert(normal[1]>0&&normal[1]<center.normal[1]-.02);
+      assert(normal[0]*(point.x-center.x)+normal[2]*(point.z-center.z)>0,"rim lights toward the outer side");
+    }
+  }
+});

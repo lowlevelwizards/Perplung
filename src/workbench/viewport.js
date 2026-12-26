@@ -85,7 +85,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
       for(const row of list){const cell=cellBatches?chunkAt(row.x,row.z):key;let batch=groups.get(cell);if(!batch)groups.set(cell,batch=[]);batch.push(row);}
       for(const group of groups.values())for(let i=0;i<group.length;i+=limit){
         const batch=group.slice(i,i+limit),make=detail=>regionMesh(create(batch,detail),key);
-        lods.registerDescriptor(descriptorBounds(batch,extent),make,{size,key,onBuild:(mesh,detail)=>{cutaway.attach(mesh,detail===0&&!!mesh.metadata?.cutawayRanges);lighting.registerShadowMesh(mesh,!cellBatches,cellBatches);}});
+        lods.registerDescriptor(descriptorBounds(batch,extent),make,{size,key,onBuild:(mesh,detail)=>{cutaway.attach(mesh,detail===0&&!!mesh.metadata?.cutawayRanges);lighting.registerShadowMesh(mesh,!cellBatches,true);}});
       }
     }
   }
