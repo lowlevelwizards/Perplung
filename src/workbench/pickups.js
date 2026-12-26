@@ -3,12 +3,13 @@ import { foodKind,canNourish } from "../game/vitality.js";
 import { isTraversing,planHandTraversal } from "../game/motor.js";
 import { createTransferView, updateTransferView, disposeTransferGroup } from "../character/transfer-view.js";
 import { createEatingPresenter } from "../character/eating.js";
-import { consuming, consumeTicks, throwReach, pitReach,isBasket,basketUse,basketApproach } from "../game/actions.js";
-import { dropAvailability, pendingDrops, canTakeFuel, interactionFor,campfireById } from "../game/campfire-state.js";
+import { consuming, consumeTicks, throwReach, pitReach,holdGestureMs,isBasket,basketUse,basketApproach } from "../game/actions.js";
+import { dropAvailability, pendingDrops, canTakeFuel, interactionFor,campfireById,allCampfires } from "../game/campfire-state.js";
 import { pickupReachable,itemSurfaceNormal,itemSurfaceY,resolveItemSurface,groundSupport } from "../game/item-surfaces.js";
 import { changedItemIdsSince } from "../game/item-index.js";
 import { inventorySlots, pocketSlot, planItemDrop } from "../game/items.js";
 import { angleDelta } from "../math.js";
+import { firepitRadius } from "../game/layout.js";
 import { bindHotbar, itemTitle } from "./hotbar.js";
 import { createPickupAction } from "../character/pickup.js";
 import { itemViewLookup, attachHeldModel, createHeldModel, disposeHeldModel, posePotCarry, setGripScale, poseHeldTraversal,handSide } from "../character/held.js";
@@ -19,6 +20,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   let queuedSelect=null,potLift=null,waiting=false,leftHeld=null,leftHeldId=null;
   let selected=0,enabled=false,candidate=null,pending=null,held=null,check=0;
   let equipWanted=false,equipped=null,equippedSlot=-1,equippedItemId=null,popTime=0,toss=null;
+  let qPress=null,mouse=null;
   const range=.64,approachRange=4.5,itemView=itemViewLookup(client.world,viewport.getRecord,assets);
   function syncInventory(){
     const p=client.player(),w=client.world();let changed=selected!==p.selected||equipWanted!==p.equipped;
@@ -106,6 +108,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     return pitIntent(item??(leftItem()&&slots[4]&&!slots[4].burnUntil&&slots[4].fuelTicks>0?slots[4]:null));
   });
   function selectSlot(i){
+    cancelQ();
     if(busy()||isTraversing(client.motion()))return;
     if(potHeld()){queuedSelect=i===4?null:i;dropHandAtFeet();return;}
     if(i===4){if(slots[4])dropHandAtFeet();return;}
@@ -138,10 +141,10 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   }
   let landingMarker=null,hoverBasket=null,basketCue=null;
   function previewDrop(item,x,y,all=false){
-    if(isTraversing(client.motion())){landingMarker?.setEnabled(false);return;}
+    if(item&&isTraversing(client.motion())){landingMarker?.setEnabled(false);return;}
     const basket=item&&basketHit(x,y,item);
     if(hoverBasket&&!basket){hoverBasket=null;outline(!pair&&candidate?.active?candidate:null);}
-    if(basket){hoverBasket=basket;outline(basket);outlineFor(basket).show(basket.displayMatrix??basket.matrix,false);landingMarker?.setEnabled(false);return;}
+    if(basket){firepit.setHover(null);hoverBasket=basket;outline(basket);outlineFor(basket).show(basket.displayMatrix??basket.matrix,false);landingMarker?.setEnabled(false);return;}
     const pit=!!item&&firepit.hit(x,y);
     firepit.setHover(pit?item:null);
     const target=item&&!pit?craftTarget(item,x,y):null;
@@ -314,10 +317,60 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(intent.mode==="light"){hintHold();return true;}
     approachPit(intent.mode,intent.mode==="takePot"||intent.mode==="placePot"||hand===slots[4]?4:selected);return true;
   });
+  // Q is another gesture for the same drop/preview owner as hotbar drag.
+  // Capture the item's identity at keydown; a changed slot or interrupted
+  // action must never throw the next item by accident.
+  const qSlot=()=>potHeld()?4:equipWanted&&slots[selected]?selected:slots[4]?4:-1;
+  function cancelQ(){
+    if(!qPress)return;
+    qPress=null;previewDrop(null,0,0);
+  }
+  function qValid(){
+    return qPress&&enabled&&!busy()&&!isTraversing(client.motion())&&qSlot()===qPress.index&&slots[qPress.index]?.id===qPress.id;
+  }
+  function aimPoint(){
+    if(mouse)return mouse;
+    const rect=viewport.engine.getRenderingCanvas().getBoundingClientRect();
+    return {x:rect.left+rect.width/2,y:rect.top+rect.height/2};
+  }
+  function updateQ(dt){
+    if(!qPress)return;
+    if(!qValid()){cancelQ();return;}
+    if(performance.now()-qPress.started<holdGestureMs)return;
+    qPress.age+=dt;
+    // Aiming may happen while walking or orbiting. Refresh at a bounded
+    // rate; no picking work is added to ordinary movement or idle frames.
+    if(qPress.age<.05)return;
+    qPress.age=0;
+    const p=aimPoint(),m=client.motion(),revision=viewport.projection().revision;
+    const key=[p.x,p.y,revision,m.position.x,m.position.y,m.position.z,m.yaw,client.world().itemRevision].join("|");
+    if(key===qPress.key&&!hoverBasket)return;
+    qPress.key=key;previewDrop(slots[qPress.index],p.x,p.y);
+  }
+  window.addEventListener("pointermove",e=>{if(e.pointerType==="mouse")mouse={x:e.clientX,y:e.clientY};});
+  window.addEventListener("pointerdown",e=>{if(e.pointerType==="mouse")mouse={x:e.clientX,y:e.clientY};cancelQ();});
+  window.addEventListener("blur",cancelQ);
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)cancelQ();});
   window.addEventListener("keydown",e=>{
-    if(!enabled||["INPUT","SELECT","BUTTON"].includes(e.target.tagName))return;
-    if(e.code==="KeyE"){e.preventDefault();begin();}
+    if(e.code==="Escape"){cancelQ();return;}
+    if(!enabled||e.target.isContentEditable||["INPUT","SELECT","TEXTAREA"].includes(e.target.tagName)||e.ctrlKey||e.metaKey||e.altKey)return;
+    if(e.code==="KeyQ"){
+      e.preventDefault();
+      if(e.repeat||qPress||busy()||isTraversing(client.motion()))return;
+      const index=qSlot(),item=slots[index];if(!item)return;
+      hotbar.clearDrag();qPress={index,id:item.id,started:performance.now(),age:.05};return;
+    }
+    if(e.target.tagName==="BUTTON")return;
+    if(e.code==="KeyE"){cancelQ();e.preventDefault();begin();}
     if(/^Digit[1-4]$/.test(e.code))selectSlot(Number(e.code.slice(-1))-1);
+  });
+  window.addEventListener("keyup",e=>{
+    if(e.code!=="KeyQ"||!qPress)return;
+    e.preventDefault();
+    const valid=qValid(),{index,started}=qPress,p=aimPoint();
+    cancelQ();if(!valid)return;
+    if(performance.now()-started>=holdGestureMs)drop(index,p.x,p.y);
+    else dropAtFeet(index);
   });
   const makeHandModel=(item,side,name)=>createHeldModel(character,assets,item,side,name);
   const disposeHand=disposeHeldModel;
@@ -356,7 +409,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   }
   function setActive(on){
     if(enabled===on)return;
-    enabled=on;hotbar.setActive(on);
+    enabled=on;cancelQ();hotbar.setActive(on);
     if(!on){if(basketCue)outlineFor(basketCue).hide();basketCue=null;craftBusy=false;lightingHold=false;hintAge=9;ring.hidden=true;setPair(null);eating.clear();potLift=null;finishDrop();clearHeld();clearEquipped();clearLeft();pending=null;candidate=null;outline(null);firepit.setSelected(false);}
     else {syncInventory();hotbar.render();candidate=null;refresh(true);syncEquip();}
   }
@@ -390,17 +443,31 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
       flash((stateItem(item)?.burnUntil>client.world().tick?"Lit torch":itemTitle(stateItem(item)?.kind??item.kind,item.cooked))+" collected");outline(null);
     });
   }
-  function dropHandAtFeet(){
-    const B=BABYLON,yaw=root.rotation.y,torch=slots[4]?.kind==="torch",forward=torch?.24:.50,side=torch?.29:0,point=root.position.add(new B.Vector3(-Math.sin(yaw)*forward+Math.cos(yaw)*side,0,-Math.cos(yaw)*forward-Math.sin(yaw)*side));
-    const camp=firepit.campfire.root.position,radius=firepit.campfire.radius+.24;
-    if(Math.hypot(point.x-camp.x,point.z-camp.z)<radius){
-      const dx=root.position.x-camp.x,dz=root.position.z-camp.z,length=Math.hypot(dx,dz)||1;
-      point.set(camp.x+dx/length*radius,root.position.y,camp.z+dz/length*radius);
-      if(Math.hypot(point.x-camp.x,point.z-camp.z)<.01)point.x=camp.x+radius;
+  function dropHandAtFeet(){dropAtFeet(4);}
+  function dropAtFeet(index){
+    const item=slots[index];if(!enabled||busy()||!item||isTraversing(client.motion()))return;
+    const m=client.motion(),{position,yaw}=m,supportId=m.supportId??groundSupport,
+      torch=item.kind==="torch"&&index===4,forward=item.kind==="pot"?.50:torch?.24:.38,side=torch?.29:0;
+    const camps=allCampfires(client.world());
+    // Prefer a gentle placement just ahead of the boots. If the forward
+    // spot overlaps a pit or solid, try nearby sides on the same support.
+    const candidates=[[forward,side],[.28,.28],[.28,-.28],[0,0]].map(([f,r])=>({
+      x:position.x-Math.sin(yaw)*f+Math.cos(yaw)*r,z:position.z-Math.cos(yaw)*f-Math.sin(yaw)*r,supportId
+    }));
+    const near=camps.find(c=>Math.hypot(c.x-candidates[0].x,c.z-candidates[0].z)<firepitRadius+.24);
+    if(near){
+      const dx=position.x-near.x,dz=position.z-near.z,length=Math.hypot(dx,dz),radius=firepitRadius+.24;
+      candidates.splice(1,0,{x:near.x+(length>1e-6?dx/length:1)*radius,z:near.z+(length>1e-6?dz/length:0)*radius,supportId});
     }
-    const supportId=client.motion().supportId??groundSupport;
-    const kind=slots[4]?.kind??"pot";const target=resolveItemSurface(hulls,{x:point.x,z:point.z,supportId},kind,true)??resolveItemSurface(hulls,{...client.motion().position,supportId},kind,true);
-    if(target)startDrop(4,target,false);else flash("Choose a flat spot");
+    for(const candidate of candidates){
+      const point=resolveItemSurface(hulls,candidate,item.kind,true);
+      if(!point||camps.some(c=>Math.hypot(point.x-c.x,point.z-c.z)<firepitRadius+.10))continue;
+      const plan=dropPlan(item,point);
+      if(plan&&camps.every(c=>Math.hypot(plan.point.x-c.x,plan.point.z-c.z)>=firepitRadius+.10)){
+        startDrop(index,point,false);return;
+      }
+    }
+    queuedSelect=null;flash("Choose a flat spot");
   }
   function drop(index,screenX,screenY,feed=false,all=false,allowReject=false){
     if(isTraversing(client.motion()))return;
@@ -652,7 +719,8 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     else if(!craftBusy&&!lightingHold&&hintAge<.65){hintAge+=dt;showProgress(.18+.18*Math.min(1,hintAge/.18),false,Math.max(0,1-Math.max(0,hintAge-.16)/.46));if(hintAge>=.65)ring.hidden=true;}
     eating.update(client.player().foodAction,client.world().tick,dt,enabled&&!isTraversing(client.motion()));
     if(!pending&&!toss){check+=dt;if(check>=.10){check=0;refresh();hotbar.updateButton();}}
+    updateQ(dt);
   }
   hotbar.render();
-  return {setActive,advance,update,beforePose:eating.restore,jumpBlocked:()=>craftBusy||lightingHold||waiting||!!toss||!!pending?.action||!!pending?.requesting,cancel:(resetRig=true)=>{craftInterrupt++;craftBusy=false;lightingHold=false;hintAge=9;ring.hidden=true;setPair(null);hotbar.clearDrag();landingMarker?.setEnabled(false);finishDrop();if(pending)cancel(null,resetRig);},interruptApproach:(all=false)=>{if(pending&&!pending.action&&!pending.requesting&&(all||pending.pit||pending.potDrop||distance(pending.item)>.92))cancel(null,false);},busy};
+  return {setActive,advance,update,beforePose:eating.restore,jumpBlocked:()=>craftBusy||lightingHold||waiting||!!toss||!!pending?.action||!!pending?.requesting,cancel:(resetRig=true)=>{cancelQ();craftInterrupt++;craftBusy=false;lightingHold=false;hintAge=9;ring.hidden=true;setPair(null);hotbar.clearDrag();landingMarker?.setEnabled(false);finishDrop();if(pending)cancel(null,resetRig);},interruptApproach:(all=false)=>{if(pending&&!pending.action&&!pending.requesting&&(all||pending.pit||pending.potDrop||distance(pending.item)>.92))cancel(null,false);},busy};
 }
