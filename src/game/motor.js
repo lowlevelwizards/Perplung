@@ -554,10 +554,18 @@ export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settin
       m.position.y=support.y;view?.idle?.(remaining,m);changed=true;break;
     }
     const elapsed=Math.min(remaining,Math.max(0,s.duration-s.elapsed));
+    const previousT=s.elapsed/s.duration;
     s.elapsed+=elapsed;remaining-=elapsed;
     const done=s.duration-s.elapsed<1e-7,t=done?1:s.elapsed/s.duration,targets=sample(m,t,settings,obstacles);
     if(m.supportLost){beginAir(m,direction,strength,settings,false);view?.traverse?.(elapsed,m,m.traversal,obstacles);return true;}
     view?.step?.(t,elapsed,lookYaw,m,targets);changed=true;
+    // The sampled swing foot plants before the stride ends at walking
+    // paces. Emit once at that boundary, independently of particle effects.
+    if(view?.stepContact&&!s.lowStep&&!s.turnOnly&&!s.settling&&s.average>.08){
+      const land=.90+.10*Math.sqrt(s.flight),foot=targets[s.swing];
+      if(previousT<land&&foot.grounded)
+        view.stepContact(foot.point,s.average,foot.supportId);
+    }
     if(!done)break;
     if(s.lowStep){
       for(const side of ["L","R"]){const f=targets[side];m.feet[side]={point:f.point,supportId:f.supportId,yaw:m.yaw,lift:0,pitch:0,heel:0,grounded:true};}

@@ -10,7 +10,7 @@ import { heldPoses } from "./held.js";
 const softMin=(a,b,k=.012)=>Math.min(a,b)-Math.max(0,k-Math.abs(a-b))**2/(4*k);
 // World-space contacts remain authoritative through all paces. Only the
 // active swing and a brief running toe-off may move an airborne foot.
-export function createWalkController(character,onFootfall=null,ground=null,obstacles=null) {
+export function createWalkController(character,onFootfall=null,ground=null,obstacles=null,onStepContact=null) {
   const B=BABYLON,{root,rig}=character,{bones,ik}=rig;
   const {Vector3:V}=B;
   const {ankleY,hipY,width}=stanceDimensions;
@@ -292,6 +292,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     }
   }
   const view={step:renderStep,idle,traverse:renderTraversal,footfall:(point,heading,speed,supportId,landing)=>onFootfall?.(vec(point),vec(heading),speed,supportId,landing),
+    stepContact:onStepContact,
     settled(){handEntry=null;handEntryId=null;}};
   function updateCarry(dt){
     restBlend=lerp(restBlend,vitality?.resting?1:0,response(dt,.16));
