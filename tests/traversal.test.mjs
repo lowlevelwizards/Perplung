@@ -488,3 +488,40 @@ test("walk, jog and run emit once when the swing foot actually plants",()=>{
     assert.ok(feet.every((side,i)=>!i||side!==feet[i-1]));
   }
 });
+
+test("keyboard diagonals and right-angle steering preserve walking and running momentum",()=>{
+  for(const strength of [.44,1])for(const yaw of [0,.37,2.9])for(const angle of [-Math.PI/2,-Math.PI/4,Math.PI/4,Math.PI/2])for(const phase of [0,5,10]){
+    const m=createMotion(0,0,yaw),drive=a=>({x:-Math.sin(a)*strength,z:-Math.cos(a)*strength});
+    const view={step(_t,_dt,_look,m,feet){
+      const left=feet.L.point,right=feet.R.point;
+      assert((left.x-right.x)*Math.cos(m.yaw)-(left.z-right.z)*Math.sin(m.yaw)>.07,"feet remain on their own sides");
+    }};
+    for(let i=0;i<64+phase;i++)tick(m,drive(yaw));
+    const normal=m.lastSpeed;
+    for(const target of [yaw+angle,yaw]){
+      let min=Infinity;
+      for(let i=0;i<60;i++){
+        const before=m.position;
+        advanceMotion(m,dt,drive(target),false,null,undefined,view,[]);
+        min=Math.min(min,Math.hypot(m.position.x-before.x,m.position.z-before.z)/dt);
+        assert(!m.step?.braking&&!m.step?.turnOnly,"steering keeps a moving gait");
+      }
+      assert(min>normal*.67,`speed floor ${min} for ${strength} at ${angle}`);
+      assert(Math.cos(m.yaw-target)>.999,"turn converges without overshoot");
+    }
+    for(let i=0;i<75;i++)tick(m,{x:0,z:0});
+    assert(!m.walking&&!m.step&&m.lastSpeed===0);
+  }
+});
+
+test("a deliberate reversal still brakes, rotates and resumes forward movement",()=>{
+  const m=createMotion();
+  for(let i=0;i<72;i++)tick(m,{x:0,z:-1});
+  let brakes=false,pivots=false;
+  for(let i=0;i<90;i++){
+    tick(m,{x:0,z:1});
+    brakes||=!!m.step?.braking;pivots||=!!m.step?.turnOnly;
+  }
+  assert(brakes&&pivots);
+  assert(Math.cos(m.yaw)<-.999&&m.lastSpeed>2);
+});

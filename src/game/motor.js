@@ -158,7 +158,11 @@ function begin(m,direction,strength,faceOnly,settings,obstacles,carrying,lowStep
   const stopping=strength===0||(faceOnly&&Math.abs(angleDelta(yaw,targetYaw))<.075),first=!m.walking,start={...m.position};
   if(stopping&&!m.walking)return;
   const desired=stopping?yaw:targetYaw,change=angleDelta(yaw,desired);
-  const braking=lastSpeed>1.65&&(stopping||Math.abs(change)>Math.PI/4),settling=stopping&&!braking;
+  // Continuing movement steers through successive planted strides. Reserve
+  // the brake/pivot for an actual reversal, stop, or explicit face command.
+  // A keyboard diagonal is exactly 45°, and must never become a stop.
+  const steering=!stopping&&!faceOnly&&m.supportId==="ground"&&m.walking&&lastSpeed>.25&&Math.abs(change)<=Math.PI*.60;
+  const braking=lastSpeed>1.65&&(stopping||(!steering&&Math.abs(change)>Math.PI/4)),settling=stopping&&!braking;
   const swing=m.next,support=other(swing),gait=gaitAt(Math.max(.06,strength),settings);
   const log=logSupport(m,allObstacles),raised=m.supportId&&m.supportId!=="ground",canLeave=!guard||!raised||edgeCommitted(m,length(direction)),stance=log?(settling?.68:.34):1;
   if(!log)m.logTravel=0;
@@ -173,12 +177,15 @@ function begin(m,direction,strength,faceOnly,settings,obstacles,carrying,lowStep
       end=sub(feet[support].point,lateral(yawEnd,support,.34));goal=absoluteFoot(end,yawEnd,swing,.34);
     }
   }else{
-    const limit=braking?Math.PI/6:Math.PI/3;
-    yawEnd=yaw+clamp(change,-limit,limit);turnOnly=faceOnly||Math.abs(change)>Math.PI/3;
-    flight*=clamp(1-Math.abs(change)*1.4,0,1);energy*=turnOnly?.22:1;
+    const limit=braking?Math.PI/6:steering?.56:Math.PI/3;
+    yawEnd=yaw+clamp(change,-limit,limit);turnOnly=faceOnly||!steering&&Math.abs(change)>Math.PI/3;
+    const turn=Math.abs(angleDelta(yaw,yawEnd));
+    flight*=clamp(1-turn*(steering?.40:1.4),0,1);energy*=turnOnly?.22:1;
     if(braking){flight=0;energy=.65;}
-    stepDistance=braking?clamp(lastSpeed*.115,.12,.30):turnOnly?0:gait.stride*(first?.5:1)*(1-Math.abs(change)*.45);
-    end=add(start,scale(forward(braking?yaw:yawEnd),stepDistance));
+    stepDistance=braking?clamp(lastSpeed*.115,.12,.30):turnOnly?0:gait.stride*(first?.5:1)*(1-(steering?turn*.13:Math.abs(change)*.45));
+    // The body follows the chord of the turn, not its final tangent. The
+    // existing stride curve carries the incoming velocity into that chord.
+    end=add(start,scale(forward(braking?yaw:steering?yaw+angleDelta(yaw,yawEnd)*.5:yawEnd),stepDistance));
     const supportOffset=sub(add(end,lateral(yawEnd,support,stance)),feet[support].point);
     const supportRange=.22+.025*flight+.055*flight*flight,n=length(supportOffset);
     if(n>supportRange)end=sub(end,scale(supportOffset,1-supportRange/n));
@@ -265,7 +272,7 @@ function begin(m,direction,strength,faceOnly,settings,obstacles,carrying,lowStep
   const startSlope=average>1e-6?clamp(along/average,0,2):0,endSlope=settling||braking?0:1;
   const turnAngle=angleDelta(yaw,yawEnd),angularSpeed=turnAngle/duration;
   const turnStart=Math.abs(angularSpeed)>1e-5?clamp(lastTurn/angularSpeed,0,1.7):0;
-  const turnEnd=turnOnly&&Math.abs(change)>(braking?Math.PI/6:Math.PI/3)+.01?1:0;
+  const turnEnd=(steering||turnOnly)&&Math.abs(change)>Math.abs(turnAngle)+.01?1:0;
   const heelPitch=settling?0:turnOnly?.025:.13*(1-.62*flight),landing=footPivot(goal,yawEnd,heelPitch);
   m.step={start,end,yawStart:yaw,yawEnd,swing,support,from:{...feet[swing].point},fromYaw:feet[swing].yaw,fromLift:feet[swing].lift,fromPitch:feet[swing].pitch,
     goal,landing,heelPitch,elapsed:0,duration,first,settling,braking,turnOnly,flight,energy,initialShift:idleShift,acceleration:(average*endSlope-lastSpeed)/duration,
