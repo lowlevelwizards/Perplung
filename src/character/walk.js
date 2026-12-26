@@ -130,7 +130,13 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     const turnRate=lerp(s.fromTurn,s.angularSpeed*s.turnEnd,smooth(t))+
       Math.sin(phase)*s.angularSpeed*(1-s.turnEnd);
     const bank=clamp(turnRate*.019,-.065,.065)*blend;
-    const bodyRoll=.045*shift/.024+bank+fatigue*.025*Math.sin(phase)*swingSign+balance*.025*Math.sin(phase)*swingSign;
+    // Running needs more transverse motion, not more vertical bounce.
+    // Flight is already a continuous pace/turn blend from the motor.
+    // Suppress the extra swing when balance takes over or a step settles.
+    const runAccent=style*blend*(1-.80*balance);
+    const strideRoll=-swingSign*Math.sin(phase)*.105*runAccent*energy;
+    const bodyRoll=.045*shift/.024+bank+fatigue*.025*Math.sin(phase)*swingSign+balance*.025*Math.sin(phase)*swingSign+strideRoll;
+    const chestRoll=bank*.28-swingSign*Math.sin(phase-.30)*.065*runAccent*energy;
     const impact=Math.cos(2*phase-.42);
     // Tiny volume-preserving deformation follows a continuous time response.
     // At a run, it is deliberately quieter than at a walk.
@@ -144,15 +150,15 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
       lookDelta=Math.sign(s.turnAngle)*Math.abs(lookDelta);
     const look=clamp(lookDelta,-.64,.64);
     const inertia=clamp(-s.acceleration*.012,-.075,.075)*Math.sin(phase);
-    smoothRotation("spine",new V((.018-.15*style-.055*fatigue)*blend+inertia+balance*(log?.015:.07),.055*cycle*energy*elasticity+look*.11,bodyRoll),dt,.075,settlingFade);
+    smoothRotation("spine",new V((.018-.15*style-.055*fatigue)*blend+inertia+balance*(log?.015:.07),(.055*elasticity+.115*runAccent)*cycle*energy+look*.11,bodyRoll),dt,.075,settlingFade);
     smoothRotation("chest",new V((.01-.08*style)*blend+.021*Math.sin(2*phase-.42)*blend*energy*elasticity,
-      .046*armCycle*energy*elasticity+look*.18,bank*.28),dt,.095,settlingFade);
+      (.046*elasticity+.155*runAccent)*armCycle*energy+look*.18,chestRoll),dt,.095,settlingFade);
     smoothRotation("head",new V((.06*style+.025*Math.sin(2*phase-1)*elasticity)*blend*energy,
-      -.038*headCycle*energy*elasticity+look*.70,-bodyRoll*.60+.020*headCycle*energy*elasticity),dt,.065,settlingFade);
+      -(.038*elasticity+.13*runAccent)*headCycle*energy+look*.70,-bodyRoll*.60-(chestRoll-bank*.28)*.78+.020*headCycle*energy*elasticity),dt,.065,settlingFade);
     for(const side of ["L","R"]){
       const sign=side==="L"?1:-1;
       const held=side==="R"?carry:carryLeft,carryPose=side==="R"?rightPose:leftPose;
-      const shoulderX=(.30+.04*style)*sign*armCycle*energy,freeBalance=balance;
+      const shoulderX=(.30+.04*style+.105*runAccent)*sign*armCycle*energy,freeBalance=balance;
       // Balance opens both shoulders; carried objects retain their grip,
       // with a slightly bent elbow instead of pinning one arm down.
       const balancingRoll=-.13+.065*sign*armCycle;
