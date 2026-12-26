@@ -8,6 +8,7 @@ import { placedWood,woodGeometry,woodForms,treeDimensions } from "./wood-geometr
 import { ecologyAnchors,bushRadius,habitatRules,weightedHabitat,anchorPoint } from "./ecology.js";
 import { stonePalette,rockShapes,blackberryBushScale } from "../game/catalog.js";
 import { solidHull } from "../game/collision.js";
+import { generateRuins } from "./ruins.js";
 import { seededItemSurface } from "../game/item-surfaces.js";
 
 const families=["oak","hazel","elder"],forms=Object.keys(woodForms).filter(k=>woodForms[k].kind==="tree"),minerals=Object.values(stonePalette);
@@ -108,6 +109,10 @@ export function expandLandscape(seed,core,{generateScatter,generateGrass,profile
     ...core.woodHulls.map((h,i)=>({...h,kind:"wood",spec:core.deadwood[i],hull:h})),
     ...core.treeHulls.map((h,i)=>({...h,kind:"tree",spec:core.trees[i],hull:h})),
     ...core.bushes.map(spec=>({x:spec.x,z:spec.z,radius:bushRadius(spec),kind:"bush",spec}))];
+  const ruins=generateRuins(seed,majorCore),reservations=[
+    ...ruins.sites.flatMap(site=>[{x:site.x,z:site.z,radius:1.85},{...site.entry,radius:.88},{...site.cache,radius:.62}]),
+    ...ruins.parts.map(p=>({...p,radius:Math.max(...rockWorldVertices(p,surfaceAt(p.x,p.z).y).map(q=>Math.hypot(q.x-p.x,q.z-p.z)))+.12}))
+  ].map(row=>({...row,kind:"ruin"}));
   // Resolve primary trees, stumps and rocks first. Other proposals are
   // dependent scenery, not competitors that can evict their anchors.
   const primary=[],companions=[],bushRows=[],understoryRows=[];
@@ -117,7 +122,7 @@ export function expandLandscape(seed,core,{generateScatter,generateGrass,profile
     understoryRows.push(...c.rows.filter(r=>r.kind==="tree"&&r.spec.species!=="oak"));
     companions.push(...rocks.slice(1));bushRows.push(...c.rows.filter(r=>r.kind==="bush"));
   }
-  const accepted=resolveLandscapeProposals(primary,majorCore),occupied=[...majorCore,...accepted];
+  const accepted=resolveLandscapeProposals(primary,[...majorCore,...reservations]),occupied=[...majorCore,...reservations,...accepted];
   const occupiedIndex=createSpatialIndex(6);
   function reserve(row){occupied.push(row);occupiedIndex.set(row,row,around(row.x,row.z,row.radius));}
   for(const row of occupied)occupiedIndex.set(row,row,around(row.x,row.z,row.radius));
@@ -186,10 +191,12 @@ export function expandLandscape(seed,core,{generateScatter,generateGrass,profile
     if(row.kind!=="bush")row.hull??=hullFor(row);
     index.set(row,row,around(row.x,row.z,row.radius));
   }
+  for(const h of ruins.hulls){const row={...h,kind:"ruin",hull:h,chunk:Math.floor(h.x/chunkSize)+":"+Math.floor(h.z/chunkSize)};index.set(row,row,h);}
   const owned=kind=>accepted.filter(r=>r.kind===kind),rocks=owned("rock"),wood=owned("wood"),trees=owned("tree"),bushes=owned("bush");
   core.placements.boulder.push(...rocks.map(r=>r.spec));core.rockHulls.push(...rocks.map(r=>r.hull));core.woodHulls.push(...wood.map(r=>r.hull));core.treeHulls.push(...trees.map(r=>r.hull));
   core.deadwood.push(...wood.map(r=>r.spec));core.trees.push(...trees.map(r=>r.spec));core.treeCrowns.push(...trees.flatMap(r=>r.crowns));core.bushes.push(...bushes.map(r=>r.spec));
-  core.solidHulls=[...core.rockHulls,...core.woodHulls,...core.treeHulls];indexHulls(core.solidHulls);
+  core.ruins=ruins.parts;core.landmarks=ruins.sites;core.ruinHulls=ruins.hulls;
+  core.solidHulls=[...core.rockHulls,...core.woodHulls,...core.treeHulls,...core.ruinHulls];indexHulls(core.solidHulls);
   // Primary outer props can extend across the campsite boundary. The camp
   // was generated first, so reject only its grass that meets those hulls.
   const outside=ecologyAnchors(rocks.map(r=>r.spec),bushes.map(r=>r.spec),rocks.map(r=>r.hull),wood.map(r=>r.hull),trees.map(r=>r.hull)),removed=new Set();
@@ -205,7 +212,7 @@ export function expandLandscape(seed,core,{generateScatter,generateGrass,profile
       .sort((a,b)=>Number(b.chunk===chunk.key)-Number(a.chunk===chunk.key));
     const group=kind=>local.filter(r=>r.kind===kind),ownedHere=kind=>group(kind).filter(r=>r.chunk===chunk.key);
     const localRocks=group("rock"),localWood=group("wood"),localTrees=group("tree");
-    const anchors=ecologyAnchors(localRocks.map(r=>r.spec),group("bush").map(r=>r.spec),localRocks.map(r=>r.hull),localWood.map(r=>r.hull),localTrees.map(r=>r.hull));
+    const anchors=ecologyAnchors(localRocks.map(r=>r.spec),group("bush").map(r=>r.spec),localRocks.map(r=>r.hull),localWood.map(r=>r.hull),localTrees.map(r=>r.hull),group("ruin").map(r=>r.hull));
     const r=chunkRandom(seed,chunk.x,chunk.z,0x51ba),options={domain,worldSeed:seed,id:(kind,i)=>chunkEntityId(kind,chunk.x,chunk.z,i),
       ownsAnchor:new Set(local.filter(row=>row.chunk===chunk.key).map(row=>row.id)),
       counts:{stick:Math.floor(r()*2.2),stone:Math.floor(r()*1.8),mushroom:+(r()<.55),pebble:Math.floor(1+r()*2)}};

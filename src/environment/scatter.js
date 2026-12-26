@@ -42,7 +42,7 @@ function clone(asset, name) {
 
 // All natural rigid props share one placement, grounding, shadow and instance-buffer path.
 // Authoring a new family only requires its mesh and placement parameters.
-export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=[],colliders=[],wind,resources,lods,onOccluder,bushes=[],plants){
+export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=[],colliders=[],wind,resources,lods,onOccluder,bushes=[],plants,ruins=[]){
   const contacts=[],collectibles=[],mossTufts=[],meshes=[],dirty=new Map(),prunePools=[],updatePools=[],dynamicFamilies=new Map(),fruitPools=[],bushById=new Map(bushes.map((b,i)=>["bush:"+(b.id??"camp-"+i),b]));let visible=false,visibilityIn=0;
   // All instance edits in one world sync or presentation frame share a
   // single upload per changed buffer. Bounds need rebuilding only on relocation.
@@ -97,11 +97,11 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
     }
     const height=max-min,buried=.002+height*item.burial;
     const sink=supportId===waterSupport?Math.min(buried,(waterAt(item.x,item.z)?.depth??0)+.018):buried;
-    const lift=elevated?surface-min-sink:seatTerrain(points,item.x,item.z,surface,sink).lift;
+    const lift=item.fixedY??(elevated?surface-min-sink:seatTerrain(points,item.x,item.z,surface,sink).lift);
     matrix.setTranslationFromFloats(item.x,lift,item.z);
     const [rx,rz,strength]=profile.shadow,offset=height*(1-item.burial)*.16;
-    return {matrix:matrix.clone(),x:item.x,z:item.z,y:lift+min+height*.76,surface,surfaceY:surface,supportId,burial:item.burial,
-      contact:[item.x-offset,item.z-offset,scale.x*rx,scale.z*rz,supportId.startsWith("bush:")||supportId===waterSupport?0:strength,item.rotation[1],supportId,surface]};
+    return {matrix:matrix.clone(),x:item.x,z:item.z,y:lift+min+height*.76,surface:item.ruinId?lift+min:surface,surfaceY:surface,supportId,burial:item.burial,
+      contact:[item.x-offset,item.z-offset,scale.x*rx,scale.z*rz,supportId.startsWith("bush:")||supportId===waterSupport||item.ruinId&&lift+min>surface+.15?0:strength,item.rotation[1],supportId,surface]};
   }
   // Each family has one immutable source geometry/material and sparse
   // regional instance pools. Meshes own their instance buffers, never IDs
@@ -269,9 +269,10 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
   family(createPebble(scene,mineralMaterial),"pebble",all("pebble"));
   family(clone({mesh:assets.stick.gatheredMesh,shade(){} },"scattered sticks"),"stick",all("stick"));
   family(stones,"stone",all("stone"));
-  if(placements.boulder.length){
-    const material=resources.get("rocks",()=>createRockMaterial(scene,placements.boulder));
-    for(const [key,rows] of partitionRegions(placements.boulder)){
+  const masonryAndRocks=[...placements.boulder,...ruins];
+  if(masonryAndRocks.length){
+    const material=resources.get("rocks",()=>createRockMaterial(scene,masonryAndRocks));
+    for(const [key,rows] of partitionRegions(masonryAndRocks)){
       // Immutable boulders keep their canonical grounding across LOD reloads.
       const placementsByRock=new WeakMap();
       const place=(item,vertices)=>{
@@ -281,7 +282,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
       };
       createBoulderBatch(scene,rows,place,contacts,mossTufts,material,0,true,true);
       const make=detail=>regionMesh(createBoulderBatch(scene,rows,place,[],[],material,detail,false),key);
-      lods.registerDescriptor(descriptorBounds(rows,r=>{const radius=Math.max(...r.scale)*1.1;return {x:r.x,z:r.z,y:surfaceAt(r.x,r.z).y,rx:radius,rz:radius,ry:radius};}),make,{size:.12,key,onBuild:onOccluder});
+      lods.registerDescriptor(descriptorBounds(rows,r=>{const radius=Math.max(...r.scale)*1.1;return {x:r.x,z:r.z,y:r.fixedY??surfaceAt(r.x,r.z).y,rx:radius,rz:radius,ry:radius};}),make,{size:.12,key,onBuild:onOccluder});
     }
   }
   if(deadwood.length){

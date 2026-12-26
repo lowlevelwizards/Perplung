@@ -3,7 +3,7 @@ export { stanceDimensions } from "./stance.js";
 import { planLowStep,sampleLowStep } from "./low-step.js";
 import { planHandTraversal,planAirGrab,planLower,handTraversalSample,isHandTraversal } from "./mantle.js";
 export { planMantle,planHandTraversal,isHandTraversal } from "./mantle.js";
-import { nearRock, resolveMove, supportOn, supportBelow, walkingObstacles, resolveAirMove, clearLanding, hullContains, bodyRadius, canCrossInFlight, sweepContact } from "./collision.js";
+import { nearRock, resolveMove, supportOn, supportBelow, walkingObstacles, resolveAirMove, clearLanding, hullContains, bodyRadius, canCrossInFlight, sweepContact,ceilingLimit,clearUnder } from "./collision.js";
 import { surfaceAt,playableExtent,terrainSlope } from "../environment/terrain.js";
 import { hullById,nearbyHulls,around } from "./spatial.js";
 import { clamp, lerp, smooth, angleDelta } from "../math.js";
@@ -407,6 +407,8 @@ function advanceTraversal(m,dt,direction,strength,settings,view,obstacles,automa
   const old={...m.position},vy=m.velocityY;
   m.velocityY-=jumpSettings.gravity*dt;
   const end={x:clamp(old.x+a.velocityX*dt,-playableExtent,playableExtent),y:old.y+vy*dt-.5*jumpSettings.gravity*dt*dt,z:clamp(old.z+a.velocityZ*dt,-playableExtent,playableExtent)};
+  const ceiling=ceilingLimit(obstacles,old,end);
+  if(ceiling<end.y){end.y=ceiling;m.velocityY=Math.min(0,m.velocityY);}
   // Only ignore the prop we actually launched from until leaving its hull.
   const solids=walkingObstacles(obstacles,a.fromSupport),blocked=[],crossings=[];
   if(a.crossingId&&!solids?.some(h=>h.id===a.crossingId&&hullContains(h,old.x,old.z,bodyRadius)))a.crossingId=null;
@@ -441,7 +443,7 @@ function advanceTraversal(m,dt,direction,strength,settings,view,obstacles,automa
     // slide away at a bounded rate while still airborne. Never snap the
     // actor sideways to the outer envelope on the touchdown frame.
     const obstructing=(obstacles??[]).filter(h=>h.id&&hullContains(h,m.position.x,m.position.z,bodyRadius)&&
-      m.position.y<=h.maxY+.035&&!supportOn(obstacles,h.id,m.position.x,m.position.z,true));
+      !clearUnder(h,m.position.y)&&m.position.y<=h.maxY+.035&&!supportOn(obstacles,h.id,m.position.x,m.position.z,true));
     if(obstructing.length){
       const clear=clearLanding(obstructing,{...m.position,y:m.position.y-.04},"ground"),dx=clear.x-m.position.x,dz=clear.z-m.position.z,
         distance=Math.hypot(dx,dz),maxStep=dt*3.2;

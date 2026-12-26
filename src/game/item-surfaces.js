@@ -2,7 +2,7 @@ import { nearbyHulls,hullById,around,sweptBounds } from "./spatial.js";
 // One support contract for collectible generation, drop previews and authority.
 // The renderer can decorate a contact, but never choose a different landing.
 import { surfaceAt,terrainNormal,terrainExtent,waterAt } from "../environment/terrain.js";
-import { climbContact,hullContains } from "./collision.js";
+import { climbContact,hullContains,clearUnder } from "./collision.js";
 import { pickupReach,throwReach,throwArc,isBasket,basketUse,basketContact } from "./actions.js";
 
 export const groundSupport="ground",waterSupport="water";
@@ -36,7 +36,7 @@ function exactSurface(colliders,p,kind,id){
       if(nearbyHulls(colliders,around(p.x,p.z,r.radius*2)).some(h=>h.minY<=water.y+.08&&h.maxY>=water.y-.09&&hullContains(h,p.x,p.z,r.radius*.6)))return null;
       return contact(p.x,p.z,waterSupport,water.y,[0,1,0]);
     }
-    if(id===waterSupport||nearbyHulls(colliders,around(p.x,p.z,r.radius*2)).some(h=>hullContains(h,p.x,p.z,r.radius*.6)))return null;
+    if(id===waterSupport||nearbyHulls(colliders,around(p.x,p.z,r.radius*2)).some(h=>!(h.overhead&&clearUnder(h,surfaceAt(p.x,p.z).y,.40))&&hullContains(h,p.x,p.z,r.radius*.6)))return null;
     const n=terrainNormal(p.x,p.z);if(n[1]<r.slope)return null;
     return contact(p.x,p.z,id,surfaceAt(p.x,p.z).y,n);
   }
@@ -134,7 +134,7 @@ export function pickupReachable(position,item,colliders=[]){
   const y0=position.y+.66,y1=target.y;
   for(let i=1;i<6;i++){
     const t=i/6,x=position.x+(target.x-position.x)*t,z=position.z+(target.z-position.z)*t,hand=y0+(y1-y0)*t;
-    for(const h of nearbyHulls(colliders,around(x,z))){const q=climbContact(h,x,z,.01);if(q&&hand<q.y-.07)return false;}
+    for(const h of nearbyHulls(colliders,around(x,z))){const q=climbContact(h,x,z,.01);if(q&&!clearUnder(h,hand,.05)&&hand<q.y-.07)return false;}
   }
   return true;
 }
@@ -148,7 +148,7 @@ export function dropReachable(position,point,kind,profile,colliders){
   for(let i=1;i<12;i++){
     const t=i/12,x=position.x+(point.x-position.x)*t,z=position.z+(point.z-position.z)*t,y=startY+(endY-startY)*t+arc*4*t*(1-t);
     if(y<surfaceAt(x,z).y-.04)return false;
-    for(const h of nearbyHulls(colliders,around(x,z))){const q=climbContact(h,x,z,.01);if(q&&y<q.y-.04)return false;}
+    for(const h of nearbyHulls(colliders,around(x,z))){const q=climbContact(h,x,z,.01);if(q&&!clearUnder(h,y,.08)&&y<q.y-.04)return false;}
   }
   return true;
 }

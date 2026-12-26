@@ -2,7 +2,7 @@
 // Hands and boots are real world-space contacts on the authored solid.
 import { clamp,lerp,smooth,angleDelta } from "../math.js";
 import { stanceDimensions,standingLegReach,armReach } from "./stance.js";
-import { bodyRadius,hullContains,resolveMove,supportOn,sweepContact,climbContact } from "./collision.js";
+import { bodyRadius,hullContains,resolveMove,supportOn,sweepContact,climbContact,clearUnder } from "./collision.js";
 
 export const mantleLimits={minRise:.28,maxRise:1.13,maxTravel:1.18};
 export const climbLimits={minRise:.48,maxRise:2.5,maxTravel:1.85,footholdSlope:.40,handSlope:.28};
@@ -95,7 +95,7 @@ function segment(m,colliders,{h,entry,yaw,dir,start},options={}){
       return !sample(forward,climbLimits.footholdSlope)||!sample(back,climbLimits.footholdSlope);
     }))continue;
     const end={...p,y:centerHit.y};
-    if(resolveMove(remaining,start,end,bodyRadius,false)!==end||remaining.some(o=>hullContains(o,end.x,end.z,bodyRadius+.02)))continue;
+    if(resolveMove(remaining,start,end,bodyRadius,false)!==end||remaining.some(o=>!clearUnder(o,end.y)&&hullContains(o,end.x,end.z,bodyRadius+.02)))continue;
     // Palm targets sit near the front edge of the landing, within reach
     // of the shoulders during the pull. No distant or imaginary ledges.
     const validHands=handCandidates.filter(c=>c.d<=d+(intermediate?.18:.035)&&c.d>=d-.45&&Math.abs(c.hands.L.y-end.y)<(intermediate?.38:.24)&&Math.abs(c.hands.R.y-end.y)<(intermediate?.38:.24));

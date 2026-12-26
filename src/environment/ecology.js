@@ -13,7 +13,7 @@ export const bushRadius=b=>Math.max(b.width,b.depth)*.72;
 export const habitatRules=Object.freeze({
   grass:{
     // [occupancy, base tufts, additional tufts per metre of hull radius].
-    skirts:{tree:[.89,5,4.4],rock:[.91,5,6],wood:[.93,5,5],bush:[.68,2,2.5]},
+    skirts:{tree:[.89,5,4.4],rock:[.91,5,6],wood:[.93,5,5],bush:[.68,2,2.5],ruin:[.84,2,2.2]},
     gap:[.015,.12],skirtShadowChance:.41,edgeShadowChance:.32,
     edgePatchSpacing:3.0,patchCell:6,meadowShadowChance:.21,
     // Small, medium and large patches: [weight, minimum count, maximum count, radius range].
@@ -80,9 +80,9 @@ export function anchorPoint(a,angle,radius,gap){
   return [a.x+dx*(edge+gap),a.z+dz*(edge+gap)];
 }
 export const resourceAnchorId=a=>a?.id??(a?"bush:"+a.x+":"+a.z:null);
-export function ecologyAnchors(rocks,bushes,rock=rockColliders(rocks),wood=[],tree=[]){
+export function ecologyAnchors(rocks,bushes,rock=rockColliders(rocks),wood=[],tree=[],ruin=[]){
   const bush=bushes.map(b=>({id:b.id,x:b.x,z:b.z,radius:bushRadius(b)}));
-  const groups={rock,bush,wood,tree},solid=indexHulls([...rock,...wood,...tree]),rockColor=new Map(rock.map((h,i)=>[h,rocks[i]?.color]));
+  const groups={rock,bush,wood,tree,ruin},solid=indexHulls([...rock,...wood,...tree,...ruin]),rockColor=new Map(rock.map((h,i)=>[h,rocks[i]?.color]));
   const clear=(x,z,radius=0)=>solid.every(r=>r.edges.some(e=>x*e.nx+z*e.nz>e.offset+radius))&&
     bush.every(b=>(x-b.x)**2+(z-b.z)**2>(b.radius+radius)**2);
   function near(random,kind,radius,gap,usage,allowed){
@@ -91,7 +91,7 @@ export function ecologyAnchors(rocks,bushes,rock=rockColliders(rocks),wood=[],tr
     const angle=random()*Math.PI*2,p=anchorPoint(a,angle,radius,gap[0]+random()*(gap[1]-gap[0]));
     return {point:p,anchor:a,angle,color:rockColor.get(a)};
   }
-  return {rock,bush,wood,tree,solid,clear,near};
+  return {rock,bush,wood,tree,ruin,solid,clear,near};
 }
 
 // Habitat preferences are weights, not hard quotas. Choose once, try a

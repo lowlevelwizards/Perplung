@@ -1,0 +1,66 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { masonryGeometry,rockWorldVertices } from "../src/environment/rock-geometry.js";
+import { generateLayout,generateCampLayout } from "../src/game/layout.js";
+import { ruinKinds } from "../src/environment/ruins.js";
+import { clearOfTrails,clearOfWater,surfaceAt,terrainHeight } from "../src/environment/terrain.js";
+import { sweepContact,hullContains,bodyClearance,ceilingLimit,clearUnder,supportOn } from "../src/game/collision.js";
+import { resolveItemSurface } from "../src/game/item-surfaces.js";
+import { createMotion,advanceMotion,walkDefaults } from "../src/game/motor.js";
+
+const layout=generateLayout(0);
+test("six simple masonry meshes build three seeded landmark precincts without disrupting camp or trail",()=>{
+  assert.deepEqual(Object.keys(masonryGeometry),["fieldstone","block","wedge","standingSlab","capstone","column"]);
+  for(const g of Object.values(masonryGeometry)){
+    assert(g.positions.length/3<=32);assert(g.indices.every(i=>i>=0&&i<g.positions.length/3));
+  }
+  for(const seed of [0,1,9,17]){
+    const l=seed===0?layout:generateLayout(seed);
+    assert.deepEqual(l.landmarks.map(s=>s.kind),ruinKinds);
+    assert.equal(new Set(l.ruins.map(p=>p.id)).size,l.ruins.length);
+    assert.equal(new Set(l.ruins.map(p=>p.shape)).size,6);
+    assert(l.ruins.length<120);
+    for(const site of l.landmarks){
+      assert(clearOfWater(site.x,site.z,site.radius));
+      assert(clearOfTrails(site.x,site.z,site.radius));
+      for(const p of l.ruins.filter(p=>p.ruinId===site.id)){
+        const radius=Math.max(...rockWorldVertices(p,terrainHeight(p.x,p.z)).map(q=>Math.hypot(q.x-p.x,q.z-p.z)));
+        assert(l.solidHulls.filter(h=>h.kind!=="ruin").every(h=>Math.hypot(h.x-p.x,h.z-p.z)>radius+h.radius-.08));
+      }
+      const basket=l.items.find(i=>i.id==="basket-"+site.id);assert(basket,site.id);
+      assert(resolveItemSurface(l.solidHulls,basket,"basket"));
+      assert(l.ruinHulls.filter(h=>h.ruinId===site.id).every(h=>Math.hypot(h.x-site.x,h.z-site.z)+h.radius<site.radius+.02));
+    }
+    for(const p of l.ruins){
+      const points=rockWorldVertices(p,terrainHeight(p.x,p.z));
+      assert(points.every(q=>Number.isFinite(q.y)));
+      assert(l.ruinHulls.some(h=>h.ruinId===p.ruinId&&points.every(q=>q.y>=h.minY-1e-7&&q.y<=h.maxY+1e-7&&hullContains(h,q.x,q.z,.0001))));
+    }
+    assert(l.grass.tufts.some(g=>g.habitat==="ruin"));
+    assert(l.grass.tufts.filter(g=>g.habitat==="ruin").every(g=>!l.ruinHulls.some(h=>hullContains(h,g.x,g.z,g.width*.5))));
+  }
+  const camp=generateCampLayout(0);assert.deepEqual(layout.items.slice(0,camp.items.length),camp.items);
+  assert.deepEqual(generateLayout(0).ruins,layout.ruins);
+});
+test("actual portal gaps are walkable, walls are solid, and overhead masonry blocks a jump only at the ceiling",()=>{
+  for(const site of layout.landmarks){
+    const start={...site.entry,y:surfaceAt(site.entry.x,site.entry.z).y},end={...site.interior,y:surfaceAt(site.interior.x,site.interior.z).y};
+    assert(!sweepContact(layout.solidHulls,start,end),site.kind);
+    const m=createMotion(start.x,start.z,site.yaw+Math.PI);
+    for(let i=0;i<330;i++){
+      const dx=end.x-m.position.x,dz=end.z-m.position.z,d=Math.hypot(dx,dz);if(d<.14)break;
+      advanceMotion(m,1/60,{x:dx/d*.55,z:dz/d*.55},false,null,walkDefaults,null,layout.solidHulls,0,true,true,true);
+    }
+    assert(Math.hypot(m.position.x-end.x,m.position.z-end.z)<.16,site.kind);
+    const roof=layout.ruinHulls.find(h=>h.ruinId===site.id&&h.overhead);
+    const below={x:roof.x,z:roof.z,y:terrainHeight(roof.x,roof.z)};
+    assert(clearUnder(roof,below.y));
+    assert(resolveItemSurface(layout.solidHulls,{...below,supportId:"ground"},"stone"));
+    const towardCeiling={...below,y:roof.minY-bodyClearance+.20};
+    assert(ceilingLimit(layout.solidHulls,below,towardCeiling)<towardCeiling.y);
+    const wall=layout.ruinHulls.find(h=>h.ruinId===site.id&&!h.overhead);
+    assert(wall.surface.points.length>0&&wall.maxY>wall.minY);
+    const standable=layout.ruinHulls.filter(h=>h.ruinId===site.id&&!h.overhead).some(h=>supportOn(layout.solidHulls,h.id,h.x,h.z,true));
+    assert(standable);
+  }
+});

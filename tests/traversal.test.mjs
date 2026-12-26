@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {createMotion,advanceMotion,jumpSettings,presentMotion,logSupport,logArmBalance,downhillArmBalance,landingProfile} from "../src/game/motor.js";
 import {sampleLowStep} from "../src/game/low-step.js";
-import {solidHull,hullContains,bodyRadius,supportOn} from "../src/game/collision.js";
+import {solidHull,hullContains,bodyRadius,supportOn,clearUnder} from "../src/game/collision.js";
 import {surfaceAt} from "../src/environment/terrain.js";
 import {generateLayout} from "../src/game/layout.js";
 import {createWorld,createSession,joinPlayer,setInput,execute,snapshot,restoreWorld} from "../src/game/world.js";
@@ -84,7 +84,7 @@ test("a late buffered press launches once on landing; no long horizontal snaps n
       for(let t=0;t<90;t++){
         const before={...actor.position};tick(actor,{x:-dx,z:-dz},1,l.solidHulls);
         assert(Math.hypot(actor.position.x-before.x,actor.position.z-before.z)<.12);
-        if(actor.supportId==="ground")assert(!l.solidHulls.some(k=>k.id!==actor.step?.lowStep?.obstacleId&&k.id!==actor.step?.lowStep?.fromSupport&&hullContains(k,actor.position.x,actor.position.z,bodyRadius-.004)));
+        if(actor.supportId==="ground")assert(!l.solidHulls.some(k=>k.id!==actor.step?.lowStep?.obstacleId&&k.id!==actor.step?.lowStep?.fromSupport&&!clearUnder(k,actor.position.y)&&hullContains(k,actor.position.x,actor.position.z,bodyRadius-.004)));
       }
     }
   }

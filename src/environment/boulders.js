@@ -14,6 +14,12 @@ function slot(color,bands,moss){
   const mineral=Math.max(0,minerals.indexOf(color)),style=(bands?1:0)+(moss?2:0);
   return mineral*4+style;
 }
+// Masonry can be much wider than it is deep. Keep circular moss spots
+// circular in world space by preserving a shared cap texel scale.
+function capCoordinate(rock,angle){
+  const longest=Math.max(rock.scale[0],rock.scale[2]),sx=rock.ruinId?rock.scale[0]/longest:1,sz=rock.ruinId?rock.scale[2]/longest:1;
+  return [.5+.49*Math.cos(angle)*sx,.5+.49*Math.sin(angle)*sz];
+}
 function atlasUV(index,rect,u,v){
   return [((index%columns)*tileW+rect.x+.5+u*(rect.w-1))/atlasW,
     (Math.floor(index/columns)*tileH+rect.y+.5+v*(rect.h-1))/atlasH];
@@ -115,7 +121,7 @@ function plantMossTufts(rock,geo,world,normals,placement,visibleHeight,mossAt,tu
       const n=corners[k],p=(top+n)*3,w=weights[k],angle=n/sides*Math.PI*2;
       x+=world[p]*w;y+=world[p+1]*w;z+=world[p+2]*w;
       nx+=normals[p]*w;ny+=normals[p+1]*w;nz+=normals[p+2]*w;
-      u+=.49*Math.cos(angle)*w;v+=.49*Math.sin(angle)*w;
+      const [cu,cv]=capCoordinate(rock,angle);u+=(cu-.5)*w;v+=(cv-.5)*w;
     }
     const paint=mossAt(u,v,false);
     if(!paint||paint[1]<155||used.some(p=>Math.hypot(p.x-x,p.z-z)<.28))continue;
@@ -147,7 +153,7 @@ export function createBoulderBatch(scene,rocks,place,contacts,tufts,material,det
     const first=indices.length;
     const full=rockGeometry[rock.shape]||rockGeometry.round,geo=rockDetailGeometry(full,detail),{sides,rings}=geo;
     const placement=place(rock,full.positions);
-    if(!detail)contacts.push(placement.contact);
+    if(!detail&&placement.contact[4]>0)contacts.push(placement.contact);
     if(collectOnly&&(!rock.moss||!decorate))continue;
     const world=[],smooth=[];
     for(let i=0;i<geo.positions.length;i+=3){
@@ -159,7 +165,7 @@ export function createBoulderBatch(scene,rocks,place,contacts,tufts,material,det
     for(let i=1;i<world.length;i+=3)topY=Math.max(topY,world[i]);
     const visibleHeight=Math.max(.01,topY-placement.surface),index=slot(rock.color,rock.bands,rock.moss);
     const sideCount=(rings.length-1)*sides*6,topStart=(rings.length-1)*sides;
-    if(rock.moss&&!detail&&decorate)plantMossTufts(rock,geo,world,smooth,placement,visibleHeight,mossAtFor(Math.floor(index/4)),tufts);
+    if(rock.moss&&rock.mossTufts!==false&&!detail&&decorate)plantMossTufts(rock,geo,world,smooth,placement,visibleHeight,mossAtFor(Math.floor(index/4)),tufts);
     if(collectOnly)continue;
     // Keep the authored index buffer; only duplicate the UV island
     // boundaries, not every triangle corner. Normal/color/UV interpolation
@@ -178,7 +184,7 @@ export function createBoulderBatch(scene,rocks,place,contacts,tufts,material,det
         colors.push(...rockTint(h),1);
         if(capVertex){
           const angle=(geo.sectors?.[sector]??sector)/(geo.sourceSides??sides)*Math.PI*2;
-          uvs.push(...atlasUV(index,cap,.5+.49*Math.cos(angle),.5+.49*Math.sin(angle)));
+          uvs.push(...atlasUV(index,cap,...capCoordinate(rock,angle)));
         }else{
           const v=clamp((rings[ring][0]-rings[0][0])/(rings.at(-1)[0]-rings[0][0]));
           uvs.push(...atlasUV(index,side,seam?1:(geo.sectors?.[sector]??sector)/(geo.sourceSides??sides),v));

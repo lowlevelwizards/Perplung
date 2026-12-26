@@ -68,7 +68,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     }
   }
   function buildOutdoorDetails(assets, propContacts, referenceFootprint) {
-    outdoor=createOutdoorScatter(scene,assets,layout.placements,surfaceAt,[...layout.deadwood,...layout.trees],layout.solidHulls,wind,resources,lods,(mesh,detail)=>cutaway.attach(mesh,detail===0),layout.bushes,plants);
+    outdoor=createOutdoorScatter(scene,assets,layout.placements,surfaceAt,[...layout.deadwood,...layout.trees],layout.solidHulls,wind,resources,lods,(mesh,detail)=>cutaway.attach(mesh,detail===0),layout.bushes,plants,layout.ruins??[]);
     const collectibles=outdoor.collectibles;
     for(const b of layout.bushes)contacts.push([b.x,b.z,b.width*.56,b.depth*.56,.53,b.yaw]);
     batches([...layout.bushes,...layout.treeCrowns],(rows,detail)=>createBushPatches(scene,groundY,rows,wind,resources,plants,detail),.10,

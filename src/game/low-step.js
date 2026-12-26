@@ -1,6 +1,6 @@
 import { stanceDimensions,standingLegReach } from "./stance.js";
 import { clamp,lerp,smooth,angleDelta } from "../math.js";
-import { bodyRadius,hullContains,supportOn,resolveMove,sweepContact,climbContact } from "./collision.js";
+import { bodyRadius,hullContains,supportOn,resolveMove,sweepContact,climbContact,clearUnder } from "./collision.js";
 
 // A bounded extension of the ordinary step plan. Contacts are world-space,
 // serialized exactly like a stride; no secondary motor or physics body.
@@ -106,7 +106,7 @@ export function planLowStep(m,yaw,requested,colliders,speed,carrying){
     const remaining=colliders.filter(c=>c.id!==h.id&&c.id!==source);
     // Full-body path and final stance must clear every unrelated solid.
     if(resolveMove(remaining,start,destination.point,bodyRadius,false)!==destination.point||
-      remaining.some(c=>hullContains(c,target.x,target.z,bodyRadius+.01)))return null;
+      remaining.some(c=>!clearUnder(c,destination.point.y)&&hullContains(c,target.x,target.z,bodyRadius+.01)))return null;
     if(id==="ground"&&hullContains(h,target.x,target.z,bodyRadius))return null;
     if(id==="ground"&&Object.values(destination.feet).some(f=>hullContains(h,f.point.x,f.point.z,.055)))return null;
     const plan=makePlan(m,yaw,kind,h,destination,fromFeet,speed,carrying,start);

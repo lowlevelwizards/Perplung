@@ -20,8 +20,20 @@ const makeItem=(kind,id,point,scale,yaw,extra={})=>({id,kind,x:point.x,z:point.z
 // Independent seeded pass: existing plants, landmarks and resource placements
 // do not reroll. Each cache is close to a tree, but has a dry accessible base.
 export function addBaskets(layout){
-  const rng=randomStream((layout.seed^0xb450a7)>>>0),chosen=[],trees=layout.trees,anchors=ecologyAnchors(layout.placements.boulder,layout.bushes,layout.rockHulls,layout.woodHulls,layout.treeHulls);
-  for(let sector=0;sector<12;sector++){
+  const rng=randomStream((layout.seed^0xb450a7)>>>0),chosen=[],trees=layout.trees,anchors=ecologyAnchors(layout.placements.boulder,layout.bushes,layout.rockHulls,layout.woodHulls,layout.treeHulls,layout.ruinHulls);
+  // A few existing caches now reward discovering the landmarks. Reserve
+  // them from the same basket budget, without a new loot mechanic.
+  for(const site of layout.landmarks??[]){
+    const {cache}=site;if(!cache)continue;
+    let point=null;
+    for(const radius of [0,.35,.65,.92,1.20])for(let j=0;j<8&&!point;j++){
+      const a=j*Math.PI/4+site.yaw,x=cache.x+Math.cos(a)*radius,z=cache.z+Math.sin(a)*radius;
+      if(!anchors.clear(x,z,.46)||layout.items.some(i=>dist(i,{x,z})<.48)||dist(site,{x,z})>site.radius-.6)continue;
+      const p=resolveItemSurface(layout.solidHulls,{x,z,supportId:groundSupport},"basket");if(p?.supportId===groundSupport)point=p;
+    }
+    if(point)chosen.push(makeItem("basket","basket-"+site.id,point,[basketSize,basketSize,basketSize],site.yaw+.3));
+  }
+  for(let sector=0;sector<12&&chosen.length<12;sector++){
     const angle=sector*Math.PI/6,ranked=trees.filter(t=>Math.hypot(t.x,t.z)>5&&Math.hypot(t.x,t.z)<(sector%3===0?13:playableExtent-3)&&Math.cos(Math.atan2(t.z,t.x)-angle)>.75)
       .map(t=>({t,rank:rng(),hull:layout.treeHulls[trees.indexOf(t)]})).sort((a,b)=>a.rank-b.rank);
     let found=null;

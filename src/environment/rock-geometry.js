@@ -46,6 +46,24 @@ export const rockGeometry={
     [[-.23,.74,-.025,.018],[-.09,1,0,0],[.10,.85,-.07,.04,.10,.04],[.23,.50,-.10,.04,-.07,.05]])
 };
 
+// A compact masonry kit, using the same low-poly loft and mineral atlas
+// as natural rocks. Dimensions are normalized to a one-unit stone.
+const blockOutline=[[-.43,-.50],[.43,-.50],[.50,-.43],[.50,.43],[.43,.50],[-.43,.50],[-.50,.43],[-.50,-.43]];
+const octagon=Array.from({length:8},(_,i)=>[Math.cos(i*Math.PI/4)*.5,Math.sin(i*Math.PI/4)*.5]);
+const masonryRings=[[-.50,.92,0,0],[-.40,1,0,0],[.40,1,0,0],[.50,.92,0,0]];
+export const masonryGeometry={
+  fieldstone:stoneGeometry([[-.49,-.15],[-.35,-.43],[.17,-.49],[.48,-.23],[.49,.18],[.24,.47],[-.28,.45],[-.48,.20]],
+    [[-.50,.72,0,0],[-.32,.97,-.01,0],[.29,1,.012,.01],[.50,.73,.025,-.012]]),
+  block:stoneGeometry(blockOutline,masonryRings),
+  wedge:stoneGeometry(blockOutline,[[-.50,.70,0,0],[-.42,.74,0,0],[.42,1,0,0],[.50,.96,0,0]]),
+  standingSlab:stoneGeometry([[-.48,-.32],[-.20,-.49],[.38,-.43],[.50,-.07],[.37,.44],[-.28,.48],[-.50,.19]],
+    [[-.50,.84,0,0],[-.38,1,0,0],[.32,.83,.035,0],[.50,.63,.05,-.025,.08,.035]]),
+  capstone:stoneGeometry([[-.49,-.33],[-.33,-.49],[.34,-.46],[.50,-.24],[.47,.30],[.21,.49],[-.38,.43],[-.50,.16]],
+    [[-.50,.86,0,0],[-.30,1,0,0],[.30,.97,.01,-.01],[.50,.82,-.025,.012]]),
+  column:stoneGeometry(octagon,[[-.50,.92,0,0],[-.42,1,0,0],[.42,.86,0,0],[.50,.80,0,0]])
+};
+Object.assign(rockGeometry,masonryGeometry);
+
 // Same yaw/pitch/roll and burial as the placed rigid mesh. Pure world-space
 // vertices support collision footprints and ecology surface anchors.
 export function rockWorldVertices(rock,surface=0){
@@ -59,7 +77,7 @@ export function rockWorldVertices(rock,surface=0){
     points.push({x:rock.x+a*cy+c*sn,y:h,z:rock.z-a*sn+c*cy});
     min=Math.min(min,h);max=Math.max(max,h);
   }
-  const {lift}=seatTerrain(points,rock.x,rock.z,surface,.002+(max-min)*(rock.burial??0));
+  const lift=rock.fixedY??seatTerrain(points,rock.x,rock.z,surface,.002+(max-min)*(rock.burial??0)).lift;
   for(const p of points)p.y+=lift;
   return points;
 }

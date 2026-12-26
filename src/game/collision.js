@@ -6,7 +6,19 @@ import { createCrownSampler } from "../environment/surface-query.js";
 // The motor uses the same authored solid envelopes as the renderer. Project
 // the rotated loft once, then expand its convex edges by the actor radius.
 // No scene meshes, raycasts or physics bodies enter authoritative state.
-export const bodyRadius=.25;
+export const bodyRadius=.25,bodyClearance=1.72;
+// Only explicitly elevated architecture can be walked beneath. Natural
+// cliffs, trees and ordinary masonry retain their existing solid sweep.
+export const clearUnder=(h,y,clearance=bodyClearance)=>!!h.overhead&&Number.isFinite(y)&&y+clearance<h.minY-.012;
+export function ceilingLimit(colliders,old,end){
+  let ceiling=end.y;
+  if(end.y<=old.y)return ceiling;
+  for(const h of nearbyHulls(colliders,sweptBounds(old,end,bodyRadius))){
+    if(!h.overhead||!hullContains(h,end.x,end.z,bodyRadius)||!clearUnder(h,old.y))continue;
+    ceiling=Math.min(ceiling,h.minY-bodyClearance-.015);
+  }
+  return ceiling;
+}
 function hull(points){
   points.sort((a,b)=>a.x-b.x||a.z-b.z);
   const cross=(a,b,c)=>(b.x-a.x)*(c.z-a.z)-(b.z-a.z)*(c.x-a.x);
@@ -43,7 +55,7 @@ function hit(colliders,start,end,radius,accept){
   // broadphase conservative so the actual narrow-phase sweep owns contact.
   const margin=radius*2.5;
   for(const c of nearbyHulls(colliders,sweptBounds(start,end,margin))){
-    if(accept&&!accept(c))continue;
+    if(accept&&!accept(c)||c.overhead&&clearUnder(c,start.y??surfaceAt(start.x,start.z).y))continue;
     if(Math.max(start.x,end.x)<c.minX-margin||Math.min(start.x,end.x)>c.maxX+margin||
        Math.max(start.z,end.z)<c.minZ-margin||Math.min(start.z,end.z)>c.maxZ+margin)continue;
     let entry=0,exit=1,normal=null,inside=true,nearest=null,deepest=-Infinity;
@@ -138,7 +150,7 @@ export function resolveAirMove(colliders,start,end,ignoreId=null,blockedIds=[]){
 export function clearLanding(colliders,point,supportId){
   let x=point.x,z=point.z;
   for(const h of colliders??[]){
-    if(h.id===supportId||point.y>h.maxY+.015||!hullContains(h,x,z,bodyRadius))continue;
+    if(h.id===supportId||clearUnder(h,point.y)||point.y>h.maxY+.015||!hullContains(h,x,z,bodyRadius))continue;
     let nearest=null,depth=Infinity;
     for(const e of h.edges){const d=e.offset+bodyRadius-x*e.nx-z*e.nz;if(d<depth){depth=d;nearest=e;}}
     if(nearest){x+=nearest.nx*(depth+.002);z+=nearest.nz*(depth+.002);}
@@ -154,7 +166,7 @@ export function canCrossInFlight(h,colliders,position,vx,vz,vy,gravity){
   const timeTo=y=>(vy+Math.sqrt(Math.max(0,vy*vy+2*gravity*(position.y-y))))/gravity;
   const predicted=y=>{const t=timeTo(y);return {x:position.x+vx*t,z:position.z+vz*t};};
   let p=predicted(h.maxY);
-  const freeOther=q=>(colliders??[]).every(o=>o===h||!hullContains(o,q.x,q.z,bodyRadius+.02)||o.maxY<h.minY);
+  const freeOther=q=>(colliders??[]).every(o=>o===h||!hullContains(o,q.x,q.z,bodyRadius+.02)||o.maxY<h.minY||clearUnder(o,h.maxY));
   if(!hullContains(h,p.x,p.z,bodyRadius+.02))return freeOther(p);
   let support=supportOn(colliders,h.id,p.x,p.z,true);
   if(!support)return false;
