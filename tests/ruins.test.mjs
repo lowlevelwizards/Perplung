@@ -94,3 +94,25 @@ test("uneven ruin blocks accept more real approach angles, with valid elevated s
     assert(mounted>=minMounts,id+": "+mounted);
   }
 });
+
+test("air catches link actual ruin crowns and preserve the narrow timing of an existing route",()=>{
+  const cases=[
+    ["ruin-fieldstone:east","ruin-fieldstone:back",{x:.6407518971720649,z:.47899583116181665},1],
+    ["ruin-megalithic:altar","ruin-megalithic:monolith-4",{x:-.77993325959572,z:-.1780564814220344},0]
+  ];
+  for(const [from,to,d,jumpId] of cases){
+    const h=layout.ruinHulls.find(h=>h.id===from),m=createMotion(h.x,h.z,Math.atan2(-d.x,-d.z));
+    m.position.y=supportOn(layout.solidHulls,h.id,h.x,h.z,true).y;m.supportId=from;
+    for(const f of Object.values(m.feet)){f.point.y=supportOn(layout.solidHulls,from,f.point.x,f.point.z)?.y??m.position.y;f.supportId=from;}
+    let caught=false,stood=false;
+    for(let i=0;i<150;i++){
+      const before={...m.position};
+      advanceMotion(m,1/60,caught?{x:0,z:0}:d,false,null,walkDefaults,null,layout.solidHulls,jumpId,true,true,true);
+      assert(Math.hypot(m.position.x-before.x,m.position.z-before.z)<.15,"no lateral teleport");
+      if(m.traversal?.fromAir&&m.traversal.obstacleId===to)caught=true;
+      if(m.supportId===to&&!m.traversal&&!m.step?.lowStep){stood=true;break;}
+    }
+    assert(caught&&stood,from+" -> "+to);
+    assert(supportOn(layout.solidHulls,to,m.position.x,m.position.z,true));
+  }
+});

@@ -1,7 +1,7 @@
 import { stanceDimensions } from "./stance.js";
 export { stanceDimensions } from "./stance.js";
 import { planLowStep,sampleLowStep } from "./low-step.js";
-import { planHandTraversal,planAirGrab,planLower,handTraversalSample,isHandTraversal } from "./mantle.js";
+import { planHandTraversal,planAirGrab,probeAirGrab,airGrabLimits,canQueueTraversalJump,planLower,handTraversalSample,isHandTraversal } from "./mantle.js";
 export { planMantle,planHandTraversal,isHandTraversal } from "./mantle.js";
 import { nearRock, resolveMove, supportOn, supportBelow, walkingObstacles, resolveAirMove, clearLanding, hullContains, bodyRadius, canCrossInFlight, sweepContact,ceilingLimit,clearUnder } from "./collision.js";
 import { surfaceAt,playableExtent,terrainSlope } from "../environment/terrain.js";
@@ -83,7 +83,7 @@ function beginHand(m,plan){
 function shouldProbe(m,obstacles,requested,yaw,air=false){
   if(!obstacles?.length||!nearRock(obstacles,m.position,requested,.50))return false;
   const p=m.autoProbe,pos=m.position;
-  if(p&&p.air===air&&Math.abs(p.y-pos.y)<.07&&Math.hypot(p.x-pos.x,p.z-pos.z)<.065&&Math.abs(angleDelta(p.yaw,yaw))<.18&&p.next===m.next&&p.supportId===m.supportId)return false;
+  if(p&&p.air===air&&Math.abs(p.y-pos.y)<(air?.020:.07)&&Math.hypot(p.x-pos.x,p.z-pos.z)<(air?.040:.065)&&Math.abs(angleDelta(p.yaw,yaw))<(air?.12:.18)&&p.next===m.next&&p.supportId===m.supportId)return false;
   m.autoProbe={x:pos.x,y:pos.y,z:pos.z,yaw,air,next:m.next,supportId:m.supportId};
   return true;
 }
@@ -441,7 +441,12 @@ function advanceTraversal(m,dt,direction,strength,settings,view,obstacles,automa
   const ceiling=ceilingLimit(obstacles,old,end);
   if(ceiling<end.y){end.y=ceiling;m.velocityY=Math.min(0,m.velocityY);}
   // Only ignore the prop we actually launched from until leaving its hull.
-  const solids=walkingObstacles(obstacles,a.fromSupport),blocked=[],crossings=[];
+  // After completely leaving a launch surface, it is a real obstacle
+  // again. An intentional turn back can re-grab it, but not immediately
+  // on takeoff or while still inside its expanded footprint.
+  const source=hullById(obstacles,a.fromSupport);
+  if(source&&!a.sourceCleared&&!hullContains(source,old.x,old.z,bodyRadius+airGrabLimits.sourceMargin))a.sourceCleared=true;
+  const solids=walkingObstacles(obstacles,a.sourceCleared?null:a.fromSupport),blocked=[],crossings=[];
   if(a.crossingId&&!solids?.some(h=>h.id===a.crossingId&&hullContains(h,old.x,old.z,bodyRadius)))a.crossingId=null;
   for(const h of solids??[]){
     if(!h.surface||h.id===a.crossingId||Math.min(old.y,end.y)<h.maxY+.014||
@@ -454,18 +459,20 @@ function advanceTraversal(m,dt,direction,strength,settings,view,obstacles,automa
   if(Math.hypot(m.position.x-end.x,m.position.z-end.z)>1e-5){
     a.velocityX=(m.position.x-old.x)/dt;a.velocityZ=(m.position.z-old.z)/dt;
   }
-  // A jump that cannot clear a ledge may catch its exposed crown. Keep
-  // true ballistic clearance when possible, and never catch the prop
-  // we just left. Probe only nearby, inward faces and cache failed fits.
-  if(automatic&&a.jump&&a.elapsed>.075&&strength>.23&&!a.crossingId){
-    const dir=scale(direction,1/strength),probe=add(m.position,scale(dir,.28));
-    const face=sweepContact(solids,m.position,probe);
-    const apex=m.position.y+Math.max(0,m.velocityY)**2/(2*jumpSettings.gravity);
-    if(face?.hull.surface&&dot(dir,{x:face.nx,z:face.nz})<-.52&&face.hull.maxY>apex+.055&&
-      shouldProbe(m,solids,probe,m.yaw,true)){
-      const plan=planAirGrab(m,direction,obstacles,airContacts(m,a));
-      if(plan){
-        beginHand(m,plan);view?.traverse?.(dt,m,m.traversal,obstacles);return true;
+  // Deliberate airborne approaches include a jump, a gap between
+  // elevated supports, or a controlled fall/dismount. Let the actual
+  // ballistic jump win when it can still clear the crown, but permit a
+  // reachable catch on descent or when the exposed ledge is too high.
+  if(automatic&&a.elapsed>.055&&strength>(a.jump?airGrabLimits.minInput:airGrabLimits.fallInput)&&
+    m.velocityY>=-airGrabLimits.maxFallSpeed&&!a.crossingId){
+    const dir=scale(direction,1/strength),probe=add(m.position,scale(dir,airGrabLimits.probe)),wanted=Math.atan2(-dir.x,-dir.z);
+    if(shouldProbe(m,solids,probe,wanted,true)){
+      const face=probeAirGrab(m,direction,obstacles),apex=m.position.y+Math.max(0,m.velocityY)**2/(2*jumpSettings.gravity);
+      if(face&&(face.h.maxY>apex+.015||m.velocityY<=0&&face.h.maxY>m.position.y+.10)){
+        const plan=planAirGrab(m,direction,obstacles,airContacts(m,a),face);
+        if(plan){
+          beginHand(m,plan);view?.traverse?.(dt,m,m.traversal,obstacles);return true;
+        }
       }
     }
   }
@@ -523,7 +530,7 @@ export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settin
   updateEdgeIntent(m,dt,direction,strength,faceOnly,obstacles);
   const lookYaw=strength>.06?Math.atan2(-direction.x,-direction.z):null;
   if(jumpId>(m.lastJumpId??0)){m.lastJumpId=jumpId;m.jumpBuffer=jumpAllowed&&carrying!=="pot"?jumpSettings.buffer:0;}
-  if(!jumpAllowed||carrying==="pot"||isHandTraversal(m.traversal))m.jumpBuffer=0;
+  if(!jumpAllowed||carrying==="pot"||!canQueueTraversalJump(m.traversal))m.jumpBuffer=0;
   if(m.jumpBuffer>0&&!m.step?.lowStep&&(!m.traversal||m.traversal.kind==="air"&&!m.traversal.jump&&!m.traversal.hop&&m.traversal.elapsed<.085)){
     if(m.traversal)m.supportId=m.traversal.fromSupport;
     m.jumpBuffer=0;

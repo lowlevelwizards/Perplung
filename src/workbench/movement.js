@@ -3,6 +3,7 @@ import { bindVitality } from "./vitality.js";
 import { createWalkController, walkDefaults } from "../character/walk.js";
 import { planHandTraversal,isHandTraversal,isTraversing } from "../game/motor.js";
 import { traversalPreview } from "../game/traversal-preview.js";
+import { canQueueTraversalJump } from "../game/mantle.js";
 import { movementMode } from "../game/world.js";
 import { bindPickups } from "./pickups.js";
 
@@ -71,7 +72,7 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
   const restBlocked=()=>{const p=client.player();return !!p.equipped||!!p.slots[4]||pickups.busy()||isTraversing(client.motion());};
   function requestRest(){if(!active||!outdoors||restBlocked())return;release();client.command({type:"rest"});}
   restButton.addEventListener("click",requestRest);
-  const jumpBlocked=()=>!movementMode(client.world(),client.player()).jumpAllowed||pickups.jumpBlocked()||isHandTraversal(client.motion().traversal);
+  const jumpBlocked=()=>!movementMode(client.world(),client.player()).jumpAllowed||pickups.jumpBlocked()||!canQueueTraversalJump(client.motion().traversal);
   function requestJump(){
     if(!active||!outdoors||jumpBlocked())return;
     pickups.interruptApproach(true);
@@ -175,7 +176,7 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
       if(outdoors&&cueAge>=.12){
         cueAge=0;
         const m=client.motion(),key=[blocked,m.position.x,m.position.y,m.position.z,m.yaw,direction.x,direction.z,m.supportId,m.traversal?.kind,m.step?.lowStep?.kind].map(v=>typeof v==="number"?Math.round(v*24):v).join("|");
-        const next=key===cueKey?mantleCue:blocked?null:isHandTraversal(m.traversal)?m.traversal.kind:planHandTraversal(m,direction,viewport.colliders)?.kind??null;
+        const next=key===cueKey?mantleCue:blocked?null:isHandTraversal(m.traversal)?null:planHandTraversal(m,direction,viewport.colliders)?.kind??null;
         cueKey=key;
         if(next!==mantleCue){
           mantleCue=next;jumpButton.setAttribute("aria-label",next==="climb"?"Climb":next?"Mantle":"Jump");

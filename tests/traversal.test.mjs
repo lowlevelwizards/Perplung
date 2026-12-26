@@ -406,3 +406,60 @@ test("log arms reach full extension over several strides, not the first one",()=
   assert(logArmBalance(1.18,.45)<.6);
   assert(logArmBalance(1.18,1.1)>.98);
 });
+
+test("angled jump can catch a neighboring crown, then buffer the next jump off it",()=>{
+  const a=platform(0,0,.64,.60,.70);a.id="a";
+  const b=platform(.85,-1.8,.54,.50,1.75);b.id="b";
+  const c=platform(1.45,-3.06,.54,.50,2.4);c.id="c";
+  const hulls=[a,b,c],m=createMotion(),mounts=[];
+  m.position.y=a.maxY;m.supportId=a.id;for(const f of Object.values(m.feet)){f.point.y=a.maxY;f.supportId=a.id;}
+  let id=1,queued=false,firstGrab=false,secondGrab=false;
+  for(let i=0;i<230;i++){
+    let dir={x:Math.sin(.4)*.85,z:-Math.cos(.4)*.85};
+    if(firstGrab){const dx=c.x-m.position.x,dz=c.z-m.position.z,n=Math.hypot(dx,dz);dir={x:dx/n*.85,z:dz/n*.85};}
+    if(secondGrab)dir={x:0,z:0};
+    if(firstGrab&&!queued&&m.traversal?.kind==="mantle"&&m.traversal.duration-m.traversal.elapsed<.12){id=2;queued=true;}
+    const before={...m.position};
+    advanceMotion(m,dt,dir,false,null,undefined,null,hulls,id,true,true,true);
+    assert(Math.hypot(m.position.x-before.x,m.position.z-before.z)<.14,"no lateral snap");
+    const t=m.traversal;
+    if(t?.fromAir&&t.obstacleId==="b")firstGrab=true;
+    if(t?.fromAir&&t.obstacleId==="c")secondGrab=true;
+    if(m.supportId&&m.supportId!==a.id&&!t&&mounts.at(-1)!==m.supportId){
+      mounts.push(m.supportId);const hit=supportOn(hulls,m.supportId,m.position.x,m.position.z,true);
+      assert(hit&&Math.abs(hit.y-m.position.y)<1e-7);
+    }
+    if(secondGrab&&m.supportId===c.id&&!t)break;
+  }
+  assert(queued&&firstGrab&&secondGrab);assert.deepEqual(mounts,["b","c"]);
+  assert.equal(m.lastJumpId,2);assert.equal(m.traversalSerial,4);
+});
+
+test("controlled airborne step-off can grasp a higher neighboring ledge; letting go cannot",()=>{
+  const a=platform(0,0,.64,.60,.65);a.id="a";
+  const b=platform(.42,-1.37,.54,.50,1.30);b.id="b";
+  for(const keepMoving of [true,false]){
+    const m=createMotion(0,-.10,0),hulls=[a,b];
+    m.position.y=a.maxY;m.supportId=a.id;for(const f of Object.values(m.feet)){f.point.y=a.maxY;f.supportId=a.id;}
+    let airborne=false,grab=false,stood=false;
+    for(let i=0;i<150;i++){
+      const dir=grab||airborne&&!keepMoving?{x:0,z:0}:{x:Math.sin(.3)*.85,z:-Math.cos(.3)*.85};
+      advanceMotion(m,dt,dir,false,null,undefined,null,hulls,0,true,true,true);
+      if(m.traversal?.kind==="air"){airborne=true;assert.equal(m.traversal.jump,false);}
+      if(m.traversal?.fromAir&&m.traversal.obstacleId===b.id)grab=true;
+      if(m.supportId===b.id&&!m.traversal){stood=true;break;}
+    }
+    assert(airborne);assert.equal(grab,keepMoving);assert.equal(stood,keepMoving);
+  }
+});
+
+test("off-axis jump can catch from its first flight rather than requiring a face-on restart",()=>{
+  const h=platform(.25,-1.5,.54,.50,1.05),m=createMotion();let caught=false,stood=false;
+  for(let i=0;i<130;i++){
+    const dir=caught?{x:0,z:0}:{x:Math.sin(.6)*.85,z:-Math.cos(.6)*.85};
+    advanceMotion(m,dt,dir,false,null,undefined,null,[h],1,true,true,true);
+    if(m.traversal?.fromAir){caught=true;assert.equal(m.traversal.id,2);assert(m.traversal.start.y>base+.12);}
+    if(m.supportId===h.id&&!m.traversal){stood=true;break;}
+  }
+  assert(caught&&stood);assert.equal(m.lastJumpId,1);
+});

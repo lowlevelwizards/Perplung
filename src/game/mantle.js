@@ -7,6 +7,8 @@ import { bodyRadius,hullContains,resolveMove,supportOn,sweepContact,climbContact
 export const mantleLimits={minRise:.28,maxRise:1.13,maxTravel:1.18};
 export const climbLimits={minRise:.48,maxRise:2.5,maxTravel:1.85,footholdSlope:.40,handSlope:.28};
 export const isHandTraversal=a=>a?.kind==="mantle"||a?.kind==="climb"||a?.kind==="lower";
+export const airGrabLimits=Object.freeze({probe:.43,minInput:.23,fallInput:.36,minInward:.31,maxFallSpeed:5.40,sourceMargin:.08});
+export const canQueueTraversalJump=a=>!isHandTraversal(a)||a.duration-a.elapsed<=.18;
 // The complete reservation owns both hands, including the climb seam.
 // Stow/restore is only a presentation envelope, never a slot mutation.
 export function traversalStow(a){
@@ -37,14 +39,27 @@ function footState(p,yaw,id,grounded){return {point:p,yaw,supportId:id,grounded,
 function approach(m,direction,colliders,air=false){
   if(!colliders?.length||(!air&&(m.traversal||!m.supportId))||m.step?.lowStep)return null;
   const strength=Math.hypot(direction?.x??0,direction?.z??0),wanted=strength>.10?Math.atan2(-direction.x,-direction.z):m.yaw;
-  if(Math.abs(angleDelta(m.yaw,wanted))>.68)return null;
-  const yaw=m.yaw+clamp(angleDelta(m.yaw,wanted),-.38,.38),dir=forward(yaw),start={...m.position};
-  const probe=point(start,dir,0,air?.34:.25);
-  const hit=sweepContact(colliders.filter(c=>c.id!==(air?m.traversal?.fromSupport:m.supportId)),start,probe);
-  if(!hit||dir.x*hit.nx+dir.z*hit.nz>-.52)return null;
-  const h=hit.hull,entry=hit.t*(air?.34:.25);
+  if(Math.abs(angleDelta(m.yaw,wanted))>(air?1.02:.68))return null;
+  const turn=air?.62:.38,yaw=m.yaw+clamp(angleDelta(m.yaw,wanted),-turn,turn),dir=forward(yaw),start={...m.position};
+  const reach=air?airGrabLimits.probe:.25,probe=point(start,dir,0,reach);
+  const source=air?(m.traversal?.sourceCleared?null:m.traversal?.fromSupport):m.supportId;
+  const hit=sweepContact(colliders,start,probe,bodyRadius,h=>h.id!==source);
+  if(!hit||dir.x*hit.nx+dir.z*hit.nz>-(air?airGrabLimits.minInward:.52))return null;
+  const h=hit.hull,entry=hit.t*reach;
   if(!h.id||!h.surface||h.traversable===false||h.maxY-start.y<(air?.12:mantleLimits.minRise))return null;
-  return {h,entry,yaw,dir,start};
+  return {h,entry,yaw,dir,start,normal:{x:hit.nx,z:hit.nz}};
+}
+// A jump may approach a corner at an angle. Only the same intended
+// inward direction can authorize a side catch; a glancing pass cannot.
+export function probeAirGrab(m,direction,colliders){
+  const strength=Math.hypot(direction?.x??0,direction?.z??0);
+  if(strength<airGrabLimits.minInput)return null;
+  const intent={x:direction.x/strength,z:direction.z/strength},yaw=Math.atan2(-intent.x,-intent.z);
+  for(const offset of [0,-.30,.30]){
+    const a=approach(m,forward(yaw+offset),colliders,true);
+    if(a&&intent.x*a.normal.x+intent.z*a.normal.z<-airGrabLimits.minInward)return a;
+  }
+  return null;
 }
 export function planMantle(m,direction,colliders){
   const a=approach(m,direction,colliders);if(!a||a.h.maxY-a.start.y>mantleLimits.maxRise+.13)return null;
@@ -58,7 +73,8 @@ function segment(m,colliders,{h,entry,yaw,dir,start},options={}){
   const climbing=intermediate||fromLedge;
   const sample=(p,slope)=>climbContact(h,p.x,p.z,slope);
 
-  const remaining=colliders.filter(c=>c!==h&&c.id!==m.supportId);
+  const remaining=colliders.filter(c=>c!==h&&c.id!==m.supportId&&
+    !(fromAir&&c.id===m.traversal?.fromSupport&&start.y>=c.maxY+.015));
   const brace={...point(start,dir,0,Math.max(0,entry-.008)),y:start.y};
   // Find a pair of actual hand contacts and a broad enough landing.
   // Search along the approach, not around the whole obstacle.
@@ -121,15 +137,15 @@ function segment(m,colliders,{h,entry,yaw,dir,start},options={}){
 export function planClimb(m,direction,colliders){
   return climbFromApproach(m,colliders,approach(m,direction,colliders));
 }
-function climbFromApproach(m,colliders,a){
+function climbFromApproach(m,colliders,a,air=false){
   if(!a||a.h.maxY-a.start.y<climbLimits.minRise-.025)return null;
-  const direct=climbFrom(m,colliders,a);if(direct)return direct;
+  const direct=climbFrom(m,colliders,air?{...a,fromAir:true}:a);if(direct)return direct;
   // A nearby offset can expose a real root or sloping face. Keep the
   // search local to the aimed obstacle and a small forward cone.
-  for(const offset of [-.19,.19,-.36,.36]){
-    const alternative=approach(m,forward(a.yaw+offset),colliders);
+  for(const offset of air?[-.24,.24]:[-.19,.19,-.36,.36]){
+    const alternative=approach(m,forward(a.yaw+offset),colliders,air);
     if(alternative?.h!==a.h)continue;
-    const result=climbFrom(m,colliders,alternative);if(result)return result;
+    const result=climbFrom(m,colliders,air?{...alternative,fromAir:true}:alternative);if(result)return result;
   }
   return null;
 }
@@ -160,7 +176,7 @@ function climbFrom(m,colliders,a){
   if(!segments)return null;
   const first=segments[0],finish=segments.at(-1);
   return {kind:"climb",obstacleId:a.h.id,fromSupport:m.supportId,start:first.start,end:finish.end,segments,
-    duration:segments.reduce((n,stage)=>n+stage.duration,0),elapsed:0,lead:finish.lead,launchSpeed:m.lastSpeed??0};
+    duration:segments.reduce((n,stage)=>n+stage.duration,0),elapsed:0,lead:finish.lead,launchSpeed:m.lastSpeed??0,...(a.fromAir?{fromAir:true}:{})};
 }
 // Broken masonry has uneven, often narrow courses. Search a short
 // approach cone for a genuine paired boot/palm landing on the same ruin
@@ -170,7 +186,7 @@ function reachableMantle(m,colliders,a,options={},air=false){
   const ruin=a.h.kind==="ruin"&&!a.h.overhead;
   if(!ruin&&a.h.maxY-a.start.y>mantleLimits.maxRise+(air?.18:.13))return null;
   const direct=segment(m,colliders,a,options);
-  if(direct||!ruin)return direct;
+  if(direct||!ruin&&!air)return direct;
   for(const offset of [-.20,.20,-.36,.36]){
     const alternate=approach(m,forward(a.yaw+offset),colliders,air);
     if(alternate?.h!==a.h)continue;
@@ -186,12 +202,12 @@ export function planHandTraversal(m,direction,colliders){
 // A jump uses the same contact solver, but starts from actual airborne
 // boots, not an imaginary floor. Only deliberate movement into the face
 // qualifies; a leap which is already clearing the crown stays a leap.
-export function planAirGrab(m,direction,colliders,feet){
-  const a=approach(m,direction,colliders,true);
-  if(!a||a.h.kind!=="ruin"&&a.h.maxY-m.position.y>mantleLimits.maxRise+.18)return null;
+export function planAirGrab(m,direction,colliders,feet,approachHint=null){
+  const a=approachHint??probeAirGrab(m,direction,colliders);
+  if(!a||a.h.kind!=="ruin"&&a.h.maxY-m.position.y>climbLimits.maxRise+.10)return null;
   const actor={...m,step:null,feet,supportId:null};
   return reachableMantle(actor,colliders,a,{fromAir:true,minRise:.10,maxRise:mantleLimits.maxRise},true)??
-    climbFrom(actor,colliders,{...a,fromAir:true});
+    climbFromApproach(actor,colliders,a,true);
 }
 function turnPlan(colliders,center,fromYaw,toYaw,fromFeet,toFeet,id){
   const delta=angleDelta(fromYaw,toYaw),count=6,frames=[],current={};
