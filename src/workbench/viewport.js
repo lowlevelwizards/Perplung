@@ -63,7 +63,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
   camera.attachControl(canvas, true);
   const cutaway=createCutaway(scene,camera);
 
-  const lighting=createLighting(scene,layout.seed,camera,quality,desktop),windTrails=createWindTrails(scene,wind,layout.seed,lighting);
+  const lighting=createLighting(scene,layout.seed,camera,quality,desktop,wind),windTrails=createWindTrails(scene,wind,layout.seed,lighting);
   lighting.update(0,startTick);
   // Default controls leave the painted colors intact; other values tint relative to them.
   function terrainTint(value, baseline) {
@@ -93,7 +93,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     outdoor=createOutdoorScatter(scene,assets,layout.placements,surfaceAt,[...layout.deadwood,...layout.trees],layout.solidHulls,wind,resources,lods,(mesh,detail)=>{cutaway.attach(mesh,detail===0);lighting.registerShadowMesh(mesh,true);},layout.bushes,plants,layout.ruins??[]);
     const collectibles=outdoor.collectibles;
     for(const b of layout.bushes)contacts.push([b.x,b.z,b.width*.56,b.depth*.56,.53,b.yaw]);
-    batches([...layout.bushes,...layout.treeCrowns],(rows,detail)=>createBushPatches(scene,groundY,rows,wind,resources,plants,detail),.10,
+    batches([...layout.bushes,...layout.treeCrowns],(rows,detail)=>createBushPatches(scene,groundY,rows,wind,resources,plants,detail,lighting),.10,
       b=>({x:b.x,z:b.z,y:b.y??surfaceAt(b.x,b.z).y,rx:Math.max(b.width,b.depth)*.85+.5,rz:Math.max(b.width,b.depth)*.85+.5,ry:b.height+1}));
     contacts.push(...layout.grass.contacts);
     batches([...layout.grass.tufts,...outdoor.mossTufts],(rows,detail)=>{

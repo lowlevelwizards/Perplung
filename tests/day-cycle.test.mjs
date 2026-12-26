@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { daySettings,worldHour,formatHour } from "../src/game/day-clock.js";
 import { sampleDay,dayLooks } from "../src/environment/day-palette.js";
+import { dapplePixels } from "../src/environment/woodland-shadow.js";
 import { skyPixels } from "../src/environment/sky.js";
 import { createWorld,restoreWorld,persistentCheckpoint,tickRate } from "../src/game/world.js";
 
@@ -59,4 +60,27 @@ test("night and midnight darken the whole atmospheric palette and pull in the di
     assert(frame.effectBrightness<dusk.effectBrightness);
   }
   assert(midnight.fogEnd<night.fogEnd&&night.fogEnd<noon.fogEnd);
+});
+
+test("dapple tile has sparse bounded openings, a soft edge and repeatable seed",()=>{
+  for(const seed of [0,1,42]){
+    const bytes=dapplePixels(seed),again=dapplePixels(seed);
+    assert.deepEqual(bytes,again);assert.equal(bytes.length,128*128*4);
+    let openings=0,edges=0;
+    for(let i=0;i<bytes.length;i+=4){
+      const v=bytes[i];assert.equal(bytes[i+1],v);assert.equal(bytes[i+2],v);assert.equal(bytes[i+3],255);
+      if(v>71)openings++;if(v>0&&v<255)edges++;
+    }
+    assert(openings/16384>.10&&openings/16384<.27);
+    assert(edges>500,"smooth mask edges");
+  }
+  assert.notDeepEqual(dapplePixels(0),dapplePixels(1));
+});
+test("daylight is warmer than the blue-green ambient, but the moon palette stays cool",()=>{
+  for(const hour of [9,12,15]){
+    const f=sampleDay(hour);assert(f.key[0]>f.key[1]&&f.key[1]>f.key[2]);
+    assert(f.fill[2]>f.fill[0]&&f.fill[1]>f.fill[0]);
+    assert(f.key[0]-f.key[2]>.16);
+  }
+  const night=sampleDay(0);assert(night.key[2]>night.key[0]&&night.daylight===0);
 });

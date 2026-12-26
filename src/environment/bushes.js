@@ -93,7 +93,7 @@ function leafTexture(scene){
   return {texture:tex,alpha:{pixels,width:atlasWidth,height:atlasHeight}};
 }
 
-export function createBushPatches(scene,groundY,rows,wind,resources,system,detail=0){
+export function createBushPatches(scene,groundY,rows,wind,resources,system,detail=0,lighting=null){
   const positions=[],normals=[],uvs=[],indices=[],colors=[],plants=[],plantShape=[],windData=[],cutawayRanges=[];
   for(const bush of rows){
     const first=indices.length;
@@ -206,7 +206,32 @@ export function createBushPatches(scene,groundY,rows,wind,resources,system,detai
     const m=new BABYLON.StandardMaterial("leaf cards",scene);
     m.diffuseTexture=leaf.texture;m.useAlphaFromDiffuseTexture=true;
     m.transparencyMode=BABYLON.Material.MATERIAL_ALPHATEST;m.alphaCutOff=.5;
-    setGloss(m,.12);m.backFaceCulling=false;return m;
+    setGloss(m,.12);m.backFaceCulling=false;
+    if(lighting){
+      // Stylized transmission at warmly lit leaf edges. The already
+      // shadowed diffuse contribution gates it, never an emissive night tint.
+      class LeafTransmission extends BABYLON.MaterialPluginBase{
+        constructor(){super(m,"leaf sunlight",210,{},true,true);}
+        getClassName(){return "LeafTransmission";}
+        getUniforms(){return {externalUniforms:["woodlandSun"]};}
+        getCustomCode(stage){if(stage!=="fragment")return null;return {
+          CUSTOM_FRAGMENT_DEFINITIONS:"uniform vec4 woodlandSun;",
+          CUSTOM_FRAGMENT_BEFORE_FOG:`
+            float leafSun=max(0.0,dot(normalW,woodlandSun.xyz));
+            float leafEdge=1.0-abs(dot(normalW,viewDirectionW));
+            float leafLight=smoothstep(.32,.76,dot(diffuseBase,vec3(.2126,.7152,.0722)));
+            float leafGreen=smoothstep(0.0,.15,baseColor.g-baseColor.r);
+            float leafGlow=woodlandSun.w*leafLight*leafGreen*smoothstep(.06,.65,leafSun)*(.36+.64*leafEdge*leafEdge);
+            color.rgb+=baseColor.rgb*vec3(.32,.19,.015)*leafGlow;
+          `
+        };}
+        bindForSubMesh(ubo,scene,engine,subMesh){
+          const f=lighting.frame;subMesh.effect?.setFloat4("woodlandSun",...f.sun,f.daylight*Math.min(1,f.keyStrength*1.55));
+        }
+      }
+      new LeafTransmission();
+    }
+    return m;
   });
   mesh.metadata={cutawayRanges,cutawayAlpha:leaf.alpha};
   mesh.material=material;mesh.isPickable=false;mesh.freezeWorldMatrix();

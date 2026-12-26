@@ -1,6 +1,7 @@
 import { daySettings,worldHour,wrapHour } from "../game/day-clock.js";
 import { sampleDay } from "./day-palette.js";
 import { createSky } from "./sky.js";
+import { createWoodlandShadow } from "./woodland-shadow.js";
 import { distanceToBounds } from "./streaming/lod.js";
 
 // A guard band keeps the local atlas still across ordinary walking.
@@ -12,7 +13,7 @@ export function shadowFocus(target,previous){
 
 // Single presentation owner for global lighting. The world clock is a
 // pure function of authoritative ticks; preview scrubbing is local only.
-export function createLighting(scene,seed,camera=null,quality=null,desktop=true){
+export function createLighting(scene,seed,camera=null,quality=null,desktop=true,wind=null){
   const B=BABYLON,fill=new B.HemisphericLight("fill",B.Vector3.Up(),scene),
     key=new B.DirectionalLight("key",new B.Vector3(-1,-2,-1),scene),sky=createSky(scene,seed);
   const neutral=B.Color3.White(),dark=B.Color3.Black(),characterBounce=B.Color3.FromHexString("#A8A8A8");
@@ -23,7 +24,7 @@ export function createLighting(scene,seed,camera=null,quality=null,desktop=true)
   // High-only presentation. A single local directional shadow atlas and
   // one inexpensive color pass; no new per-object lights, SSAO or bloom.
   const casters=new Set();
-  let rich=false,shadow=null,grade=null,shadowScan=0,shadowCenter=null;
+  let rich=false,shadow=null,disposeDapple=null,grade=null,shadowScan=0,shadowCenter=null;
   const shadowDirection=new B.Vector3(Infinity,Infinity,Infinity);
   let shadowMembers=new Set();
   function registerShadowMesh(mesh,cast=true,receive=true){
@@ -37,13 +38,14 @@ export function createLighting(scene,seed,camera=null,quality=null,desktop=true)
     const wanted=active&&!!camera&&quality?.name()==="high"&&scene.getEngine().webGLVersion>=2;
     if(wanted===rich)return;
     rich=wanted;dirty=true;shadowScan=0;shadowCenter=null;shadowDirection.set(Infinity,Infinity,Infinity);shadowMembers.clear();
-    if(!rich){shadow?.dispose();shadow=null;grade?.dispose(camera);grade=null;return;}
+    if(!rich){shadow?.dispose();shadow=null;disposeDapple?.();disposeDapple=null;grade?.dispose(camera);grade=null;return;}
     key.shadowFrustumSize=38;key.autoUpdateExtends=false;key.autoCalcShadowZBounds=false;
     key.shadowMinZ=1;key.shadowMaxZ=80;
     // A single atlas must sample the same skinned pose as the main pass.
     // Mobile trades a little resolution for temporal coherence: 512² each
     // frame is fewer atlas texels over two frames than 768² every other.
-    shadow=new B.ShadowGenerator(desktop?768:512,key);
+    const woodland=createWoodlandShadow(desktop?768:512,key,scene,seed,frame,wind);
+    shadow=woodland.shadow;disposeDapple=woodland.dispose;
     shadow.usePercentageCloserFiltering=true;shadow.filteringQuality=B.ShadowGenerator.QUALITY_MEDIUM;
     shadow.bias=.0018;shadow.normalBias=.045;shadow.setDarkness(.15);
     shadow.getShadowMap().refreshRate=1;
@@ -54,19 +56,23 @@ export function createLighting(scene,seed,camera=null,quality=null,desktop=true)
       varying vec2 vUV;
       uniform sampler2D textureSampler;
       uniform float gradeStrength;
+      uniform float goldenDay;
       void main(){
         vec4 src=texture2D(textureSampler,vUV);
         vec3 c=src.rgb;
         float lum=dot(c,vec3(.2126,.7152,.0722));
-        c=mix(vec3(lum),c,1.0-.16*gradeStrength);
-        c+=((c-.5)*c*(1.0-c))*.42*gradeStrength;
+        c=mix(vec3(lum),c,1.0-.09*gradeStrength);
+        c+=((c-.5)*c*(1.0-c))*.52*gradeStrength;
+        // A soft highlight shoulder, not a global warm filter or bloom.
+        float light=smoothstep(.40,.86,lum)*goldenDay;
+        c+=(1.0-c)*vec3(.22,.145,.055)*light;
         float edge=smoothstep(.32,.73,length(vUV-.5));
-        c*=1.0-(.035+.065*edge)*gradeStrength;
+        c*=1.0-(.018+.058*edge)*gradeStrength;
         gl_FragColor=vec4(clamp(c,0.0,1.0),src.a);
       }`;
-    grade=new B.PostProcess("woodland color finish","perplungOutdoorGrade",["gradeStrength"],null,1,camera,B.Texture.BILINEAR_SAMPLINGMODE,scene.getEngine());
+    grade=new B.PostProcess("woodland color finish","perplungOutdoorGrade",["gradeStrength","goldenDay"],null,1,camera,B.Texture.BILINEAR_SAMPLINGMODE,scene.getEngine());
     grade.samples=Math.min(2,scene.getEngine().getCaps().maxMSAASamples||1);
-    grade.onApply=effect=>effect.setFloat("gradeStrength",.35+.65*frame.daylight);
+    grade.onApply=effect=>{effect.setFloat("gradeStrength",.35+.65*frame.daylight);effect.setFloat("goldenDay",frame.daylight*Math.min(1,frame.keyStrength*1.5));};
   }
   function updateShadow(dt){
     if(!shadow)return;
@@ -119,21 +125,26 @@ export function createLighting(scene,seed,camera=null,quality=null,desktop=true)
     // Existing sky-color control is a gentle relative tint, not a separate
     // background that can diverge from atmospheric fog.
     for(const name of ["horizon","middle","zenith"]){const v=frame[name];v[0]=Math.min(1,v[0]*tint.r);v[1]=Math.min(1,v[1]*tint.g);v[2]=Math.min(1,v[2]*tint.b);}
-    color(fill.diffuse,frame.fill);fill.specular.copyFrom(fill.diffuse);color(fill.groundColor,frame.bounce);fill.intensity=frame.fillStrength*(1-frame.daylight*(rich?.28:.08));
+    color(fill.diffuse,frame.fill);fill.specular.copyFrom(fill.diffuse);color(fill.groundColor,frame.bounce);fill.intensity=frame.fillStrength*(1-frame.daylight*(rich?.36:.18));
     if(rich){
       // Sunlit surfaces keep a touch of warm direct light. In shade only
       // the cooler skylight/bounce remains, rather than a gray multiplier.
       const d=frame.daylight;
-      fill.diffuse.r*=1-.18*d;fill.diffuse.g*=1-.065*d;fill.diffuse.b*=1+.11*d;
+      fill.diffuse.r*=1-.24*d;fill.diffuse.g*=1-.11*d;fill.diffuse.b*=1+.17*d;
       fill.specular.copyFrom(fill.diffuse);
-      fill.groundColor.scaleInPlace(1-.18*d);
+      fill.groundColor.scaleInPlace(1-.12*d);
       fill.groundColor.r*=1-.16*d;fill.groundColor.b*=1+.24*d;
     }
-    key.direction.set(-frame.direction[0],-frame.direction[1],-frame.direction[2]);key.intensity=frame.keyStrength*(1+frame.daylight*(rich?.19:.05));
+    key.direction.set(-frame.direction[0],-frame.direction[1],-frame.direction[2]);key.intensity=frame.keyStrength*(1+frame.daylight*(rich?.49:.32));
     color(key.diffuse,frame.key);
-    if(rich){key.diffuse.r*=1+.025*frame.daylight;key.diffuse.b*=1-.065*frame.daylight;}
+    if(rich){key.diffuse.r*=1+.025*frame.daylight;key.diffuse.b*=1-.035*frame.daylight;}
     key.specular.copyFrom(key.diffuse);
-    scene.fogColor.set(...frame.horizon);scene.fogStart=frame.fogStart;scene.fogEnd=frame.fogEnd;
+    // Sunlit distance becomes pearly green-gold, while the sky retains
+    // its authored colors and the nearby woodland stays crisp. At night
+    // this blends exactly back to the existing cool fog.
+    const haze=frame.daylight*Math.min(1,frame.keyStrength*1.5)*.57;
+    scene.fogColor.set(frame.horizon[0]*(1-haze)+.90*haze,frame.horizon[1]*(1-haze)+.88*haze,frame.horizon[2]*(1-haze)+.65*haze);
+    scene.fogStart=frame.fogStart*(1-haze*.85);scene.fogEnd=frame.fogEnd*(1-haze*.48);
     scene.clearColor.set(...frame.horizon,1);
     for(const m of contact)styleContact(m);
     // Match the ambient pigment of the world on unlit leaves and particles.

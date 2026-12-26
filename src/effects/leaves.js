@@ -25,7 +25,7 @@ export function driftSurfaceLeaf(p,dt,query=waterAt){
 }
 export function createLeafEffects(scene,factory,layout,wind,lighting=null){
   const B=BABYLON,vegetation=vegetationForLayout(layout),pools=new Map(),last=[],lastBurst=new WeakMap();
-  let elapsed=0,contactTime=0,fallTime=rand(.35,.75),active=false;
+  let elapsed=0,contactTime=0,fallTime=rand(.35,.75),active=false,pollen=null,pollenTime=1.5,pollenActive=false;
   function texture(kind){
     const tex=new B.DynamicTexture("leaf particle "+kind,32,scene,false,B.Texture.BILINEAR_SAMPLINGMODE),ctx=tex.getContext();
     ctx.clearRect(0,0,32,32);ctx.fillStyle="#fff";
@@ -132,10 +132,29 @@ export function createLeafEffects(scene,factory,layout,wind,lighting=null){
   function emit(kind,point,v,count){
     pool(kind).queue.emit({x:point.x,y:point.y,z:point.z,vx:v.x,vy:v.y,vz:v.z},count);
   }
-  function clear(){for(const e of pools.values()){e.queue.clear();e.floating?.clear();}last.length=0;active=false;}
+  // Sparse sunlit dust / pollen. One small pool, shared sprite/queue
+  // and wind field, no per-tree emitters or nighttime glow.
+  function updatePollen(dt,actor){
+    const day=lighting?.frame.daylight??0,key=lighting?.frame.keyStrength??0;
+    if(day<.8||key<.28){if(day<.20&&pollenActive){pollen?.clear();pollenActive=false;}pollenTime=1.5;return;}
+    pollenTime-=dt;
+    if(pollenTime>0)return;
+    pollenTime=rand(.55,1.15);
+    if(!pollen){
+      const system=factory.fireParticles("sunlit pollen",12,0,0,0,[3.4,5.5],[[0,0,0],[0,0,0]]);
+      system.renderingGroupId=1;system.minSize=.025;system.maxSize=.066;system.minEmitPower=.9;system.maxEmitPower=1.1;
+      system.addColorGradient(0,fireColor("#FFF2BD",0));system.addColorGradient(.22,fireColor("#FFE9A9",.64));
+      system.addColorGradient(.65,fireColor("#FFF5CA",.55));system.addColorGradient(1,fireColor("#FFE8A6",0));
+      pollen=createParticleQueue(scene,system,(q,out)=>out.set(q.x,q.y,q.z),(q,out)=>out.set(q.vx,q.vy,q.vz));
+    }
+    const x=actor.x+rand(-4.4,4.4),z=actor.z+rand(-4.4,4.4),f=wind.sample(x,z);
+    pollenActive=!!pollen.emit({x,y:terrainHeight(x,z)+rand(.6,2.8),z,vx:f.x*.34,vy:rand(.04,.13),vz:f.z*.34},1)||pollenActive;
+  }
+  function clear(){for(const e of pools.values()){e.queue.clear();e.floating?.clear();}pollen?.clear();pollenActive=false;last.length=0;active=false;}
   function update(dt,actors){
     if(!actors.length){if(active)clear();return;}active=true;elapsed+=dt;contactTime-=dt;fallTime-=dt*leafShedRate(wind.frame.strength);
     for(const e of pools.values())e.floating?.update(dt);
+    updatePollen(dt,actors[0]);
     if(contactTime<=0){
       contactTime=.085;
       for(let i=0;i<actors.length;i++){
