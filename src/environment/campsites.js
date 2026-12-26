@@ -6,9 +6,9 @@ import { bushRadius } from "./ecology.js";
 import { hullContains,sweepContact } from "../game/collision.js";
 
 export const ringSlots=8;
-export const campsiteSpacing=26;
+export const campsiteSpacing=40;
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),home={x:0,z:0};
-const countLimit=3;
+const countLimit=2;
 export function addCampsites(layout){
   const random=randomStream((layout.seed^0x8ca515e)>>>0),sites=[],candidates=[];
   const separated=p=>distance(p,home)>=campsiteSpacing&&sites.every(s=>distance(p,s)>=campsiteSpacing);
@@ -43,13 +43,13 @@ export function addCampsites(layout){
       candidates.push({...p,rank:random(),clearing:{rx:3.15,rz:2.75,yaw:Math.atan2(dx,dz)}});
     }
   }
-  candidates.sort((a,b)=>Math.abs(distance(a,home)-28)-Math.abs(distance(b,home)-28)+a.rank-b.rank);
+  candidates.sort((a,b)=>Math.abs(distance(a,home)-47)-Math.abs(distance(b,home)-47)+a.rank-b.rank);
   for(const p of candidates){
     if(sites.length>=countLimit)break;
     if(separated(p))sites.push(p);
   }
   sites.sort((a,b)=>distance(a,home)-distance(b,home));
-  const bands=[[0,2],[3,5],[5,8]];
+  const bands=[[3,5],[5,8]];
   layout.campsites=sites.map((site,i)=>{
     const [lo,hi]=bands[i],missing=lo+Math.floor(random()*(hi-lo+1)),stones=Array(ringSlots).fill(true),order=Array.from({length:ringSlots},(_,j)=>j);
     for(let j=order.length-1;j>0;j--){const k=Math.floor(random()*(j+1));[order[j],order[k]]=[order[k],order[j]];}
