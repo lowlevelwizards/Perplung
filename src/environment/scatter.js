@@ -99,9 +99,10 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
     const sink=supportId===waterSupport?Math.min(buried,(waterAt(item.x,item.z)?.depth??0)+.018):buried;
     const lift=item.fixedY??(elevated?surface-min-sink:seatTerrain(points,item.x,item.z,surface,sink).lift);
     matrix.setTranslationFromFloats(item.x,lift,item.z);
-    const [rx,rz,strength]=profile.shadow,offset=height*(1-item.burial)*.16;
+    const [rx,rz,strength]=item.ruinId?[.91,.9,.83]:profile.shadow;
+    const offset=item.ruinId?0:height*(1-item.burial)*.16;
     return {matrix:matrix.clone(),x:item.x,z:item.z,y:lift+min+height*.76,surface:item.ruinId?lift+min:surface,surfaceY:surface,supportId,burial:item.burial,
-      contact:[item.x-offset,item.z-offset,scale.x*rx,scale.z*rz,supportId.startsWith("bush:")||supportId===waterSupport||item.ruinId&&lift+min>surface+.15?0:strength,item.rotation[1],supportId,surface]};
+      contact:[item.x-offset,item.z-offset,scale.x*rx,scale.z*rz,supportId.startsWith("bush:")||supportId===waterSupport||item.ruinId&&!item.grounded?0:strength,item.rotation[1],supportId,surface]};
   }
   // Each family has one immutable source geometry/material and sparse
   // regional instance pools. Meshes own their instance buffers, never IDs

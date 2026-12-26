@@ -10,11 +10,9 @@ import { solidHull } from "../game/collision.js";
 import { chunkAt } from "../game/spatial.js";
 
 export const ruinKinds=["fieldstone","hewn","megalithic"];
-const palettes={
-  fieldstone:[stonePalette.gray,stonePalette.dustyTan,stonePalette.gray,stonePalette.olive],
-  hewn:[stonePalette.dustyTan,stonePalette.dustyTan,stonePalette.dustyTan,stonePalette.dustyTan,stonePalette.gray,stonePalette.chalk],
-  megalithic:[stonePalette.slate,stonePalette.gray,stonePalette.gray,stonePalette.olive]
-};
+// Each precinct reads as one local stone source. Individual blocks vary
+// subtly through pigment, not alternating unrelated minerals.
+const palettes={fieldstone:stonePalette.gray,hewn:stonePalette.dustyTan,megalithic:stonePalette.slate};
 const hints=[[-12,-26],[-32,8],[28,25]],radii=[4.75,5.25,4.25];
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 
@@ -25,78 +23,106 @@ export function composeRuin(site,seed){
   const r=randomStream(seed),parts=[],groups=new Map(),c=Math.cos(site.yaw),s=Math.sin(site.yaw);
   const world=(x,z)=>({x:site.x+x*c+z*s,z:site.z-x*s+z*c});
   const y=site.foundation;
-  function piece(group,shape,x,z,bottom,width,height,depth,{yaw=0,pitch=0,roll=0,moss=r()<.56,exposed=true,overhead=false}={}){
-    const p=world(x,z),id=site.id+":stone-"+parts.length;
+  function piece(group,shape,x,z,bottom,width,height,depth,{yaw=0,pitch=0,roll=0,moss=r()<.56,exposed=true,overhead=false,burial=.18}={}){
+    const p=world(x,z),id=site.id+":stone-"+parts.length,grounded=bottom<=0;
     if(bottom<=0&&Math.abs(roll)<.05&&Math.abs(pitch)<.05){
       // Extend buried foundations to the lowest terrain corner while
       // leaving the authored upper course exactly level.
       const floor=Math.min(terrainHeight(p.x,p.z),...[-1,1].flatMap(a=>[-1,1].map(b=>{
         const q=world(x+a*width*.48,z+b*depth*.48);return terrainHeight(q.x,q.z);
-      })))-.07;
+      })))-.14;
       const gap=Math.max(0,y+bottom-floor);bottom-=gap;height+=gap;
     }
     // For rotated arch voussoirs bottom means centered in the radial ring;
     // their precise world vertices use the same mesh transform as rendering.
     const spec={...p,id,ruinId:site.id,shape,scale:[width,height,depth],rotation:[pitch,site.yaw+yaw,roll],fixedY:y+bottom+height*.5,
-      burial:0,color:palettes[site.kind][Math.floor(r()*palettes[site.kind].length)],bands:false,moss,mossTufts:exposed&&r()<.24};
-    if(bottom<0&&Math.abs(roll)>.05)delete spec.fixedY;
+      burial:0,grounded,ruinBase:y,pigment:.96+r()*.08,color:palettes[site.kind],bands:false,moss,mossTufts:exposed&&r()<.24};
+    if(grounded&&(Math.abs(roll)>.05||Math.abs(pitch)>.05)){delete spec.fixedY;spec.burial=burial;}
     parts.push(spec);
     let g=groups.get(group);if(!g)groups.set(group,g={parts:[],overhead});
     g.parts.push(spec);return spec;
   }
+  // Variable-sized neighboring stones share a course, with offset joints
+  // and enough overlap to read as masonry rather than individual pebbles.
   function wall(group,x,z,length,rows,yaw,rough){
-    const n=Math.max(2,Math.round(length/(rough?.76:.87))),w=length/n,h=rough?.40:.43;
+    const h=rough?.37:.42;
     for(let k=0;k<rows;k++){
-      // Stagger the joins but keep the footprint straight and do not
-      // leave an unsupported block on a broken wall top.
-      const last=n-(k===rows-1&&rows>1?1:0);
-      for(let j=0;j<last;j++){
-        const along=(j-(n-1)/2)*w+(k%2?w*.17:0);
-        const px=x+Math.cos(yaw)*along,pz=z-Math.sin(yaw)*along,top=k===rows-1||j>=n-1;
-        piece(group,rough?"fieldstone":"block",px,pz,k*h-.16,w*(rough?1.06:1.01),h*(rough?(.93+r()*.14):1.02),rough?.66:.70,
-          {yaw:yaw+(rough?(r()-.5)*.12:0),moss:r()<(top?.64:.34),exposed:top});
+      const start=-length*.5+(k===rows-1&&rows>1?(rough?.22:.12):0);
+      const end=length*.5-(k===rows-1&&rows>1?(rough?.92:.63):0);
+      const n=Math.max(2,Math.round((end-start)/(rough?1.06:.91)));
+      const weights=Array.from({length:n},(_,j)=>.82+r()*.36+(j===0?(k%2?.31:-.12):0));
+      const total=weights.reduce((sum,w)=>sum+w,0);let cursor=start;
+      for(let j=0;j<n;j++){
+        const w=(end-start)*weights[j]/total,along=cursor+w*.5;cursor+=w;
+        const px=x+Math.cos(yaw)*along,pz=z-Math.sin(yaw)*along,top=k===rows-1||j===n-1;
+        piece(group,rough?"fieldstone":"block",px,pz,k*h-.18,w*(rough?1.14:1.045),h*(rough?1.06+r()*.08:1.045),
+          (rough?.80:.73)*(k===0?1.13:1),
+          {yaw:yaw+(rough?(r()-.5)*.075:0),moss:r()<(top?.62:.15),exposed:top});
       }
     }
   }
   function pier(group,x,z,rough,height=2.35){
-    const rows=rough?5:5,h=height/rows;
-    for(let i=0;i<rows;i++)piece(group,rough?"fieldstone":"block",x+(rough?(r()-.5)*.055:0),z,i*h-.15,rough?.79:.78,h*1.04,.82,
-      {yaw:(rough?(r()-.5)*.10:0),exposed:i===rows-1,moss:r()<.40});
+    const rows=6,h=height/rows;
+    for(let i=0;i<rows;i++){
+      const bottom=i*h-.18,wide=(rough?1.08:.85)*(i===0?1.16:1),depth=rough?1.0:.84;
+      // Alternate full tie stones and two overlapping masonry blocks;
+      // occasional offsets keep the joints from forming vertical seams.
+      if(rough&&i%2===1&&i<rows-1){
+        const split=.46+r()*.10;
+        for(const [left,right] of [[-wide*.5,-wide*.5+wide*split],[-wide*.5+wide*split,wide*.5]])
+          piece(group,"fieldstone",x+(left+right)*.5,z,bottom,(right-left)*1.15,h*1.09,depth,{moss:false,exposed:false});
+      }else piece(group,rough?"fieldstone":"block",x+(r()-.5)*.035,z,bottom,wide,h*1.075,depth,
+        {yaw:rough?(r()-.5)*.06:0,exposed:i===rows-1,moss:i===rows-1||i===0&&r()<.65});
+    }
   }
+  const rubble=(group,x,z,w,h,d,yaw=0)=>piece(group,"fieldstone",x,z,-.12,w,h,d,{yaw,roll:.15,pitch:.08,moss:true,burial:.27});
   if(site.kind==="fieldstone"){
     wall("back",0,1.95,4.8,3,0,true);
     wall("west",-2.25,.15,3.2,2,Math.PI/2,true);
     wall("east",2.25,.65,2.35,2,Math.PI/2,true);
-    pier("gate-left",-1.05,-1.65,true);pier("gate-right",1.05,-1.65,true);
-    piece("lintel","capstone",0,-1.65,2.18,2.98,.47,.88,{overhead:true,moss:true});
-    piece("fallen","fieldstone",2.03,-1.62,-.11,.88,.50,.72,{yaw:.3,moss:true});
+    pier("gate-left",-1.17,-1.65,true);pier("gate-right",1.17,-1.65,true);
+    piece("lintel","capstone",0,-1.65,2.16,3.52,.49,1.05,{overhead:true,moss:true});
+    rubble("fallen",2.08,-1.59,1.08,.39,.76,.30);
+    rubble("rubble-west",-2.2,-1.09,.68,.27,.51,-.28);
+    rubble("rubble-east",2.72,-.69,.63,.29,.49,.70);
     site.cache=world(-1.38,1.10);site.entry=world(0,-2.65);site.interior=world(0,.02);
   }else if(site.kind==="hewn"){
     wall("back",0,2.13,5.5,3,0,false);
     wall("west",-2.56,.45,3.12,2,Math.PI/2,false);
     wall("east",2.56,.98,2.20,1,Math.PI/2,false);
-    // Low side terrace and broad step make the ruin a physical play space.
-    piece("step","block",1.40,.45,-.10,1.14,.38,.83,{moss:false});
-    piece("terrace","block",1.40,1.21,-.12,1.32,.72,.83,{moss:true});
-    pier("gate-left",-1.34,-1.82,false,2.35);pier("gate-right",1.34,-1.82,false,2.35);
+    // Continuous stair run, each riser sits on the ground and touches
+    // the next; no isolated levitating treads.
+    for(let i=0;i<3;i++)piece("stair","block",1.60,.15+i*.49,-.15,1.43,.42+i*.27,.55,
+      {moss:i===2,exposed:true});
+    pier("gate-left",-1.34,-1.82,false,2.39);pier("gate-right",1.34,-1.82,false,2.39);
     const radius=1.34,spring=2.21,n=7,outer=radius+.22;
     for(let j=0;j<n;j++){
       const theta=-Math.PI/2+(j+.5)*Math.PI/n;
       piece("arch","wedge",Math.sin(theta)*radius,-1.82,spring+Math.cos(theta)*radius-.22,
-        2*outer*Math.sin(Math.PI/(2*n))*.995,.44,.83,{roll:-theta,overhead:true,moss:j===2||j===4,exposed:j===3});
+        2*outer*Math.sin(Math.PI/(2*n))*1.012,.44,.85,{roll:-theta,overhead:true,moss:j===2||j===4,exposed:j===3});
     }
-    piece("column-base","capstone",-1.40,1.05,-.13,.83,.32,.83,{moss:true});
-    piece("column","column",-1.40,1.05,.17,.66,1.03,.66,{moss:false});
-    piece("fallen-column","column",1.96,-.95,-.24,.63,1.18,.63,{roll:Math.PI/2,moss:true});
+    piece("column-base","capstone",-1.40,1.05,-.13,.94,.32,.89,{moss:true});
+    piece("column","column",-1.40,1.05,.17,.73,.91,.69,{moss:false});
+    piece("fallen-column","column",1.96,-.95,-.24,.63,1.18,.63,{roll:Math.PI/2,moss:true,burial:.20});
+    rubble("fallen-block",-2.13,-1.10,.69,.32,.56,.42);
     site.cache=world(-1.85,.16);site.entry=world(0,-2.92);site.interior=world(0,.05);
   }else{
-    // An old trilithon and incomplete circle, not a second stone house.
-    for(const [i,x,z,h] of [[0,-1.2,-1.45,2.70],[1,1.2,-1.45,2.70],[2,-2.5,.45,1.85],[3,-1.45,2.25,2.45],[4,.94,2.6,2.55],[5,2.48,.92,1.72]]){
-      piece("monolith-"+i,"standingSlab",x,z,-.17,.85+r()*.15,h,.79+r()*.14,{yaw:(r()-.5)*.45,moss:i%2===0});
+    // Heavier gate stones and an intentionally incomplete circle with
+    // distinct squat, leaning, broad and tall silhouettes.
+    for(const [i,x,z,w,h,d,roll,yaw] of [
+      [0,-1.24,-1.45,1.15,2.72,.82,0,-.06],
+      [1,1.24,-1.45,1.12,2.72,.86,0,.08],
+      [2,-2.55,.45,1.35,1.54,.66,-.13,.36],
+      [3,-1.53,2.20,.96,2.38,.72,.12,-.22],
+      [4,.88,2.50,1.46,1.98,.72,-.08,.28],
+      [5,2.52,.91,1.18,1.12,.83,.17,-.35]
+    ]){
+      piece("monolith-"+i,"standingSlab",x,z,-.18,w,h,d,{yaw,roll,moss:i!==1,burial:.13});
     }
-    piece("lintel","capstone",0,-1.45,2.40,3.30,.58,.94,{overhead:true,moss:true});
-    piece("altar","capstone",0,1.27,-.12,1.36,.43,.96,{moss:true,yaw:.14});
-    piece("fallen","standingSlab",2.00,-.66,-.27,.78,1.42,.72,{roll:Math.PI*.47,yaw:.42,moss:true});
+    piece("lintel","capstone",0,-1.45,2.40,3.57,.57,1.04,{overhead:true,moss:true});
+    piece("altar","capstone",0,1.25,-.18,1.45,.43,1.08,{moss:true,yaw:.14});
+    piece("fallen","standingSlab",2.04,-.65,-.27,.98,1.68,.66,{roll:Math.PI*.47,yaw:.42,moss:true,burial:.32});
+    rubble("chip",-2.02,-.72,.74,.30,.59,.32);
     site.cache=world(-1.67,.84);site.entry=world(0,-2.60);site.interior=world(0,0);
   }
   const hulls=[];

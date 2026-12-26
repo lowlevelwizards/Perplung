@@ -12,7 +12,7 @@ import { stickSize, potSize, stonePalette, rockShapes, blackberryBushScale } fro
 
 import { groundY,clearingSize,clearingEdge,surfaceAt,campExtent,playableExtent,clearOfTrails,sampleTrail,sampleLocalTrail,trailsInBounds,waterAt,waterProfile,clearOfWater } from "../environment/terrain.js";
 export { groundY,clearingSize,clearingLift,clearingCoverage,surfaceAt } from "../environment/terrain.js";
-export const layoutVersion=29,defaultSeed=0;
+export const layoutVersion=30,defaultSeed=0;
 export const spawn={x:-1.55,z:-.2,yaw:0};
 export const firepitId="campfire-0",firepitScale=.66,firepitRadius=1.15*firepitScale;
 const terrain={kindAt:(x,z)=>surfaceAt(x,z).kind,edgeAt:a=>(clearingEdge(a)-.085)*clearingSize/2,edgeRadius:clearingSize/2,sampleTrail,sampleEdge:(r,max)=>sampleLocalTrail(r,trailsInBounds({minX:-max,maxX:max,minZ:-max,maxZ:max}),true)};
@@ -63,7 +63,7 @@ export function generateGrass(anchors,placements,seed=0,options=null){
       const main=!second||random()<.65,angle=(main?start:other)+(random()-.5)*(main?span:1.25+random()*.65);
       // Vary distance within a shallow strip so roots remain visible and
       // the skirt is not a single outline of evenly spaced grass blades.
-      const gap=.015+random()*.20,height=.25+random()*.19+(1-gap/.24)*.045;
+      const gap=.015+random()*(kind==="ruin"?.09:.20),height=.25+random()*.19+(1-gap/.24)*.045;
       if(tuft(a.x,a.z,height,cells[Math.floor(random()*cells.length)],kind,null,a,angle,random()<rules.skirtShadowChance,gap))placed++;
     }
   }
@@ -94,8 +94,14 @@ export function generateGrass(anchors,placements,seed=0,options=null){
   }
   // World-seeded, lumpy meadow patches are reproduced on both sides of a
   // chunk border. The owner domain accepts each root at most once.
-  for(const p of meadowPatchCandidates(bounds,options?.worldSeed??seed)){
-    if(!inBounds(p.x,p.z))continue;
+  const meadow=Array.from(meadowPatchCandidates(bounds,options?.worldSeed??seed)).filter(p=>inBounds(p.x,p.z));
+  // Reallocate local patch budget to masonry skirts, not extra grass
+  // across the whole map. Keep quiet open glades filled below.
+  const ruinGrass=tufts.filter(t=>t.habitat==="ruin").length;
+  const trim=Math.min(Math.floor(meadow.length*.55),Math.ceil(ruinGrass*1.35));
+  for(let i=0;i<meadow.length;i++){
+    const p=meadow[i];
+    if(trim&&Math.floor((i+1)*trim/meadow.length)>Math.floor(i*trim/meadow.length))continue;
     tuft(p.x,p.z,p.height,cells[Math.floor(random()*cells.length)],"meadow",null,null,0,p.shadow);
   }
   const spacing=rules.quietSpacing;

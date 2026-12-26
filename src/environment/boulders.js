@@ -17,6 +17,7 @@ function slot(color,bands,moss){
 // Masonry can be much wider than it is deep. Keep circular moss spots
 // circular in world space by preserving a shared cap texel scale.
 function capCoordinate(rock,angle){
+  if(rock.ruinId&&rock.pigment<1)angle=-angle;
   const longest=Math.max(rock.scale[0],rock.scale[2]),sx=rock.ruinId?rock.scale[0]/longest:1,sz=rock.ruinId?rock.scale[2]/longest:1;
   return [.5+.49*Math.cos(angle)*sx,.5+.49*Math.sin(angle)*sz];
 }
@@ -109,6 +110,15 @@ function mineralAtlas(scene,used){
 
 // The grass renderer already has a batched tuft atlas. Use exact cap
 // triangle contacts so the tiny foliage never floats above the stone.
+// A continuous gradient across the height of the architecture, with only
+// a small local stone gradient. Avoid the repeated dark-to-light stripes
+// that made each individual course look like a separate painted toy.
+function stoneTint(rock,y,placement,visibleHeight){
+  const h=clamp((y-placement.surface)/visibleHeight);
+  if(!rock.ruinId)return rockTint(h);
+  const siteHeight=.20+.72*clamp((y-rock.ruinBase)/3.0),local=rockTint(.20+.72*h);
+  return rockTint(siteHeight).map((v,i)=>(.82*v+.18*local[i])*rock.pigment);
+}
 function plantMossTufts(rock,geo,world,normals,placement,visibleHeight,mossAt,tufts){
   const {sides,rings}=geo,top=(rings.length-1)*sides;
   const random=randomStream((Math.floor(rock.x*14731)^Math.floor(rock.z*9371))>>>0);
@@ -134,7 +144,7 @@ function plantMossTufts(rock,geo,world,normals,placement,visibleHeight,mossAt,tu
       return !c||c.some((value,i)=>Math.abs(value-pigment[i])>16);
     }))continue;
     const height=.12+random()*.10,cell=cells[Math.floor(random()*cells.length)];
-    const tint=rockTint(clamp((y-placement.surface)/visibleHeight));
+    const tint=stoneTint(rock,y,placement,visibleHeight);
     const surfaceColor=pigment.map((c,i)=>c*tint[i]/255),length=Math.hypot(nx,ny,nz)||1;
     tufts.push({x,z,rootY:y-.024,height,width:height*(cell[2]-cell[0])/(cell[3]-cell[1]),bend:.015,lean:(random()-.5)*.04,cell,surfaceColor,surfaceNormal:[nx/length,ny/length,nz/length]});
     used.push({x,z});
@@ -180,14 +190,14 @@ export function createBoulderBatch(scene,rocks,place,contacts,tufts,material,det
       if(vertex===undefined){
         vertex=positions.length/3;vertices.set(key,vertex);
         positions.push(world[p],world[p+1],world[p+2]);normals.push(smooth[p],smooth[p+1],smooth[p+2]);
-        const h=clamp((world[p+1]-placement.surface)/visibleHeight);
-        colors.push(...rockTint(h),1);
+        colors.push(...stoneTint(rock,world[p+1],placement,visibleHeight),1);
         if(capVertex){
           const angle=(geo.sectors?.[sector]??sector)/(geo.sourceSides??sides)*Math.PI*2;
           uvs.push(...atlasUV(index,cap,...capCoordinate(rock,angle)));
         }else{
           const v=clamp((rings[ring][0]-rings[0][0])/(rings.at(-1)[0]-rings[0][0]));
-          uvs.push(...atlasUV(index,side,seam?1:(geo.sectors?.[sector]??sector)/(geo.sourceSides??sides),v));
+          const u=seam?1:(geo.sectors?.[sector]??sector)/(geo.sourceSides??sides);
+          uvs.push(...atlasUV(index,side,rock.ruinId&&rock.pigment<1?1-u:u,v));
         }
       }
       indices.push(vertex);

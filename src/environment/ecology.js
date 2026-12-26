@@ -13,7 +13,7 @@ export const bushRadius=b=>Math.max(b.width,b.depth)*.72;
 export const habitatRules=Object.freeze({
   grass:{
     // [occupancy, base tufts, additional tufts per metre of hull radius].
-    skirts:{tree:[.89,5,4.4],rock:[.91,5,6],wood:[.93,5,5],bush:[.68,2,2.5],ruin:[.84,2,2.2]},
+    skirts:{tree:[.89,5,4.4],rock:[.91,5,6],wood:[.93,5,5],bush:[.68,2,2.5],ruin:[1,3,3.3]},
     gap:[.015,.12],skirtShadowChance:.41,edgeShadowChance:.32,
     edgePatchSpacing:3.0,patchCell:6,meadowShadowChance:.21,
     // Small, medium and large patches: [weight, minimum count, maximum count, radius range].

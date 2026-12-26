@@ -23,7 +23,13 @@ test("six simple masonry meshes build three seeded landmark precincts without di
     for(const site of l.landmarks){
       assert(clearOfWater(site.x,site.z,site.radius));
       assert(clearOfTrails(site.x,site.z,site.radius));
-      for(const p of l.ruins.filter(p=>p.ruinId===site.id)){
+      const masonry=l.ruins.filter(p=>p.ruinId===site.id);
+      assert.equal(new Set(masonry.map(p=>p.color)).size,1,"one stone palette per precinct");
+      assert(masonry.every(p=>p.pigment>=.96&&p.pigment<=1.04));
+      for(const p of masonry){
+        const points=rockWorldVertices(p,terrainHeight(p.x,p.z));
+        if(p.grounded)assert(points.some(q=>q.y<=terrainHeight(q.x,q.z)+.035),"buried base: "+p.id);
+
         const radius=Math.max(...rockWorldVertices(p,terrainHeight(p.x,p.z)).map(q=>Math.hypot(q.x-p.x,q.z-p.z)));
         assert(l.solidHulls.filter(h=>h.kind!=="ruin").every(h=>Math.hypot(h.x-p.x,h.z-p.z)>radius+h.radius-.08));
       }
@@ -36,7 +42,7 @@ test("six simple masonry meshes build three seeded landmark precincts without di
       assert(points.every(q=>Number.isFinite(q.y)));
       assert(l.ruinHulls.some(h=>h.ruinId===p.ruinId&&points.every(q=>q.y>=h.minY-1e-7&&q.y<=h.maxY+1e-7&&hullContains(h,q.x,q.z,.0001))));
     }
-    assert(l.grass.tufts.some(g=>g.habitat==="ruin"));
+    assert(l.grass.tufts.filter(g=>g.habitat==="ruin").length>=90);
     assert(l.grass.tufts.filter(g=>g.habitat==="ruin").every(g=>!l.ruinHulls.some(h=>hullContains(h,g.x,g.z,g.width*.5))));
   }
   const camp=generateCampLayout(0);assert.deepEqual(layout.items.slice(0,camp.items.length),camp.items);
