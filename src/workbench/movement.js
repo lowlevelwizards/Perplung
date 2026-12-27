@@ -224,8 +224,9 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
   }
   function present(){
     vitality.update(Math.min(.05,viewport.engine.getDeltaTime()/1000),active&&outdoors);
-    if(!active||!outdoors||!client.presentation)return;
-    const pose=client.presentation();if(!pose)return;
+    if(!active||!outdoors)return;
+    if(!client.presentation){pickups.presentStaff();return;}
+    const pose=client.presentation();if(!pose){pickups.presentStaff();return;}
     const r=character.root,dx=pose.x-r.position.x,dz=pose.z-r.position.z,newY=pose.y??client.motion().position.y,dy=newY-r.position.y;
     r.position.x=pose.x;r.position.z=pose.z;r.position.y=newY;r.rotation.y=pose.yaw;
     if(dx||dy||dz){camera.target.x+=dx;camera.target.z+=dz;viewport.moveReferenceShadow(r.position);}

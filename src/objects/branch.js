@@ -5,7 +5,7 @@ import {woodFamilies} from "../environment/wood-geometry.js";
 // Long axis X, like the stick. This is the approved round burl, blunt
 // offshoot and gentle crooked silhouette; one geometry for all three woods.
 export function createBranch(scene){
-  const B=BABYLON,n=10,sections=[
+  const B=BABYLON,n=8,sections=[
     [-.86,-.015,.01,.050,.052],[-.81,-.025,.01,.078,.080],
     [-.59,-.070,.015,.087,.082],[-.32,-.090,.024,.099,.093],
     [-.04,-.040,.015,.105,.096],[.19,.045,-.012,.115,.106],
@@ -14,7 +14,7 @@ export function createBranch(scene){
     [.92,-.012,.006,.133,.122],[.962,-.008,0,.033,.032]
   ],positions=[],indices=[];
   for(const [x,y,z,ry,rz] of sections)for(let j=0;j<n;j++){
-    const a=2*Math.PI*j/n,shape=1+.035*Math.sin(j*2.7+x*6);
+    const a=2*Math.PI*j/n,shape=1+.072*Math.sin(j*2.7+x*6);
     positions.push(x,y+ry*Math.cos(a)*shape,z+rz*Math.sin(a)*shape);
   }
   const quad=(a,b,c,d)=>indices.push(a,c,b,a,d,c);
@@ -36,7 +36,19 @@ export function createBranch(scene){
     prior=ring;
   }
   cap(prior);
-  const {mesh,shade}=createShadedMesh(scene,"branch",positions,indices);shade("smooth");
+  const {mesh,shade:baseShade}=createShadedMesh(scene,"branch",positions,indices);
+  // Broad softly faceted wood planes, without making the entire crown
+  // look triangulated. The original smooth/flat workbench option remains.
+  const normalKind=B.VertexBuffer.NormalKind;
+  baseShade("flat");const flat=Float32Array.from(mesh.getVerticesData(normalKind));
+  baseShade("smooth");const smooth=Float32Array.from(mesh.getVerticesData(normalKind));
+  const angular=new Float32Array(smooth.length);
+  for(let i=0;i<smooth.length;i+=3){
+    const x=.72*smooth[i]+.28*flat[i],y=.72*smooth[i+1]+.28*flat[i+1],z=.72*smooth[i+2]+.28*flat[i+2],l=Math.hypot(x,y,z)||1;
+    angular.set([x/l,y/l,z/l],i);
+  }
+  const shade=mode=>mesh.setVerticesData(normalKind,mode==="flat"?flat:angular);
+  shade("smooth");
   const vertices=mesh.getVerticesData(B.VertexBuffer.PositionKind),colors=new Float32Array(vertices.length/3*4);
   for(let i=0;i<vertices.length;i+=3){
     const [x,y,z]=vertices.slice(i,i+3),t=Math.max(0,Math.min(1,(x+.86)/1.82)),a=Math.atan2(z,y),

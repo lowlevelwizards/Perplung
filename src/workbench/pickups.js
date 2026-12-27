@@ -13,6 +13,7 @@ import { inventorySlots, pocketSlot, planItemDrop, usesHandSlot } from "../game/
 import { angleDelta } from "../math.js";
 import { firepitRadius } from "../game/layout.js";
 import { bindHotbar, itemTitle } from "./hotbar.js";
+import {poseStaffCarry} from "../character/staff.js";
 import { createPickupAction } from "../character/pickup.js";
 import { itemViewLookup, attachHeldModel, createHeldModel, disposeHeldModel, posePotCarry, setGripScale, poseHeldTraversal,handSide } from "../character/held.js";
 
@@ -784,6 +785,10 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     ropeView.update(dt,stateItem(slots[4]?.rope?slots[4]:equipWanted&&slots[selected]?.kind==="rope"&&!slots[4]?slots[selected]:null));
     updateQ(dt);
   }
+  function presentStaff(){
+    if(enabled&&!pending&&!toss&&!waiting&&equipped&&slots[equippedSlot]?.kind==="branch"&&popTime>=.20)
+      poseStaffCarry(character,equipped,slots[equippedSlot],client.motion(),hulls);
+  }
   hotbar.render();
-  return {setActive,advance,update,presentRopes:ropeView.present,beforePose:eating.restore,jumpBlocked:()=>craftBusy||lightingHold||ropeHold||!!pending?.ropeAction||waiting||!!toss||!!pending?.action||!!pending?.requesting,cancel:(resetRig=true)=>{cancelQ();craftInterrupt++;craftBusy=false;lightingHold=false;ropeHold=false;hintAge=9;ring.hidden=true;setPair(null);hotbar.clearDrag();landingMarker?.setEnabled(false);finishDrop();if(pending)cancel(null,resetRig);},interruptApproach:(all=false)=>{if(pending&&!pending.action&&!pending.requesting&&(all||pending.pit||pending.potDrop||pending.ropeAction||distance(pending.item)>.92))cancel(null,false);},busy};
+  return {setActive,advance,update,presentStaff,presentRopes:ropeView.present,beforePose:eating.restore,jumpBlocked:()=>craftBusy||lightingHold||ropeHold||!!pending?.ropeAction||waiting||!!toss||!!pending?.action||!!pending?.requesting,cancel:(resetRig=true)=>{cancelQ();craftInterrupt++;craftBusy=false;lightingHold=false;ropeHold=false;hintAge=9;ring.hidden=true;setPair(null);hotbar.clearDrag();landingMarker?.setEnabled(false);finishDrop();if(pending)cancel(null,resetRig);},interruptApproach:(all=false)=>{if(pending&&!pending.action&&!pending.requesting&&(all||pending.pit||pending.potDrop||pending.ropeAction||distance(pending.item)>.92))cancel(null,false);},busy};
 }

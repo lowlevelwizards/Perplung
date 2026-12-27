@@ -3,6 +3,7 @@ import { createEatingPresenter } from "../character/eating.js";
 import { createCharacter } from "../character/model.js";
 import { createWalkController } from "../character/walk.js";
 import { itemViewLookup, createHeldModel, disposeHeldModel, posePotCarry, poseHeldTraversal,handSide } from "../character/held.js";
+import {poseStaffCarry} from "../character/staff.js";
 import { createPickupAction } from "../character/pickup.js";
 import { createTransferView, sameTransferView, updateTransferView, disposeTransferGroup } from "../character/transfer-view.js";
 import { clamp,lerp,angleDelta } from "../math.js";
@@ -157,6 +158,7 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
       const currentHeld=a.heldId===heldItem?.id?heldItem:itemView(a.heldId);
       if(!s&&a.held&&currentHeld?.kind==="pot")posePotCarry(a.character,a.held,a.walk);
       poseHeldTraversal(a.held,currentHeld,frame.motion);
+      if(!s&&!a.pickup&&currentHeld?.kind==="branch")poseStaffCarry(a.character,a.held,currentHeld,frame.motion,viewport.colliders);
       if(a.leftHeld)poseHeldTraversal(a.leftHeld,itemView(a.leftId),frame.motion);
       a.eating.update(p.foodAction,frame.tick,dt,visible&&!traversing);
       viewport.movePlayerShadow(a.shadow,a.character.root.position);

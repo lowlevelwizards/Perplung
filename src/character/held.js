@@ -1,6 +1,7 @@
 import { cookedMushroomTint,itemMeshKind,isTorchKind } from "../game/catalog.js";
 import { traversalStow } from "../game/mantle.js";
 import { installTorchCharMaterial } from "../objects/crafting.js";
+import {staffGrip} from "./staff.js";
 import { stickSize } from "../objects/stick.js";
 
 // Stable presentation records shared by local and remote actors. Item
@@ -26,7 +27,7 @@ export const heldPoses={
   thread:{pitch:.20,shoulder:1.16,elbow:.55,wrist:0,grip:[0,.30,0]},
   rope:{pitch:.34,shoulder:.97,elbow:1.02,wrist:.06,grip:[0,.25,0]},
   cloth:{pitch:.20,shoulder:1.16,elbow:.50,wrist:0,grip:[0,.10,0]},
-  branch:{pitch:.24,shoulder:.98,elbow:.75,wrist:.03,grip:[-.28,-.035,0]},
+  branch:{pitch:.24,shoulder:.98,elbow:.75,wrist:.03,grip:staffGrip},
   stick:{pitch:.29,shoulder:1.06,elbow:.92,wrist:.08,grip:[-.57,-.025,0]},
   berry:{pitch:.24,shoulder:1.10,elbow:.78,wrist:0,grip:[0,.51,.05]},
   mushroom:{pitch:.27,shoulder:1.10,elbow:.78,wrist:0,grip:[-.025,-.31,0]},

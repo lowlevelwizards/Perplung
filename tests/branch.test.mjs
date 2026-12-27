@@ -37,3 +37,18 @@ test("branch is nonstacking, bulky, stays the same item through pickup, save and
   for(let i=0;i<100;i++)s.tick();
   assert.equal(item.location.type,"ground");assert.equal(p.slots[4],null);assert.equal(item.color,l.placements.branch[0].color);
 });
+
+test("walking staff plants on actual ground, stays still during support and lifts with the matching stride",async()=>{
+  const {staffContact}=await import("../src/character/staff.js"),{advanceMotion}=await import("../src/game/motor.js");
+  const l=generateLayout(0),m=createMotion(-1.5,-.7),dt=1/60,dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
+  let planted=0,lifted=0,stable=0,last=null;
+  for(let i=0;i<300;i++){
+    advanceMotion(m,dt,{x:0,z:i<40?0:-.44},false,null,undefined,null,l.solidHulls);
+    const point=staffContact(m,l.solidHulls);
+    assert(Number.isFinite(point.x+point.y+point.z));
+    if(point.planted){planted++;if(last?.point.planted&&m.step?.swing==="L"&&last.step===m.step){assert(dist(point,last.point)<1e-6);stable++;}}
+    else lifted++;
+    last={point,step:m.step};
+  }
+  assert(planted>100&&lifted>25&&stable>30);
+});
