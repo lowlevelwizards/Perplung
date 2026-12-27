@@ -85,10 +85,10 @@ test("slide dust shares one bounded contact pool and rises above the incline",()
   const p=reliefWorld(f,1.75,0),point={...p,y:surfaceAt(p.x,p.z).y};
   assert.equal(surfaceAt(p.x,p.z).kind,"dirt");
   const original=globalThis.BABYLON;
-  globalThis.BABYLON={Color3:{FromHexString:()=>({r:1,g:1,b:1})},Color4:class{}};
+  globalThis.BABYLON={Color3:{FromHexString:()=>({r:1,g:1,b:1})},Color4:class{},RawTexture:{CreateRGBATexture:()=>({})},Texture:{BILINEAR_SAMPLINGMODE:1,CLAMP_ADDRESSMODE:0}};
   const observers=new Set(),systems=[];
   const scene={onAfterRenderObservable:{add(fn){observers.add(fn);return fn;},remove(fn){observers.delete(fn);}}};
-  const factory={fireParticles(name,capacity){const s={name,capacity,manualEmitCount:0,gravity:{set(){}},addSizeGradient(){},addColorGradient(){},getCapacity(){return capacity},getActiveCount(){return 0},start(){},stop(){},reset(){}};systems.push(s);return s;}};
+  const factory={fireParticles(name,capacity){const s={name,capacity,manualEmitCount:0,updateFunction(){},gravity:{set(){}},addSizeGradient(){},addColorGradient(){},getCapacity(){return capacity},getActiveCount(){return 0},start(){},stop(){},reset(){}};systems.push(s);return s;}};
   try{
     const effect=createSurfaceEffects(scene,factory,surfaceAt);
     effect.slopeContact(point,dir,2.5);assert.equal(systems.length,0);
@@ -103,6 +103,19 @@ test("slide dust shares one bounded contact pool and rises above the incline",()
       assert(velocity.y>=Math.max(0,sx*velocity.x+sz*velocity.z)+.16);
     }
     effect.setActive(false);assert.equal(s.manualEmitCount,0);assert.equal(observers.size,0);
+    effect.setActive(true);effect.slopeContact(point,dir,2.6,"pivot");
+    assert.equal(systems.length,1,"same dirt system");assert.equal(s.manualEmitCount,12);
+    const pos=vec(),velocity=vec(),particle={position:pos,direction:velocity,lifeTime:.4,scale:{x:1,y:1}};
+    s.startPositionFunction(null,pos);s.startDirectionFunction(null,velocity,particle);s.updateFunction([particle]);
+    assert.equal(particle.scale.x,1.4);assert.equal(particle.scale.y,1.4);assert(particle.lifeTime>.4);
+    s.updateFunction([particle]);assert.equal(particle.scale.x,1.4,"scale applied only once");
+    effect.setActive(false);assert.equal(observers.size,0);
+    const grass=createSurfaceEffects(scene,factory,()=>({kind:"grass",y:point.y}));
+    grass.setActive(true);grass.slopeContact(point,dir,2.6,"pivot");
+    const g=systems[1];assert.equal(g.name,"kicked grass blades");assert.equal(g.manualEmitCount,12);assert.equal(g.getCapacity(),64);
+    const gp=vec(),gv=vec(),blade={position:gp,direction:gv,lifeTime:.4,scale:{x:1,y:1}};
+    g.startPositionFunction(null,gp);g.startDirectionFunction(null,gv,blade);g.updateFunction([blade]);assert.equal(blade.scale.x,1.24);
+    grass.setActive(false);assert.equal(observers.size,0);
   }finally{globalThis.BABYLON=original;}
 });
 

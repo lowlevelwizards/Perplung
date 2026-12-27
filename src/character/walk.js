@@ -125,19 +125,30 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     smoothRotation("chest",new V(.09*forwardBrake+.045*turnBeat,twist*.10*weight,.08*sideBrake-twist*.035*turnBeat),dt,.06,1);
     smoothRotation("head",new V(.05*weight-.10*forwardBrake,twist*.22*weight,-.10*sideBrake),dt,.038,1);
     smoothVolume("spine",1-.045*weight,dt,.06,1);smoothVolume("head",1,dt,.09,1);
+    // The bracing arm reaches out toward the skid while the other
+    // winds back near the ribs. Both then sweep into the first running
+    // arm drive, instead of remaining in a symmetrical balance pose.
+    const brace=smooth(t/.16)*(1-smooth((t-.52)/.28)),drive=smooth((t-.50)/.43);
     for(const side of ["L","R"]){
       const sign=side==="L"?1:-1,held=side==="R"?carry:carryLeft,pose=side==="R"?rightPose:leftPose,alpha=response(dt,.045);
-      const reach=sign*twist;
-      armRotation("shoulder"+side,lerp((.13+.28*reach*turnBeat)*weight,pose.pitch,held),0,-sign*lerp(lerp(.98,.30+.08*reach,weight),pose.shoulder,held),alpha);
-      armRotation("elbow"+side,0,sign*lerp(.24+.25*weight,pose.elbow,held),0,alpha);
-      armRotation("wrist"+side,0,sign*pose.wrist*held,0,alpha);
+      const lead=side===s.support,reach=lead?1:-1;
+      const pitch=lerp((lead?.24+.26*forwardBrake:-.30)*brace,.43*reach,drive);
+      const spread=lerp(lerp(.98,lead?.48:.83,brace),1.12,drive);
+      const elbow=lerp(.28+(lead?.26:.72)*brace,.88,drive);
+      const sweep=sign*(lead?.10:.32)*brace*(1-drive);
+      armRotation("shoulder"+side,lerp(pitch,pose.pitch+pitch*.16,held),sweep*(1-held),-sign*lerp(spread,pose.shoulder,held),alpha);
+      armRotation("elbow"+side,0,sign*lerp(elbow,pose.elbow,held),0,alpha);
+      armRotation("wrist"+side,.06*reach*brace*(1-held),sign*pose.wrist*held,0,alpha);
     }
-    // Both boots scrape the actual surface once. Remote playout uses the
-    // same pose and bounded grass/dirt contact pool, never networked FX.
+    // Stagger two finite contact bursts along the actual braking path.
+    // A late remote sample may emit both, but never repeats either one.
     const fxKey=s.start.x+"|"+s.start.z+"|"+s.yawStart;
-    if(pivotFX!==fxKey&&t>.25){
-      pivotFX=fxKey;
-      for(const side of ["L","R"])onSlopeContact?.(vec(targets[side].point),s.heading,p.speed);
+    if(!pivotFX||pivotFX.key!==fxKey)pivotFX={key:fxKey,phase:0};
+    if(t>.16&&pivotFX.phase===0){
+      pivotFX.phase=1;onSlopeContact?.(vec(targets[s.support].point),s.heading,p.speed,"pivot");
+    }
+    if(t>.34&&pivotFX.phase===1){
+      pivotFX.phase=2;onSlopeContact?.(vec(targets[s.swing].point),s.heading,p.speed,"pivot");
     }
   }
   function renderStep(t,dt,lookYaw,m,targets){

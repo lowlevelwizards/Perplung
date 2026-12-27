@@ -78,7 +78,21 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
     const dirt=kind==="dirt",wet=kind==="water",system=fireParticles(wet?"wading droplets":dirt?"dirt contact poofs":"kicked grass blades",wet?96:dirt?72:64,0,.06,0,
       wet?[.25,.47]:dirt?[.32,.58]:[.27,.51],[[-.25,.20,-.25],[.25,.5,.25]]);
     system.renderingGroupId=1;
-    const splashParticles=wet?new WeakMap():null;
+    let birthModifiers=wet?new WeakMap():null;
+    // Shared per-birth sizing for water impacts and stronger dry skids.
+    // The same particle systems, textures, gradients and limits remain.
+    const oldUpdate=system.updateFunction;
+    system.updateFunction=function(particles){
+      oldUpdate.call(system,particles);
+      if(!birthModifiers)return;
+      for(const p of particles){
+        const profile=birthModifiers.get(p);
+        if(profile){p.lifeTime*=profile.life;p.scale.x*=profile.size;p.scale.y*=profile.size;birthModifiers.delete(p);}
+        if(wet&&p.direction.y<0&&p.position.y<(waterAt(p.position.x,p.position.z)?.y??terrainHeight(p.position.x,p.position.z))){p.age=p.lifeTime;p.color.a=0;}
+      }
+      if(!wet)birthModifiers=null; // no extra scan for ordinary dry stepping
+    };
+    const skidModifier=dirt?{size:1.40,life:1.18}:{size:1.24,life:1.15};
     if(wet){
       system.particleTexture=flameCircle??system.particleTexture;
       system.minScaleY=1.10;system.maxScaleY=1.65;
@@ -87,19 +101,6 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
       system.addColorGradient(0,fireColor("#F7FFFD",.98),fireColor("#A9F7EA",.91));
       system.addColorGradient(.64,fireColor("#BFF9F1",.92),fireColor("#D7FFFA",.95));
       system.addColorGradient(1,fireColor("#B0EFE7",0));system.gravity.set(0,-4.35,0);
-      // At the real water plane, droplets stop rather than falling through
-      // the transparent riverbed while still composited above the water.
-      const old=system.updateFunction;
-      system.updateFunction=function(particles){
-        old.call(system,particles);
-        for(const p of particles){
-          const meta=splashParticles.get(p);
-          if(meta&&!meta.applied){
-            p.lifeTime*=meta.profile.life;p.scale.x*=meta.profile.size;p.scale.y*=meta.profile.size;meta.applied=true;
-          }
-          if(p.direction.y<0&&p.position.y<(waterAt(p.position.x,p.position.z)?.y??terrainHeight(p.position.x,p.position.z))){p.age=p.lifeTime;p.color.a=0;}
-        }
-      };
     }else if(dirt){
       system.addSizeGradient(0,.065,.12);system.addSizeGradient(.45,.14,.23);system.addSizeGradient(1,.20,.29);
       system.addColorGradient(0,fireColor("#EBBF88",.76),fireColor("#F7D9AB",.70));
@@ -125,7 +126,7 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
         result.set(q.x+Math.cos(angle)*r,q.y+random(0,.015),q.z+Math.sin(angle)*r);
       }else if(q.heavy){const angle=random(0,Math.PI*2),r=random(.32,.46);result.set(q.x+Math.cos(angle)*r,q.y,q.z+Math.sin(angle)*r);}
       else if(q.slide){
-        const x=q.x+random(-.045,.045),z=q.z+random(-.045,.045);
+        const radius=q.slide==="pivot"?.10:.045,x=q.x+random(-radius,radius),z=q.z+random(-radius,radius);
         result.set(x,surfaceAt(x,z).y+.045+random(0,.025),z);
       }else result.set(q.x+random(-.055,.055),q.y+random(0,.015),q.z+random(-.055,.055));
     };
@@ -134,16 +135,17 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
         const x=particle.position.x-q.x,z=particle.position.z-q.z,length=Math.hypot(x,z)||1;
         const speed=random(.30,.80)*q.profile.spread;
         result.set(x/length*speed+q.bx*.3,random(.53,1.38)*q.profile.lift,z/length*speed+q.bz*.3);
-        let meta=splashParticles.get(particle);if(!meta)splashParticles.set(particle,meta={});
-        meta.profile=q.profile;meta.applied=false;
-      }else if(q.heavy){const x=particle.position.x-q.x,z=particle.position.z-q.z,length=Math.hypot(x,z)||1,speed=random(.22,.52);
+        birthModifiers.set(particle,q.profile);
+      }else if(q.heavy){birthModifiers?.delete(particle);const x=particle.position.x-q.x,z=particle.position.z-q.z,length=Math.hypot(x,z)||1,speed=random(.22,.52);
         result.set(x/length*speed,random(.14,.46),z/length*speed);}
       else{
-        const side=dirt?.24:.29,vx=q.bx+random(-side,side),vz=q.bz+random(-side,side);
+        const pivot=q.slide==="pivot",side=(dirt?.24:.29)*(pivot?1.65:1),vx=q.bx+random(-side,side),vz=q.bz+random(-side,side);
+        if(pivot){birthModifiers??=new WeakMap();birthModifiers.set(particle,skidModifier);}
+        else birthModifiers?.delete(particle);
         // Lift the spray above the actual incline, not into the uphill
         // face. The ordinary dust/grass lifetimes and gravity still apply.
         const rise=q.slide?Math.max(0,q.sx*vx+q.sz*vz):0;
-        result.set(vx,rise+(dirt?random(.17,.43):random(.50,.96)),vz);
+        result.set(vx,rise+(dirt?random(.17,.43)*(pivot?1.7:1):random(.50,.96)*(pivot?1.45:1)),vz);
       }
     };
     return createParticleQueue(scene,system,position,direction);
@@ -156,7 +158,7 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
     if(!emitter){emitter=make(kind);if(kind==="water")water=emitter;else if(kind==="dirt")dust=emitter;else grass=emitter;}
     const dirt=kind==="dirt";
     const [sx,sz]=slide?terrainSlope(point.x,point.z):[0,0];
-    const trail=slide?(dirt?.50:.65):(dirt?.25:.56);
+    const trail=slide==="pivot"?(dirt?.72:.85):slide?(dirt?.50:.65):(dirt?.25:.56);
     emitter.emit({x:point.x,y:(supportId==="ground"?surface.waterY??surface.y:point.y)+.035,z:point.z,heavy,profile,slide,sx,sz,bx:heading?-heading.x*trail:0,bz:heading?-heading.z*trail:0},count);
   }
   function waterImpact(x,z,strength=1,heading=null){
@@ -216,9 +218,10 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
       }
       burst(point,heading,supportId==="ground"?(speed>2.1?6:4):3,false,supportId);
     },
-    slopeContact(point,heading,speed){
+    slopeContact(point,heading,speed,profile="slope"){
       if(!active||waterAt(point.x,point.z))return;
-      burst(point,heading,speed>1.75?4:3,false,"ground",null,true);
+      const pivot=profile==="pivot";
+      burst(point,heading,pivot?Math.round(8+4*clamp(speed/2.6,0,1)):speed>1.75?4:3,false,"ground",null,pivot?"pivot":true);
     },
     potImpact(x,z){burst(new B.Vector3(x,0,z),null,13,true);}
   };
