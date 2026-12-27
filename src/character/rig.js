@@ -38,6 +38,25 @@ export function createCharacterRig(scene) {
     bones[name] = new B.Bone(name, skeleton, parent ? bones[parent] : null,
       B.Matrix.Translation(...point.map((n,i)=>n-origin[i])));
   }
+  // Four lightweight garment-only bones are children of the pelvis, so
+  // the leg IK and collision never depend on the clothing. A translated
+  // panel makes room for a lifted thigh without folding the hem into the belt.
+  for(const side of ["L","R"])for(const panel of ["tunicFront","tunicBack"]){
+    const name=panel+side;
+    bones[name]=new B.Bone(name,skeleton,bones.pelvis,B.Matrix.Identity());
+  }
+  const drapeQuaternion=new B.Quaternion(),down=new B.Vector3(0,-1,0),thighDirection=new B.Vector3(),drapeOffset=new B.Vector3();
+  function updateTunicDrape(side){
+    const sign=side==="L"?1:-1;
+    bones["hip"+side].getRotationQuaternionToRef(B.Space.LOCAL,null,drapeQuaternion);
+    down.rotateByQuaternionToRef(drapeQuaternion,thighDirection);
+    const outward=Math.max(0,sign*thighDirection.x);
+    for(let direction=-1;direction<=1;direction+=2){
+      const flex=Math.max(0,direction*thighDirection.z);
+      drapeOffset.set(sign*(.025*flex+.04*outward),.075*flex*flex,direction*.125*flex);
+      bones[(direction<0?"tunicFront":"tunicBack")+side].setPosition(drapeOffset,B.Space.LOCAL);
+    }
+  }
   // Equipment attaches to the same bones that move the skin and garments.
   function createSockets(mesh) {
     const definitions = {
@@ -76,9 +95,10 @@ export function createCharacterRig(scene) {
     rotate("hip",angles.hip,0,0);
     rotate("knee",-angles.knee,0,0);
     rotate("ankle",angles.ankle,0,0);
+    updateTunicDrape(side);
     skeleton.computeAbsoluteMatrices();
   }
-  const rig={ skeleton, bones, createSockets, setPose, jointDefaults, setJointAngles };
+  const rig={ skeleton, bones, createSockets, setPose, jointDefaults, setJointAngles,updateTunicDrape };
   rig.ik=createLimbIK(rig,joints);
   return rig;
 }

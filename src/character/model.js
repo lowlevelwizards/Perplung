@@ -8,6 +8,14 @@ const tunic = "#64B6AE", belt = "#BD624A", trousers = "#BCCAC2", boot = "#BB604A
 const one = name => [[name,1]];
 const mix = (a,b,t=.5) => [[a,1-t],[b,t]];
 
+// The lower tunic is weighted to four small cloth panels driven by the
+// thighs. It fades to the fixed waist instead of rotating the whole skirt.
+const tunicDrape=weight=>p=>{
+  const hip=joints.hipL[1][0],t=Math.max(0,Math.min(1,(p[0]+hip)/(2*hip))),left=t*t*(3-2*t);
+  const pull=weight*Math.min(1,Math.abs(p[2])/.07),panel=p[2]<0?"tunicFront":"tunicBack";
+  return [["pelvis",1-pull],[panel+"L",pull*left],[panel+"R",pull*(1-left)]];
+};
+
 // Lofts share a skinning builder. Each ring carries bone weights, and each mesh
 // is a replaceable body/garment piece on the very same bind pose.
 function loftBuilder(scene, rig, root) {
@@ -15,10 +23,12 @@ function loftBuilder(scene, rig, root) {
   const positions=[],indices=[],uvs=[],colors=[],weights=[],boneIndices=[],seams=[];
   const boneIndex = name => rig.bones[name].getIndex();
   const palette = new Map();
+  let maxInfluences=2;
   function addVertex(p,u,v,hex,influences) {
     positions.push(...p); uvs.push(u,v);
     if (!palette.has(hex)) palette.set(hex,B.Color3.FromHexString(hex));
     const c=palette.get(hex); colors.push(c.r,c.g,c.b,1);
+    maxInfluences=Math.max(maxInfluences,influences.length);
     for(let i=0;i<4;i++){
       boneIndices.push(i<influences.length ? boneIndex(influences[i][0]) : 0);
       weights.push(i<influences.length ? influences[i][1] : 0);
@@ -35,7 +45,7 @@ function loftBuilder(scene, rig, root) {
         const cu=Math.sign(Math.cos(a))*Math.abs(Math.cos(a))**roundness;
         const sv=Math.sign(Math.sin(a))*Math.abs(Math.sin(a))**roundness;
         const p=center.map((n,k)=>n+uAxis[k]*ru*cu+vAxis[k]*rv*sv);
-        addVertex(p,j/sides,i/(rings.length-1),hex,influences);
+        addVertex(p,j/sides,i/(rings.length-1),hex,typeof influences==="function"?influences(p):influences);
       }
       seams.push([start+i*stride,start+i*stride+sides]);
       if(i===0) continue;
@@ -62,7 +72,7 @@ function loftBuilder(scene, rig, root) {
     data.applyToMesh(model);
     model.parent=root;
     model.skeleton=rig.skeleton;
-    model.numBoneInfluencers=2;
+    model.numBoneInfluencers=maxInfluences;
     model.material=material;
     return model;
   }
@@ -170,9 +180,10 @@ export function createCharacter(scene) {
   const headMesh=head.mesh("character head",skinMaterial);
   const top=loftBuilder(scene,rig,root);
   top.vertical([
-    ring(0,.393,0,.306,.205,one("pelvis"),tunic),
-    ring(0,.424,0,.300,.199,one("pelvis"),tunic),
-    ring(0,.52,0,.234,.157,mix("pelvis","spine"),tunic),
+    ring(0,.393,0,.306,.215,tunicDrape(1),tunic),
+    ring(0,.424,0,.300,.205,tunicDrape(.86),tunic),
+    ring(0,.472,0,.268,.183,tunicDrape(.65),tunic),
+    ring(0,.52,0,.234,.157,tunicDrape(.24),tunic),
     ring(0,.55,0,.229,.154,one("spine"),tunic),
     ring(0,.595,0,.226,.151,one("spine"),tunic),
     ring(0,.625,0,.225,.152,one("spine"),tunic),

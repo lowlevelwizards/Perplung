@@ -62,6 +62,7 @@ export function createLimbIK(rig, bind) {
     orient(bones[c.middle],second,normal,c);
     // A planted foot keeps its sole orientation independent of the leg bend.
     bones[c.end].setRotationQuaternion(c.kind==="foot"?(footRotation??identity):identity,c.kind==="foot"?B.Space.WORLD:B.Space.LOCAL);
+    if(c.kind==="foot")rig.updateTunicDrape(c.sign===1?"L":"R");
   }
   function blendBone(bone,rest,weight){
     bone.getRotationQuaternionToRef(B.Space.LOCAL,null,blendInput);
