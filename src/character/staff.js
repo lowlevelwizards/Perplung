@@ -79,7 +79,7 @@ export function staffWalkContact(motion,colliders,stroke,prior,dt){
 // A constant-length shoulder arc with a soft thirty-degree elbow bend.
 export function staffRunArc(swing,upper,forearm){
   const reach=Math.sqrt(upper*upper+forearm*forearm+2*upper*forearm*Math.cos(Math.PI/6)),
-    pitch=.43-.68*clamp(swing,-1,1),side=.53,sagittal=Math.sqrt(1-side*side);
+    pitch=.38-.40*clamp(swing,-1,1),side=.53,sagittal=Math.sqrt(1-side*side);
   return {reach,direction:[-side,-Math.cos(pitch)*sagittal,-Math.sin(pitch)*sagittal]};
 }
 const presentation=new WeakMap();
@@ -92,7 +92,7 @@ export function poseStaffCarry(character,mesh,item,motion,colliders,dt=1/60){
   if(motion.traversal){presentation.delete(mesh);return;}
   const B=BABYLON,{Vector3:V,Quaternion:Q}=B,{root,rig,sockets}=character,{bones,ik}=rig;
   const socket=sockets.handR,stroke=staffStroke(motion);
-  const previous=presentation.get(mesh),alpha=1-Math.exp(-clamp(dt,0,.075)/.095);
+  const previous=presentation.get(mesh),alpha=1-Math.exp(-clamp(dt,0,.075)/lerp(.095,.155,previous?.run??stroke.run));
   if(previous){stroke.fore=lerp(previous.fore,stroke.fore,alpha);stroke.lift=lerp(previous.lift,stroke.lift,alpha);stroke.run=lerp(previous.run,stroke.run,1-Math.exp(-clamp(dt,0,.075)/.16));}
   const walkMotion={...motion,position:root.position,yaw:root.rotation.y},
     plant=staffWalkContact(walkMotion,colliders,stroke,previous?.plant,dt);
@@ -115,7 +115,7 @@ export function poseStaffCarry(character,mesh,item,motion,colliders,dt=1/60){
     // The right arm counter-swings against the right leg. The run carry
     // leans farther forward, with rotation following the smooth stride.
     swing=clamp((stroke.fore-.125)/.105,-1,1),
-    runPitch=1.02-.18*swing,
+    runPitch=1.02-.10*swing,
     runAxis=new V(-.035,Math.cos(runPitch),-Math.sin(runPitch)).normalize(),
     axis=V.Lerp(walkAxis,runAxis,stroke.run).normalize(),
     // Shoulder-centered arc: maintain a softly bent elbow throughout
