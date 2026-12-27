@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {createWorld,createSession,joinPlayer,execute,restoreWorld,persistentCheckpoint,advancePlayerMotion} from "../src/game/world.js";
 import {generateLayout} from "../src/game/layout.js";
-import {createMotion,ropeVerticalDrive,sampleRopeMotion} from "../src/game/motor.js";
+import {createMotion,ropeVerticalDrive,sampleRopeMotion,ropeWallFoot} from "../src/game/motor.js";
 import {ropeAnchor,ropeCurve,ropeTravelPlan,ropeLength,ropeLimitDrive,pointOnRope,ropeDropPlan,ropeGrip,ropeFlightPoint,ropeContactAt,deployedRopeCurve,ropeRadius,liftRopePath} from "../src/game/rope.js";
 import {regionalCrossings} from "../src/environment/terrain-relief.js";
 import {solidHull,hullContains} from "../src/game/collision.js";
@@ -217,4 +217,39 @@ test("a lower tied anchor behind the climber feeds the cable down in front of th
     const waist=path.filter(q=>q.y>p.y+.22&&q.y<p.y+.52&&Math.abs(q.z)<.2&&q.x>-.7);
     assert(waist.length>1);assert(waist.every(q=>q.x>.20));
   }
+});
+
+
+test("wall stride alternates real planted contacts, lifts the swing foot, and reverses without changing phase",()=>{
+  const f=fixture(),{l,w,p}=f,item=take(f),
+    a=ropeAnchor(l.solidHulls,"rope-anchor:high",7),b=ropeAnchor(l.solidHulls,"rope-anchor:low",3);
+  attach(f,item,a);put(p,b.stand.x,b.stand.z);
+  assert(cmd(w,p,{type:"ropeAttach",id:item.id,slot:4,anchorId:b.id,side:b.side}).ok);
+  const plan=ropeTravelPlan(item,l.solidHulls);
+  let planted=0,swingL=0,swingR=0,maxSplit=0,prev={};
+  const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
+  for(let progress=.5;progress<plan.length-.5;progress+=.025){
+    const contact=ropeContactAt(plan,progress);
+    if(contact.wall<.90){prev={};continue;}
+    const traversal={plan,progress,phase:"wall",elapsed:2,mount:contact.position,mountYaw:0,entry:1,travel:progress},
+      sample=sampleRopeMotion(traversal),motion={position:sample.position,yaw:sample.yaw};
+    const L=ropeWallFoot(traversal,motion,"L"),R=ropeWallFoot(traversal,motion,"R");
+    assert(!(L.swing&&R.swing),"always at least one stance foot");
+    maxSplit=Math.max(maxSplit,Math.abs(L.point.y-R.point.y));
+    for(const [side,foot] of [["L",L],["R",R]]){
+      const reversed=ropeWallFoot({...traversal,direction:-1,rappel:1},motion,side);
+      assert(distance(foot.point,reversed.point)<1e-6);
+      if(foot.swing){
+        const stopped=ropeWallFoot(traversal,motion,side,0);
+        if(distance(foot.point,stopped.point)>.06){if(side==="L")swingL++;else swingR++;}
+      }else{
+        assert(Math.abs(foot.point.y-surfaceAt(foot.point.x,foot.point.z).y)<1e-6);
+        if(prev[side]&&!prev[side].swing&&Math.abs(prev[side].progress-foot.progress)<1e-6){
+          assert(distance(prev[side].point,foot.point)<1e-6,"stance does not slide with the root");planted++;
+        }
+      }
+      prev[side]=foot;
+    }
+  }
+  assert(planted>30&&swingL>10&&swingR>10&&maxSplit>.20);
 });

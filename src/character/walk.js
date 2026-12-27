@@ -1,6 +1,5 @@
-import {ropeContactAt} from "../game/rope.js";
 import { clamp, lerp, smooth, angleDelta } from "../math.js";
-import { stanceDimensions, createMotion, advanceMotion, presentMotion, paceName as motionPace, walkDefaults, gaitAt, jumpSettings, airbornePose,slopeSlidePose,logSupport,sampleRopeMotion } from "../game/motor.js";
+import { stanceDimensions, createMotion, advanceMotion, presentMotion, paceName as motionPace, walkDefaults, gaitAt, jumpSettings, airbornePose,slopeSlidePose,logSupport,sampleRopeMotion,ropeWallFoot } from "../game/motor.js";
 export { walkDefaults, gaitAt, jumpSettings, airbornePose };
 import { supportOn } from "../game/collision.js";
 import { terrainNormal } from "../environment/terrain.js";
@@ -365,40 +364,21 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
       wall=climbing?Math.max(sample.wall*sample.mount,a.phase==="wall"&&a.edgeWeight?(1-smooth((a.wallElapsed??0)/.65))*.75:0):0,rappel=climbing?(a.rappel??0)*wall:0,
       pace=clamp(Math.abs(a.velocity??0)/.80,0,1),phase=a.travel*lerp(12,8.4,wall);
     motion=m;root.position.set(m.position.x,m.position.y,m.position.z);root.rotation.y=m.yaw;
-    const feet={},baseContact=ropeContactAt(plan,a.progress),dir={x:-Math.sin(m.yaw),z:-Math.cos(m.yaw)},uphill=a.uphill??(plan.a.y>=plan.b.y?-1:1),
-      travelSign=climbing?uphill*(1-2*(a.rappel??0)):(a.direction??a.entry),stride=lerp(.38,.56,rappel),
-      footPhase=side=>((a.travel/stride+(side==="L"?0:.5))%1+1)%1;
-    // Find real, reachable boot contacts on the cliff face. The pose no
-    // longer puts the soles at an arbitrary clamped height in the air.
+    const feet={},dir={x:-Math.sin(m.yaw),z:-Math.cos(m.yaw)};
     for(const [side,sign] of [["L",1],["R",-1]]){
-      const cycle=Math.sin(phase+sign*Math.PI/2),width=balance?.035:lerp(.12,.16,rappel),
-        f=footPhase(side),swing=f>.60,u=swing?smooth((f-.60)/.40):f/.60,
-        // A held foot retains approximately the same world contact while
-        // the root advances. The other foot swings to its next placement.
-        offset=(swing?lerp(-.60,.40,u):.40-u)*stride*travelSign,
-        planted=ropeContactAt(plan,clamp(a.progress+offset,0,plan.length)),weight=wall,
-        fx=lerp(m.position.x,planted.position.x,weight)-dir.z*width*sign,
-        fz=lerp(m.position.z,planted.position.z,weight)+dir.x*width*sign,
-        walkForward=cycle*.10*pace*(1-wall);
-      let x=fx+dir.x*walkForward,z=fz+dir.z*walkForward,y=balance?m.position.y:ground?ground(x,z).y:m.position.y;
-      let best=null,cost=Infinity;
+      const cycle=Math.sin(phase+sign*Math.PI/2),width=balance?.035:.12,
+        walkForward=cycle*.10*pace*(1-wall),
+        x=m.position.x-dir.z*width*sign+dir.x*walkForward,
+        z=m.position.z+dir.x*width*sign+dir.z*walkForward,
+        y=balance?m.position.y:ground?ground(x,z).y:m.position.y;
+      const foot={point:{x,y,z},yaw:m.yaw,lift:pace*Math.max(0,cycle)*.065*(1-wall),
+        pitch:0,normal:balance?[0,1,0]:[...terrainNormal(x,z)],ankleOnNormal:false,supportId:"ground"};
       if(wall>.015&&ground){
-        const desired=m.position.y+lerp(.18,.22,rappel)+clamp(planted.position.y-baseContact.position.y,-.13,.13);
-        // Sample towards the cliff at boot height. Prefer a modest knee
-        // bend instead of snapping feet uphill or hiking the pelvis.
-        for(let j=0;j<=8;j++){
-          const d=.06+j*.052,qx=m.position.x-dir.z*width*sign+dir.x*d,qz=m.position.z+dir.x*width*sign+dir.z*d,qy=ground(qx,qz).y,
-            n=terrainNormal(qx,qz),ankleDepth=d+(n[0]*dir.x+n[2]*dir.z)*ankleY,
-            reach=Math.hypot(ankleDepth,qy+n[1]*ankleY-(m.position.y+.37)),
-            v=Math.abs(qy-desired)*.72+Math.abs(reach-.32)*1.8+Math.max(0,reach-.35)*4;
-          if(qy<m.position.y-.18||qy>m.position.y+.38)continue;
-          if(v<cost){cost=v;best={x:qx,z:qz,y:qy};}
-        }
+        const planted=ropeWallFoot(a,m,side,pace,ground),p=planted.point;
+        foot.point={x:lerp(x,p.x,wall),y:lerp(y,p.y,wall),z:lerp(z,p.z,wall)};
+        foot.normal=planted.normal;foot.ankleOnNormal=wall>.25;
       }
-      if(best){x=lerp(x,best.x,wall);z=lerp(z,best.z,wall);y=ground(x,z).y;}
-      const lift=lerp(pace*Math.max(0,cycle)*.065,(swing?Math.sin(Math.PI*u)*lerp(.065,.035,rappel)*pace:0),wall);
-      const normal=balance?[0,1,0]:[...terrainNormal(x,z)],away=lift*wall;
-      feet[side]={point:{x:x+normal[0]*away,y:y+normal[1]*away,z:z+normal[2]*away},yaw:m.yaw,lift:lift*(1-wall),pitch:0,normal,ankleOnNormal:wall>.25,supportId:"ground"};
+      feet[side]=foot;
     }
     // Narrow hand-over-hand stance, then a lower, seated counterweight
     // in rappel. On flat approach travel, restore an ordinary walking pose.

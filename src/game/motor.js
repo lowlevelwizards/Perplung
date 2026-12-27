@@ -621,6 +621,28 @@ export function sampleRopeMotion(a){
   if(a.wallMount){const blend=smooth((a.wallElapsed??0)/.42);position.x=lerp(a.wallMount.x,position.x,blend);position.y=lerp(a.wallMount.y,position.y,blend);position.z=lerp(a.wallMount.z,position.z,blend);}
   return {position,yaw:a.mountYaw+angleDelta(a.mountYaw,yaw)*mount,heading,mount,rappel:a.rappel??0,wall:contact.wall,normal:contact.normal,grip:contact.grip};
 }
+// A distance-driven two-foot cycle on the real cliff, rather than a
+// fresh best-contact search around the moving actor. Each stance interval
+// has one fixed progress anchor; only the swinging foot advances to the
+// next anchor. Reversing the rope direction reverses the same cycle.
+export function ropeWallFoot(a,m,side,pace=1,ground=surfaceAt){
+  const uphill=a.uphill??(a.plan.a.y>=a.plan.b.y?-1:1),stride=.42,
+    sign=side==="L"?1:-1,cycle=a.progress*uphill/stride+(side==="L"?0:.5),
+    f=cycle-Math.floor(cycle),swing=f>.60,u=swing?(f-.60)/.40:0,
+    offset=(.30-f+(swing?smooth(u):0))*stride*uphill,
+    progress=clamp(a.progress+offset,0,a.plan.length),
+    reference=sampleRopeMotion({...a,progress}),
+    lateral=.135*sign,depth=.39;
+  const x=reference.position.x+reference.heading.x*depth-reference.heading.z*lateral,
+    z=reference.position.z+reference.heading.z*depth+reference.heading.x*lateral,
+    y=ground(x,z).y,normal=terrainNormal(x,z);
+  // The contact stays on terrain until toe-off. Push the swinging boot
+  // away from the face for a readable knee bend before it plants again.
+  const lift=swing?Math.sin(Math.PI*u)*.115*clamp(pace,0,1):0;
+  return {point:{x:x+normal[0]*lift,y:y+normal[1]*lift,z:z+normal[2]*lift},
+    yaw:m.yaw,normal,lift:0,pitch:0,ankleOnNormal:true,supportId:"ground",
+    swing,progress};
+}
 // Project a normal planted stride onto the adjacent portion of the cable.
 // The actor is not slid along a rail: ordinary locomotion owns feet, yaw,
 // acceleration and world collision on both flat approaches.
