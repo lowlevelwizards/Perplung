@@ -47,7 +47,7 @@ test("staff stays close to the body in a short continuous walking stroke and cle
     advanceMotion(m,dt,{x:0,z:i<40?0:-.44},false,null,undefined,null,l.solidHulls);
     const stroke=staffStroke(m),point=staffContact(m,l.solidHulls,stroke);
     assert(Number.isFinite(point.x+point.y+point.z));
-    assert(stroke.fore>=.019&&stroke.fore<=.231&&stroke.side===.36);
+    assert(stroke.fore>=.019&&stroke.fore<=.231&&stroke.side===.41);
     assert(stroke.lift>=0&&stroke.lift<=.099);
     if(point.planted){planted++;assert(point.y>=surfaceAt(point.x,point.z).y);}
     else lifted++;

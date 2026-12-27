@@ -15,7 +15,7 @@ export function staffStroke(motion){
     flight=ordinary?clamp(s.flight??0,0,1):0,
     swing=ordinary&&s.swing==="R",
     phase=ordinary?(swing?-1:1)*Math.cos(Math.PI*t):0;
-  return {side:.36,fore:.125+phase*.105*effort,
+  return {side:.41,fore:.125+phase*.105*effort,
     lift:(swing?Math.sin(Math.PI*t)*.053*effort:0)+flight*.045,
     run:ordinary?smooth(((s.average??motion.lastSpeed??0)-1.40)/1.05):0};
 }
@@ -51,20 +51,22 @@ export function poseStaffCarry(character,mesh,item,motion,colliders,dt=1/60){
     shaft=localGrip.subtract(localTip),length=shaft.length();
   if(length<.12)return;
   // At walking speed the tip meets the ground. At running speed the
-  // hand leads a relaxed forward carry instead of forcing the lower end
+  // hand reaches forward and out, with the elbow hanging beneath the
+  // shoulder instead of folding sideways. The hand leads the carry rather
+  // than forcing the lower end
   // to chase the ground; the released tip trails safely behind.
   const walkAxis=new V(-.035,.995,-.085+(stroke.fore-.125)*.25).normalize(),
     pitch=lerp(Math.atan2(-walkAxis.z,walkAxis.y),.72,stroke.run),
     axis=new V(-.035,Math.cos(pitch),-Math.sin(pitch)).normalize(),
     walkingGrip=tip.add(walkAxis.scale(length)),
-    runningGrip=new V(-.37,.65,-.12-(stroke.fore-.125)*.55),
+    runningGrip=new V(-.51,.61,-.265-(stroke.fore-.125)*.45),
     grip=V.Lerp(walkingGrip,runningGrip,stroke.run),
     desiredTip=grip.subtract(axis.scale(length)),
-    wristX=new V(.12,.48,.87).normalize(),wristZ=V.Cross(wristX,V.Up()).normalize(),
+    wristX=new V(lerp(.12,.40,stroke.run),lerp(.48,.57,stroke.run),lerp(.87,.72,stroke.run)).normalize(),wristZ=V.Cross(wristX,V.Up()).normalize(),
     wristY=V.Cross(wristZ,wristX).normalize(),wristQ=Q.RotationQuaternionFromAxis(wristX,wristY,wristZ),
     gripOffset=new V(-.077,-.024,0),shift=new V();
   gripOffset.rotateByQuaternionToRef(wristQ,shift);
-  ik.solve("handR",grip.subtract(shift),null,new V(-.60,-.38,.72));
+  ik.solve("handR",grip.subtract(shift),null,new V(lerp(-.26,.10,stroke.run),-.85,.42));
   bones.wristR.setRotationQuaternion(wristQ,B.Space.WORLD);
   rig.skeleton.computeAbsoluteMatrices();rig.skeleton.prepare(true);
   socket.computeWorldMatrix(true);
