@@ -8,7 +8,7 @@ export const mantleLimits={minRise:.28,maxRise:1.13,maxTravel:1.18};
 export const climbLimits={minRise:.48,maxRise:2.5,maxTravel:1.85,footholdSlope:.40,handSlope:.28};
 export const isHandTraversal=a=>a?.kind==="mantle"||a?.kind==="climb"||a?.kind==="lower";
 export const airGrabLimits=Object.freeze({probe:.43,minInput:.23,fallInput:.36,minInward:.31,maxFallSpeed:5.40,sourceMargin:.08});
-export const canQueueTraversalJump=a=>(a?.kind!=="rope"||["balance","zipline","hanging"].includes(a.plan?.type))&&(!isHandTraversal(a)||a.duration-a.elapsed<=.18);
+export const canQueueTraversalJump=a=>(!isHandTraversal(a)||a.duration-a.elapsed<=.18);
 // The complete reservation owns both hands, including the climb seam.
 // Stow/restore is only a presentation envelope, never a slot mutation.
 export function traversalStow(a){

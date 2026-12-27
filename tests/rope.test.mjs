@@ -311,3 +311,53 @@ test("a real free-ended cliff rope can lift into a swing and release with pendul
   s.input(p.id,{x:0,z:0,jumpId:1});s.tick();assert.equal(p.motion.traversal.kind,"air");
   assert(Math.hypot(p.motion.traversal.velocityX,p.motion.traversal.velocityZ)>.4);
 });
+
+test("rope steering follows the projected cable when the camera orbits",async()=>{
+  const {ropeScreenDrive}=await import("../src/workbench/movement.js");
+  const a={plan:{a:{x:0,y:0,z:0},b:{x:5,y:1,z:0},points:[{x:0,y:0,z:0},{x:5,y:1,z:0}],grips:[{x:0,y:.9,z:0},{x:5,y:1.9,z:0}],length:Math.hypot(5,1),type:"zipline"},progress:2,uphill:1};
+  // View from opposite sides: the same screen-right input must change
+  // direction, while looking along the cable turns it into screen up/down.
+  const first=ropeScreenDrive(a,1,0,1,{x:0,z:1},{x:1,z:0},1.05);
+  const other=ropeScreenDrive(a,1,0,1,{x:0,z:-1},{x:-1,z:0},1.05);
+  const along=ropeScreenDrive(a,0,-1,1,{x:1,z:0},{x:0,z:-1},.92);
+  assert(first.x>.85&&other.x<-.85&&along.x>.85);
+  const vertical={...a,plan:{...a.plan,b:{x:.01,y:5,z:0},points:[{x:0,y:0,z:0},{x:.01,y:5,z:0}],grips:[{x:0,y:.9,z:0},{x:.01,y:5.9,z:0}]}};
+  const up=ropeScreenDrive(vertical,0,-1,1,{x:0,z:-1},{x:-1,z:0},1.05);
+  assert(up.x>.90,"almost vertical rope remains screen-up");
+});
+test("falling through an open zipline grabs and begins sliding; release cannot regrab that line",()=>{
+  const f=fixture(),{l,w,p,s}=f,item=take(f),a=ropeAnchor(l.solidHulls,"rope-anchor:north",2),b=ropeAnchor(l.solidHulls,"rope-anchor:south",6);
+  attach(f,item,a);put(p,b.stand.x,b.stand.z);assert(cmd(w,p,{type:"ropeAttach",id:item.id,slot:4,anchorId:b.id,side:b.side}).ok);
+  const plan=ropeTravelPlan(item,l.solidHulls),mid=ropeContactAt(plan,plan.length*.54);
+  assert.equal(plan.type,"zipline");assert(mid.air>.8);
+  function fall(player,offset=0){
+    put(player,mid.grip.x+offset,mid.grip.z);
+    const m=player.motion;
+    m.position.y=mid.grip.y+1.15;m.supportId=null;m.velocityY=-1.5;
+    m.traversal={kind:"air",id:++m.traversalSerial,elapsed:.25,baseY:m.position.y+1,fromSupport:"ground",velocityX:0,velocityZ:0,launchSpeed:0,jump:true,startFeet:{L:{x:.11,y:0,z:0},R:{x:-.11,y:0,z:0}}};
+  }
+  fall(p);
+  for(let i=0;i<100&&p.motion.traversal?.kind==="air";i++){s.input(p.id,{x:0,z:0});s.tick();}
+  const t=p.motion.traversal;assert(t?.kind==="rope"&&t.airCatch&&t.sliding);assert.equal(t.ropeId,item.id);
+  const other=joinPlayer(w,"other");fall(other);
+  for(let i=0;i<35;i++){s.input(other.id,{x:0,z:0});s.tick();}
+  assert.notEqual(other.motion.traversal?.kind,"rope","occupied cable cannot catch a second actor");
+  const prior=t.progress;
+  for(let i=0;i<35;i++){s.input(p.id,{x:0,z:0});s.tick();}
+  assert(t.progress>prior+.1,"caught rope continues downhill");
+  s.input(p.id,{x:0,z:0,jumpId:1});s.tick();assert.equal(p.motion.traversal?.kind,"air");assert.equal(p.motion.traversal.releasedRopeId,item.id);
+  for(let i=0;i<30;i++){s.input(p.id,{x:0,z:0,jumpId:1});s.tick();}
+  assert.notEqual(p.motion.traversal?.kind,"rope","deliberate release cannot recatch the same rope in flight");
+  fall(other,.95);for(let i=0;i<70;i++){s.input(other.id,{x:0,z:0});s.tick();}assert.notEqual(other.motion.traversal?.kind,"rope","near miss never snaps to cable");
+});
+test("jump releases a conventional cliff rope away from the cliff",()=>{
+  const f=fixture(),{l,w,p,s}=f,item=take(f),a=ropeAnchor(l.solidHulls,"rope-anchor:high",7),b=ropeAnchor(l.solidHulls,"rope-anchor:low",3);
+  attach(f,item,a);put(p,b.stand.x,b.stand.z);assert(cmd(w,p,{type:"ropeAttach",id:item.id,slot:4,anchorId:b.id,side:b.side}).ok);
+  const plan=ropeTravelPlan(item,l.solidHulls);put(p,plan.b.x,plan.b.z);assert(cmd(w,p,{type:"ropeMount",id:item.id,end:"b"}).ok);
+  for(let i=0;i<900;i++){const t=p.motion.traversal;if(t?.phase==="wall"&&ropeContactAt(plan,t.progress).wall>.85)break;s.input(p.id,ropeVerticalDrive(t,1,1));s.tick();}
+  assert(p.motion.traversal?.phase==="wall");
+  const c=ropeContactAt(plan,p.motion.traversal.progress);
+  s.input(p.id,{x:0,z:0,jumpId:1});s.tick();
+  assert.equal(p.motion.traversal.kind,"air");assert.equal(p.motion.traversal.releasedRopeId,item.id);
+  assert(p.motion.traversal.velocityX*c.normal[0]+p.motion.traversal.velocityZ*c.normal[2]>=0);
+});

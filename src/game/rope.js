@@ -507,6 +507,28 @@ export function swingRopePoint(plan,p,along,swing){
 export const suspendedRope=plan=>plan?.type==="balance"||plan?.type==="zipline"||plan?.type==="hanging";
 
 export function ropeGripPoint(plan,progress){return ropeContactAt(plan,progress).grip;}
+// The falling hands sweep through a short segment of the actual cable.
+// A near miss, standing underneath, a solid separating them, or an
+// occupied rope may never magnetize the player to a distant path.
+export function ropeAirCatch(plan,from,to,hulls){
+  if(plan?.type!=="zipline"&&plan?.type!=="hanging"||to.y>=from.y)return null;
+  let along=0,best=null,cost=Infinity;
+  const lower=to.y+.79,upper=from.y+.79;
+  for(let i=1;i<plan.points.length;i++){
+    const a=plan.points[i-1],b=plan.points[i],len=d3(a,b),ga=plan.grips[i-1],gb=plan.grips[i];
+    for(const f of [0,.5,1]){
+      const grip=mix(ga,gb,f),progress=along+len*f,air=lerp(plan.air?.[i-1]??0,plan.air?.[i]??0,f);
+      if(air<.45||grip.y<lower-.21||grip.y>upper+.21)continue;
+      const t=clamp((upper-grip.y)/Math.max(.001,upper-lower),0,1),actor=mix(from,to,t),
+        gap=dist(actor,grip);
+      if(gap>.43||grip.y-surfaceAt(grip.x,grip.z).y<1.10)continue;
+      if(sweepContact(hulls,actor,grip,.07,h=>h.minY<grip.y+.08&&h.maxY>grip.y-.08))continue;
+      const score=gap+Math.abs(grip.y-(actor.y+.79))*.7;
+      if(score<cost){cost=score;best={progress,grip};}
+    }along+=len;
+  }
+  return best;
+}
 // Find a locally reachable grip anywhere on the deployed rope, rather
 // than only at two authored markers. Samples share the actual cable path.
 export function ropeGrip(plan,actor,colliders,wanted=null,reach=.95){

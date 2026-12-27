@@ -126,7 +126,7 @@ export function createRopeView(viewport,character,client,assets){
         p.y=Math.max(lerp(p.y,q.y,weight),viewport.surfaceAt(p.x,p.z).y+ropeRadius*.45);
       }
     }
-    path[n].copyFrom(v(swing?points.at(-1):end));
+    path[n].copyFrom(v(swing?points.at(-1):end));row.presentedPath=path;
     if(length<.025){row.mesh?.setEnabled(false);return;}
     row.mesh=B.MeshBuilder.CreateTube("deployed rope "+item.id,{path,radius:ropeRadius,tessellation:7,cap:B.Mesh.CAP_ALL,updatable:true,...(row.mesh?{instance:row.mesh}:{})},scene);
     row.mesh.material=material;row.mesh.isPickable=false;row.mesh.setEnabled(enabled);
@@ -190,6 +190,18 @@ export function createRopeView(viewport,character,client,assets){
       if(ghost.intersects(ray,false)?.hit)return shown;
     }
     if(!hold){
+      const traversal=client.motion().traversal;
+      if(traversal?.kind==="rope"){
+        const path=rows.get(traversal.ropeId)?.presentedPath;
+        if(path){
+          for(let i=1;i<path.length;i++){
+            const a=project(path[i-1]),b=project(path[i]),dx=b.x-a.x,dy=b.y-a.y,
+              t=clamp(((x-a.x)*dx+(y-a.y)*dy)/Math.max(.001,dx*dx+dy*dy),0,1);
+            if(a.z>=0&&a.z<=1&&b.z>=0&&b.z<=1&&Math.hypot(x-a.x-dx*t,y-a.y-dy*t)<32)return {action:"release",id:traversal.ropeId};
+          }
+        }
+        return null;
+      }
       const actor=client.motion().position;
       for(const item of list){
         const row=rows.get(item.id),plan=row?.travel;

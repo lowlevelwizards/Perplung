@@ -1,11 +1,41 @@
 import { thumbstickStrength,thumbstickTravel,thumbstickDeadZone } from "./thumbstick.js";
 import { bindVitality } from "./vitality.js";
 import { createWalkController, walkDefaults } from "../character/walk.js";
-import { planHandTraversal,isHandTraversal,isTraversing,ropeVerticalDrive } from "../game/motor.js";
+import { planHandTraversal,isHandTraversal,isTraversing,ropeTangent } from "../game/motor.js";
 import { traversalPreview } from "../game/traversal-preview.js";
 import { canQueueTraversalJump } from "../game/mantle.js";
 import { movementMode } from "../game/world.js";
 import { bindPickups } from "./pickups.js";
+import { ropeContactAt } from "../game/rope.js";
+import { clamp } from "../math.js";
+
+// Resolve input against the visible cable tangent in screen space. A
+// near-vertical rope therefore stays up/down, a horizontal line rotates
+// with the camera, and the perpendicular control pumps the loose tail.
+export function ropeScreenDrive(a,nx,ny,strength,forward,right,beta,keyboard=false){
+  const {plan,progress}=a,t=ropeTangent(a),
+    lo=ropeContactAt(plan,Math.max(0,progress-.28)).grip,
+    hi=ropeContactAt(plan,Math.min(plan.length,progress+.28)).grip,
+    dx=hi.x-lo.x,dy=hi.y-lo.y,dz=hi.z-lo.z,
+    project=(x,y,z)=>({x:x*right.x+z*right.z,y:-(x*forward.x+z*forward.z)*Math.cos(beta)-y*Math.sin(beta)});
+  let screen=project(dx,dy,dz),n=Math.hypot(screen.x,screen.y);
+  if(n<.035){screen=project(t.x,0,t.z);n=Math.hypot(screen.x,screen.y);}
+  if(n<.035){screen={x:0,y:-(a.uphill??1)};n=1;}
+  const sx=screen.x/n,sy=screen.y/n,mag=Math.max(.001,Math.hypot(nx,ny)),
+    along=clamp((nx*sx+ny*sy)/mag,-1,1)*strength,
+    cross=clamp((-nx*sy+ny*sx)/mag,-1,1);
+  if(a.swing){
+    const sw=a.swing,axis=project(sw.x,0,sw.z),
+      orient=axis.x*(-sy)+axis.y*sx>=0?1:-1,
+      pump=cross*strength*orient;
+    return {x:t.x*along+(sw.driveX??sw.x)*pump,z:t.z*along+(sw.driveZ??sw.z)*pump};
+  }
+  if(plan.freeEnd&&a.phase==="wall"&&Math.abs(cross)>.84&&Math.abs(along)<.30){
+    const side=cross*(keyboard?1:strength);return {x:-t.z*side,z:t.x*side};
+  }
+  return {x:t.x*along,z:t.z*along};
+}
+
 
 // Touch/keyboard only describe a camera-relative desired direction.
 // The locomotion controller alone owns step placement and the character root.
@@ -68,7 +98,7 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
     setStick((e.clientX-r.left-r.width/2)/travel,(e.clientY-r.top-r.height/2)/travel);
   }
   function release(){pointer=null;setStick(0,0);keys.clear();shift=false;client.stop();}
-  const pickups=bindPickups(viewport,character,walk,release,assets,firepit,surfaceEffects,client,foodEffects);
+  const pickups=bindPickups(viewport,character,walk,release,assets,firepit,surfaceEffects,client,foodEffects,requestJump);
   const restBlocked=()=>{const p=client.player();return !!p.equipped||!!p.slots[4]||pickups.busy()||isTraversing(client.motion());};
   function requestRest(){if(!active||!outdoors||restBlocked())return;release();client.command({type:"rest"});}
   restButton.addEventListener("click",requestRest);
@@ -144,19 +174,10 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
         camera.target.subtractToRef(camera.position,forward);forward.y=0;forward.normalize();
         B.Vector3.CrossToRef(B.Axis.Y,forward,right);
         right.scaleToRef(nx/magnitude*strength,drive);forward.scaleAndAddToRef(-ny/magnitude*strength,drive);
-        // Up/down on the stick always means ascend/descend on a steep
-        // rope, regardless of orbit angle. Sideways remains world-relative.
         const traversal=client.motion().traversal;
         if(traversal?.kind==="rope"){
-          if(traversal.swing){
-            const d=ropeVerticalDrive(traversal,-ny,strength*Math.abs(ny)/magnitude),sw=traversal.swing;
-            drive.set(d.x+(sw.driveX??sw.x)*nx/magnitude*strength,0,d.z+(sw.driveZ??sw.z)*nx/magnitude*strength);
-          }else if(traversal.plan.freeEnd&&traversal.phase==="wall"&&Math.abs(nx)>Math.abs(ny)*1.8){
-            const along=ropeVerticalDrive(traversal,1,1),s=nx/magnitude*(pointer!==null?strength:1);
-            drive.set(-along.z*s,0,along.x*s);
-          }else if(["climb","hanging","zipline"].includes(traversal.plan.type)&&Math.abs(ny)>=Math.abs(nx)*.65){
-            const d=ropeVerticalDrive(traversal,-ny,strength*Math.abs(ny)/magnitude);drive.set(d.x,0,d.z);
-          }
+          const d=ropeScreenDrive(traversal,nx,ny,strength,forward,right,camera.beta,pointer===null);
+          drive.set(d.x,0,d.z);
         }
         direction=drive;
       }
@@ -191,11 +212,11 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
       if(outdoors&&cueAge>=.12){
         cueAge=0;
         const m=client.motion(),key=[blocked,m.position.x,m.position.y,m.position.z,m.yaw,direction.x,direction.z,m.supportId,m.traversal?.kind,m.step?.lowStep?.kind].map(v=>typeof v==="number"?Math.round(v*24):v).join("|");
-        const next=key===cueKey?mantleCue:blocked?null:isHandTraversal(m.traversal)?null:planHandTraversal(m,direction,viewport.colliders)?.kind??null;
+        const next=key===cueKey?mantleCue:blocked?null:m.traversal?.kind==="rope"?"release":isHandTraversal(m.traversal)?null:planHandTraversal(m,direction,viewport.colliders)?.kind??null;
         cueKey=key;
         if(next!==mantleCue){
-          mantleCue=next;jumpButton.setAttribute("aria-label",next==="climb"?"Climb":next?"Mantle":"Jump");
-          jumpIcon.setAttribute("d",next==="climb"?"M5 27h7V19h7V11h8M11 10l6-6 6 6M17 4v10":next?"M5 26h10V15h12M11 12l6-6 6 6M17 6v13":jumpPath);
+          mantleCue=next;jumpButton.setAttribute("aria-label",next==="release"?"Release rope":next==="climb"?"Climb":next?"Mantle":"Jump");
+          jumpIcon.setAttribute("d",next==="release"?"M16 5v20m-8-8 8 8 8-8":next==="climb"?"M5 27h7V19h7V11h8M11 10l6-6 6 6M17 4v10":next?"M5 26h10V15h12M11 12l6-6 6 6M17 6v13":jumpPath);
         }
       }
     }

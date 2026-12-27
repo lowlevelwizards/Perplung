@@ -16,7 +16,7 @@ import { bindHotbar, itemTitle } from "./hotbar.js";
 import { createPickupAction } from "../character/pickup.js";
 import { itemViewLookup, attachHeldModel, createHeldModel, disposeHeldModel, posePotCarry, setGripScale, poseHeldTraversal,handSide } from "../character/held.js";
 
-export function bindPickups(viewport,character,walk,release,assets,firepit,surfaceEffects,client,foodEffects){
+export function bindPickups(viewport,character,walk,release,assets,firepit,surfaceEffects,client,foodEffects,releaseRopeTap=null){
   const B=BABYLON,root=character.root,slots=Array(5).fill(null),counts=Array(5).fill(0);
   let inventoryRevision=-1,inventory=[],inventoryIds=new Set();
   let queuedSelect=null,potLift=null,waiting=false,leftHeld=null,leftHeldId=null;
@@ -306,7 +306,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   }
   viewport.onTap((x,y,all)=>{
     if(!enabled||busy())return false;
-    const ropeTarget=ropeView.hit(x,y,false);if(ropeTarget){beginRopeAction(ropeTarget);return true;}
+    const ropeTarget=ropeView.hit(x,y,false);if(ropeTarget){if(ropeTarget.action==="release"){releaseRopeTap?.();return true;}beginRopeAction(ropeTarget);return true;}
     const hand=storeHand(),basket=basketHit(x,y,hand);if(basket)return beginStore(basket,hand===slots[4]?4:selected);
     const item=viewport.pickCollectible(x,y);
     if(!item)return false;

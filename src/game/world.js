@@ -1,4 +1,4 @@
-import {ropeLength,ropeAttached,ropeAnchor,anchorReachable,occupiedAnchor,ropeCurve,ropeDropPlan,ropeEndFor,ropeLimitDrive,ropeTravelPlan} from "./rope.js";
+import {ropeLength,ropeAttached,ropeAnchor,anchorReachable,occupiedAnchor,ropeCurve,ropeDropPlan,ropeEndFor,ropeLimitDrive,ropeTravelPlan,ropeAirCatch,ropeItems} from "./rope.js";
 import { openBasket,closeBasket,canStoreBasket,craftGround,igniteTorch,advanceTorches } from "./crafting.js";
 import { rememberSeededItems,compactWorld,applyWorldChanges,changedSeededItems } from "./world-checkpoint.js";
 import { itemsChanged } from "./item-index.js";
@@ -29,7 +29,7 @@ const reject=reason=>({ok:false,reason});
 const accept=(extra={})=>({ok:true,...extra});
 const ground=item=>item?.location.type==="ground";
 const ticks=seconds=>Math.ceil(seconds*tickRate);
-const layoutCache=new WeakMap(),collisionCache=new WeakMap();
+const layoutCache=new WeakMap(),collisionCache=new WeakMap(),ropeCatchCache=new WeakMap();
 export function layoutForWorld(state){
   let layout=layoutCache.get(state);
   if(!layout){layout=generateLayout(state.seed);layoutCache.set(state,layout);rememberSeededItems(state,layout);}
@@ -338,10 +338,32 @@ export function disconnectPlayer(state,id){
   const p=Object.hasOwn(state.players,id)?state.players[id]:null;if(!p)return;
   p.connected=false;p.input={x:0,z:0,faceOnly:false,jumpId:0,tick:state.tick};
 }
+function catchRopes(state,position,releasedId){
+  let cache=ropeCatchCache.get(state);
+  if(!cache||cache.revision!==state.itemRevision){
+    const rows=new Map();
+    for(const item of ropeItems(state)){
+      if(item.location.type==="inventory"||item.location.type==="transfer"||!item.rope.b)continue;
+      const key=JSON.stringify([item.rope.a,item.rope.b,item.rope.end,item.rope.path]),
+        prior=cache?.rows.get(item.id);
+      rows.set(item.id,prior?.key===key?prior:{key,item,plan:null});
+    }
+    cache={revision:state.itemRevision,rows};ropeCatchCache.set(state,cache);
+  }
+  const result=[];
+  for(const [id,row] of cache.rows){
+    if(id===releasedId||inUse(state,id))continue;
+    const a=row.item.rope.a.point,b=row.item.rope.b.point;
+    if(position.x<Math.min(a.x,b.x)-2||position.x>Math.max(a.x,b.x)+2||position.z<Math.min(a.z,b.z)-2||position.z>Math.max(a.z,b.z)+2)continue;
+    row.plan??=ropeTravelPlan(row.item,obstacles(state))??false;
+    if(row.plan?.type==="zipline")result.push({id,plan:row.plan});
+  }
+  return result;
+}
 export function movementMode(state,p,tick=state.tick){
   const kind=potInHands(state,p)?"pot":p.transfer&&tick<p.transfer.releaseTick?state.items[p.transfer.id].kind:null;
   const rope=handItem(state,p)?.rope;
-  return {kind,rope,obstacles:obstacles(state),vegetation:vegetationForLayout(layoutForWorld(state)),exhausted:!!p.vitality?.exhausted,locked:!!p.transfer?.pitId&&kind==="pot",jumpAllowed:!rope&&!p.transfer&&!consuming(p.foodAction,tick)&&kind!=="pot",lowStepAllowed:!rope&&!p.transfer&&!consuming(p.foodAction,tick)};
+  return {kind,rope,catchRopes:!p.slots[4]&&!p.transfer&&!consuming(p.foodAction,tick)?(position,released)=>catchRopes(state,position,released):null,obstacles:obstacles(state),vegetation:vegetationForLayout(layoutForWorld(state)),exhausted:!!p.vitality?.exhausted,locked:!!p.transfer?.pitId&&kind==="pot",jumpAllowed:!rope&&!p.transfer&&!consuming(p.foodAction,tick)&&kind!=="pot",lowStepAllowed:!rope&&!p.transfer&&!consuming(p.foodAction,tick)};
 }
 export function advancePlayerMotion(motion,dt,input,mode,settings=walkDefaults,view=null){
   const strength=Math.hypot(input.x,input.z),
@@ -352,7 +374,16 @@ export function advancePlayerMotion(motion,dt,input,mode,settings=walkDefaults,v
   // the new gait immediately instead of continuing to sprint in foliage.
   if(pace.cap<.99){motion.pace=Math.min(motion.pace,pace.cap);if(pace.cap<.65)motion.slopeMomentum=Math.min(0,motion.slopeMomentum??0);}
   const adjusted=pace.speed===1?settings:{...settings,speed:settings.speed*pace.speed};
+  const oldAir=motion.traversal?.kind==="air"&&motion.velocityY<0&&!motion.traversal.slopeSlide&&mode.catchRopes?{position:{...motion.position},released:motion.traversal.releasedRopeId}:null;
   const changed=advanceMotion(motion,dt,mode.locked?{x:0,z:0}:drive,mode.locked?false:input.faceOnly,mode.kind,adjusted,view,mode.obstacles,input.jumpId??0,mode.jumpAllowed!==false&&!mode.locked,mode.lowStepAllowed!==false,true);
+  if(oldAir&&(motion.traversal?.kind==="air"||motion.traversal?.kind==="landing")&&!motion.traversal.slopeSlide){
+    for(const {id,plan} of mode.catchRopes(motion.position,oldAir.released)){
+      const hit=ropeAirCatch(plan,oldAir.position,motion.position,mode.obstacles);
+      if(hit&&beginRopeTraversal(motion,id,plan,hit.progress,mode.obstacles,true)){
+        view?.traverse?.(dt,motion,motion.traversal,mode.obstacles);break;
+      }
+    }
+  }
   const {x,z}=motion.position;
   if(Math.abs(x)>playableExtent||Math.abs(z)>playableExtent)Object.assign(motion,createMotion(Math.max(-playableExtent,Math.min(playableExtent,x)),Math.max(-playableExtent,Math.min(playableExtent,z)),motion.yaw));
   return changed;
@@ -362,6 +393,7 @@ export function movePlayer(state,p,view=null){
   const m=p.motion,old={x:m.position.x,z:m.position.z},serial=m.traversalSerial,prior=m.traversal;
   if(Math.hypot(input.x,input.z)>.06||input.jumpId>(m.lastJumpId??0))p.resting=false;
   const changed=advancePlayerMotion(m,tickSeconds,input,movementMode(state,p),p.settings??walkDefaults,view);
+  if(m.traversal?.kind==="rope"&&prior?.kind!=="rope")p.equipped=false;
   const speed=Math.hypot(m.position.x-old.x,m.position.z-old.z)/tickSeconds,near=fire.allCampfires(state).find(c=>(c.lit||c.ember>0)&&distance(m.position,c)<2.8);
   const rest=p.resting&&!m.step&&!m.traversal&&!m.walking&&!p.transfer&&!consuming(p.foodAction,state.tick);
   updateVitality(p.vitality??=createVitality(),{tick:state.tick,dt:tickSeconds,speed,runEffort:Math.max(0,Math.min(1,(m.pace-.80)/.20)),traversal:m.traversal,

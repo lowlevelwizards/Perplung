@@ -569,10 +569,10 @@ function advanceBoundTrail(m,a,t,obstacles){
 }
 // One cable traversal owner. Upward climbing and downward rappelling
 // share the same contact path but differ in pace and body/hand posture.
-export function beginRopeTraversal(m,id,plan,end,obstacles){
-  const grip=typeof end==="number"?ropeGrip(plan,m.position,obstacles,end):null;
+export function beginRopeTraversal(m,id,plan,end,obstacles,airCatch=false){
+  const grip=airCatch?{progress:end,stand:ropeContactAt(plan,end).position}:typeof end==="number"?ropeGrip(plan,m.position,obstacles,end):null;
   const from=grip?.stand??(end==="b"?plan.b:plan.a);
-  if(typeof end==="number"&&!grip||distance(m.position,from)>.96||Math.abs(m.position.y-from.y)>.58||sweepContact(obstacles,m.position,from,bodyRadius-.06))return false;
+  if(!airCatch&&(typeof end==="number"&&!grip||distance(m.position,from)>.96||Math.abs(m.position.y-from.y)>.58||sweepContact(obstacles,m.position,from,bodyRadius-.06)))return false;
   const progress=grip?.progress??(end==="b"?plan.length:0),uphill=plan.a.y>=plan.b.y?-1:1,
     entry=progress>plan.length*.5?-1:1;
   const contact=ropeContactAt(plan,progress),phase=suspendedRope(plan)?"span":contact.wall<.25?"ground":"wall",
@@ -587,6 +587,7 @@ export function beginRopeTraversal(m,id,plan,end,obstacles){
     m.traversal.swing={x:-t.z,z:t.x,angle:0,speed:0};
   }
   m.step=null;m.supportId=phase==="ground"?"ground":null;m.walking=false;m.velocityY=0;m.lastSpeed=0;m.lastVelocity=v();m.lastFlight=0;m.idleTime=0;
+  if(airCatch){m.traversal.airCatch=true;m.traversal.direction=-uphill;m.traversal.velocity=plan.type==="zipline"?-uphill*.85:0;m.traversal.sliding=plan.type==="zipline";}
   if(phase==="ground")settleFeet(m,obstacles);
   return true;
 }
@@ -605,7 +606,7 @@ export function sampleRopeMotion(a){
   const {plan,progress}=a,contact=ropeContactAt(plan,progress),p=contact.position,t=ropeTangent(a),uphill=a.uphill??(plan.a.y>=plan.b.y?-1:1);
   let heading=scale(t,(a.direction??a.entry)<0?-1:1);
   if(suspendedRope(plan)){
-    const mount=smooth(a.elapsed/.32),balance=plan.type==="balance",hang=plan.type==="hanging",
+    const mount=smooth(a.elapsed/(a.airCatch?.42:.32)),balance=plan.type==="balance",hang=plan.type==="hanging",
       // Weight increases and drops continuously across bank contacts.
       weight=contact.air??0,grip=swingRopePoint(plan,contact.grip,contact.along,a.swing),
       d={x:grip.x-contact.grip.x,y:grip.y-contact.grip.y,z:grip.z-contact.grip.z},
@@ -725,8 +726,14 @@ function releaseRope(m,a,direction,strength,settings){
   // both cable travel and pendulum velocity). No double-counting.
   if(a.releaseVelocity&&a.elapsed>.34){({x:vx,y:vy,z:vz}=a.releaseVelocity);}
   const speedLimit=Math.max(1,Math.hypot(vx,vz)/5.5);vx/=speedLimit;vz/=speedLimit;
+  if(a.phase==="wall"){
+    // A release on a cliff must leave the surface rather than run into it.
+    const [nx,,nz]=c.normal,h=Math.hypot(nx,nz);
+    if(h>.1){vx=nx/h*Math.max(.65,Math.abs(vx));vz=nz/h*Math.max(.65,Math.abs(vz));}
+  }
   m.lastVelocity=v(vx,vz);m.supportId="rope";m.jumpBuffer=0;
   beginAir(m,direction,strength,settings,false);
+  m.traversal.releasedRopeId=a.ropeId;
   m.velocityY=clamp(vy+.85,-3.2,3.0);
   return true;
 }
@@ -749,7 +756,7 @@ function advanceSuspended(m,a,dt,direction,strength,settings,view,obstacles){
     a.velocity=lerp(a.velocity??0,moving?input*speed:0,1-Math.exp(-dt/(moving?.16:.11)));
   }
   if(Math.abs(a.velocity)<.014)a.velocity=0;
-  if(a.elapsed>.24)a.progress=clamp(a.progress+a.velocity*dt,0,plan.length);
+  if(a.elapsed>(a.airCatch?.32:.24))a.progress=clamp(a.progress+a.velocity*dt,0,plan.length);
   if(hang&&a.swing&&plan.pivot){
     const c=ropeContactAt(plan,a.progress),sw=a.swing,rad=Math.max(.45,Math.hypot(c.grip.x-plan.pivot.x,c.grip.y-plan.pivot.y,c.grip.z-plan.pivot.z)),
       drive=direction.x*(sw.driveX??sw.x)+direction.z*(sw.driveZ??sw.z),
@@ -1072,7 +1079,7 @@ export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settin
   if(strength<.10)m.autoLaunch=null;
   updateEdgeIntent(m,dt,direction,strength,faceOnly,obstacles);
   const lookYaw=strength>.06?Math.atan2(-direction.x,-direction.z):null;
-  if(jumpId>(m.lastJumpId??0)&&m.traversal?.kind==="rope"&&suspendedRope(m.traversal.plan)&&jumpAllowed){
+  if(jumpId>(m.lastJumpId??0)&&m.traversal?.kind==="rope"&&jumpAllowed){
     m.lastJumpId=jumpId;releaseRope(m,m.traversal,direction,strength,settings);return advanceTraversal(m,dt,direction,strength,settings,view,obstacles,automatic);
   }
   if(jumpId>(m.lastJumpId??0)){m.lastJumpId=jumpId;m.jumpBuffer=jumpAllowed&&carrying!=="pot"?jumpSettings.buffer:0;}
