@@ -26,13 +26,61 @@ export function staffContact(motion,colliders,stroke=staffStroke(motion)){
     z=cz+Math.sin(yaw)*stroke.side-Math.cos(yaw)*stroke.fore,
     ground=supportBelow(colliders,x,z,base+.19,false,.43),
     supported=!!ground&&ground.y>=base-.22;
-  return {x,y:(supported?ground.y:base+.09)+stroke.lift+.009,z,planted:supported&&stroke.lift<.002};
+  return {x,y:(supported?ground.y:base+.09)+stroke.lift+.002,z,planted:supported&&stroke.lift<.002};
+}
+// Walking cycle uses the existing motor's steps, but the staff's planted
+// point is its own stable world contact. It is not tethered to either foot.
+// A new forward placement is selected only at the beginning of the lift.
+export function staffWalkContact(motion,colliders,stroke,prior,dt){
+  const s=motion.step,position=motion.position,yaw=motion.yaw,
+    ordinary=s?.start&&s?.end&&!s.pivot&&!s.lowStep&&!s.turnOnly&&!s.braking&&!s.settling&&stroke.run<.25,
+    stance={side:stroke.side,fore:.15,lift:0},
+    neutral=staffContact(motion,colliders,stance),
+    t=ordinary?clamp(s.elapsed/Math.max(.001,s.duration),0,1):0,
+    frameStep=ordinary?s.swing:null,
+    same=prior?.side===frameStep&&(!ordinary||t>=prior.t-.08)&&
+      (!ordinary||Math.hypot(s.start.x-prior.start.x,s.start.z-prior.start.z)<.07);
+  let from=prior?.from,to=prior?.to,point;
+  if(ordinary&&frameStep==="R"){
+    if(!same||!from||!to){
+      from=prior?.point??neutral;
+      to=staffContact({position:{...s.end,y:position.y},yaw:s.yawEnd??yaw},colliders,stance);
+    }
+    const u=smooth(clamp((t-.04)/.92,0,1)),lift=.088*Math.sin(Math.PI*u)**2,
+      x=lerp(from.x,to.x,u),z=lerp(from.z,to.z,u),
+      floor=supportBelow(colliders,x,z,position.y+.19,false,.43);
+    point={x,z,y:Math.max(lerp(from.y,to.y,u),floor&&floor.y>=position.y-.22?floor.y+.002:-Infinity)+lift,
+      planted:lift<.001&&to.planted};
+  }else if(ordinary){
+    // Commit the last swing endpoint and keep it motionless until the
+    // next lift. Starting on the left foot uses a neutral forward plant.
+    if(!same||!to)to=prior?.side==="R"?prior.to:prior?.point??neutral;
+    point={...to};
+  }else{
+    // While turning, braking or stopping, settle toward a new neutral
+    // contact instead of holding an unreachable plant.
+    const a=1-Math.exp(-clamp(dt,0,.075)/.075),p=prior?.point??neutral,
+      x=lerp(p.x,neutral.x,a),z=lerp(p.z,neutral.z,a),
+      floor=supportBelow(colliders,x,z,position.y+.19,false,.43);
+    point={x,z,y:floor&&floor.y>=position.y-.22?floor.y+.002:neutral.y,planted:!!floor&&floor.y>=position.y-.22};
+    from=to=point;
+  }
+  // Do not wrench the arm backwards on an interrupted turn or a narrow
+  // elevated support. Only release if the existing contact leaves reach.
+  const dx=point.x-position.x,dz=point.z-position.z,
+    lateral=-dx*Math.cos(yaw)+dz*Math.sin(yaw),forward=-dx*Math.sin(yaw)-dz*Math.cos(yaw);
+  if(Math.abs(lateral-stroke.side)>.23||Math.abs(forward)>.43||Math.abs(point.y-position.y)>.30){
+    const a=1-Math.exp(-clamp(dt,0,.075)/.055);
+    point={x:lerp(point.x,neutral.x,a),y:lerp(point.y,neutral.y,a),z:lerp(point.z,neutral.z,a),planted:false};
+    from=to=point;
+  }
+  return {side:frameStep,t,start:ordinary?s.start:null,from,to,point};
 }
 const presentation=new WeakMap();
 
-// A relaxed bent elbow and a nearly upright staff. Smooth only the small
-// body-relative stroke, not the root or the gait clock. No hard resets at
-// a footfall and no wrist twisting to track a moving shoulder.
+
+// Layer a single staff pose on the existing character IK. No additional
+// gameplay physics or independent gait clock.
 export function poseStaffCarry(character,mesh,item,motion,colliders,dt=1/60){
   if(!mesh||item?.kind!=="branch"||!mesh.isEnabled())return;
   if(motion.traversal){presentation.delete(mesh);return;}
@@ -40,31 +88,37 @@ export function poseStaffCarry(character,mesh,item,motion,colliders,dt=1/60){
   const socket=sockets.handR,stroke=staffStroke(motion);
   const previous=presentation.get(mesh),alpha=1-Math.exp(-clamp(dt,0,.075)/.095);
   if(previous){stroke.fore=lerp(previous.fore,stroke.fore,alpha);stroke.lift=lerp(previous.lift,stroke.lift,alpha);stroke.run=lerp(previous.run,stroke.run,1-Math.exp(-clamp(dt,0,.075)/.16));}
-  presentation.set(mesh,stroke);
+  const walkMotion={...motion,position:root.position,yaw:root.rotation.y},
+    plant=staffWalkContact(walkMotion,colliders,stroke,previous?.plant,dt);
   root.computeWorldMatrix(true);character.meshes[0].computeWorldMatrix(true);rig.skeleton.computeAbsoluteMatrices();
   const world=root.getWorldMatrix(),inverse=world.clone().invert(),
-    contact=staffContact({position:root.position,yaw:root.rotation.y},colliders,stroke),
+    contact=plant.point,
     tip=V.TransformCoordinates(new V(contact.x,contact.y,contact.z),inverse),
     size=mesh.scaling,
     localTip=new V(staffTip[0]*size.x,staffTip[1]*size.y,staffTip[2]*size.z),
     localGrip=new V(staffGrip[0]*size.x,staffGrip[1]*size.y,staffGrip[2]*size.z),
     shaft=localGrip.subtract(localTip),length=shaft.length();
   if(length<.12)return;
-  // At walking speed the tip meets the ground. At running speed the
-  // hand reaches forward and out, with the elbow hanging beneath the
-  // shoulder instead of folding sideways. The hand leads the carry rather
-  // than forcing the lower end
-  // to chase the ground; the released tip trails safely behind.
-  const walkAxis=new V(-.035,.995,-.085+(stroke.fore-.125)*.25).normalize(),
-    pitch=lerp(Math.atan2(-walkAxis.z,walkAxis.y),.72,stroke.run),
-    axis=new V(-.035,Math.cos(pitch),-Math.sin(pitch)).normalize(),
+  // During support the hand travels around the planted shaft, not
+  // through it. Limit rake relative to the relaxed waist-level grip.
+  const relaxed=new V(-.425,.55,-.135),
+    walkDir=relaxed.subtract(tip),walkRake=walkDir.normalize(),
+    walkTarget=new V(clamp(walkRake.x,-.26,.26),Math.max(.88,walkRake.y),clamp(walkRake.z,-.42,.42)).normalize(),
+    walkAxis=previous?.walkAxis?V.Lerp(previous.walkAxis,walkTarget,1-Math.exp(-clamp(dt,0,.075)/.055)).normalize():walkTarget,
     walkingGrip=tip.add(walkAxis.scale(length)),
-    runningGrip=new V(-.51,.61,-.265-(stroke.fore-.125)*.45),
+    // The right arm counter-swings against the right leg. The run carry
+    // leans farther forward, with rotation following the smooth stride.
+    swing=clamp((stroke.fore-.125)/.105,-1,1),
+    runPitch=1.02-.18*swing,
+    runAxis=new V(-.035,Math.cos(runPitch),-Math.sin(runPitch)).normalize(),
+    axis=V.Lerp(walkAxis,runAxis,stroke.run).normalize(),
+    runningGrip=new V(-.50,.62-.035*swing,-.245+.155*swing),
     grip=V.Lerp(walkingGrip,runningGrip,stroke.run),
     desiredTip=grip.subtract(axis.scale(length)),
-    wristX=new V(lerp(.12,.40,stroke.run),lerp(.48,.57,stroke.run),lerp(.87,.72,stroke.run)).normalize(),wristZ=V.Cross(wristX,V.Up()).normalize(),
-    wristY=V.Cross(wristZ,wristX).normalize(),wristQ=Q.RotationQuaternionFromAxis(wristX,wristY,wristZ),
+    wristX=new V(lerp(.12,.36+.10*swing,stroke.run),lerp(.48,.61+.17*swing,stroke.run),lerp(.87,.72-.12*swing,stroke.run)).normalize(),
+    wristZ=V.Cross(wristX,V.Up()).normalize(),wristY=V.Cross(wristZ,wristX).normalize(),wristQ=Q.RotationQuaternionFromAxis(wristX,wristY,wristZ),
     gripOffset=new V(-.077,-.024,0),shift=new V();
+  presentation.set(mesh,{...stroke,plant,walkAxis});
   gripOffset.rotateByQuaternionToRef(wristQ,shift);
   ik.solve("handR",grip.subtract(shift),null,new V(lerp(-.26,.10,stroke.run),-.85,.42));
   bones.wristR.setRotationQuaternion(wristQ,B.Space.WORLD);

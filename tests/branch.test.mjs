@@ -71,3 +71,25 @@ test("staff run carry progresses from upright walking to forward running without
   for(const swing of ["L","R"])for(const elapsed of [0,.15,.3])assert.equal(staffStroke({...m,step:{...base,swing,elapsed,average:2.6}}).run,1);
   assert.equal(staffStroke({...m,step:{...base,average:2.6,settling:true}}).run,0);
 });
+
+test("walking staff keeps the same world contact throughout support, then lifts to the next plant",async()=>{
+  const {staffWalkContact,staffStroke}=await import("../src/character/staff.js"),{advanceMotion}=await import("../src/game/motor.js");
+  const {surfaceAt}=await import("../src/environment/terrain.js");
+  const l=generateLayout(0),m=createMotion(-1.5,-.7),dt=1/60;
+  let prior=null,lastStep=null,locked=0,lifted=0;
+  for(let i=0;i<330;i++){
+    const speed=i<30?0:.44,dir=i<180?{x:0,z:-speed}:{x:speed*.707,z:-speed*.707};
+    advanceMotion(m,dt,dir,false,"branch",undefined,null,l.solidHulls);
+    const next=staffWalkContact(m,l.solidHulls,staffStroke(m),prior,dt),p=next.point;
+    assert(Number.isFinite(p.x+p.y+p.z));
+    const height=p.y-surfaceAt(p.x,p.z).y;
+    if(m.step?.swing==="L"&&p.planted&&prior?.point.planted&&lastStep===m.step){
+      assert(Math.hypot(p.x-prior.point.x,p.y-prior.point.y,p.z-prior.point.z)<1e-8);
+      assert(height>=0&&height<.01);
+      locked++;
+    }
+    if(m.step?.swing==="R"&&height>.035)lifted++;
+    prior=next;lastStep=m.step;
+  }
+  assert(locked>100&&lifted>30);
+});
