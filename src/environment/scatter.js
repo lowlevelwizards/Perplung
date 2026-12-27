@@ -242,7 +242,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
         if(!record.active)return null;record.displayMatrix=settling?matrix:null;record.pool.present(record,matrix);return true;
       };
       record.tint=color=>{record.color=color;record.pool?.tint(record);};
-      record.prepareDrop=(x,z,yaw,burial=.025,support=null)=>buildPlacement({x,z,supportId:support?.supportId??groundSupport,surfaceY:support?.surfaceY,scale:record.scale,
+      record.prepareDrop=(x,z,yaw,burial=.025,support=null)=>buildPlacement({x,z,supportId:support?.supportId??groundSupport,surfaceY:support?.surfaceY,scale:kind==="rope"&&support?.rope?.paid?record.scale.map(s=>s*(.12+.88*Math.sqrt(Math.max(0,1-support.rope.paid/12)))):record.scale,
         rotation:[record.rotation[0],yaw,record.rotation[2]],lean:record.lean,burial},vertices,profile);
       function apply(placement,updateColor){
         const pool=poolFor(renderRegionAt(placement.x,placement.z));

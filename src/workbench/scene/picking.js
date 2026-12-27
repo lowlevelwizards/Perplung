@@ -62,6 +62,18 @@ export function createScenePicking({canvas,scene,engine,camera,terrain,layout,cu
     const prop=rayItemSurface(layout.solidHulls,ray.origin,ray.direction,water?.distance??(hit?.hit?hit.distance:Infinity),cutaway.visible);
     return prop?{...prop,y:prop.surfaceY}:water?{...water,y:water.surfaceY}:hit?.hit?{x:hit.pickedPoint.x,y:hit.pickedPoint.y,z:hit.pickedPoint.z,surfaceY:hit.pickedPoint.y,supportId:groundSupport}:null;
   }
+  // Aim at a horizontal plane through the actor even when the camera ray
+  // has no terrain hit (sky, occluded valley, or the far edge of the map).
+  function throwDirectionAt(x,y,actor){
+    const r=canvas.getBoundingClientRect(),ray=scene.createPickingRay(x-r.left,y-r.top,BABYLON.Matrix.Identity(),camera);
+    const t=(actor.y+.38-ray.origin.y)/ray.direction.y,visible=groundAt(x,y);
+    let dx=visible?visible.x-actor.x:t>0&&Number.isFinite(t)?ray.origin.x+ray.direction.x*t-actor.x:ray.direction.x*5,
+      dz=visible?visible.z-actor.z:t>0&&Number.isFinite(t)?ray.origin.z+ray.direction.z*t-actor.z:ray.direction.z*5;
+    const length=Math.hypot(dx,dz);
+    if(length<.10)return {x:actor.x,z:actor.z};
+    const reach=Math.min(4.5,Math.max(1.4,length));
+    return {x:actor.x+dx/length*reach,z:actor.z+dz/length*reach};
+  }
   function pickCollectible(x,y,includeOpen=false){
     const r=canvas.getBoundingClientRect();
     // Static solid batches are resolved by the shared hull ray below,
@@ -93,5 +105,5 @@ export function createScenePicking({canvas,scene,engine,camera,terrain,layout,cu
     }
     return null;
   }
-  return {projection,groundAt,pickCollectible,onTap:fn=>tapHandlers.push(fn),onHold:fn=>holdHandlers.push(fn)};
+  return {projection,groundAt,throwDirectionAt,pickCollectible,onTap:fn=>tapHandlers.push(fn),onHold:fn=>holdHandlers.push(fn)};
 }

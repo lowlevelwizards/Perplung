@@ -1,4 +1,4 @@
-import {pointOnRope} from "./rope.js";
+import {pointOnRope,ropeGrip} from "./rope.js";
 import { stanceDimensions } from "./stance.js";
 export { stanceDimensions } from "./stance.js";
 import { planLowStep,sampleLowStep } from "./low-step.js";
@@ -570,9 +570,10 @@ function advanceBoundTrail(m,a,t,obstacles){
 // Shared rope traversal is a reserved path on real terrain. Input chooses
 // travel along the span, and the motor alone owns all mount/exit positions.
 export function beginRopeTraversal(m,id,plan,end,obstacles){
-  const from=end==="b"?plan.b:plan.a;
-  if(distance(m.position,from)>.85||Math.abs(m.position.y-from.y)>.40||sweepContact(obstacles,m.position,from,bodyRadius-.05))return false;
-  const progress=end==="b"?plan.length:0;
+  const grip=typeof end==="number"?ropeGrip(plan,m.position,obstacles,end):null;
+  const from=grip?.stand??(end==="b"?plan.b:plan.a);
+  if(typeof end==="number"&&!grip||distance(m.position,from)>.85||Math.abs(m.position.y-from.y)>.48||sweepContact(obstacles,m.position,from,bodyRadius-.05))return false;
+  const progress=grip?.progress??(end==="b"?plan.length:0);
   m.traversal={kind:"rope",id:++m.traversalSerial,ropeId:id,elapsed:0,progress,plan,mount:{...m.position},mountYaw:m.yaw,entry:end==="b"?-1:1,travel:0};
   m.step=null;m.supportId=null;m.walking=false;m.velocityY=0;m.lastSpeed=0;m.lastVelocity=v();m.lastFlight=0;m.idleTime=0;return true;
 }
@@ -596,6 +597,9 @@ function advanceRope(m,a,dt,direction,strength,view,obstacles){
   const sample=sampleRopeMotion(a);m.position=sample.position;m.yaw=sample.yaw;
   view?.traverse?.(dt,m,a,obstacles);
   if(a.elapsed>.22&&(a.progress<=.00001&&input<-.10||a.progress>=a.plan.length-.00001&&input>.10)){
+    if(a.progress>=a.plan.length-.00001&&a.plan.dangling&&m.position.y>surfaceAt(m.position.x,m.position.z).y+.20){
+      m.lastVelocity=scale(tangent,.55);beginAir(m,direction,strength,walkDefaults,false);return true;
+    }
     m.traversal=null;m.supportId="ground";m.position.y=surfaceAt(m.position.x,m.position.z).y;m.velocityY=0;settleFeet(m,obstacles);
     m.lastSpeed=m.lastFlight=m.lastTurn=0;m.lastVelocity=v();m.walking=false;m.pace=0;m.idleTime=0;
   }

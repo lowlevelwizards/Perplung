@@ -1,6 +1,6 @@
 // One persistent coil owns its attachments. Routes are bounded sampled
 // curves over the real terrain, not a collection of simulated rigid bodies.
-import { surfaceAt,terrainSlope,clearOfSteepTerrain,playableExtent,waterAt } from "../environment/terrain.js";
+import { surfaceAt,terrainSlope,terrainNormal,clearOfSteepTerrain,playableExtent,waterAt } from "../environment/terrain.js";
 import { regionalCrossings } from "../environment/terrain-relief.js";
 import { rockColliders,hullContains,bodyRadius,sweepContact,climbContact,clearUnder } from "./collision.js";
 import { nearbyHulls,hullById,around } from "./spatial.js";
@@ -40,17 +40,42 @@ function rim(h,a){
   for(const e of h.edges){const d=e.nx*dx+e.nz*dz;if(d>1e-7)r=Math.min(r,(e.offset-e.nx*h.x-e.nz*h.z)/d);}
   return {dx,dz,r};
 }
+// Cross-section of the actual posed mesh at the tying height. A full
+// footprint (especially roots or a tapering rock) is not the knot shape.
+const sections=new WeakMap();
+function wrapSection(h,y){
+  let cached=sections.get(h);if(cached?.y===y)return cached.ring;
+  const segments=[],mesh=h.surface;
+  if(mesh?.indices.length)for(let i=0;i<mesh.indices.length;i+=3){
+    const tri=mesh.indices.slice(i,i+3).map(j=>mesh.points[j]),cross=[];
+    for(let j=0;j<3;j++){const a=tri[j],b=tri[(j+1)%3];if((a.y<=y)===(b.y<=y))continue;cross.push(mix(a,b,(y-a.y)/(b.y-a.y)));}
+    if(cross.length===2)segments.push(cross);
+  }
+  const ring=Array.from({length:32},(_,i)=>{
+    const angle=i*Math.PI/16,{dx,dz,r}=rim(h,angle);
+    let radius=0;
+    for(const [a,b] of segments){
+      const sx=b.x-a.x,sz=b.z-a.z,ax=a.x-h.x,az=a.z-h.z,den=dx*sz-dz*sx;
+      if(Math.abs(den)<1e-9)continue;
+      const t=(ax*sz-az*sx)/den,u=(ax*dz-az*dx)/den;
+      if(t>=0&&u>=-1e-6&&u<=1+1e-6)radius=Math.max(radius,t);
+    }
+    radius=(radius||r)+.028;
+    return {x:h.x+dx*radius,y,z:h.z+dz*radius};
+  });
+  cached={y,ring};sections.set(h,cached);return ring;
+}
 export function ropeAnchor(hulls,id,side){
   const h=hullById(hulls,id);
   if(!eligible(h)||!Number.isInteger(side)||side<0||side>7)return null;
   const {dx,dz,r}=rim(h,side*Math.PI/4);
   if(!Number.isFinite(r)||r<0||r>2)return null;
   const stand=ground({x:h.x+dx*(r+.40),z:h.z+dz*(r+.40)}),centerY=surfaceAt(h.x,h.z).y,
-    y=Math.min(h.maxY-.06,centerY+.50);
+    y=Math.min(h.maxY-.14,centerY+Math.min(.47,(h.maxY-centerY)*.42));
   if(!clearOfSteepTerrain(stand.x,stand.z,.10)||waterAt(stand.x,stand.z)||Math.abs(y-stand.y)>.83||y-stand.y<.13||
     nearbyHulls(hulls,around(stand.x,stand.z,.30)).some(k=>k!==h&&!clearUnder(k,stand.y)&&hullContains(k,stand.x,stand.z,bodyRadius-.01)))return null;
-  const point={x:h.x+dx*(r+.055),y,z:h.z+dz*(r+.055)};
-  return {id,side,point,stand,center:{x:h.x,y,z:h.z},radius:r,rx:(h.maxX-h.minX)*.5,rz:(h.maxZ-h.minZ)*.5};
+  const wrap=wrapSection(h,y),point=wrap[side*4];
+  return {id,side,point,stand,center:{x:h.x,y,z:h.z},radius:r,rx:(h.maxX-h.minX)*.5,rz:(h.maxZ-h.minZ)*.5,wrap};
 }
 export function nearbyRopeAnchors(hulls,p,range=3){
   const result=[];
@@ -67,6 +92,7 @@ export const occupiedAnchor=(state,id,skip)=>ropeItems(state).some(i=>i.id!==ski
 export const ropeEndFor=p=>({x:p.x,y:p.y+.62,z:p.z});
 export function ropeCurve(a,end,hulls,second=null){
   if(!finite(a?.point)||!finite(end)||!Number.isFinite(end.y))return null;
+  end={x:end.x,y:end.y,z:end.z}; // Babylon vectors may expose coordinates via accessors.
   const start=a.point,horizontal=dist(start,end);
   if(horizontal>ropeLength+.6||d3(start,end)>ropeLength+1.5)return null;
   function segment(from,to){
@@ -95,25 +121,119 @@ export function ropeCurve(a,end,hulls,second=null){
       if(s1.points&&s2.points&&s3.points){points=[...s1.points,...s2.points.slice(1),...s3.points.slice(1)];break;}
     }
   }
-  if(!points)return null;
+  if(!points||points.some(p=>!finite(p)||!Number.isFinite(p.y)))return null;
   let length=0;for(let i=1;i<points.length;i++)length+=d3(points[i-1],points[i]);
   return {points,length};
+}
+// Short constrained relaxation over the shared collision route. This
+// adds physically plausible slack between contacts without rigid bodies,
+// an unbounded rope solver, or per-node colliders. Anchor/end fixed.
+export function relaxRope(curve,hulls,anchor,second=null){
+  if(!curve||curve.points.length<3)return curve;
+  const points=curve.points.map(p=>({...p})),rest=points.slice(1).map((p,i)=>d3(points[i],p)*1.012);
+  const project=p=>{
+    const floor=Math.max(surfaceAt(p.x,p.z).y+.04,(waterAt(p.x,p.z)?.y??-Infinity)+.025);
+    p.y=Math.max(floor,p.y);
+    for(const h of nearbyHulls(hulls,around(p.x,p.z,.025))){
+      if(h.id===anchor.id||h.id===second?.id||p.y<h.minY||p.y>=h.maxY+.026||!hullContains(h,p.x,p.z,.025))continue;
+      const top=climbContact(h,p.x,p.z,.12);
+      if(top&&top.y-p.y<.16){p.y=Math.max(p.y,top.y+.028);continue;}
+      let nearest=null,depth=Infinity;for(const e of h.edges){const d=e.offset+.026-p.x*e.nx-p.z*e.nz;if(d<depth){depth=d;nearest=e;}}
+      if(nearest&&depth>0){p.x+=nearest.nx*depth;p.z+=nearest.nz*depth;}
+    }
+  };
+  for(let pass=0;pass<3;pass++){
+    for(let i=1;i<points.length-1;i++)points[i].y-=.014;
+    for(let i=1;i<points.length;i++){
+      const a=points[i-1],b=points[i],length=d3(a,b),excess=length-rest[i-1];if(excess<=0||length<1e-6)continue;
+      const t=excess/length,dx=(b.x-a.x)*t,dy=(b.y-a.y)*t,dz=(b.z-a.z)*t,
+        wa=i===1?0:i===points.length-1?1:.5,wb=1-wa;
+      a.x+=dx*wa;a.y+=dy*wa;a.z+=dz*wa;b.x-=dx*wb;b.y-=dy*wb;b.z-=dz*wb;
+    }
+    for(let i=1;i<points.length-1;i++)project(points[i]);
+  }
+  let length=0;for(let i=1;i<points.length;i++)length+=d3(points[i-1],points[i]);
+  // Never let decorative relaxation add length beyond what authority owns.
+  return length<=ropeLength+.01?{points,length}:curve;
 }
 export function pointOnRope(points,d){
   for(let i=1;i<points.length;i++){const l=d3(points[i-1],points[i]);if(d<=l)return mix(points[i-1],points[i],clamp(d/Math.max(.0001,l),0,1));d-=l;}
   return {...points.at(-1)};
 }
+// A throw is a direction and impulse, not a prescribed landing. Advance
+// the free end with gravity, terrain friction and solid contacts. The
+// tether limits range; any final resting surface emerges from the throw.
+// Precompute at acceptance using the fixed step so every client plays
+// the exact same bounded physical result without streaming physics ticks.
 export function ropeDropPlan(rope,position,requested,hulls){
-  if(!rope||!finite(requested)||dist(position,requested)>4.65)return null;
-  const q=resolveItemSurface(hulls,requested,"rope",true);
-  if(!q)return null;
-  const end={x:q.x,y:q.surfaceY+.06,z:q.z},curve=ropeCurve(rope.a,end,hulls);
+  if(!rope||!finite(requested))return null;
+  const dx=requested.x-position.x,dz=requested.z-position.z,reach=Math.hypot(dx,dz),d=Math.max(.001,reach);
+  const hand=ropeEndFor(position),direction={x:dx/d,z:dz/d};
+  const power=reach<.40?0:clamp(reach,1.2,4.5);
+  let p={...hand},vx=direction.x*power*1.42,vz=direction.z*power*1.42,vy=power?.85+power*.24:0;
+  const frames=[{...p}],dt=1/60,radius=.065;
+  let still=0,landed=false,supportId=groundSupport,elapsed=0,prevCurve=ropeCurve(rope.a,p,hulls);
+  for(let step=1;step<=180;step++){
+    const old=p;vy-=9.81*dt;
+    p={x:old.x+vx*dt,y:old.y+vy*dt,z:old.z+vz*dt};
+    const boundary=playableExtent-.10;p.x=clamp(p.x,-boundary,boundary);p.z=clamp(p.z,-boundary,boundary);
+    const collision=sweepContact(hulls,old,p,radius,h=>h.id!==rope.a.id&&Math.min(old.y,p.y)<h.maxY+radius&&Math.max(old.y,p.y)>h.minY-radius);
+    if(collision){
+      p.x=lerp(old.x,p.x,Math.max(0,collision.t-.02));p.z=lerp(old.z,p.z,Math.max(0,collision.t-.02));
+      const impact=vx*collision.nx+vz*collision.nz;
+      if(impact<0){vx-=impact*1.28*collision.nx;vz-=impact*1.28*collision.nz;}
+      vx*=.65;vz*=.65;
+    }
+    const floor=surfaceAt(p.x,p.z).y,water=waterAt(p.x,p.z);
+    let y=Math.max(floor,water?.y??-Infinity),normal=water&&water.y>=floor?[0,1,0]:terrainNormal(p.x,p.z);
+    supportId=water&&water.y>=floor?"water":groundSupport;
+    for(const h of nearbyHulls(hulls,around(p.x,p.z,radius))){
+      if(h.id===rope.a.id||!hullContains(h,p.x,p.z,.01))continue;
+      const top=climbContact(h,p.x,p.z,.12);
+      if(top&&old.y>=top.y-radius&&top.y>y){y=top.y;normal=top.normal;supportId=h.id;}
+    }
+    landed=p.y<=y+radius;
+    if(landed){
+      p.y=y+radius;
+      if(vy<-.8){vy=-vy*.18;vx*=.57;vz*=.57;}else vy=0;
+      const steep=normal[1]<.78;
+      vx=vx*(steep?.97:.82)+normal[0]*(steep?9.81:1.2)*dt;
+      vz=vz*(steep?.97:.82)+normal[2]*(steep?9.81:1.2)*dt;
+    }
+    // Evaluate the real rope route at 20 Hz, or immediately near maximum
+    // length. Reject a move that would pull the free end through a solid.
+    if(step%3===0||d3(rope.a.point,p)>ropeLength-.3){
+      const route=ropeCurve(rope.a,p,hulls);
+      if(!route||route.length>ropeLength){
+        const last=prevCurve?.points.at(-1)??old;
+        if(route){const clipped=pointOnRope(route.points,ropeLength-.008);p=clipped;}
+        else p={...last};
+        const n=d3(rope.a.point,p)||1,ux=(p.x-rope.a.point.x)/n,uy=(p.y-rope.a.point.y)/n,uz=(p.z-rope.a.point.z)/n,out=vx*ux+vy*uy+vz*uz;
+        if(out>0){vx-=ux*out;vy-=uy*out;vz-=uz*out;}
+        vx*=.70;vy*=.70;vz*=.70;
+      }else prevCurve=route;
+    }
+    elapsed=step*dt;
+    if(step%3===0)frames.push({...p});
+    const resting=Math.hypot(vx,vy,vz)<.15;
+    still=resting?still+1:0;
+    if(still>=12&&step>18)break;
+  }
+  let end=p,q=resolveItemSurface(hulls,{x:p.x,z:p.z,supportId}, "rope",true),curve=ropeCurve(rope.a,end,hulls);
+  if(q&&Math.abs(p.y-q.surfaceY)<.20){
+    const groundEnd={x:q.x,y:q.surfaceY+radius,z:q.z},groundCurve=ropeCurve(rope.a,groundEnd,hulls);
+    if(groundCurve&&groundCurve.length<=ropeLength){end=groundEnd;curve=groundCurve;}
+    else q=null;
+  }else q=null;
+  if(!curve||curve.length>ropeLength+.02){end=prevCurve?.points.at(-1)??hand;curve=ropeCurve(rope.a,end,hulls);q=null;}
   if(!curve)return null;
-  if(curve.length<=ropeLength)return {point:q,end,grounded:true,curve};
-  // A short coil can hang before it reaches the floor. It remains
-  // retrievable from the anchor instead of creating a phantom ground item.
-  const dangling=pointOnRope(curve.points,ropeLength);
-  return {point:{x:dangling.x,z:dangling.z,surfaceY:dangling.y,supportId:"rope-air"},end:dangling,grounded:false,curve};
+  frames.push({...end});
+  return {point:q??{x:end.x,z:end.z,surfaceY:end.y,supportId:"rope-air"},end,grounded:!!q,curve,frames,duration:Math.max(.30,elapsed)};
+}
+export function ropeFlightPoint(frames,t){
+  if(!frames?.length)return null;
+  const i=clamp(t,0,1)*(frames.length-1),j=Math.floor(i);
+  return mix(frames[j],frames[Math.min(j+1,frames.length-1)],i-j);
 }
 export function ropeLimitDrive(rope,position,input,hulls){
   if(!rope)return input;
@@ -130,12 +250,13 @@ export function ropeLimitDrive(rope,position,input,hulls){
 // Use the exact supported trailheads for mounts; the rope itself can
 // cross the air above a gorge or lie on a steep surface.
 export function ropeTravelPlan(item,hulls){
-  const r=item?.rope;if(!r||item.location.type==="inventory"||item.location.type==="transfer"||!r.b&&!r.grounded)return null;
-  const a=r.a.stand,b=r.b?.stand??ground(r.end),end=r.b?.point??r.end;
-  if(!finite(a)||!finite(b)||dist(a,b)<1.0||!clearOfSteepTerrain(b.x,b.z,.10)||waterAt(b.x,b.z))return null;
-  const curve=ropeCurve(r.a,end,hulls,r.b);if(!curve||curve.length>ropeLength+.015)return null;
+  const r=item?.rope;if(!r||item.location.type==="inventory"||item.location.type==="transfer")return null;
+  const dangling=!r.b&&!r.grounded,end=r.b?.point??r.end;if(!end)return null;
+  const a=r.a.stand,b=r.b?.stand??(dangling?{x:end.x,y:Math.max(surfaceAt(end.x,end.z).y,end.y-.65),z:end.z}:ground(end));
+  if(!finite(a)||!finite(b)||d3(a,b)<1.0||!dangling&&(!clearOfSteepTerrain(b.x,b.z,.10)||waterAt(b.x,b.z)))return null;
+  const route=ropeCurve(r.a,end,hulls,r.b),curve=relaxRope(route,hulls,r.a,r.b);if(!curve||curve.length>ropeLength+.015)return null;
   const gap=curve.points.filter(p=>surfaceAt(p.x,p.z).y<Math.min(a.y,b.y)-.8&&p.y-surfaceAt(p.x,p.z).y>1.2).length;
-  const type=gap>=3?"balance":Math.abs(a.y-b.y)>1.15?"climb":"handline";
+  const type=dangling?"climb":gap>=3?"balance":Math.abs(a.y-b.y)>1.15?"climb":"handline";
   // Only a secured second end may support a balance crossing.
   if(type==="balance"&&!r.b)return null;
   const points=[a],n=Math.max(4,Math.min(32,Math.ceil(dist(a,b)/.32)));
@@ -144,10 +265,29 @@ export function ropeTravelPlan(item,hulls){
       fit=smooth(t/.14)*smooth((1-t)/.14);
     p.x=lerp(p.x,cable.x,fit);p.z=lerp(p.z,cable.z,fit);
     const y=surfaceAt(p.x,p.z).y;
-    p.y=type==="balance"?lerp(y,Math.max(y,cable.y),fit):y;
+    p.y=type==="balance"?lerp(y,Math.max(y,cable.y),fit):type==="climb"?Math.max(y,lerp(p.y,cable.y-.62,fit)):y;
     if(nearbyHulls(hulls,around(p.x,p.z,bodyRadius)).some(h=>h.id!==r.a.id&&h.id!==r.b?.id&&!clearUnder(h,p.y)&&h.maxY>p.y+.05&&hullContains(h,p.x,p.z,bodyRadius-.025)))return null;
     points.push(p);
   }
   points.push(b);let length=0;for(let i=1;i<points.length;i++)length+=d3(points[i-1],points[i]);
-  return {points,length,type,rope:curve.points,ropeLength:curve.length,a,b};
+  return {points,length,type,rope:curve.points,ropeLength:curve.length,a,b,dangling};
+}
+
+
+// Find a locally reachable grip anywhere on the deployed rope, rather
+// than only at two authored markers. Samples share the actual cable path.
+export function ropeGrip(plan,actor,colliders,wanted=null){
+  if(!plan)return null;
+  let distanceAlong=0,best=null,score=Infinity;
+  for(let i=1;i<plan.points.length;i++){
+    const a=plan.points[i-1],b=plan.points[i],length=d3(a,b);
+    for(const f of [0,.5,1]){
+      const p=mix(a,b,f),progress=distanceAlong+f*length;
+      const gap=dist(p,actor),height=Math.abs(p.y-actor.y);
+      if(gap>.88||height>.48||sweepContact(colliders,actor,p,bodyRadius-.052))continue;
+      const value=wanted==null?gap+height:Math.abs(progress-wanted)+gap*.08;
+      if(value<score){score=value;best={progress,stand:p};}
+    }distanceAlong+=length;
+  }
+  return best;
 }

@@ -20,7 +20,7 @@ import { tickRate } from "./day-clock.js";
 import { forgetWaterDrift,advanceFloatingItems } from "./floating-items.js";
 import { scheduleBerryGrowth,advanceBerryGrowth } from "./forage-growth.js";
 export { tickRate };
-export const tickSeconds=1/tickRate,protocolVersion=52;
+export const tickSeconds=1/tickRate,protocolVersion=53;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=terrainExtent&&Math.abs(p.z)<=terrainExtent;
@@ -126,15 +126,15 @@ function untieRope(state,p,cmd){
   itemsChanged(state,[item.id]);return accept({id:item.id});
 }
 function beginTetherDrop(state,p,cmd,item){
-  if(cmd.slot!==4||cmd.pitId||!finitePoint(cmd.point))return reject("Aim at clear ground");
+  if(cmd.slot!==4||cmd.pitId||!finitePoint(cmd.point))return reject("Aim in a direction");
   const drop=ropeDropPlan(item.rope,p.motion.position,cmd.point,obstacles(state));
-  if(!drop)return reject("Choose a reachable landing");
-  const q=drop.point,profile=dropProfile("rope",p.motion.position,p.motion.yaw,q),fall=Math.max(0,p.motion.position.y-q.surfaceY);
-  profile.flight=Math.max(profile.flight,Math.min(1.25,.25+Math.sqrt(fall/4.9)));profile.duration=profile.release+profile.flight;
+  if(!drop)return reject("The rope is obstructed");
+  const q=drop.point,profile=dropProfile("rope",p.motion.position,p.motion.yaw,{...cmd.point,surfaceY:p.motion.position.y});
+  profile.flight=drop.duration;profile.duration=profile.release+profile.flight;
   const landing={id:item.id,x:q.x,z:q.z,supportId:q.supportId,surfaceY:q.surfaceY,yaw:profile.yaw,burial:.025};
-  const transfer={id:item.id,ids:[item.id],slot:4,point:q,landings:[landing],ropeDrop:true,...profile,startTick:state.tick,
+  const transfer={id:item.id,ids:[item.id],slot:4,point:q,landings:[landing],ropeDrop:true,ropeFlight:drop.frames,...profile,startTick:state.tick,
     releaseTick:state.tick+ticks(profile.release),finishTick:state.tick+ticks(profile.duration)+1};
-  item.rope={...item.rope,end:drop.end,grounded:drop.grounded,fall:{from:ropeEndFor(p.motion.position),releaseTick:transfer.releaseTick,finishTick:transfer.finishTick}};
+  item.rope={...item.rope,end:drop.end,paid:drop.curve.length,grounded:drop.grounded,fall:{from:ropeEndFor(p.motion.position),frames:drop.frames,releaseTick:transfer.releaseTick,finishTick:transfer.finishTick}};
   item.location={type:"transfer",playerId:p.id};p.slots[4]=null;p.transfer=transfer;itemsChanged(state,[item.id]);return accept({transfer:clone(transfer)});
 }
 const pitBounceSeconds=.43;
@@ -272,7 +272,7 @@ export function execute(state,id,sequence,cmd){
     case "ropeMount":{
       if(p.slots[4]||inUse(state,cmd.id))return reject("Free your hands or wait for the rope");
       const item=state.items[cmd.id],plan=ropeTravelPlan(item,obstacles(state));
-      if(!plan||!beginRopeTraversal(p.motion,item.id,plan,cmd.end,obstacles(state)))return reject("Approach a usable end");
+      if(!plan||!beginRopeTraversal(p.motion,item.id,plan,Number.isFinite(cmd.progress)?cmd.progress:cmd.end,obstacles(state)))return reject("Get closer to the rope");
       return accept({id:item.id});
     }
     case "takeFuel":{

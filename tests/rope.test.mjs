@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {createWorld,createSession,joinPlayer,execute,restoreWorld,persistentCheckpoint,advancePlayerMotion} from "../src/game/world.js";
 import {generateLayout} from "../src/game/layout.js";
 import {createMotion} from "../src/game/motor.js";
-import {ropeAnchor,ropeCurve,ropeTravelPlan,ropeLength,ropeLimitDrive,pointOnRope} from "../src/game/rope.js";
+import {ropeAnchor,ropeCurve,ropeTravelPlan,ropeLength,ropeLimitDrive,pointOnRope,ropeDropPlan,ropeGrip,ropeFlightPoint} from "../src/game/rope.js";
 import {regionalCrossings} from "../src/environment/terrain-relief.js";
 import {surfaceAt} from "../src/environment/terrain.js";
 const put=(p,x,z,yaw=0)=>Object.assign(p.motion,createMotion(x,z,yaw));
@@ -29,7 +29,7 @@ test("one coil attaches, unspools, falls down the real highwoods cliff, climbs b
   attach(f,item,a);assert.equal(p.slots[4],item.id);assert(item.rope.a);assert(!item.rope.b);
   const [x,z]=regionalCrossings.escarpment.upper,[ex,ez]=regionalCrossings.escarpment.lower;put(p,x,z);
   assert(cmd(w,p,{type:"drop",id:item.id,slot:4,point:{x:ex,z:ez,supportId:"ground",surfaceY:surfaceAt(ex,ez).y}}).ok);
-  assert(item.rope.fall);assert.equal(item.location.type,"transfer");ticks(s,140);
+  assert(item.rope.fall);assert.equal(item.location.type,"transfer");ticks(s,210);
   assert.equal(item.location.type,"ground");assert(!item.rope.fall);assert(item.rope.grounded);
   assert(ropeCurve(a,item.rope.end,l.solidHulls).length<ropeLength);
   assert.equal(ropeTravelPlan(item,l.solidHulls).type,"climb");
@@ -59,4 +59,48 @@ test("tether progressively limits outward movement and permits reeling back",()=
   const near={x:11.75,z:0,y:surfaceAt(11.75,0).y};
   assert(ropeLimitDrive(r,near,{x:1,z:0},[]).x<.3);
   assert.equal(ropeLimitDrive(r,near,{x:-1,z:0},[]).x,-1);
+});
+
+
+test("rope follows the real rock cross-section and a directional throw falls without a destination",()=>{
+  const f=fixture(),{l,w,p,s}=f,item=take(f),a=ropeAnchor(l.solidHulls,"rope-anchor:high",7);
+  assert.equal(a.wrap.length,32);assert.deepEqual(a.point,a.wrap[28]);assert(a.wrap.every(q=>Math.abs(q.y-a.point.y)<1e-6));
+  assert(Math.max(...a.wrap.map(q=>Math.hypot(q.x-a.center.x,q.z-a.center.z)))<a.radius+.20);
+  attach(f,item,a);
+  const [x,z]=regionalCrossings.escarpment.upper;put(p,x,z);
+  // No surface ID, ground coordinate or height is supplied. Just a
+  // direction toward the drop, analogous to a screen drag into empty sky.
+  const direction={x:x+3.5,z};
+  const result=cmd(w,p,{type:"drop",id:item.id,slot:4,point:direction});
+  assert(result.ok,result.reason);assert(item.rope.fall.frames.length>10);
+  const frames=item.rope.fall.frames;
+  assert(frames.some(q=>q.y>p.motion.position.y+.72));
+  assert(frames.at(-1).y<p.motion.position.y-4);
+  assert.deepEqual(ropeFlightPoint(frames,1),frames.at(-1));
+  assert(Math.abs(item.rope.paid)<=ropeLength+.02);
+  ticks(s,235);assert.notEqual(item.location.type,"transfer");
+  const plan=ropeTravelPlan(item,l.solidHulls);
+  if(plan){const g=ropeGrip(plan,plan.b,l.solidHulls,plan.length);assert(g&&Math.abs(g.progress-plan.length)<.4);}
+});
+test("natural anchors, not just crossing trailheads, support directional throws",()=>{
+  const l=generateLayout(7);
+  let tested=0;
+  for(const h of l.solidHulls){
+    if(!h.id.startsWith("tree")&&!h.id.startsWith("rock"))continue;
+    const a=ropeAnchor(l.solidHulls,h.id,0);if(!a)continue;
+    const p=a.stand,q=ropeDropPlan({a},p,{x:p.x+2.3,z:p.z+1.4},l.solidHulls);
+    if(!q)continue;
+    assert(q.frames.length>=5);assert(q.curve.length<=ropeLength+.02);
+    assert.deepEqual(q.frames.at(-1),q.end);
+    if(++tested>=6)break;
+  }
+  assert.equal(tested,6);
+});
+
+test("render socket coordinates with accessor properties remain finite in the rope solver",()=>{
+  const a={id:"anchor",point:{x:0,y:1,z:0}};
+  class SocketPosition{get x(){return 1.5}get y(){return 1}get z(){return .5}}
+  const route=ropeCurve(a,new SocketPosition(),[]);
+  assert(route&&Number.isFinite(route.length));
+  assert.deepEqual(route.points.at(-1),{x:1.5,y:1,z:.5});
 });

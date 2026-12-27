@@ -1,4 +1,5 @@
-import {ropeLength,ropeCurve,ropeEndFor,pointOnRope,nearbyRopeAnchors,ropeItems,occupiedAnchor,ropeTravelPlan} from "../game/rope.js";
+import {hullById} from "../game/spatial.js";
+import {ropeLength,ropeCurve,ropeEndFor,pointOnRope,nearbyRopeAnchors,ropeItems,occupiedAnchor,ropeTravelPlan,ropeFlightPoint,ropeGrip,relaxRope} from "../game/rope.js";
 import { clamp,lerp } from "../math.js";
 
 // Only installed ropes get render resources. Static spans are rebuilt on
@@ -9,6 +10,8 @@ export function createRopeView(viewport,character,client,assets){
   const white=new B.StandardMaterial("rope climb cue",scene);white.disableLighting=true;white.emissiveColor=B.Color3.White();
   const cue=B.MeshBuilder.CreateTorus("rope anchor / climb cue",{diameter:.30,thickness:.024,tessellation:20},scene);
   cue.isPickable=false;cue.material=amber;cue.setEnabled(false);
+  const ghostMat=new B.StandardMaterial("anchor silhouette",scene);ghostMat.disableLighting=true;ghostMat.emissiveColor=B.Color3.FromHexString("#FFD264");ghostMat.alpha=.37;ghostMat.backFaceCulling=false;
+  let ghost=null,ghostId=null,shown=null;
   let enabled=false,list=[],revision=-1,near=[],held=null,cacheKey="",clock=0,optionsCache=[];
   const v=p=>new B.Vector3(p.x,p.y,p.z),dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
   function tube(name,points,radius,mat=material){
@@ -16,9 +19,10 @@ export function createRopeView(viewport,character,client,assets){
     mesh.material=mat;mesh.isPickable=false;return mesh;
   }
   function knot(a){
-    const ring=Array.from({length:17},(_,i)=>{const h=i*Math.PI/8;return {x:a.center.x+Math.cos(h)*(a.rx+.045),y:a.center.y+.015*Math.sin(h),z:a.center.z+Math.sin(h)*(a.rz+.045)};});
-    const tie=tube("rope wrap",ring,.035),lump=assets.rope.mesh.clone("rope knot",null,true);
-    lump.material=material;lump.position.copyFrom(v(a.point));lump.scaling.setAll(.10);lump.rotation.y=a.side*Math.PI/4;lump.isPickable=false;lump.setEnabled(true);
+    const ring=a.wrap??Array.from({length:32},(_,i)=>{const h=i*Math.PI/16;return {x:a.center.x+Math.cos(h)*(a.rx+.028),y:a.center.y,z:a.center.z+Math.sin(h)*(a.rz+.028)};});
+    const start=(a.side*4)%ring.length,loop=[...ring.slice(start),...ring.slice(0,start+1)];
+    const tie=tube("rope wrapped onto object",loop,.025),lump=assets.rope.mesh.clone("rope knot",null,true);
+    lump.material=material;lump.position.copyFrom(v(a.point));lump.scaling.setAll(.040);lump.rotation.y=a.side*Math.PI/4;lump.isPickable=false;lump.setEnabled(true);
     return [tie,lump];
   }
   function dispose(row){row.mesh?.dispose();for(const m of row.knots)m.dispose();row.coil?.dispose();}
@@ -29,7 +33,7 @@ export function createRopeView(viewport,character,client,assets){
     for(const item of list){
       const r=item.rope,key=JSON.stringify([r.a,r.b]);let row=rows.get(item.id);
       if(!row||row.key!==key){if(row)dispose(row);row={key,knots:[...knot(r.a),...(r.b?knot(r.b):[])],mesh:null,coil:null,last:"",travel:null};rows.set(item.id,row);}
-      row.travel=ropeTravelPlan(item,viewport.colliders);row.last="";
+      const route=JSON.stringify([r.end,r.grounded,item.location.type]);if(route!==row.route){row.route=route;row.travel=ropeTravelPlan(item,viewport.colliders);row.last="";}
     }
   }
   function endpoint(item){
@@ -41,20 +45,21 @@ export function createRopeView(viewport,character,client,assets){
     }
     if(r.fall){
       const t=clamp((world.tick-r.fall.releaseTick)/Math.max(1,r.fall.finishTick-r.fall.releaseTick),0,1);
-      return {x:lerp(r.fall.from.x,r.end.x,t),y:lerp(r.fall.from.y,r.end.y,t)+.28*4*t*(1-t),z:lerp(r.fall.from.z,r.end.z,t)};
+      if(world.tick<r.fall.releaseTick&&loc.playerId===client.id)return character.sockets.handL.getAbsolutePosition();
+      return ropeFlightPoint(r.fall.frames,t)??r.end;
     }
     return r.end??r.a.point;
   }
   function updateLine(item,row){
-    const r=item.rope,end=endpoint(item),key=[end.x,end.y,end.z].map(n=>Math.round(n*25)).join(":");
+    const r=item.rope,end=endpoint(item);if(!end||!Number.isFinite(end.x+end.y+end.z))return;const key=[end.x,end.y,end.z].map(n=>Math.round(n*25)).join(":");
     if(key===row.last)return;row.last=key;
-    const curve=ropeCurve(r.a,end,viewport.colliders,r.b);
+    const route=ropeCurve(r.a,end,viewport.colliders,r.b),curve=relaxRope(route,viewport.colliders,r.a,r.b);
     if(!curve){row.mesh?.setEnabled(false);return;}
     // Fixed topology allows in-place tube updates. A little natural sag
     // comes from the shared route; idle lines do not allocate new meshes.
     const n=32,length=Math.min(ropeLength,curve.length),path=Array.from({length:n+1},(_,i)=>v(pointOnRope(curve.points,length*i/n)));
     if(length<.05){row.mesh?.setEnabled(false);return;}
-    row.mesh=B.MeshBuilder.CreateTube("deployed rope "+item.id,{path,radius:.034,tessellation:7,cap:B.Mesh.CAP_ALL,updatable:true,...(row.mesh?{instance:row.mesh}:{})},scene);
+    row.mesh=B.MeshBuilder.CreateTube("deployed rope "+item.id,{path,radius:.024,tessellation:7,cap:B.Mesh.CAP_ALL,updatable:true,...(row.mesh?{instance:row.mesh}:{})},scene);
     row.mesh.material=material;row.mesh.isPickable=false;row.mesh.setEnabled(enabled);
     if(!row.baseUV)row.baseUV=Array.from(row.mesh.getVerticesData(B.VertexBuffer.UVKind));
     if(row.uvLength===undefined||Math.abs(row.uvLength-length)>.3){const uv=row.baseUV.slice();for(let i=1;i<uv.length;i+=2)uv[i]*=Math.max(1,length*6);row.mesh.updateVerticesData(B.VertexBuffer.UVKind,uv);row.uvLength=length;}
@@ -75,6 +80,10 @@ export function createRopeView(viewport,character,client,assets){
       const r=item.rope,row=rows.get(item.id);
       for(const a of [r.a,r.b].filter(Boolean))if((!client.player().slots[4]||client.player().slots[4]===item.id)&&(item.location.type!=="inventory"||item.location.playerId===client.id)&&dist(p,a.stand)<4.3&&Math.abs(p.y-a.stand.y)<1.4)
         out.push({action:"untie",anchor:a,point:a.point,id:item.id,stand:a.stand,ready:true});
+      if(!held&&!client.player().slots[4]&&row?.travel){
+        const grip=ropeGrip(row.travel,p,viewport.colliders);
+        if(grip)out.push({action:"mount",id:item.id,progress:grip.progress,point:grip.stand,stand:grip.stand,ready:false,line:true});
+      }
       if(!held&&!client.player().slots[4]&&row?.travel)for(const end of ["a","b"]){
         const stand=row.travel[end];if(dist(p,stand)>4.0||Math.abs(p.y-stand.y)>1.3)continue;
         const marker={x:stand.x,y:stand.y+.38,z:stand.z};
@@ -86,18 +95,62 @@ export function createRopeView(viewport,character,client,assets){
     }
     return out;
   }
+  function showGhost(c){
+    if(!c?.anchor){ghost?.setEnabled(false);return;}
+    if(ghostId!==c.anchor.id){
+      ghost?.dispose();ghost=null;ghostId=c.anchor.id;
+      const h=hullById(viewport.colliders,ghostId),surface=h?.surface;
+      if(surface?.indices.length){
+        const positions=surface.points.flatMap(p=>[p.x,p.y,p.z]),indices=surface.indices,normals=[];
+        B.VertexData.ComputeNormals(positions,indices,normals);
+        // The ghost is drawn outside the same authored object, not a
+        // floating icon or an approximate ring around its footprint.
+        for(let i=0;i<positions.length;i++)positions[i]+=normals[i]*.018;
+        ghost=new B.Mesh("rope anchor ghost "+ghostId,scene);
+        const data=new B.VertexData();data.positions=positions;data.indices=indices;data.normals=normals;data.applyToMesh(ghost);
+        ghost.material=ghostMat;ghost.isPickable=false;
+      }
+    }
+    ghost?.setEnabled(true);
+  }
   function hit(x,y,hold){
     if(!enabled)return null;sync();const {project}=viewport.projection();
     let best=null,score=Infinity;
+    if(hold&&shown?.anchor&&ghost?.isEnabled()){
+      const rect=viewport.engine.getRenderingCanvas().getBoundingClientRect(),ray=scene.createPickingRay(x-rect.left,y-rect.top,B.Matrix.Identity(),viewport.camera);
+      if(ghost.intersects(ray,false)?.hit)return shown;
+    }
+    if(!hold){
+      const actor=client.motion().position;
+      for(const item of list){
+        const row=rows.get(item.id),plan=row?.travel;
+        if(!plan||client.player().slots[4]||!row.mesh?.isEnabled())continue;
+        // Touch the rope itself: evaluate projected cable segments, then
+        // let the authority choose the nearest physically reachable grip.
+        let along=0;
+        for(let i=1;i<plan.rope.length;i++){
+          const a=plan.rope[i-1],b=plan.rope[i],pa=project(v(a)),pb=project(v(b)),dx=pb.x-pa.x,dy=pb.y-pa.y,
+            length=Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z),
+            t=clamp(((x-pa.x)*dx+(y-pa.y)*dy)/Math.max(.001,dx*dx+dy*dy),0,1),
+            d=Math.hypot(x-pa.x-dx*t,y-pa.y-dy*t);
+          if(pa.z>=0&&pa.z<=1&&pb.z>=0&&pb.z<=1&&d<23&&d<score){
+            const grip=ropeGrip(plan,actor,viewport.colliders,(along+t*length)/plan.ropeLength*plan.length);
+            if(grip){score=d;best={action:"mount",id:item.id,progress:grip.progress,point:grip.stand,stand:grip.stand,line:true};}
+          }
+          along+=length;
+        }
+      }
+      if(best)return best;
+    }
     for(const c of optionsCache){
-      if(hold?c.action==="mount":c.action!=="mount")continue;
+      if(hold?c.action==="mount":c.action!=="mount"||c.line)continue;
       const p=project(v(c.point)),d=Math.hypot(p.x-x,p.y-y);
       if(p.z>=0&&p.z<=1&&d<(hold?37:30)&&d<score){score=d;best=c;}
     }
     return best;
   }
   return {
-    setActive(on){enabled=on;cue.setEnabled(false);for(const r of rows.values()){r.mesh?.setEnabled(on);r.coil?.setEnabled(on);for(const m of r.knots)m.setEnabled(on);}},
+    setActive(on){enabled=on;cue.setEnabled(false);ghost?.setEnabled(false);for(const r of rows.values()){r.mesh?.setEnabled(on);r.coil?.setEnabled(on);for(const m of r.knots)m.setEnabled(on);}},
     hit,update(dt,item){
       if(!enabled)return;sync();held=item?.kind==="rope"?item:null;clock+=dt;
       const p=client.motion().position;
@@ -110,7 +163,7 @@ export function createRopeView(viewport,character,client,assets){
         optionsCache=candidates();
       }
       const options=optionsCache.filter(c=>dist(p,c.stand)<1.45).sort((a,b)=>Number(b.action==="attach")-Number(a.action==="attach")||dist(p,a.stand)-dist(p,b.stand));
-      const c=options[0];if(!c){cue.setEnabled(false);return;}
+      const c=options.find(x=>x.anchor)??options[0];shown=c;showGhost(c);if(!c||c.line||c.anchor&&ghost?.isEnabled()){cue.setEnabled(false);return;}
       cue.material=c.ready?amber:white;cue.position.copyFrom(v(c.point));cue.rotation.x=Math.PI/2;cue.setEnabled(true);
     }
   };

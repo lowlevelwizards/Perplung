@@ -1,3 +1,4 @@
+import {ropeFlightPoint} from "../game/rope.js";
 import { throwArc,flingSample } from "../game/actions.js";
 import { clamp } from "../math.js";
 import { tickRate } from "../game/day-clock.js";
@@ -10,6 +11,16 @@ export function poseTransferFlight(s,time){
   const B=BABYLON;
   const duration=s.transfer.flight;
   const t=clamp(time/duration,0,1);
+  if(s.transfer.ropeFlight){
+    const p=ropeFlightPoint(s.transfer.ropeFlight,t);
+    s.mesh.position.set(p.x,p.y,p.z);
+    // Consume coil as the real end travels, not as an unrelated second
+    // full-size coil flying to a fixed destination.
+    const a=s.item.rope?.a?.point,d=a?Math.hypot(p.x-a.x,p.y-a.y,p.z-a.z):0;
+    const factor=.12+.88*Math.sqrt(Math.max(0,1-d/12));
+    B.Vector3.LerpToRef(s.startScale,s.endScale,t,s.mesh.scaling);s.mesh.scaling.scaleInPlace(factor);
+    return t;
+  }
   const sample=flingSample(t,s.item.kind,"throw",throwArc[s.style]??.65);
   B.Vector3.LerpToRef(s.start,s.end,sample.travel,s.mesh.position);
   s.mesh.position.y+=sample.lift;

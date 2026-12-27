@@ -151,9 +151,10 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(basket){firepit.setHover(null);hoverBasket=basket;outline(basket);outlineFor(basket).show(basket.displayMatrix??basket.matrix,false);landingMarker?.setEnabled(false);return;}
     const pit=!!item&&!item.rope&&firepit.hit(x,y);
     firepit.setHover(pit?item:null);
-    const target=item&&!pit?craftTarget(item,x,y):null;
+    const target=item&&!pit?(item.rope?viewport.throwDirectionAt(x,y,client.motion().position):craftTarget(item,x,y)):null;
     if(!target){landingMarker?.setEnabled(false);return;}
-    const plan=dropPlan(item,target,all);
+    const actor=client.motion().position,aimLength=Math.hypot(target.x-actor.x,target.z-actor.z)||1;
+    const plan=item.rope?{point:{x:actor.x+(target.x-actor.x)/aimLength*.87,z:actor.z+(target.z-actor.z)/aimLength*.87,surfaceY:actor.y+.52,normal:[0,1,0],supportId:"ground"}}:dropPlan(item,target,all);
     const possibleApproach=item.kind==="pot"&&!plan&&Math.hypot(target.x-root.position.x,target.z-root.position.z)<=throwReach?resolveItemSurface(hulls,target,item.kind,true):null;
     const approach=possibleApproach&&(possibleApproach.supportId===client.motion().supportId||Math.abs(possibleApproach.surfaceY-client.motion().position.y)<=.28)?possibleApproach:null;
     const p=plan?.point??approach??target,n=p.normal??itemSurfaceNormal(hulls,p);
@@ -489,8 +490,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(!enabled||busy()||!item||item.record.active)return;
     if(potHeld()&&index!==4){flash("Set the pot down first");return;}
     if(item.rope){
-      const point=viewport.groundAt(screenX,screenY);
-      if(!dropPlan(item,point)){flash("Choose a reachable landing");return;}
+      const point=viewport.throwDirectionAt(screenX,screenY,client.motion().position);
       startDrop(index,point,false);return;
     }
     const basket=!feed&&basketHit(screenX,screenY,item);if(basket){beginStore(basket,index);return;}
@@ -662,7 +662,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     }
     pending=null;ring.hidden=true;
     const slot=slots[4]?.id===target.id?4:selected;
-    command({type:target.action==="attach"?"ropeAttach":target.action==="untie"?"ropeUntie":"ropeMount",id:target.id,slot,anchorId:target.anchor?.id,side:target.anchor?.side,end:target.end},r=>{if(!r.ok)flash(r.reason);syncEquip();});
+    command({type:target.action==="attach"?"ropeAttach":target.action==="untie"?"ropeUntie":"ropeMount",id:target.id,slot,anchorId:target.anchor?.id,side:target.anchor?.side,end:target.end,progress:target.progress},r=>{if(!r.ok)flash(r.reason);syncEquip();});
     return true;
   }
   function advance(dt,manual){
