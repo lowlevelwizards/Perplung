@@ -111,17 +111,19 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
   function renderPivot(t,dt,m,targets){
     motion=m;handEntry=null;slideFX=null;const s=m.step,p=s.pivot;
     root.position.set(m.position.x,ground?m.position.y:root.position.y,m.position.z);root.rotation.y=m.yaw;
-    const brake=clamp(t/p.brake,0,1),turn=clamp((t-p.brake)/(1-p.brake),0,1),
+    const turn=clamp((t-p.brake)/(1-p.brake),0,1),
       entry=smooth(t/.12),exit=1-smooth((t-.72)/.28),weight=entry*exit,
-      twist=Math.sign(p.angle),skid=(1-brake)*weight,turnBeat=Math.sin(Math.PI*turn)*weight;
+      twist=Math.sign(p.angle),skid=weight*(1-smooth((t-.40)/.28)),turnBeat=Math.sin(Math.PI*t)*weight,
+      forwardBrake=(-Math.sin(m.yaw)*s.heading.x-Math.cos(m.yaw)*s.heading.z)*skid,
+      sideBrake=(Math.cos(m.yaw)*s.heading.x-Math.sin(m.yaw)*s.heading.z)*skid;
     updateBalance(0,dt);
     const crouch=.12*weight+.025*turnBeat;
     visual.pelvisY=lerp(visual.pelvisY,hipY-crouch,response(dt,.035));
-    const pelvis=new V((s.support==="L"?1:-1)*.018*turnBeat,visual.pelvisY,.034*skid-.025*smooth(turn)*weight);
+    const pelvis=new V((s.support==="L"?1:-1)*.018*turnBeat,visual.pelvisY,.034*forwardBrake-.025*smooth(turn)*weight);
     solveContacts(vec(m.position),pelvis,targets,1);
-    smoothRotation("spine",new V(.23*skid+.13*turnBeat,twist*.20*weight,-twist*.15*turnBeat),dt,.05,1);
-    smoothRotation("chest",new V(.09*skid+.045*turnBeat,twist*.17*weight,-twist*.06*turnBeat),dt,.06,1);
-    smoothRotation("head",new V(.05*weight-.10*skid,twist*.35*weight,twist*.07*turnBeat),dt,.038,1);
+    smoothRotation("spine",new V(.23*forwardBrake+.10*turnBeat,twist*.13*weight,.22*sideBrake-twist*.06*turnBeat),dt,.05,1);
+    smoothRotation("chest",new V(.09*forwardBrake+.045*turnBeat,twist*.10*weight,.08*sideBrake-twist*.035*turnBeat),dt,.06,1);
+    smoothRotation("head",new V(.05*weight-.10*forwardBrake,twist*.22*weight,-.10*sideBrake),dt,.038,1);
     smoothVolume("spine",1-.045*weight,dt,.06,1);smoothVolume("head",1,dt,.09,1);
     for(const side of ["L","R"]){
       const sign=side==="L"?1:-1,held=side==="R"?carry:carryLeft,pose=side==="R"?rightPose:leftPose,alpha=response(dt,.045);
@@ -133,7 +135,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     // Both boots scrape the actual surface once. Remote playout uses the
     // same pose and bounded grass/dirt contact pool, never networked FX.
     const fxKey=s.start.x+"|"+s.start.z+"|"+s.yawStart;
-    if(pivotFX!==fxKey&&t>.12){
+    if(pivotFX!==fxKey&&t>.25){
       pivotFX=fxKey;
       for(const side of ["L","R"])onSlopeContact?.(vec(targets[side].point),s.heading,p.speed);
     }

@@ -541,7 +541,13 @@ test("a sudden running reversal reserves a short skid, planted pivot and push-of
     }
     assert(plan&&pivots===1&&entered<=12&&exited-entered<=25);
     assert(Math.cos(m.yaw-yaw)<-.999&&m.lastSpeed>2);
-    const planted=sampleRunPivot(plan,plan.pivot.brake).feet[plan.support].point;
+    const midway=sampleRunPivot(plan,plan.pivot.brake*.5),sideways=sampleRunPivot(plan,plan.pivot.brake);
+    assert(Math.abs(midway.yaw-plan.yawStart)>Math.abs(plan.pivot.angle)*.25,"turns into the skid rather than sliding straight");
+    assert(Math.abs(sideways.yaw-plan.yawStart-plan.pivot.angle*.5)<1e-8,"half turn completed as the skid plants");
+    const near=sampleRunPivot(plan,plan.pivot.brake-1e-5),after=sampleRunPivot(plan,plan.pivot.brake+1e-5);
+    assert(Math.hypot(near.position.x-after.position.x,near.position.z-after.position.z)<.001);
+    for(const side of ["L","R"])assert(Math.hypot(near.feet[side].point.x-after.feet[side].point.x,near.feet[side].point.z-after.feet[side].point.z)<.001);
+    const planted=sideways.feet[plan.support].point;
     for(let i=0;i<=100;i++){
       const t=i/100,q=sampleRunPivot(plan,t);
       const {L,R}=q.feet;

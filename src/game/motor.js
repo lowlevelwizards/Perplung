@@ -152,22 +152,37 @@ function beginStoneHop(m,plan){
   m.supportId=null;m.supportLost=false;m.step=null;m.walking=true;m.idleTime=0;m.edgeTime=0;m.edgeDir=null;
 }
 // A fast reversal reserves one short, collision-checked braking stride.
-// First both boots skid with the incoming velocity; then one boot stays
-// down while the other steps around it. No separate movement controller.
+// The character turns sideways WHILE both boots slide, then completes
+// the turn around one planted boot. The angular curve spans both phases.
 export function sampleRunPivot(s,t){
   const p=s.pivot,brake=clamp(t/p.brake,0,1),turn=clamp((t-p.brake)/(1-p.brake),0,1);
-  const slide=1-(1-brake)**2,arc=smooth(turn),yaw=s.yawStart+p.angle*arc;
+  const slide=1-(1-brake)**2,arc=smooth(turn);
+  // Ease into the sideways orientation early in the skid, and ease out
+  // of it on the planted boot. No stop-and-spin or angular snap.
+  const yaw=s.yawStart+p.angle*(.5*smooth(brake**.65)+.5*arc);
   const pivotOffset=a=>add(lateral(a,s.support,.70),scale(forward(a),.045));
-  const push=.045*clamp((turn-.68)/.32,0,1)**2;
-  const position=t<=p.brake?mix(s.start,p.skidEnd,slide):add(sub(p.anchor,pivotOffset(yaw)),scale(forward(yaw),push));
+  const push=.045*clamp((turn-.68)/.32,0,1)**2,offset=pivotOffset(yaw);
+  // Blend in the same pivot-radius correction before planting. Both
+  // phases meet at the same position and sideways orientation.
+  const position=t<=p.brake?add(mix(s.start,p.skidEnd,slide),scale(sub(pivotOffset(p.skidYaw??s.yawStart+p.angle*.5),offset),smooth(brake))):
+    add(sub(p.anchor,offset),scale(forward(yaw),push));
   position.y=surfaceAt(position.x,position.z).y;
   const feet={};
   for(const side of ["L","R"]){
-    const lead=side===s.support,old=p.feet[side],skid=lead?p.anchor:add(absoluteFoot(p.skidEnd,s.yawStart,side,.86),scale(forward(s.yawStart),-.075));
-    const point=t<=p.brake?mix(old.point,skid,slide):lead?{...p.anchor}:add(absoluteFoot(position,yaw,side,.86),scale(forward(yaw),lerp(-.075,.10,arc)));
+    const lead=side===s.support,old=p.feet[side],stance=lead?.70:.86;
+    let point;
+    if(t>=p.brake&&lead)point={...p.anchor};
+    else if(t<=p.brake){
+      const delta=sub(old.point,s.start),c=Math.cos(s.yawStart),sn=Math.sin(s.yawStart);
+      const x=lerp(delta.x*c-delta.z*sn,(side==="L"?1:-1)*width*stance,slide);
+      const f=lerp(-delta.x*sn-delta.z*c,lead?.045:-.075,slide);
+      // Turn the braced stance with the hips as it slides. Do not lerp
+      // each boot across the opposite leg in world space.
+      point=add(add(position,v(x*Math.cos(yaw),-x*Math.sin(yaw))),scale(forward(yaw),f));
+    }else point=add(absoluteFoot(position,yaw,side,stance),scale(forward(yaw),lerp(-.075,.10,arc)));
     point.y=surfaceAt(point.x,point.z).y;
     const lift=t<=p.brake?lerp(old.lift??0,0,slide):lead?0:.075*Math.sin(Math.PI*turn)**2;
-    feet[side]={point, yaw:t<=p.brake?old.yaw+angleDelta(old.yaw,s.yawStart)*smooth(brake):yaw,
+    feet[side]={point,yaw:t<=p.brake?yaw+angleDelta(s.yawStart,old.yaw)*(1-smooth(brake)):yaw,
       lift,pitch:t<=p.brake?lerp(old.pitch??0,0,slide):lead?0:.08*Math.sin(turn*Math.PI*2),
       supportId:"ground",grounded:lift<.003};
   }
@@ -178,13 +193,14 @@ function planRunPivot(m,change,obstacles){
   const start={...m.position},support=other(m.next),swing=m.next,
     angle=Math.abs(change)>Math.PI-.025?(support==="L"?1:-1)*Math.PI:change;
   if(steepTerrain(start.x,start.z))return null;
-  for(const distance of [clamp(speed*.075,.13,.25),.10]){
-    const skidEnd=add(start,scale(heading,distance)),anchor=add(absoluteFoot(skidEnd,m.yaw,support,.70),scale(forward(m.yaw),.045));
+  const brake=.50,skidYaw=m.yaw+angle*.5;
+  for(const distance of [clamp(speed*.09,.13,.28),.10]){
+    const skidEnd=add(start,scale(heading,distance)),anchor=add(absoluteFoot(skidEnd,skidYaw,support,.70),scale(forward(skidYaw),.045));
     const feet=structuredClone(m.feet);
     for(const f of Object.values(feet))if(f.heel){const contact=footPivot(f.point,f.yaw,f.heel);f.point={...contact.point,y:surfaceAt(contact.point.x,contact.point.z).y};f.lift=contact.lift;f.pitch=f.heel;}
     const s={start,yawStart:m.yaw,yawEnd:m.yaw+angle,support,swing,elapsed:0,duration:.36+Math.min(.045,speed*.01),
       heading,average:speed,turnOnly:true,braking:true,flight:0,settling:false,
-      pivot:{skidEnd,anchor,angle,brake:.40,feet,speed}};
+      pivot:{skidEnd,skidYaw,anchor,angle,brake,feet,speed}};
     // Check the curved body path and both boot paths once at reservation.
     // Failed reservations fall back to the ordinary guarded turn.
     let previous=sampleRunPivot(s,0),valid=true;
