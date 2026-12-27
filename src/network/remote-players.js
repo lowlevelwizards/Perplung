@@ -158,7 +158,7 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
       const currentHeld=a.heldId===heldItem?.id?heldItem:itemView(a.heldId);
       if(!s&&a.held&&currentHeld?.kind==="pot")posePotCarry(a.character,a.held,a.walk);
       poseHeldTraversal(a.held,currentHeld,frame.motion);
-      if(!s&&!a.pickup&&currentHeld?.kind==="branch")poseStaffCarry(a.character,a.held,currentHeld,frame.motion,viewport.colliders);
+      if(!s&&!a.pickup&&currentHeld?.kind==="branch")poseStaffCarry(a.character,a.held,currentHeld,frame.motion,viewport.colliders,dt);
       if(a.leftHeld)poseHeldTraversal(a.leftHeld,itemView(a.leftId),frame.motion);
       a.eating.update(p.foodAction,frame.tick,dt,visible&&!traversing);
       viewport.movePlayerShadow(a.shadow,a.character.root.position);

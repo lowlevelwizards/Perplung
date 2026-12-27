@@ -785,9 +785,9 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     ropeView.update(dt,stateItem(slots[4]?.rope?slots[4]:equipWanted&&slots[selected]?.kind==="rope"&&!slots[4]?slots[selected]:null));
     updateQ(dt);
   }
-  function presentStaff(){
+  function presentStaff(dt){
     if(enabled&&!pending&&!toss&&!waiting&&equipped&&slots[equippedSlot]?.kind==="branch"&&popTime>=.20)
-      poseStaffCarry(character,equipped,slots[equippedSlot],client.motion(),hulls);
+      poseStaffCarry(character,equipped,slots[equippedSlot],client.motion(),hulls,dt);
   }
   hotbar.render();
   return {setActive,advance,update,presentStaff,presentRopes:ropeView.present,beforePose:eating.restore,jumpBlocked:()=>craftBusy||lightingHold||ropeHold||!!pending?.ropeAction||waiting||!!toss||!!pending?.action||!!pending?.requesting,cancel:(resetRig=true)=>{cancelQ();craftInterrupt++;craftBusy=false;lightingHold=false;ropeHold=false;hintAge=9;ring.hidden=true;setPair(null);hotbar.clearDrag();landingMarker?.setEnabled(false);finishDrop();if(pending)cancel(null,resetRig);},interruptApproach:(all=false)=>{if(pending&&!pending.action&&!pending.requesting&&(all||pending.pit||pending.potDrop||pending.ropeAction||distance(pending.item)>.92))cancel(null,false);},busy};

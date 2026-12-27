@@ -38,17 +38,26 @@ test("branch is nonstacking, bulky, stays the same item through pickup, save and
   assert.equal(item.location.type,"ground");assert.equal(p.slots[4],null);assert.equal(item.color,l.placements.branch[0].color);
 });
 
-test("walking staff plants on actual ground, stays still during support and lifts with the matching stride",async()=>{
-  const {staffContact}=await import("../src/character/staff.js"),{advanceMotion}=await import("../src/game/motor.js");
-  const l=generateLayout(0),m=createMotion(-1.5,-.7),dt=1/60,dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
-  let planted=0,lifted=0,stable=0,last=null;
+test("staff stays close to the body in a short continuous walking stroke and clears terrain",async()=>{
+  const {staffContact,staffStroke}=await import("../src/character/staff.js"),{advanceMotion}=await import("../src/game/motor.js");
+  const {surfaceAt}=await import("../src/environment/terrain.js");
+  const l=generateLayout(0),m=createMotion(-1.5,-.7),dt=1/60;
+  let planted=0,lifted=0;
   for(let i=0;i<300;i++){
     advanceMotion(m,dt,{x:0,z:i<40?0:-.44},false,null,undefined,null,l.solidHulls);
-    const point=staffContact(m,l.solidHulls);
+    const stroke=staffStroke(m),point=staffContact(m,l.solidHulls,stroke);
     assert(Number.isFinite(point.x+point.y+point.z));
-    if(point.planted){planted++;if(last?.point.planted&&m.step?.swing==="L"&&last.step===m.step){assert(dist(point,last.point)<1e-6);stable++;}}
+    assert(stroke.fore>=.019&&stroke.fore<=.231&&stroke.side===.36);
+    assert(stroke.lift>=0&&stroke.lift<=.099);
+    if(point.planted){planted++;assert(point.y>=surfaceAt(point.x,point.z).y);}
     else lifted++;
-    last={point,step:m.step};
   }
-  assert(planted>100&&lifted>25&&stable>30);
+  assert(planted>100&&lifted>25);
+  const m2=createMotion(),s={average:1.15,duration:.3,flight:0};
+  for(const side of ["L","R"]){
+    m2.step={...s,swing:side,elapsed:s.duration};const end=staffStroke(m2);
+    m2.step={...s,swing:side==="L"?"R":"L",elapsed:0};const start=staffStroke(m2);
+    assert(Math.abs(end.fore-start.fore)<1e-9);
+    assert(Math.abs(end.lift-start.lift)<1e-9);
+  }
 });

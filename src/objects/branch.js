@@ -2,20 +2,20 @@ import {setGloss} from "../materials.js";
 import {createShadedMesh} from "../geometry.js";
 import {woodFamilies} from "../environment/wood-geometry.js";
 
-// Long axis X, like the stick. This is the approved round burl, blunt
+// Long axis X, like the stick. This is the compact angular burl, blunt
 // offshoot and gentle crooked silhouette; one geometry for all three woods.
 export function createBranch(scene){
-  const B=BABYLON,n=8,sections=[
+  const B=BABYLON,n=6,sections=[
     [-.86,-.015,.01,.050,.052],[-.81,-.025,.01,.078,.080],
     [-.59,-.070,.015,.087,.082],[-.32,-.090,.024,.099,.093],
     [-.04,-.040,.015,.105,.096],[.19,.045,-.012,.115,.106],
     [.38,.067,-.025,.125,.119],[.54,.032,-.010,.150,.140],
-    [.69,-.006,.004,.204,.188],[.82,-.016,.009,.197,.182],
-    [.92,-.012,.006,.133,.122],[.962,-.008,0,.033,.032]
+    [.69,-.006,.004,.183,.168],[.82,-.016,.009,.170,.161],
+    [.92,-.012,.006,.112,.108],[.962,-.008,0,.044,.042]
   ],positions=[],indices=[];
   for(const [x,y,z,ry,rz] of sections)for(let j=0;j<n;j++){
     const a=2*Math.PI*j/n,shape=1+.072*Math.sin(j*2.7+x*6);
-    positions.push(x,y+ry*Math.cos(a)*shape,z+rz*Math.sin(a)*shape);
+    positions.push(x>0?x*.72:x,(y+ry*Math.cos(a)*shape)*.72,(z+rz*Math.sin(a)*shape)*.72);
   }
   const quad=(a,b,c,d)=>indices.push(a,c,b,a,d,c);
   for(let i=0;i<sections.length-1;i++)for(let j=0;j<n;j++){
@@ -30,7 +30,7 @@ export function createBranch(scene){
   const stub=[[-.5,-.85],[-1,0],[-.5,.85],[.5,.85],[1,0],[.5,-.85]];
   for(const [x,y,z,r] of [[.48,.22,-.018,.088],[.51,.302,-.013,.079],[.53,.335,-.008,.034]]){
     const start=positions.length/3;
-    for(const [px,pz] of stub)positions.push(x+px*r,y,z+pz*r);
+    for(const [px,pz] of stub)positions.push((x+px*r)*.72,y*.72,(z+pz*r)*.72);
     const ring=Array.from({length:6},(_,i)=>start+i);
     for(let j=0;j<6;j++)quad(prior[j],prior[(j+1)%6],ring[(j+1)%6],ring[j]);
     prior=ring;
@@ -44,7 +44,7 @@ export function createBranch(scene){
   baseShade("smooth");const smooth=Float32Array.from(mesh.getVerticesData(normalKind));
   const angular=new Float32Array(smooth.length);
   for(let i=0;i<smooth.length;i+=3){
-    const x=.72*smooth[i]+.28*flat[i],y=.72*smooth[i+1]+.28*flat[i+1],z=.72*smooth[i+2]+.28*flat[i+2],l=Math.hypot(x,y,z)||1;
+    const x=.22*smooth[i]+.78*flat[i],y=.22*smooth[i+1]+.78*flat[i+1],z=.22*smooth[i+2]+.78*flat[i+2],l=Math.hypot(x,y,z)||1;
     angular.set([x/l,y/l,z/l],i);
   }
   const shade=mode=>mesh.setVerticesData(normalKind,mode==="flat"?flat:angular);

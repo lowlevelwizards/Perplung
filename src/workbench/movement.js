@@ -223,13 +223,15 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
     const gait=pickups.busy()?"Picking up":walk.paceName();if(gait!==lastPace){lastPace=gait;paceLabel.textContent=gait;}
   }
   function present(){
-    vitality.update(Math.min(.05,viewport.engine.getDeltaTime()/1000),active&&outdoors);
+    const dt=Math.min(.05,viewport.engine.getDeltaTime()/1000);
+    vitality.update(dt,active&&outdoors);
     if(!active||!outdoors)return;
-    if(!client.presentation){pickups.presentStaff();return;}
-    const pose=client.presentation();if(!pose){pickups.presentStaff();return;}
+    if(!client.presentation){pickups.presentStaff(dt);return;}
+    const pose=client.presentation();if(!pose){pickups.presentStaff(dt);return;}
     const r=character.root,dx=pose.x-r.position.x,dz=pose.z-r.position.z,newY=pose.y??client.motion().position.y,dy=newY-r.position.y;
     r.position.x=pose.x;r.position.z=pose.z;r.position.y=newY;r.rotation.y=pose.yaw;
     if(dx||dy||dz){camera.target.x+=dx;camera.target.z+=dz;viewport.moveReferenceShadow(r.position);}
+    pickups.presentStaff(dt);
   }
   return {setActive,update,reset,present,presentRopes:pickups.presentRopes,setTraversalPreview};
 }
