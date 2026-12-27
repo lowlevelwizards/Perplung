@@ -44,7 +44,11 @@ export function motionTrack(){
         motion.yaw=lo.yaw+angleDelta(lo.yaw,hi.yaw)*alpha;
         motion.traversal={...f.plan.traversal,elapsed:Math.max(0,f.elapsed+age)};
         if(motion.traversal.kind==="rope"){
-          if(lo.plan.traversal?.ropeId===hi.plan.traversal?.ropeId)motion.traversal.progress=lerp(lo.plan.traversal.progress,hi.plan.traversal.progress,alpha);
+          if(lo.plan.traversal?.ropeId===hi.plan.traversal?.ropeId){
+            motion.traversal.progress=lerp(lo.plan.traversal.progress,hi.plan.traversal.progress,alpha);
+            const a=lo.plan.traversal.swing,b=hi.plan.traversal.swing;
+            if(a&&b)motion.traversal.swing={...a,angle:lerp(a.angle,b.angle,alpha),speed:lerp(a.speed,b.speed,alpha)};
+          }
           if(f.plan.step&&(motion.traversal.phase==="ground"||motion.traversal.phase==="edge"))motion.step={...f.plan.step,elapsed:clamp(f.plan.step.elapsed+age,0,f.plan.step.duration)};
         }
       }else if(f.plan.step)motion.step={...f.plan.step,elapsed:clamp(f.elapsed+age,0,f.plan.step.duration)};

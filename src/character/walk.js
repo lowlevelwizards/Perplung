@@ -1,5 +1,5 @@
 import { clamp, lerp, smooth, angleDelta } from "../math.js";
-import { stanceDimensions, createMotion, advanceMotion, presentMotion, paceName as motionPace, walkDefaults, gaitAt, jumpSettings, airbornePose,slopeSlidePose,logSupport,sampleRopeMotion,ropeWallFoot } from "../game/motor.js";
+import { stanceDimensions, createMotion, advanceMotion, presentMotion, paceName as motionPace, walkDefaults, gaitAt, jumpSettings, airbornePose,slopeSlidePose,logSupport,sampleRopeMotion,ropeWallFoot,ropeBalanceFoot } from "../game/motor.js";
 export { walkDefaults, gaitAt, jumpSettings, airbornePose };
 import { supportOn } from "../game/collision.js";
 import { terrainNormal } from "../environment/terrain.js";
@@ -358,7 +358,46 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
       ik.blendHand(side,target,weight,new V(sign*.60,-.40,.15));
     }
   }
+  // Suspended poses share the same rig, cable sample, planted-foot
+  // solver and pose response used by the wall and ground traversals.
+  function renderRopeSpan(dt,m,a){
+    const sample=sampleRopeMotion(a),balance=a.plan.type==="balance",
+      weight=sample.air*sample.mount,pace=clamp(Math.abs(a.velocity??0)/.95,0,1),
+      sliding=a.sliding?1:0,phase=a.travel*10,climb=1-sliding;
+    motion=m;root.position.set(m.position.x,m.position.y,m.position.z);root.rotation.y=m.yaw;
+    const feet={},dir={x:-Math.sin(m.yaw),z:-Math.cos(m.yaw)};
+    for(const [side,sign] of [["L",1],["R",-1]]){
+      if(balance){feet[side]=ropeBalanceFoot(a,m,side);continue;}
+      const cycle=Math.sin(phase+sign*Math.PI/2),
+        z=lerp(.025+cycle*.10*pace,-.04-sign*.065-.12*sliding,weight),
+        x=lerp(.106,.082,weight)*sign,y=m.position.y+(.07+.09*sliding+.07*cycle*climb*pace)*weight;
+      feet[side]={point:{x:m.position.x-dir.z*x+dir.x*z,y,z:m.position.z+dir.x*x+dir.z*z},yaw:m.yaw,lift:(1-weight)*Math.max(0,cycle)*pace*.07,pitch:-.10*weight,normal:[0,1,0],supportId:"ground"};
+    }
+    const pelvis=new V(0,lerp(visual.pelvisY,hipY-(balance?.015:.025)*weight,response(dt,.13)),0);
+    solveContacts(vec(m.position),pelvis,feet,1);visual.pelvisY=pelvis.y;
+    const swing=a.swing?.angle??0;
+    smoothRotation("spine",new V(balance?-.03*pace:.22*weight,0,balance?.085*Math.sin(phase*.55)*pace:-swing*.32),dt,.12,1);
+    smoothRotation("chest",new V(balance?0:.05*weight,0,0),dt,.12,1);
+    smoothRotation("head",new V(balance?.045:-.11*weight,0,balance?-.045*Math.sin(phase*.55)*pace:0),dt,.12,1);
+    smoothVolume("spine",1,dt,.10,1);smoothVolume("head",1,dt,.10,1);
+    for(const [side,sign] of [["L",1],["R",-1]]){
+      const cycle=Math.sin(phase+sign*Math.PI/2),alpha=response(dt,.11);
+      armRotation("shoulder"+side,-cycle*.20*pace,0,-sign*lerp(.98,balance?lerp(.48,.11,pace):.78,weight),alpha);
+      armRotation("elbow"+side,0,sign*.25,0,alpha);
+      armRotation("wrist"+side,0,0,0,alpha);
+    }
+    if(balance)return;
+    rig.skeleton.computeAbsoluteMatrices();
+    for(const [side,sign] of [["L",1],["R",-1]]){
+      const f=((a.progress/.42+(side==="L"?0:.5))%1+1)%1,
+        cycle=f<.64?lerp(.09,-.065,f/.64):lerp(-.065,.09,smooth((f-.64)/.36)),
+        shoulder=ik.position("shoulder"+side),
+        target=new V(sign*.115,lerp(shoulder.y-.16,shoulder.y+.15+cycle*climb*pace,weight),shoulder.z-lerp(.10,.28,weight));
+      ik.blendHand(side,target,weight,new V(sign*.54,-.46,.05));
+    }
+  }
   function renderRope(dt,m,a){
+    if(a.phase==="span"){renderRopeSpan(dt,m,a);return;}
     if(a.phase==="ground"||a.phase==="edge"){renderRopeGround(dt,m,a);return;}
     const sample=sampleRopeMotion(a),plan=a.plan,balance=plan.type==="balance",climbing=plan.type==="climb",
       wall=climbing?Math.max(sample.wall*sample.mount,a.phase==="wall"&&a.edgeWeight?(1-smooth((a.wallElapsed??0)/.65))*.75:0):0,rappel=climbing?(a.rappel??0)*wall:0,

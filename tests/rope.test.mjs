@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {createWorld,createSession,joinPlayer,execute,restoreWorld,persistentCheckpoint,advancePlayerMotion} from "../src/game/world.js";
 import {generateLayout} from "../src/game/layout.js";
-import {createMotion,ropeVerticalDrive,sampleRopeMotion,ropeWallFoot} from "../src/game/motor.js";
-import {ropeAnchor,ropeCurve,ropeTravelPlan,ropeLength,ropeLimitDrive,pointOnRope,ropeDropPlan,ropeGrip,ropeFlightPoint,ropeContactAt,deployedRopeCurve,ropeRadius,liftRopePath} from "../src/game/rope.js";
+import {createMotion,ropeVerticalDrive,sampleRopeMotion,ropeWallFoot,ropeTangent,ropeBalanceFoot} from "../src/game/motor.js";
+import {ropeAnchor,ropeCurve,ropeTravelPlan,ropeLength,ropeLimitDrive,pointOnRope,ropeDropPlan,ropeGrip,ropeFlightPoint,ropeContactAt,deployedRopeCurve,ropeRadius,liftRopePath,swingRopePoint} from "../src/game/rope.js";
 import {regionalCrossings} from "../src/environment/terrain-relief.js";
 import {solidHull,hullContains} from "../src/game/collision.js";
 import {surfaceAt} from "../src/environment/terrain.js";
@@ -43,7 +43,7 @@ test("two ends secure the gorge's real gap and remain one item; competing grabs 
   const f=fixture(),{l,w,p}=f,item=take(f),a=ropeAnchor(l.solidHulls,"rope-anchor:north",2),b=ropeAnchor(l.solidHulls,"rope-anchor:south",6);
   attach(f,item,a);put(p,b.stand.x,b.stand.z);
   assert(cmd(w,p,{type:"ropeAttach",id:item.id,slot:4,anchorId:b.id,side:b.side}).ok);
-  assert.equal(item.location.type,"rope");assert(!p.slots.includes(item.id));assert.equal(ropeTravelPlan(item,l.solidHulls).type,"balance");
+  assert.equal(item.location.type,"rope");assert(!p.slots.includes(item.id));assert.equal(ropeTravelPlan(item,l.solidHulls).type,"zipline");
   const other=joinPlayer(w,"other");put(p,a.stand.x,a.stand.z);assert(cmd(w,p,{type:"ropeMount",id:item.id,end:"a"}).ok);put(other,b.stand.x,b.stand.z);
   assert(!cmd(w,other,{type:"ropeUntie",id:item.id,anchorId:b.id}).ok);
   assert(!cmd(w,other,{type:"ropeMount",id:item.id,end:"b"}).ok);
@@ -252,4 +252,62 @@ test("wall stride alternates real planted contacts, lifts the swing foot, and re
     }
   }
   assert(planted>30&&swingL>10&&swingR>10&&maxSplit>.20);
+});
+
+test("near-level tree anchors create a physical tightrope with alternating foot contacts",()=>{
+  const f=fixture(),{l,w,p,s}=f,item=take(f),a=ropeAnchor(l.solidHulls,"tree-27",0),b=ropeAnchor(l.solidHulls,"tree:-2:2:2",0);
+  assert(a&&b);attach(f,item,a);put(p,b.stand.x,b.stand.z);
+  assert(cmd(w,p,{type:"ropeAttach",id:item.id,slot:4,anchorId:b.id,side:b.side}).ok);
+  const plan=ropeTravelPlan(item,l.solidHulls);assert.equal(plan.type,"balance");
+  put(p,plan.a.x,plan.a.z);assert(cmd(w,p,{type:"ropeMount",id:item.id,end:"a"}).ok);
+  let airborne=0,split=0;
+  for(let i=0;i<1400&&p.motion.traversal;i++){
+    const t=p.motion.traversal,dir=ropeTangent(t),c=ropeContactAt(t.plan,t.progress);
+    s.input(p.id,{x:dir.x,z:dir.z});s.tick();
+    if(c.air>.9&&p.motion.traversal){
+      const left=ropeBalanceFoot(t,p.motion,"L"),right=ropeBalanceFoot(t,p.motion,"R");
+      assert(left.swing!==right.swing||!left.swing&&!right.swing);
+      assert(Math.abs(left.point.y-c.position.y)<.45);assert(Math.abs(right.point.y-c.position.y)<.45);
+      airborne++;if(Math.hypot(left.point.x-right.point.x,left.point.z-right.point.z)>.10)split++;
+    }
+  }
+  assert(!p.motion.traversal&&airborne>15&&split>5);
+});
+test("sloping open gorge accelerates downhill without continued input and reverses uphill",()=>{
+  const f=fixture(),{l,w,p,s}=f,item=take(f),a=ropeAnchor(l.solidHulls,"rope-anchor:north",2),b=ropeAnchor(l.solidHulls,"rope-anchor:south",6);
+  attach(f,item,a);put(p,b.stand.x,b.stand.z);assert(cmd(w,p,{type:"ropeAttach",id:item.id,slot:4,anchorId:b.id,side:b.side}).ok);
+  const plan=ropeTravelPlan(item,l.solidHulls);assert.equal(plan.type,"zipline");put(p,plan.a.x,plan.a.z);assert(cmd(w,p,{type:"ropeMount",id:item.id,end:"a"}).ok);
+  for(let i=0;i<850&&p.motion.traversal;i++){
+    const t=p.motion.traversal;if(t.sliding&&ropeContactAt(plan,t.progress).air>.85)break;
+    s.input(p.id,ropeVerticalDrive(t,-1,1));s.tick();
+  }
+  const t=p.motion.traversal;assert(t?.sliding);const at=t.progress;
+  for(let i=0;i<25;i++){s.input(p.id,{x:0,z:0});s.tick();}
+  assert(t.progress>at+.15);
+  for(let i=0;i<45;i++){s.input(p.id,ropeVerticalDrive(t,1,1));s.tick();}
+  assert(!t.sliding&&t.velocity<0);
+  const start=t.progress;for(let i=0;i<30;i++){s.input(p.id,ropeVerticalDrive(t,1,1));s.tick();}
+  assert(t.progress<start-.10);
+  s.input(p.id,{x:0,z:0,jumpId:1});s.tick();assert.equal(p.motion.traversal.kind,"air");
+  assert(Math.hypot(p.motion.traversal.velocityX,p.motion.traversal.velocityZ)>.3);
+});
+test("a real free-ended cliff rope can lift into a swing and release with pendulum momentum",()=>{
+  const f=fixture(),{l,w,p,s}=f,item=take(f),a=ropeAnchor(l.solidHulls,"rope-anchor:high",7);
+  attach(f,item,a);put(p,...regionalCrossings.escarpment.upper);
+  const [x,z]=regionalCrossings.escarpment.lower;assert(cmd(w,p,{type:"drop",id:item.id,slot:4,point:{x,z}}).ok);ticks(s,250);
+  const plan=ropeTravelPlan(item,l.solidHulls);put(p,plan.a.x,plan.a.z);assert(cmd(w,p,{type:"ropeMount",id:item.id,end:"a"}).ok);
+  for(let n=0;n<700&&p.motion.traversal&&!p.motion.traversal.swing;n++){
+    const t=p.motion.traversal,c=ropeContactAt(t.plan,t.progress);
+    if(t.phase==="wall"&&c.wall>.75&&plan.a.y-c.grip.y>2.3){const d=ropeTangent(t);s.input(p.id,{x:-d.z,z:d.x});}
+    else s.input(p.id,ropeVerticalDrive(t,-1,1));s.tick();
+  }
+  const t=p.motion.traversal;assert(t?.swing&&t.plan.type==="hanging");
+  const initial={...p.motion.position},original={...t.plan.rope.at(-1)},pivot=t.plan.pivot;
+  for(let n=0;n<40;n++){const sw=t.swing;s.input(p.id,{x:sw.driveX,z:sw.driveZ});s.tick();}
+  assert(t.swing.angle>.35&&Math.hypot(initial.x-p.motion.position.x,initial.z-p.motion.position.z)>.40);
+  const end=swingRopePoint(t.plan,original,t.plan.ropeLength,t.swing);
+  const d=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
+  assert(Math.abs(d(end,pivot)-d(original,pivot))<1e-6,"swing preserves paid tail length");
+  s.input(p.id,{x:0,z:0,jumpId:1});s.tick();assert.equal(p.motion.traversal.kind,"air");
+  assert(Math.hypot(p.motion.traversal.velocityX,p.motion.traversal.velocityZ)>.4);
 });

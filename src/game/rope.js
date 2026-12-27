@@ -343,7 +343,11 @@ export function ropeDropPlan(rope,position,requested,hulls){
   }else q=null;
   if(!curve||curve.length>ropeLength+.02){end=prevCurve?.points.at(-1)??hand;curve=ropeCurve(rope.a,end,hulls,null,prevCurve?.guide??rope.guide);q=null;}
   if(!curve)return null;
-  const laid=settledRopeCurve(rope.a,curve,hulls);if(!laid)return null;
+  const airEnd=!q&&end.y-surfaceAt(end.x,end.z).y>1.05;
+  // A paid-out end which is still genuinely in the air cannot magically
+  // stretch down to the ground. Keep the free span; the terrain-settled
+  // route is still authoritative for every grounded throw.
+  const laid=airEnd?curve:settledRopeCurve(rope.a,curve,hulls);if(!laid)return null;
   const oldEnd=end;end=laid.points.at(-1);curve=laid;
   q=resolveItemSurface(hulls,{x:end.x,z:end.z},"rope",false);
   // A trimmed end halfway down a steep face is still attached and
@@ -406,11 +410,29 @@ export function ropeTravelPlan(item,hulls){
   const curve=deployedRopeCurve(r,hulls);
   if(!curve||curve.length>ropeLength+.22)return null;
   const gap=curve.points.filter(p=>surfaceAt(p.x,p.z).y<Math.min(a.y,b.y)-.8&&p.y-surfaceAt(p.x,p.z).y>1.2).length;
+  // Distinguish traversable cliff from open space using the actual cable,
+  // not merely the difference in endpoint elevations. A steep cliff can
+  // be above terrain without a clear body-sized space beneath the strand.
+  const free=p=>p.y-surfaceAt(p.x,p.z).y>1.35;
+  const span=r.b&&gap>=3,grade=Math.abs(r.a.point.y-end.y)/Math.max(.1,dist(r.a.point,end));
+  const hang=!r.b&&dangling&&free(end)&&free(pointOnRope(curve.points,Math.max(0,curve.length-.65)));
+  const suspended=span||hang;
   const high=Math.max(...curve.points.map(p=>p.y)),low=Math.min(...curve.points.map(p=>p.y)),
-    type=r.b&&gap>=3?"balance":dangling||Math.abs(a.y-b.y)>1.0||high-low>1.25?"climb":"handline";
-  const points=[a],grips=[curve.points[0]],walls=[0],normals=[[0,1,0]],n=Math.max(10,Math.min(84,Math.ceil(curve.length/.15))),
+    type=hang?"hanging":span?(grade>.14&&Math.abs(a.y-b.y)>1.15?"zipline":"balance"):dangling||Math.abs(a.y-b.y)>1.0||high-low>1.25?"climb":"handline";
+  const points=[a],grips=[curve.points[0]],walls=[0],air=[0],normals=[[0,1,0]],n=Math.max(10,Math.min(84,Math.ceil(curve.length/.15))),
     overallX=end.x-r.a.point.x,overallZ=end.z-r.a.point.z,overallLength=Math.hypot(overallX,overallZ)||1,
     side=((a.x-r.a.point.x)*-overallZ+(a.z-r.a.point.z)*overallX)>=0?1:-1;
+  let pivot=null,pivotS=0;
+  if(hang){
+    // Last terrain/obstacle-supported point before the free tail.
+    // Use that contact as the pendulum hinge, not the whole tied route.
+    let along=0;
+    for(let i=1;i<curve.points.length;i++){
+      along+=d3(curve.points[i-1],curve.points[i]);
+      if(curve.points[i].y-surfaceAt(curve.points[i].x,curve.points[i].z).y<.20){pivot=curve.points[i];pivotS=along;}
+    }
+    pivot??=curve.points[0];
+  }
   for(let i=1;i<n;i++){
     const t=i/n,p=mix(a,b,t),cable=pointOnRope(curve.points,curve.length*t),fit=smooth(t/.11)*smooth((1-t)/.11);
     p.x=lerp(p.x,cable.x,fit);p.z=lerp(p.z,cable.z,fit);
@@ -431,7 +453,10 @@ export function ropeTravelPlan(item,hulls){
       p.z+=(d>.025?dx/d:overallX/overallLength)*lateral;
     }
     const groundY=surfaceAt(p.x,p.z).y;
-    p.y=type==="balance"?lerp(groundY,Math.max(groundY,cable.y),fit):type==="climb"?Math.max(groundY,lerp(groundY,cable.y-.68,wall)):groundY;
+    const weight=suspended?smooth((cable.y-groundY-.24)/1.12)*fit:0;
+    p.y=type==="balance"?lerp(groundY,Math.max(groundY,cable.y+ropeRadius*.55),fit):
+      suspended?lerp(groundY,Math.max(groundY,cable.y-1.02),fit):
+      type==="climb"?Math.max(groundY,lerp(groundY,cable.y-.68,wall)):groundY;
     for(const h of nearbyHulls(hulls,around(p.x,p.z,bodyRadius))){
       if(h.id===r.a.id||h.id===r.b?.id||clearUnder(h,p.y)||h.maxY<=p.y+.05||!hullContains(h,p.x,p.z,bodyRadius-.025))continue;
       let face=null,depth=Infinity;
@@ -439,9 +464,10 @@ export function ropeTravelPlan(item,hulls){
       if(!face||depth>.65)return null;
       p.x+=face.nx*depth;p.z+=face.nz*depth;p.y=Math.max(p.y,surfaceAt(p.x,p.z).y);
     }
-    points.push(p);grips.push(cable);walls.push(wall);normals.push(normal);
+    points.push(p);grips.push(cable);walls.push(wall);air.push(weight);normals.push(normal);
   }
-  points.push(b);grips.push(curve.points.at(-1));walls.push(0);normals.push([0,1,0]);
+  if(hang)b.y=Math.max(surfaceAt(b.x,b.z).y,end.y-1.02);
+  points.push(b);grips.push(curve.points.at(-1));walls.push(0);air.push(hang?1:0);normals.push([0,1,0]);
   // Reject little changes of terrain gradient as animation positions.
   // Smooth the root path once, never the actual rope/surface contacts.
   for(let pass=0;pass<2&&type==="climb";pass++){
@@ -453,20 +479,33 @@ export function ropeTravelPlan(item,hulls){
     }
   }
   let length=0;for(let i=1;i<points.length;i++)length+=d3(points[i-1],points[i]);
-  return {points,grips,walls,normals,length,type,rope:curve.points,ropeLength:curve.length,a,b,dangling};
+  return {points,grips,walls,air,normals,length,type,rope:curve.points,ropeLength:curve.length,a,b,dangling,freeEnd:!r.b,
+    ...(pivot?{pivot,pivotS}:{} )};
 }
 // One distance sample supplies the actor, actual cable point and the local
 // wall normal. Locomotion, camera and IK therefore agree on transitions.
 export function ropeContactAt(plan,progress){
-  const {points,grips,walls,normals}=plan;
+  const {points,grips,walls,air,normals}=plan;
   for(let i=1;i<points.length;i++){
     const length=d3(points[i-1],points[i]);if(progress>length){progress-=length;continue;}
     const t=clamp(progress/Math.max(.001,length),0,1),position=mix(points[i-1],points[i],t),
       normal=normals?normals[i-1].map((n,j)=>lerp(n,normals[i][j],t)):terrainNormal(position.x,position.z),l=Math.hypot(...normal)||1;
-    return {position,grip:grips?mix(grips[i-1],grips[i],t):position,wall:walls?lerp(walls[i-1],walls[i],t):0,normal:normal.map(n=>n/l)};
+    return {position,along:(i-1+t)/(points.length-1)*(plan.ropeLength??plan.length),grip:grips?mix(grips[i-1],grips[i],t):position,wall:walls?lerp(walls[i-1],walls[i],t):0,air:air?lerp(air[i-1],air[i],t):0,normal:normal.map(n=>n/l)};
   }
-  const position={...points.at(-1)};return {position,grip:grips?.at(-1)??position,wall:walls?.at(-1)??0,normal:normals?.at(-1)??[0,1,0]};
+  const position={...points.at(-1)};return {position,along:plan.ropeLength??plan.length,grip:grips?.at(-1)??position,wall:walls?.at(-1)??0,air:air?.at(-1)??0,normal:normals?.at(-1)??[0,1,0]};
 }
+
+// Rotate only the unsupported tail about its last contact. The same
+// analytic motion supplies the actor grip and the visible rope; no
+// physics bodies or separate presentation simulation are necessary.
+export function swingRopePoint(plan,p,along,swing){
+  if(!plan.pivot||!swing||along<=plan.pivotS)return {...p};
+  const {pivot}=plan,{x,z,angle}=swing,dx=p.x-pivot.x,dz=p.z-pivot.z,dy=p.y-pivot.y,
+    dot=dx*x+dz*z,c=Math.cos(angle),s=Math.sin(angle),h=dot*c-dy*s;
+  return {x:p.x+x*(h-dot),y:pivot.y+dy*c+dot*s,z:p.z+z*(h-dot)};
+}
+export const suspendedRope=plan=>plan?.type==="balance"||plan?.type==="zipline"||plan?.type==="hanging";
+
 export function ropeGripPoint(plan,progress){return ropeContactAt(plan,progress).grip;}
 // Find a locally reachable grip anywhere on the deployed rope, rather
 // than only at two authored markers. Samples share the actual cable path.

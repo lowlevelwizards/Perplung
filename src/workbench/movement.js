@@ -147,8 +147,16 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
         // Up/down on the stick always means ascend/descend on a steep
         // rope, regardless of orbit angle. Sideways remains world-relative.
         const traversal=client.motion().traversal;
-        if(traversal?.kind==="rope"&&traversal.plan.type==="climb"&&Math.abs(ny)>=Math.abs(nx)*.65){
-          const d=ropeVerticalDrive(traversal,-ny,strength*Math.abs(ny)/magnitude);drive.set(d.x,0,d.z);
+        if(traversal?.kind==="rope"){
+          if(traversal.swing){
+            const d=ropeVerticalDrive(traversal,-ny,strength*Math.abs(ny)/magnitude),sw=traversal.swing;
+            drive.set(d.x+(sw.driveX??sw.x)*nx/magnitude*strength,0,d.z+(sw.driveZ??sw.z)*nx/magnitude*strength);
+          }else if(traversal.plan.freeEnd&&traversal.phase==="wall"&&Math.abs(nx)>Math.abs(ny)*1.8){
+            const along=ropeVerticalDrive(traversal,1,1),s=nx/magnitude*(pointer!==null?strength:1);
+            drive.set(-along.z*s,0,along.x*s);
+          }else if(["climb","hanging","zipline"].includes(traversal.plan.type)&&Math.abs(ny)>=Math.abs(nx)*.65){
+            const d=ropeVerticalDrive(traversal,-ny,strength*Math.abs(ny)/magnitude);drive.set(d.x,0,d.z);
+          }
         }
         direction=drive;
       }
