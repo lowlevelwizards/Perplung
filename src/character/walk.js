@@ -16,7 +16,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
   const {ankleY,hipY,width}=stanceDimensions;
   let motion=createMotion(),settings={...walkDefaults},resolvedFeet={},carrying=null,carryingLeft=null,carry=0,carryLeft=0;
   let vitality=null,restBlend=0,fatigue=0,balanceBlend=0;
-  let authority=null,handEntry=null,handEntryId=null,slideFX=null;
+  let authority=null,handEntry=null,handEntryId=null,slideFX=null,pivotFX=null;
   const armNames=["shoulderL","elbowL","wristL","shoulderR","elbowR","wristR"];
   const vec=p=>new V(p.x,p.y??0,p.z);
   const rightPose={...heldPoses.stone},leftPose={...heldPoses.torch};
@@ -86,11 +86,11 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     else {motion=authority.motion();root.position.x=motion.position.x;root.position.z=motion.position.z;root.rotation.y=motion.yaw;}
     setRootHeight(root.position.x,root.position.z);
     resolvedFeet={L:{...motion.feet.L},R:{...motion.feet.R}};
-    resetVisual();handEntry=null;handEntryId=null;slideFX=null;carry=heldPoses[carrying]?1:0;carryLeft=heldPoses[carryingLeft]?1:0;rig.setPose("relaxed");carryRest();
+    resetVisual();handEntry=null;handEntryId=null;slideFX=null;pivotFX=null;carry=heldPoses[carrying]?1:0;carryLeft=heldPoses[carryingLeft]?1:0;rig.setPose("relaxed");carryRest();
   }
   function configure(values){settings={...settings,...values};authority?.configure?.(values);}
   function renderLowStep(t,dt,m,targets){
-    slideFX=null;handEntry=null;motion=m;updateBalance(0,dt);const s=m.step,sign=s.swing==="L"?1:-1,phase=Math.sin(Math.PI*t),
+    slideFX=null;pivotFX=null;handEntry=null;motion=m;updateBalance(0,dt);const s=m.step,sign=s.swing==="L"?1:-1,phase=Math.sin(Math.PI*t),
       cycle=Math.sin(Math.PI*2*t),rise=s.lowStep.kind==="up"?1:s.lowStep.kind==="down"?-.55:.7;
     root.position.x=m.position.x;root.position.z=m.position.z;root.rotation.y=m.yaw;
     setRootHeight(m.position.x,m.position.z);
@@ -108,8 +108,39 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
       armRotation("wrist"+side,0,sideSign*carryPose.wrist*held,0,alpha);
     }
   }
+  function renderPivot(t,dt,m,targets){
+    motion=m;handEntry=null;slideFX=null;const s=m.step,p=s.pivot;
+    root.position.set(m.position.x,ground?m.position.y:root.position.y,m.position.z);root.rotation.y=m.yaw;
+    const brake=clamp(t/p.brake,0,1),turn=clamp((t-p.brake)/(1-p.brake),0,1),
+      entry=smooth(t/.12),exit=1-smooth((t-.72)/.28),weight=entry*exit,
+      twist=Math.sign(p.angle),skid=(1-brake)*weight,turnBeat=Math.sin(Math.PI*turn)*weight;
+    updateBalance(0,dt);
+    const crouch=.12*weight+.025*turnBeat;
+    visual.pelvisY=lerp(visual.pelvisY,hipY-crouch,response(dt,.035));
+    const pelvis=new V((s.support==="L"?1:-1)*.018*turnBeat,visual.pelvisY,.034*skid-.025*smooth(turn)*weight);
+    solveContacts(vec(m.position),pelvis,targets,1);
+    smoothRotation("spine",new V(.23*skid+.13*turnBeat,twist*.20*weight,-twist*.15*turnBeat),dt,.05,1);
+    smoothRotation("chest",new V(.09*skid+.045*turnBeat,twist*.17*weight,-twist*.06*turnBeat),dt,.06,1);
+    smoothRotation("head",new V(.05*weight-.10*skid,twist*.35*weight,twist*.07*turnBeat),dt,.038,1);
+    smoothVolume("spine",1-.045*weight,dt,.06,1);smoothVolume("head",1,dt,.09,1);
+    for(const side of ["L","R"]){
+      const sign=side==="L"?1:-1,held=side==="R"?carry:carryLeft,pose=side==="R"?rightPose:leftPose,alpha=response(dt,.045);
+      const reach=sign*twist;
+      armRotation("shoulder"+side,lerp((.13+.28*reach*turnBeat)*weight,pose.pitch,held),0,-sign*lerp(lerp(.98,.30+.08*reach,weight),pose.shoulder,held),alpha);
+      armRotation("elbow"+side,0,sign*lerp(.24+.25*weight,pose.elbow,held),0,alpha);
+      armRotation("wrist"+side,0,sign*pose.wrist*held,0,alpha);
+    }
+    // Both boots scrape the actual surface once. Remote playout uses the
+    // same pose and bounded grass/dirt contact pool, never networked FX.
+    const fxKey=s.start.x+"|"+s.start.z+"|"+s.yawStart;
+    if(pivotFX!==fxKey&&t>.12){
+      pivotFX=fxKey;
+      for(const side of ["L","R"])onSlopeContact?.(vec(targets[side].point),s.heading,p.speed);
+    }
+  }
   function renderStep(t,dt,lookYaw,m,targets){
-    slideFX=null;
+    if(m.step.pivot){renderPivot(t,dt,m,targets);return;}
+    slideFX=null;pivotFX=null;
     if(m.step.lowStep){renderLowStep(t,dt,m,targets);return;}
     handEntry=null;motion=m;const s=m.step,yaw=m.yaw,center=vec(m.position);
     const log=!!s.logBalance,balance=updateBalance(log?lerp(s.balanceStart??0,s.balance??0,smooth(t)):s.balance??0,dt,log);
@@ -192,7 +223,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     }
   }
   function idle(dt,m){
-    slideFX=null;handEntry=null;motion=m;const {idleTime,idleShift,yaw,feet}=m;
+    slideFX=null;pivotFX=null;handEntry=null;motion=m;const {idleTime,idleShift,yaw,feet}=m;
     root.position.x=m.position.x;root.position.z=m.position.z;root.rotation.y=yaw;setRootHeight(m.position.x,m.position.z);
     const fade=smooth(clamp(idleTime/.8,0,1));
     const sway=Math.sin(idleTime*2*Math.PI/5.8),breath=Math.sin(idleTime*2*Math.PI/lerp(3.7,1.7,fatigue));

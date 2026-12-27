@@ -525,3 +525,60 @@ test("a deliberate reversal still brakes, rotates and resumes forward movement",
   assert(brakes&&pivots);
   assert(Math.cos(m.yaw)<-.999&&m.lastSpeed>2);
 });
+
+test("a sudden running reversal reserves a short skid, planted pivot and push-off",async()=>{
+  const {sampleRunPivot}=await import("../src/game/motor.js");
+  for(const phase of [0,3,6,9])for(const yaw of [0,.73,2.9]){
+    const m=createMotion(0,0,yaw),dir={x:-Math.sin(yaw),z:-Math.cos(yaw)},opposite={x:-dir.x,z:-dir.z};
+    for(let i=0;i<72+phase;i++)tick(m,dir);
+    let plan=null,entered=-1,exited=-1,pivots=0;
+    for(let i=0;i<55;i++){
+      const before=m.position;
+      tick(m,opposite);
+      assert(Math.hypot(m.position.x-before.x,m.position.z-before.z)<.085);
+      if(m.step?.pivot&&!plan){plan=structuredClone(m.step);entered=i;pivots++;}
+      if(plan&&!m.step?.pivot&&exited<0)exited=i;
+    }
+    assert(plan&&pivots===1&&entered<=12&&exited-entered<=25);
+    assert(Math.cos(m.yaw-yaw)<-.999&&m.lastSpeed>2);
+    const planted=sampleRunPivot(plan,plan.pivot.brake).feet[plan.support].point;
+    for(let i=0;i<=100;i++){
+      const t=i/100,q=sampleRunPivot(plan,t);
+      const {L,R}=q.feet;
+      assert((L.point.x-R.point.x)*Math.cos(q.yaw)-(L.point.z-R.point.z)*Math.sin(q.yaw)>.07,"feet never cross");
+      if(t>=plan.pivot.brake){assert.deepEqual(q.feet[plan.support].point,planted);assert.equal(q.feet[plan.support].lift,0);}
+      assert.deepEqual(q,sampleRunPivot(JSON.parse(JSON.stringify(plan)),t));
+    }
+    const remote={...m,position:{...plan.start},step:{...plan,elapsed:plan.duration*.65}};
+    let shown;
+    presentMotion(remote,dt,{step(_t,_dt,_look,m,feet){shown={position:m.position,yaw:m.yaw,feet};}},null,undefined,[]);
+    const q=sampleRunPivot(plan,.65);assert.deepEqual(shown,{position:q.position,yaw:q.yaw,feet:q.feet});
+  }
+});
+
+test("the running pivot is optional, avoids solid props, and never triggers from walking or an ordinary stop",()=>{
+  for(const pace of [.44,1]){
+    const m=createMotion();for(let i=0;i<75;i++)tick(m,{x:0,z:-pace});
+    const d=pace<1?{x:0,z:.44}:{x:0,z:0};
+    for(let i=0;i<60;i++){tick(m,d);assert(!m.step?.pivot);}
+  }
+  const m=createMotion(),h=platform(0,-3.4,.55,.22,.9);h.id="pivot-wall";
+  // The wall must exist before any stride is reserved. Approach it at
+  // speed, then reverse just before the ordinary stride meets the hull.
+  for(let i=0;i<120&&m.position.z>h.maxZ+bodyRadius+.22;i++)tick(m,{x:0,z:-1},0,[h],null,true,false);
+  assert(m.lastSpeed>1.7);
+  for(let i=0;i<95;i++){
+    tick(m,{x:0,z:1},0,[h],null,true,false);
+    assert(!hullContains(h,m.position.x,m.position.z,bodyRadius-.006));
+  }
+});
+
+test("a jump tapped during the skid waits for stable footing then launches in the new direction",()=>{
+  const m=createMotion();for(let i=0;i<72;i++)tick(m,{x:0,z:-1});
+  for(let i=0;i<14&&!m.step?.pivot;i++)tick(m,{x:0,z:1});
+  assert(m.step?.pivot);
+  tick(m,{x:0,z:1},1);
+  assert(m.step?.pivot&&!m.traversal);
+  for(let i=0;i<31&&!m.traversal;i++)tick(m,{x:0,z:1},1);
+  assert(m.traversal?.kind==="air"&&m.traversal.velocityZ>0);
+});

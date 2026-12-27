@@ -51,7 +51,7 @@ export function downhillArmBalance(grade,momentum,strength){
 export function updateSlopeMomentum(m,dt,direction,strength,faceOnly,carrying){
   const aligned=strength>.06?dot(forward(m.yaw),direction)/Math.max(.001,length(direction)):0;
   let target=0,grade=0;
-  if(!faceOnly&&m.supportId==="ground"&&!m.traversal&&!m.step?.lowStep&&carrying!=="pot"&&strength>.66&&aligned>.70&&(m.lastSpeed>.9||(m.step?.average??0)>.9)){
+  if(!faceOnly&&m.supportId==="ground"&&!m.traversal&&!m.step?.lowStep&&!m.step?.pivot&&carrying!=="pot"&&strength>.66&&aligned>.70&&(m.lastSpeed>.9||(m.step?.average??0)>.9)){
     const [sx,sz]=terrainSlope(m.position.x,m.position.z);
     grade=(sx*direction.x+sz*direction.z)/Math.max(.001,length(direction));
     target=clamp(-grade*1.65,-slopeRun.uphill,slopeRun.downhill)*smooth((m.pace-.58)/.38);
@@ -104,7 +104,7 @@ function downhillEntry(start,dir){
 }
 function updateEdgeIntent(m,dt,direction,strength,faceOnly,obstacles){
   const dir=strength>.06?scale(direction,1/Math.max(.001,length(direction))):null;
-  const grounded=m.supportId==="ground",edge=dir&&!faceOnly&&!m.traversal&&!m.step?.lowStep&&
+  const grounded=m.supportId==="ground",edge=dir&&!faceOnly&&!m.traversal&&!m.step?.lowStep&&!m.step?.pivot&&
     (grounded?strength>=.70&&downhillEntry(m.position,dir):
       m.supportId&&strength>=.46&&!supportOn(obstacles,m.supportId,m.position.x+dir.x*.48,m.position.z+dir.z*.48,true));
   if(edge){
@@ -151,6 +151,56 @@ function beginStoneHop(m,plan){
     velocityX:velocity.x,velocityZ:velocity.z,launchSpeed:length(velocity),jump:false,startFeet,hop:plan};
   m.supportId=null;m.supportLost=false;m.step=null;m.walking=true;m.idleTime=0;m.edgeTime=0;m.edgeDir=null;
 }
+// A fast reversal reserves one short, collision-checked braking stride.
+// First both boots skid with the incoming velocity; then one boot stays
+// down while the other steps around it. No separate movement controller.
+export function sampleRunPivot(s,t){
+  const p=s.pivot,brake=clamp(t/p.brake,0,1),turn=clamp((t-p.brake)/(1-p.brake),0,1);
+  const slide=1-(1-brake)**2,arc=smooth(turn),yaw=s.yawStart+p.angle*arc;
+  const pivotOffset=a=>add(lateral(a,s.support,.70),scale(forward(a),.045));
+  const push=.045*clamp((turn-.68)/.32,0,1)**2;
+  const position=t<=p.brake?mix(s.start,p.skidEnd,slide):add(sub(p.anchor,pivotOffset(yaw)),scale(forward(yaw),push));
+  position.y=surfaceAt(position.x,position.z).y;
+  const feet={};
+  for(const side of ["L","R"]){
+    const lead=side===s.support,old=p.feet[side],skid=lead?p.anchor:add(absoluteFoot(p.skidEnd,s.yawStart,side,.86),scale(forward(s.yawStart),-.075));
+    const point=t<=p.brake?mix(old.point,skid,slide):lead?{...p.anchor}:add(absoluteFoot(position,yaw,side,.86),scale(forward(yaw),lerp(-.075,.10,arc)));
+    point.y=surfaceAt(point.x,point.z).y;
+    const lift=t<=p.brake?lerp(old.lift??0,0,slide):lead?0:.075*Math.sin(Math.PI*turn)**2;
+    feet[side]={point, yaw:t<=p.brake?old.yaw+angleDelta(old.yaw,s.yawStart)*smooth(brake):yaw,
+      lift,pitch:t<=p.brake?lerp(old.pitch??0,0,slide):lead?0:.08*Math.sin(turn*Math.PI*2),
+      supportId:"ground",grounded:lift<.003};
+  }
+  return {position,yaw,feet,brake,turn};
+}
+function planRunPivot(m,change,obstacles){
+  const speed=m.lastSpeed,heading=length(m.lastVelocity)>.01?scale(m.lastVelocity,1/length(m.lastVelocity)):forward(m.yaw);
+  const start={...m.position},support=other(m.next),swing=m.next,
+    angle=Math.abs(change)>Math.PI-.025?(support==="L"?1:-1)*Math.PI:change;
+  if(steepTerrain(start.x,start.z))return null;
+  for(const distance of [clamp(speed*.075,.13,.25),.10]){
+    const skidEnd=add(start,scale(heading,distance)),anchor=add(absoluteFoot(skidEnd,m.yaw,support,.70),scale(forward(m.yaw),.045));
+    const feet=structuredClone(m.feet);
+    for(const f of Object.values(feet))if(f.heel){const contact=footPivot(f.point,f.yaw,f.heel);f.point={...contact.point,y:surfaceAt(contact.point.x,contact.point.z).y};f.lift=contact.lift;f.pitch=f.heel;}
+    const s={start,yawStart:m.yaw,yawEnd:m.yaw+angle,support,swing,elapsed:0,duration:.36+Math.min(.045,speed*.01),
+      heading,average:speed,turnOnly:true,braking:true,flight:0,settling:false,
+      pivot:{skidEnd,anchor,angle,brake:.40,feet,speed}};
+    // Check the curved body path and both boot paths once at reservation.
+    // Failed reservations fall back to the ordinary guarded turn.
+    let previous=sampleRunPivot(s,0),valid=true;
+    for(let i=1;i<=16;i++){
+      const q=sampleRunPivot(s,i/16);
+      if(Math.abs(q.position.x)>playableExtent||Math.abs(q.position.z)>playableExtent||
+        steepTerrain(q.position.x,q.position.z)||limitTerrainWalk(previous.position,q.position)!==q.position||
+        sweepContact(obstacles,previous.position,q.position,bodyRadius)||
+        ["L","R"].some(side=>{const f=q.feet[side].point;return steepTerrain(f.x,f.z)||Math.abs(f.y-q.position.y)>.12||
+          sweepContact(obstacles,previous.feet[side].point,f,.065);})) {valid=false;break;}
+      previous=q;
+    }
+    if(valid){s.end=previous.position;s.goal=previous.feet[swing].point;return s;}
+  }
+  return null;
+}
 function begin(m,direction,strength,faceOnly,settings,obstacles,carrying,lowStepAllowed,automatic=false,guard=automatic){
   const allObstacles=obstacles;obstacles=walkingObstacles(obstacles,m.supportId);
   const {yaw,feet,lastSpeed,lastVelocity,lastTurn,lastFlight,lastEnergy,idleShift}=m;
@@ -158,6 +208,10 @@ function begin(m,direction,strength,faceOnly,settings,obstacles,carrying,lowStep
   const stopping=strength===0||(faceOnly&&Math.abs(angleDelta(yaw,targetYaw))<.075),first=!m.walking,start={...m.position};
   if(stopping&&!m.walking)return;
   const desired=stopping?yaw:targetYaw,change=angleDelta(yaw,desired);
+  if(!faceOnly&&!stopping&&lowStepAllowed&&carrying!=="pot"&&m.supportId==="ground"&&lastSpeed>1.70&&lastFlight>.35&&length(direction)>.36&&Math.abs(change)>2.52){
+    const pivot=planRunPivot(m,change,obstacles);
+    if(pivot){m.step=pivot;m.walking=true;m.idleTime=0;m.slopeMomentum=0;m.autoProbe=null;return;}
+  }
   // Continuing movement steers through successive planted strides. Reserve
   // the brake/pivot for an actual reversal, stop, or explicit face command.
   // A keyboard diagonal is exactly 45°, and must never become a stop.
@@ -282,6 +336,12 @@ function begin(m,direction,strength,faceOnly,settings,obstacles,carrying,lowStep
 // Sample the actual root and contacts. The renderer merely layers body pose.
 function sample(m,t,settings,obstacles){
   const s=m.step;
+  if(s.pivot){
+    const p=sampleRunPivot(s,t);m.position=p.position;m.yaw=p.yaw;m.supportLost=false;
+    s.swingPoint=p.feet[s.swing].point;s.swingLift=p.feet[s.swing].lift;
+    s.supportPoint=p.feet[s.support].point;s.supportLift=p.feet[s.support].lift;
+    return p.feet;
+  }
   if(s.lowStep){
     const pose=sampleLowStep(s,t);
     m.position=pose.position;m.yaw=pose.yaw;m.supportId=pose.supportId;m.supportLost=false;
@@ -324,7 +384,7 @@ export function landingProfile(drop,impact,hop=false){
 export function landingInjuryImpact(impact,jump){
   return jump?Math.sqrt(Math.max(0,impact*impact-jumpSettings.velocity**2+3.15**2)):impact;
 }
-export const isTraversing=m=>!!(m.traversal||m.step?.lowStep);
+export const isTraversing=m=>!!(m.traversal||m.step?.lowStep||m.step?.pivot);
 function settleFeet(m,obstacles){
   for(const side of ["L","R"]){
     let point=absoluteFoot(m.position,m.yaw,side,logSupport(m,obstacles)?.68:1),contact=supportOn(obstacles,m.supportId,point.x,point.z);
@@ -670,7 +730,7 @@ export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settin
   const lookYaw=strength>.06?Math.atan2(-direction.x,-direction.z):null;
   if(jumpId>(m.lastJumpId??0)){m.lastJumpId=jumpId;m.jumpBuffer=jumpAllowed&&carrying!=="pot"?jumpSettings.buffer:0;}
   if(!jumpAllowed||carrying==="pot"||!canQueueTraversalJump(m.traversal))m.jumpBuffer=0;
-  if(m.jumpBuffer>0&&!m.step?.lowStep&&(!m.traversal||m.traversal.kind==="air"&&!m.traversal.jump&&!m.traversal.hop&&!m.traversal.slopeSlide&&m.traversal.elapsed<.085)){
+  if(m.jumpBuffer>0&&!m.step?.lowStep&&!m.step?.pivot&&(!m.traversal||m.traversal.kind==="air"&&!m.traversal.jump&&!m.traversal.hop&&!m.traversal.slopeSlide&&m.traversal.elapsed<.085)){
     if(m.traversal)m.supportId=m.traversal.fromSupport;
     m.jumpBuffer=0;
     const mantle=!m.traversal&&!faceOnly&&planHandTraversal(m,direction,obstacles);
@@ -678,7 +738,7 @@ export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settin
       beginHand(m,mantle);
     }else beginAir(m,direction,strength,settings);
   }
-  if(m.traversal?.kind!=="landing")m.jumpBuffer=Math.max(0,(m.jumpBuffer??0)-dt);
+  if(m.traversal?.kind!=="landing"&&!m.step?.pivot)m.jumpBuffer=Math.max(0,(m.jumpBuffer??0)-dt);
   if(m.traversal)return advanceTraversal(m,dt,direction,strength,settings,view,obstacles,automatic&&jumpAllowed&&carrying!=="pot");
   let remaining=dt,changed=false;
   while(remaining>1e-7){
@@ -706,6 +766,13 @@ export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settin
         view.stepContact(foot.point,s.average,foot.supportId);
     }
     if(!done)break;
+    if(s.pivot){
+      for(const side of ["L","R"]){const f=targets[side];m.feet[side]={...f,heel:0};}
+      const aligned=strength>.06&&dot(forward(m.yaw),direction)/Math.max(.001,length(direction))>.70;
+      m.next=s.support;m.lastSpeed=aligned?Math.min(1.05,gaitAt(strength,settings).speed*.45):0;
+      m.lastVelocity=scale(forward(m.yaw),m.lastSpeed);m.lastTurn=0;m.lastFlight=.12;m.lastEnergy=.65;m.step=null;
+      continue;
+    }
     if(s.lowStep){
       for(const side of ["L","R"]){const f=targets[side];m.feet[side]={point:f.point,supportId:f.supportId,yaw:m.yaw,lift:0,pitch:0,heel:0,grounded:true};}
       m.supportId=s.lowStep.toSupport;m.velocityY=0;
@@ -731,7 +798,7 @@ export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settin
 }
 export function paceName(m,settings=walkDefaults){
   if(m.traversal)return m.traversal.slopeSlide?"Sliding":m.traversal.kind==="lower"?"Lowering":m.traversal.kind==="climb"?"Climbing":m.traversal.kind==="mantle"?"Mantling":m.traversal.kind==="air"?"Airborne":"Landing";
-  const s=m.step;if(s?.lowStep)return s.lowStep.kind==="up"?"Step up":s.lowStep.kind==="down"?"Step down":"Step over";
+  const s=m.step;if(s?.pivot)return "Skid turn";if(s?.lowStep)return s.lowStep.kind==="up"?"Step up":s.lowStep.kind==="down"?"Step down":"Step over";
   return s?(s.settling||s.braking?"Stopping":s.turnOnly?"Turning":s.gait.name):m.walking?gaitAt(m.pace,settings).name:"Idle";
 }
 
