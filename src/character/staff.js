@@ -16,7 +16,8 @@ export function staffStroke(motion){
     swing=ordinary&&s.swing==="R",
     phase=ordinary?(swing?-1:1)*Math.cos(Math.PI*t):0;
   return {side:.36,fore:.125+phase*.105*effort,
-    lift:(swing?Math.sin(Math.PI*t)*.053*effort:0)+flight*.045};
+    lift:(swing?Math.sin(Math.PI*t)*.053*effort:0)+flight*.045,
+    run:ordinary?smooth(((s.average??motion.lastSpeed??0)-1.40)/1.05):0};
 }
 
 export function staffContact(motion,colliders,stroke=staffStroke(motion)){
@@ -38,7 +39,7 @@ export function poseStaffCarry(character,mesh,item,motion,colliders,dt=1/60){
   const B=BABYLON,{Vector3:V,Quaternion:Q}=B,{root,rig,sockets}=character,{bones,ik}=rig;
   const socket=sockets.handR,stroke=staffStroke(motion);
   const previous=presentation.get(mesh),alpha=1-Math.exp(-clamp(dt,0,.075)/.095);
-  if(previous){stroke.fore=lerp(previous.fore,stroke.fore,alpha);stroke.lift=lerp(previous.lift,stroke.lift,alpha);}
+  if(previous){stroke.fore=lerp(previous.fore,stroke.fore,alpha);stroke.lift=lerp(previous.lift,stroke.lift,alpha);stroke.run=lerp(previous.run,stroke.run,1-Math.exp(-clamp(dt,0,.075)/.16));}
   presentation.set(mesh,stroke);
   root.computeWorldMatrix(true);character.meshes[0].computeWorldMatrix(true);rig.skeleton.computeAbsoluteMatrices();
   const world=root.getWorldMatrix(),inverse=world.clone().invert(),
@@ -49,10 +50,16 @@ export function poseStaffCarry(character,mesh,item,motion,colliders,dt=1/60){
     localGrip=new V(staffGrip[0]*size.x,staffGrip[1]*size.y,staffGrip[2]*size.z),
     shaft=localGrip.subtract(localTip),length=shaft.length();
   if(length<.12)return;
-  // A modest forward rake keeps the crown away from the head and does
-  // not swing like a pendulum when the torso bobs.
-  const axis=new V(-.035,.995,-.085+(stroke.fore-.125)*.25).normalize(),
-    grip=tip.add(axis.scale(length)),
+  // At walking speed the tip meets the ground. At running speed the
+  // hand leads a relaxed forward carry instead of forcing the lower end
+  // to chase the ground; the released tip trails safely behind.
+  const walkAxis=new V(-.035,.995,-.085+(stroke.fore-.125)*.25).normalize(),
+    pitch=lerp(Math.atan2(-walkAxis.z,walkAxis.y),.72,stroke.run),
+    axis=new V(-.035,Math.cos(pitch),-Math.sin(pitch)).normalize(),
+    walkingGrip=tip.add(walkAxis.scale(length)),
+    runningGrip=new V(-.37,.65,-.12-(stroke.fore-.125)*.55),
+    grip=V.Lerp(walkingGrip,runningGrip,stroke.run),
+    desiredTip=grip.subtract(axis.scale(length)),
     wristX=new V(.12,.48,.87).normalize(),wristZ=V.Cross(wristX,V.Up()).normalize(),
     wristY=V.Cross(wristZ,wristX).normalize(),wristQ=Q.RotationQuaternionFromAxis(wristX,wristY,wristZ),
     gripOffset=new V(-.077,-.024,0),shift=new V();
@@ -62,10 +69,10 @@ export function poseStaffCarry(character,mesh,item,motion,colliders,dt=1/60){
   rig.skeleton.computeAbsoluteMatrices();rig.skeleton.prepare(true);
   socket.computeWorldMatrix(true);
   const socketWorld=socket.getWorldMatrix(),actual=V.TransformCoordinates(socketWorld.getTranslation(),inverse),
-    actualAxis=actual.subtract(tip).normalize();
+    actualAxis=actual.subtract(desiredTip).normalize();
   // If an uneven surface is out of reach, carry instead of stretching or
   // violently rotating the staff in an attempt to force a plant.
-  const stableAxis=V.Lerp(axis,actualAxis,smooth((V.Dot(actualAxis,axis)-.94)/.04)).normalize();
+  const stableAxis=V.Lerp(axis,actualAxis,smooth((V.Dot(actualAxis,axis)-.94)/.04)*(1-stroke.run)).normalize();
   const frame=(v,up)=>{const z=V.Cross(v,up).normalize(),y=V.Cross(z,v).normalize();return Q.RotationQuaternionFromAxis(v,y,z);},
     localFrame=frame(shaft.normalize(),V.Forward()),desired=frame(stableAxis,V.Forward()).multiply(localFrame.conjugate());
   const worldQ=new Q(),parentQ=new Q();

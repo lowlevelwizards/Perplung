@@ -61,3 +61,13 @@ test("staff stays close to the body in a short continuous walking stroke and cle
     assert(Math.abs(end.lift-start.lift)<1e-9);
   }
 });
+
+test("staff run carry progresses from upright walking to forward running without resetting at footfalls",async()=>{
+  const {staffStroke}=await import("../src/character/staff.js");
+  const m=createMotion(),base={duration:.3,flight:0,elapsed:0,swing:"R"};
+  assert.equal(staffStroke(m).run,0);
+  const weights=[.55,1.15,1.65,1.9,2.6].map(average=>staffStroke({...m,step:{...base,average}}).run);
+  assert.equal(weights[0],0);assert.equal(weights[1],0);assert(weights[2]>0&&weights[2]<weights[3]);assert.equal(weights[4],1);
+  for(const swing of ["L","R"])for(const elapsed of [0,.15,.3])assert.equal(staffStroke({...m,step:{...base,swing,elapsed,average:2.6}}).run,1);
+  assert.equal(staffStroke({...m,step:{...base,average:2.6,settling:true}}).run,0);
+});
