@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {createWorld,createSession,joinPlayer,execute,restoreWorld,persistentCheckpoint,advancePlayerMotion} from "../src/game/world.js";
 import {generateLayout} from "../src/game/layout.js";
 import {createMotion,ropeVerticalDrive} from "../src/game/motor.js";
-import {ropeAnchor,ropeCurve,ropeTravelPlan,ropeLength,ropeLimitDrive,pointOnRope,ropeDropPlan,ropeGrip,ropeFlightPoint} from "../src/game/rope.js";
+import {ropeAnchor,ropeCurve,ropeTravelPlan,ropeLength,ropeLimitDrive,pointOnRope,ropeDropPlan,ropeGrip,ropeFlightPoint,ropeContactAt,deployedRopeCurve,ropeHandTarget,ropeRadius} from "../src/game/rope.js";
 import {regionalCrossings} from "../src/environment/terrain-relief.js";
 import {solidHull,hullContains} from "../src/game/collision.js";
 import {surfaceAt} from "../src/environment/terrain.js";
@@ -131,10 +131,29 @@ test("screen-up and screen-down command smooth climb and rappel, including stop 
   put(p,plan.b.x,plan.b.z);const grip=ropeGrip(plan,p.motion.position,l.solidHulls,plan.length);assert(grip);
   assert(cmd(w,p,{type:"ropeMount",id:item.id,progress:grip.progress}).ok);
   const move=(up,n)=>{for(let i=0;i<n;i++){const t=p.motion.traversal;if(!t)break;s.input(p.id,ropeVerticalDrive(t,up,1));s.tick();}};
-  move(1,160);assert(p.motion.traversal?.kind==="rope"&&p.motion.position.y>plan.b.y+.65);
+  for(let i=0;i<12&&p.motion.position.y<plan.b.y+2;i++)move(1,60);assert(p.motion.traversal?.kind==="rope"&&p.motion.position.y>plan.b.y+1.5);
   assert(p.motion.traversal.rappel<.15);const height=p.motion.position.y;
   for(let i=0;i<40;i++){s.input(p.id,{x:0,z:0});s.tick();}
   assert(Math.abs(p.motion.position.y-height)<.15);
   move(-1,75);assert(p.motion.traversal?.rappel>.80&&p.motion.position.y<height-.40);
   move(1,1200);assert(!p.motion.traversal&&Math.abs(p.motion.position.y-plan.a.y)<.10);
+});
+
+
+test("deployed free-ended rope lies flush to the real cliff rather than forming an airborne chord",()=>{
+  const f=fixture(),{l,w,p,s}=f,item=take(f),a=ropeAnchor(l.solidHulls,"rope-anchor:high",7);
+  attach(f,item,a);const [x,z]=regionalCrossings.escarpment.upper;put(p,x,z);
+  assert(cmd(w,p,{type:"drop",id:item.id,slot:4,point:{x:x+4.1,z:z-1.4}}).ok);ticks(s,260);
+  const path=deployedRopeCurve(item.rope,l.solidHulls);assert(path&&path.length<=ropeLength+.02);
+  assert.deepEqual(path.points.at(-1),item.rope.end);
+  let steep=0,air=0;
+  for(const q of path.points.slice(5)){
+    const g=surfaceAt(q.x,q.z).y,h=q.y-g;
+    if(h>.27)air++;
+    if(g>1&&g<5.5){steep++;assert(h<.28&&h>-.025,"rope must meet cliff surface");}
+  }
+  assert(steep>12&&air<4);
+  const saved=restoreWorld(persistentCheckpoint(w));assert.deepEqual(saved.items[item.id].rope.path,item.rope.path);
+  const plan=ropeTravelPlan(item,l.solidHulls);assert(plan);
+  assert(plan.walls.some(q=>q>.8));assert(plan.walls[0]===0&&plan.walls.at(-1)===0);
 });

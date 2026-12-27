@@ -107,7 +107,7 @@ try {
     const presentEnd=perf?performance.now():0;
     vegetationActors.length=0;
     if(controls.gameVisible()){vegetationActors.push(character.root.position);remotes?.appendPositions(vegetationActors);}
-    viewport.reactVegetation(dt,vegetationActors,client.world().tick);leaves.update(dt,vegetationActors);surfaceEffects.update(dt,vegetationActors);
+    viewport.reactVegetation(dt,vegetationActors,client.world().tick,client.motion().traversal);leaves.update(dt,vegetationActors);surfaceEffects.update(dt,vegetationActors);
     controls.updateTime(dt);particles.updateAmbient();
     updateCamps(dt,controls.gameVisible(),vegetationActors);controls.updateFireState(dt);
     fire.update(dt,vegetationActors);torches.update(dt,controls.gameVisible());

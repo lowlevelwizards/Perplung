@@ -1,4 +1,4 @@
-import {pointOnRope,ropeGrip} from "./rope.js";
+import {pointOnRope,ropeGrip,ropeContactAt} from "./rope.js";
 import { stanceDimensions } from "./stance.js";
 export { stanceDimensions } from "./stance.js";
 import { planLowStep,sampleLowStep } from "./low-step.js";
@@ -590,15 +590,22 @@ export function ropeVerticalDrive(a,up,strength){
   return {x:t.x*strength*sign,z:t.z*strength*sign};
 }
 export function sampleRopeMotion(a){
-  const {plan,progress}=a,p=pointOnRope(plan.points,progress),t=ropeTangent(a),uphill=a.uphill??(plan.a.y>=plan.b.y?-1:1);
-  let heading=scale(t,plan.type==="climb"?uphill:(a.direction??a.entry)<0?-1:1);
+  const {plan,progress}=a,contact=ropeContactAt(plan,progress),p=contact.position,t=ropeTangent(a),uphill=a.uphill??(plan.a.y>=plan.b.y?-1:1);
+  let heading=scale(t,(a.direction??a.entry)<0?-1:1);
   if(plan.type==="climb"){
-    const [nx,ny,nz]=terrainNormal(p.x,p.z),wall=smooth((.88-ny)/.55);
-    if(wall>.05){const h=length(v(-nx,-nz));if(h>.01)heading=scale(mix(heading,v(-nx/h,-nz/h),wall*.72),1/Math.max(.001,length(mix(heading,v(-nx/h,-nz/h),wall*.72))));}
+    const [nx,ny,nz]=contact.normal,wall=contact.wall;
+    if(wall>.02){
+      const h=length(v(-nx,-nz));if(h>.01){
+        // Both climb and rappel face the wall. During the flat approach
+        // face the direction of travel, with a gradual turn on contact.
+        const toward=v(-nx/h,-nz/h),c=mix(scale(t,uphill),toward,.84),blend=mix(heading,c,wall);
+        heading=scale(blend,1/Math.max(.001,length(blend)));
+      }
+    }
   }
   const yaw=Math.atan2(-heading.x,-heading.z),mount=smooth(a.elapsed/.32);
   const position={x:lerp(a.mount.x,p.x,mount),y:lerp(a.mount.y,p.y,mount),z:lerp(a.mount.z,p.z,mount)};
-  return {position,yaw:a.mountYaw+angleDelta(a.mountYaw,yaw)*mount,heading,mount,rappel:a.rappel??0};
+  return {position,yaw:a.mountYaw+angleDelta(a.mountYaw,yaw)*mount,heading,mount,rappel:a.rappel??0,wall:contact.wall,normal:contact.normal,grip:contact.grip};
 }
 function advanceRope(m,a,dt,direction,strength,view,obstacles){
   a.elapsed+=dt;
@@ -606,7 +613,8 @@ function advanceRope(m,a,dt,direction,strength,view,obstacles){
     uphill=a.uphill??(a.plan.a.y>=a.plan.b.y?-1:1),moving=Math.abs(input)>.10&&a.elapsed>.24,
     downward=moving&&Math.sign(input)!==uphill;
   if(climbing&&moving)a.rappel=lerp(a.rappel??0,downward?1:0,1-Math.exp(-dt/.16));
-  const speed=climbing?(downward?1.62:.90):a.plan.type==="balance"?1.35:1.65;
+  const wall=climbing?ropeContactAt(a.plan,a.progress).wall:0;
+  const speed=climbing?lerp(1.42,downward?1.35:.82,wall):a.plan.type==="balance"?1.35:1.65;
   // Descending is a controlled slide while climbing is deliberate hand
   // over hand. Let the velocity brake smoothly but hold position promptly.
   const desired=moving?input*speed:0,tau=moving?.12:.065;

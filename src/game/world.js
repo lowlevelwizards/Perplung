@@ -20,7 +20,7 @@ import { tickRate } from "./day-clock.js";
 import { forgetWaterDrift,advanceFloatingItems } from "./floating-items.js";
 import { scheduleBerryGrowth,advanceBerryGrowth } from "./forage-growth.js";
 export { tickRate };
-export const tickSeconds=1/tickRate,protocolVersion=54;
+export const tickSeconds=1/tickRate,protocolVersion=55;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=terrainExtent&&Math.abs(p.z)<=terrainExtent;
@@ -100,7 +100,7 @@ function attachRope(state,p,cmd){
     if(cmd.slot!==4||item.rope.b||item.rope.a.id===a.id)return reject("Choose another anchor");
     const curve=ropeCurve(item.rope.a,a.point,hulls,a,p.motion.tether?.guide??item.rope.guide);
     if(!curve||curve.length>ropeLength)return reject("Not enough rope");
-    removeSlot(state,p,4,item.id);item.rope={...item.rope,b:a,end:a.point,guide:curve.guide,grounded:false};item.location={type:"rope"};
+    removeSlot(state,p,4,item.id);item.rope={...item.rope,b:a,end:a.point,guide:curve.guide,path:null,grounded:false};item.location={type:"rope"};
   }else{
     if(cmd.slot!==p.selected||!p.equipped||p.slots[4])return reject("Free your other hand");
     removeSlot(state,p,cmd.slot,item.id);p.lastPocket=cmd.slot;p.equipped=false;p.slots[4]=item.id;
@@ -134,7 +134,7 @@ function beginTetherDrop(state,p,cmd,item){
   const landing={id:item.id,x:q.x,z:q.z,supportId:q.supportId,surfaceY:q.surfaceY,yaw:profile.yaw,burial:.025};
   const transfer={id:item.id,ids:[item.id],slot:4,point:q,landings:[landing],ropeDrop:true,ropeFlight:drop.frames,...profile,startTick:state.tick,
     releaseTick:state.tick+ticks(profile.release),finishTick:state.tick+ticks(profile.duration)+1};
-  item.rope={...item.rope,end:drop.end,paid:drop.curve.length,guide:drop.curve.guide,grounded:drop.grounded,fall:{from:ropeEndFor(p.motion.position),frames:drop.frames,releaseTick:transfer.releaseTick,finishTick:transfer.finishTick}};
+  item.rope={...item.rope,end:drop.end,paid:drop.curve.length,guide:drop.curve.guide,path:drop.curve.points,grounded:drop.grounded,fall:{from:ropeEndFor(p.motion.position),frames:drop.frames,releaseTick:transfer.releaseTick,finishTick:transfer.finishTick}};
   item.location={type:"transfer",playerId:p.id};p.slots[4]=null;p.transfer=transfer;itemsChanged(state,[item.id]);return accept({transfer:clone(transfer)});
 }
 const pitBounceSeconds=.43;
@@ -432,8 +432,8 @@ export function retirePlayer(state,id){
     const members=slots[i];if(!members.length)continue;
     if(members[0].rope){
       const item=members[0],q=resolveItemSurface(obstacles(state),{...p.motion.position,supportId:groundSupport},"rope",true);
-      if(q){item.rope.end={x:q.x,y:q.surfaceY+.06,z:q.z};item.rope.grounded=true;Object.assign(item,{x:q.x,z:q.z,surfaceY:q.surfaceY,supportId:q.supportId,location:{type:"ground"}});}
-      else{item.rope.end=ropeEndFor(p.motion.position);item.rope.grounded=false;item.location={type:"rope"};}
+      if(q){item.rope.end={x:q.x,y:q.surfaceY+.06,z:q.z};delete item.rope.path;item.rope.grounded=true;Object.assign(item,{x:q.x,z:q.z,surfaceY:q.surfaceY,supportId:q.supportId,location:{type:"ground"}});}
+      else{item.rope.end=ropeEndFor(p.motion.position);delete item.rope.path;item.rope.grounded=false;item.location={type:"rope"};}
       itemsChanged(state,[item.id]);p.slots[i]=null;continue;
     }
     const angle=p.motion.yaw+i*1.25,position=p.motion.position;

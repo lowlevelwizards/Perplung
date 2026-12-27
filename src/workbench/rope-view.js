@@ -1,5 +1,5 @@
 import {hullById} from "../game/spatial.js";
-import {ropeRadius,ropeLength,ropeCurve,ropeEndFor,pointOnRope,nearbyRopeAnchors,ropeItems,occupiedAnchor,ropeTravelPlan,ropeFlightPoint,ropeGrip,relaxRope} from "../game/rope.js";
+import {ropeRadius,ropeLength,ropeCurve,ropeEndFor,pointOnRope,nearbyRopeAnchors,ropeItems,occupiedAnchor,ropeTravelPlan,ropeFlightPoint,ropeGrip,relaxRope,deployedRopeCurve} from "../game/rope.js";
 import { clamp,lerp } from "../math.js";
 
 // Only installed ropes get render resources. Static spans are rebuilt on
@@ -52,8 +52,9 @@ export function createRopeView(viewport,character,client,assets){
   }
   function updateLine(item,row,force=false){
     const r=item.rope,end=endpoint(item);if(!end||!Number.isFinite(end.x+end.y+end.z))return;
-    const traversal=client.motion().traversal,climber=traversal?.ropeId===item.id&&traversal.plan.type==="climb"?client.motion():null,
-      moving=item.location.type==="inventory"||item.location.type==="transfer",key=[end.x,end.y,end.z,...(climber?[climber.position.x,climber.position.y,climber.position.z,climber.yaw]:[])].map(n=>Math.round(n*(moving||climber?160:25))).join(":");
+    const moving=item.location.type==="inventory"||item.location.type==="transfer",
+      fallProgress=r.fall?clamp((client.world().tick-r.fall.releaseTick)/Math.max(1,r.fall.finishTick-r.fall.releaseTick),0,1):0,
+      key=[end.x,end.y,end.z,fallProgress].map(n=>Math.round(n*(moving?160:25))).join(":");
     if(key===row.last&&!force)return;row.last=key;
     const local=item.location.playerId===client.id,guide=local?client.motion().tether?.guide??row.guide??r.guide:row.guide??r.guide;
     let curve;
@@ -61,8 +62,8 @@ export function createRopeView(viewport,character,client,assets){
     // obstacle contacts only when moving meaningfully; between queries
     // the last segment follows the real socket, never a clamped length.
     if(force||!row.curve||!row.routeEnd||Math.hypot(end.x-row.routeEnd.x,end.y-row.routeEnd.y,end.z-row.routeEnd.z)>.075){
-      const route=ropeCurve(r.a,end,viewport.colliders,r.b,guide);
-      curve=relaxRope(route,viewport.colliders,r.a,r.b);
+      const route=moving?ropeCurve(r.a,end,viewport.colliders,r.b,guide):null;
+      curve=moving?relaxRope(route,viewport.colliders,r.a,r.b):deployedRopeCurve(r,viewport.colliders);
       if(curve){row.curve=curve;row.routeEnd={x:end.x,y:end.y,z:end.z};row.guide=curve.guide;}
     }
     if(!curve&&row.curve){
@@ -75,21 +76,16 @@ export function createRopeView(viewport,character,client,assets){
       // The next contact refresh replaces this temporary taut segment.
       curve={points:[r.a.point,{x:end.x,y:end.y,z:end.z}],length:Math.hypot(end.x-r.a.point.x,end.y-r.a.point.y,end.z-r.a.point.z)};
     }
-    const n=48,length=curve.length,path=Array.from({length:n+1},(_,i)=>v(pointOnRope(curve.points,length*i/n)));
-    if(climber){
-      // Soft rope contact against the little torso: the loose segment
-      // below the gripping hands slides around the hip rather than
-      // penetrating the tunic. Preserve the upper grip and both ends.
-      const p=climber.position,cs=Math.cos(climber.yaw),sn=Math.sin(climber.yaw);
-      let side=1,best=Infinity;
-      for(const q of path){const h=q.y-p.y,d=Math.hypot(q.x-p.x,q.z-p.z);if(h>.20&&h<.70&&d<best){best=d;side=(q.x-p.x)*cs-(q.z-p.z)*sn>=0?1:-1;}}
-      const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
+    const n=72,length=curve.length,path=Array.from({length:n+1},(_,i)=>v(pointOnRope(curve.points,length*i/n)));
+    // The deployed curve is already known from the authoritative toss.
+    // Ease slack onto the cliff in the final quarter of the actual
+    // flight, with the moving free end still exactly attached.
+    if(r.fall&&r.path?.length>1&&fallProgress>.72){
+      const t=clamp((fallProgress-.72)/.28,0,1),weight=t*t*(3-2*t),paid=r.paid??length;
       for(let i=1;i<n;i++){
-        const q=path[i],h=q.y-p.y,dx=q.x-p.x,dz=q.z-p.z;
-        if(h<-.12||h>.81||Math.hypot(dx,dz)>.34)continue;
-        const local=dx*cs-dz*sn,weight=smooth((h+.12)/.20)*smooth((.81-h)/.18)*smooth((.34-Math.hypot(dx,dz))/.14),
-          shift=(side*.285-local)*weight;
-        q.x+=cs*shift;q.z-=sn*shift;
+        const q=pointOnRope(r.path,paid*i/n),p=path[i];
+        p.x=lerp(p.x,q.x,weight);p.z=lerp(p.z,q.z,weight);
+        p.y=Math.max(lerp(p.y,q.y,weight),viewport.surfaceAt(p.x,p.z).y+ropeRadius*.45);
       }
     }
     path[n].copyFrom(v(end));
@@ -197,7 +193,7 @@ export function createRopeView(viewport,character,client,assets){
         for(const item of list)if(item.location.type!=="inventory"&&item.location.type!=="transfer")updateLine(item,rows.get(item.id));
         optionsCache=candidates();
       }
-      for(const item of list)if(item.location.type==="inventory"||item.location.type==="transfer"||client.motion().traversal?.ropeId===item.id)updateLine(item,rows.get(item.id));
+      for(const item of list)if(item.location.type==="inventory"||item.location.type==="transfer")updateLine(item,rows.get(item.id));
       for(const item of list){
         const row=rows.get(item.id);if(!row?.mesh)continue;
         const nearGrip=optionsCache.some(c=>c.action==="mount"&&c.id===item.id&&dist(p,c.stand)<1.55);

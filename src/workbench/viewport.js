@@ -1,3 +1,4 @@
+import {ropeContactAt} from "../game/rope.js";
 import { createQuality } from "../environment/streaming/render-quality.js";
 import { createLighting } from "../environment/lighting.js";
 import { createDetailManager,descriptorBounds } from "../environment/streaming/lod.js";
@@ -142,7 +143,17 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     if (active) camera.beta = Math.min(camera.beta, camera.upperBetaLimit);
   }
   let orbitCache=null;
-  function protectTerrainView(actor){
+  function protectTerrainView(actor,traversal=null){
+    // Cliff traversal has a physical outward side. Never let the orbit
+    // camera move into the wall and show the underside of the terrain.
+    if(traversal?.kind==="rope"&&traversal.plan.type==="climb"){
+      const contact=ropeContactAt(traversal.plan,traversal.progress),[nx,ny,nz]=contact.normal;
+      if(contact.wall>.28&&Math.hypot(nx,nz)>.1){
+        const outward=Math.atan2(nz,nx),delta=Math.atan2(Math.sin(camera.alpha-outward),Math.cos(camera.alpha-outward)),
+          limit=Math.PI/2-.14;
+        if(Math.abs(delta)>limit){camera.alpha=outward+Math.sign(delta)*limit;camera.inertialAlphaOffset=0;}
+      }
+    }
     const {x,y,z}=camera.target,a=camera.alpha,r=camera.radius;
     const old=orbitCache,fx=actor.x,fy=actor.y,fz=actor.z;
     if(!old||old.x!==x||old.y!==y||old.z!==z||old.a!==a||old.r!==r||old.fx!==fx||old.fy!==fy||old.fz!==fz){
@@ -175,11 +186,11 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
   const {initialize:_,...itemAPI}=items;
   return { engine, scene, camera, desktop, quality, wind, lighting,terrain,sceneryMetrics, colliders:layout.solidHulls, surfaceAt,outlines,setEnvironment, buildOutdoorDetails, referenceSpot,
     ...picking,...itemAPI,waterEntryRipple:waterways.entry,
-    reactVegetation(dt,actors,tick){
+    reactVegetation(dt,actors,tick,traversal=null){
       wind.update(dt,tick);lighting.update(dt,tick);waterways.update(dt,actors[0],terrain.isEnabled());
       cutaway.focus(actors[0]??null,dt);
       const active=terrain.isEnabled();
-      if(active){if(actors.length)protectTerrainView(actors[0]);lods.update(dt,actors);outdoor?.updateVisibility(dt,camera.globalPosition,actors);shadow?.updateVisibility(dt,camera.globalPosition,actors);plants.react(dt,actors);outdoor?.swayFruit();}
+      if(active){if(actors.length)protectTerrainView(actors[0],traversal);lods.update(dt,actors);outdoor?.updateVisibility(dt,camera.globalPosition,actors);shadow?.updateVisibility(dt,camera.globalPosition,actors);plants.react(dt,actors);outdoor?.swayFruit();}
       // Snapshot shadow casters after regional LOD construction/disposal,
       // so the depth pass sees the same resident geometry as the main pass.
       lighting.updateShadow(dt);

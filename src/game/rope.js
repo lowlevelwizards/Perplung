@@ -7,7 +7,7 @@ import { nearbyHulls,hullById,around } from "./spatial.js";
 import { resolveItemSurface,groundSupport } from "./item-surfaces.js";
 import { clamp,lerp,smooth } from "../math.js";
 
-export const ropeLength=12,ropeRadius=.032,ropeReach=1.02,ropeHoldMs=850;
+export const ropeLength=12,ropeRadius=.042,ropeReach=1.02,ropeHoldMs=850;
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),d3=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 const mix=(a,b,t)=>({x:lerp(a.x,b.x,t),y:lerp(a.y,b.y,t),z:lerp(a.z,b.z,t)});
 const finite=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.max(Math.abs(p.x),Math.abs(p.z))<playableExtent;
@@ -60,7 +60,7 @@ function wrapSection(h,y){
       const t=(ax*sz-az*sx)/den,u=(ax*dz-az*dx)/den;
       if(t>=0&&u>=-1e-6&&u<=1+1e-6)radius=Math.max(radius,t);
     }
-    radius=(radius||r)+.028;
+    radius=(radius||r)+ropeRadius*.92;
     return {x:h.x+dx*radius,y,z:h.z+dz*radius};
   });
   cached={y,ring};sections.set(h,cached);return ring;
@@ -225,6 +225,53 @@ export function relaxRope(curve,hulls,anchor,second=null){
   // Never let decorative relaxation add length beyond what authority owns.
   return length<=ropeLength+.01?{points,length,guide:curve.guide}:curve;
 }
+// A free single-ended rope is not a taut bridge. Once it lands, gravity
+// settles every paid-out section onto the same terrain/solid surface used
+// by locomotion. Preserve the wrapped knot and the route's real corners.
+// Sample and save the resulting curve once; traversal and rendering use
+// exactly the same curve, with no per-frame terrain re-solve.
+export function settledRopeCurve(a,route,hulls){
+  if(!route?.points?.length)return null;
+  const dense=[{...route.points[0]}];
+  for(let i=1;i<route.points.length;i++){
+    const p=route.points[i-1],q=route.points[i],n=Math.max(1,Math.ceil(d3(p,q)/.14));
+    for(let j=1;j<=n;j++)dense.push(mix(p,q,j/n));
+  }
+  const points=[{...dense[0]}];let traveled=0,length=0;
+  for(let i=1;i<dense.length;i++){
+    const p=dense[i],prev=dense[i-1];traveled+=dist(prev,p);
+    let y=surfaceAt(p.x,p.z).y,normal=terrainNormal(p.x,p.z);
+    const water=waterAt(p.x,p.z);if(water&&water.y>y){y=water.y;normal=[0,1,0];}
+    for(const h of nearbyHulls(hulls,around(p.x,p.z,ropeRadius))){
+      if(h.id===a.id||h.traversable===false||!hullContains(h,p.x,p.z))continue;
+      const contact=climbContact(h,p.x,p.z,.10);
+      if(contact&&contact.y>y&&contact.y<=p.y+.30){y=contact.y;normal=contact.normal;}
+    }
+    // On steep heightfield surfaces, a vertical lift alone is mostly
+    // inside the wall. Push perpendicular to the cliff face instead.
+    const [nx,ny,nz]=normal,fade=smooth(traveled/.60),clearance=ropeRadius+.012,
+      x=lerp(p.x,p.x+nx*clearance,fade),z=lerp(p.z,p.z+nz*clearance,fade),
+      targetY=Math.max(y+ny*clearance,surfaceAt(x,z).y+ropeRadius*.55),
+      q={x,z,y:lerp(p.y,targetY,fade)};
+    const previous=points.at(-1),segment=d3(previous,q);
+    if(segment<.002)continue;
+    if(length+segment>=ropeLength-.012){
+      const end=mix(previous,q,(ropeLength-.012-length)/segment);points.push(end);length=ropeLength-.012;
+      return {points,length,guide:route.guide,trimmed:true};
+    }
+    points.push(q);length+=segment;
+  }
+  return {points,length,guide:route.guide,trimmed:false};
+}
+export function deployedRopeCurve(r,hulls){
+  if(!r)return null;
+  if(!r.b&&r.path?.length>1){
+    let length=0;for(let i=1;i<r.path.length;i++)length+=d3(r.path[i-1],r.path[i]);
+    return {points:r.path,length,guide:r.guide};
+  }
+  const route=ropeCurve(r.a,r.b?.point??r.end,hulls,r.b,r.guide);
+  return r.b?relaxRope(route,hulls,r.a,r.b):settledRopeCurve(r.a,route,hulls);
+}
 export function pointOnRope(points,d){
   for(let i=1;i<points.length;i++){const l=d3(points[i-1],points[i]);if(d<=l)return mix(points[i-1],points[i],clamp(d/Math.max(.0001,l),0,1));d-=l;}
   return {...points.at(-1)};
@@ -296,7 +343,18 @@ export function ropeDropPlan(rope,position,requested,hulls){
   }else q=null;
   if(!curve||curve.length>ropeLength+.02){end=prevCurve?.points.at(-1)??hand;curve=ropeCurve(rope.a,end,hulls,null,prevCurve?.guide??rope.guide);q=null;}
   if(!curve)return null;
-  frames.push({...end});
+  const laid=settledRopeCurve(rope.a,curve,hulls);if(!laid)return null;
+  const oldEnd=end;end=laid.points.at(-1);curve=laid;
+  q=resolveItemSurface(hulls,{x:end.x,z:end.z},"rope",false);
+  // A trimmed end halfway down a steep face is still attached and
+  // climbable, but cannot be picked up from an inaccessible surface.
+  if(q&&Math.abs(q.surfaceY-end.y)<.18&&dist(q,end)<.19){q={...q,x:end.x,z:end.z};}
+  else q=null;
+  // Pay out/settle the final bit gradually rather than snapping the coil
+  // from the ballistic endpoint to the face when the transfer completes.
+  const settle=d3(oldEnd,end);
+  if(settle>.04){const n=Math.min(16,Math.max(3,Math.ceil(settle/.12)));for(let i=1;i<=n;i++)frames.push(mix(oldEnd,end,smooth(i/n)));elapsed+=n*.05;}
+  else frames.push({...end});
   return {point:q??{x:end.x,z:end.z,surfaceY:end.y,supportId:"rope-air"},end,grounded:!!q,curve,frames,duration:Math.max(.30,elapsed)};
 }
 export function ropeFlightPoint(frames,t){
@@ -345,33 +403,35 @@ export function ropeTravelPlan(item,hulls){
   const a=r.a.stand,landing=r.b?.stand??(r.grounded?endStand(end,hulls):null),dangling=!landing,
     b=landing??{x:end.x,y:Math.max(surfaceAt(end.x,end.z).y,end.y-.65),z:end.z};
   if(!finite(a)||!finite(b)||d3(a,b)<.8)return null;
-  const route=ropeCurve(r.a,end,hulls,r.b,r.guide),curve=relaxRope(route,hulls,r.a,r.b);
+  const curve=deployedRopeCurve(r,hulls);
   if(!curve||curve.length>ropeLength+.22)return null;
   const gap=curve.points.filter(p=>surfaceAt(p.x,p.z).y<Math.min(a.y,b.y)-.8&&p.y-surfaceAt(p.x,p.z).y>1.2).length;
   const high=Math.max(...curve.points.map(p=>p.y)),low=Math.min(...curve.points.map(p=>p.y)),
     type=r.b&&gap>=3?"balance":dangling||Math.abs(a.y-b.y)>1.0||high-low>1.25?"climb":"handline";
-  const points=[a],grips=[curve.points[0]],n=Math.max(8,Math.min(50,Math.ceil(curve.length/.22))),
+  const points=[a],grips=[curve.points[0]],walls=[0],normals=[[0,1,0]],n=Math.max(10,Math.min(84,Math.ceil(curve.length/.15))),
     overallX=end.x-r.a.point.x,overallZ=end.z-r.a.point.z,overallLength=Math.hypot(overallX,overallZ)||1,
     side=((a.x-r.a.point.x)*-overallZ+(a.z-r.a.point.z)*overallX)>=0?1:-1;
   for(let i=1;i<n;i++){
-    const t=i/n,p=mix(a,b,t),cable=pointOnRope(curve.points,curve.length*t),fit=smooth(t/.12)*smooth((1-t)/.12);
+    const t=i/n,p=mix(a,b,t),cable=pointOnRope(curve.points,curve.length*t),fit=smooth(t/.11)*smooth((1-t)/.11);
     p.x=lerp(p.x,cable.x,fit);p.z=lerp(p.z,cable.z,fit);
-    if(type==="climb"){
-      // Keep the little character outside the cliff, not embedded in the
-      // heightfield. Lean back with room for head, hands and wall contacts.
-      const [nx,ny,nz]=terrainNormal(cable.x,cable.z),steep=smooth((.88-ny)/.59),out=.22+.10*steep;
-      p.x+=nx*out*steep*fit;p.z+=nz*out*steep*fit;
-      // Keep the strand alongside the body rather than underneath its
-      // center (which caused it to emerge through the torso on camera).
-      const before=pointOnRope(curve.points,Math.max(0,curve.length*t-.18)),after=pointOnRope(curve.points,Math.min(curve.length,curve.length*t+.18)),
-        dx=after.x-before.x,dz=after.z-before.z,d=Math.hypot(dx,dz),lateral=lerp(.255,.14,steep)*side*fit;
+    const before=pointOnRope(curve.points,Math.max(0,curve.length*t-.20)),after=pointOnRope(curve.points,Math.min(curve.length,curve.length*t+.20)),
+      dx=after.x-before.x,dz=after.z-before.z,d=Math.hypot(dx,dz),
+      sampleNormals=[before,cable,after].map(q=>terrainNormal(q.x,q.z)),
+      sum=sampleNormals.reduce((acc,q)=>acc.map((v,j)=>v+q[j]),[0,0,0]),nl=Math.hypot(...sum)||1,
+      normal=sum.map(v=>v/nl),[nx,ny,nz]=normal,horizontal=Math.hypot(nx,nz)||1,
+      wall=type==="climb"?smooth((.86-ny)/.40)*fit:0;
+    if(type==="climb"||type==="handline"){
+      // A single-ended rope lying on flat ground is a walking approach.
+      // Only on a steep face does the cable sample represent the actor's
+      // chest grip. Offset by enough wall clearance for the whole body.
+      const bodyOffset=clamp(.68*ny/horizontal+.045,.21,.40)*wall;
+      p.x+=nx/horizontal*bodyOffset;p.z+=nz/horizontal*bodyOffset;
+      const lateral=.19*(1-wall)*side*fit;
       p.x+=(d>.025?-dz/d:-overallZ/overallLength)*lateral;
       p.z+=(d>.025?dx/d:overallX/overallLength)*lateral;
     }
-    const y=surfaceAt(p.x,p.z).y;
-    p.y=type==="balance"?lerp(y,Math.max(y,cable.y),fit):type==="climb"?Math.max(y,lerp(y,cable.y-.68,fit)):y;
-    // The rope may drape around a boulder; the actor must stay on the
-    // outside of that same collision hull rather than invalidate a route.
+    const groundY=surfaceAt(p.x,p.z).y;
+    p.y=type==="balance"?lerp(groundY,Math.max(groundY,cable.y),fit):type==="climb"?Math.max(groundY,lerp(groundY,cable.y-.68,wall)):groundY;
     for(const h of nearbyHulls(hulls,around(p.x,p.z,bodyRadius))){
       if(h.id===r.a.id||h.id===r.b?.id||clearUnder(h,p.y)||h.maxY<=p.y+.05||!hullContains(h,p.x,p.z,bodyRadius-.025))continue;
       let face=null,depth=Infinity;
@@ -379,22 +439,54 @@ export function ropeTravelPlan(item,hulls){
       if(!face||depth>.65)return null;
       p.x+=face.nx*depth;p.z+=face.nz*depth;p.y=Math.max(p.y,surfaceAt(p.x,p.z).y);
     }
-    points.push(p);grips.push(cable);
+    points.push(p);grips.push(cable);walls.push(wall);normals.push(normal);
   }
-  points.push(b);grips.push(curve.points.at(-1));
+  points.push(b);grips.push(curve.points.at(-1));walls.push(0);normals.push([0,1,0]);
+  // Reject little changes of terrain gradient as animation positions.
+  // Smooth the root path once, never the actual rope/surface contacts.
+  for(let pass=0;pass<2&&type==="climb";pass++){
+    const prior=points.map(p=>({...p}));
+    for(let i=1;i<points.length-1;i++){
+      const p=points[i],a=prior[i-1],b=prior[i+1];
+      p.x=lerp(p.x,(a.x+b.x)*.5,.25);p.z=lerp(p.z,(a.z+b.z)*.5,.25);
+      p.y=Math.max(surfaceAt(p.x,p.z).y,lerp(p.y,(a.y+b.y)*.5,.28));
+    }
+  }
   let length=0;for(let i=1;i<points.length;i++)length+=d3(points[i-1],points[i]);
-  return {points,grips,length,type,rope:curve.points,ropeLength:curve.length,a,b,dangling};
+  return {points,grips,walls,normals,length,type,rope:curve.points,ropeLength:curve.length,a,b,dangling};
 }
-// Resolve an actual grip from the body path's distance, not from a
-// global percentage (the cliff/rope lengths need not match).
-export function ropeGripPoint(plan,progress){
-  const {points,grips}=plan;if(!grips?.length)return pointOnRope(plan.rope,clamp(progress/plan.length,0,1)*plan.ropeLength);
+// One distance sample supplies the actor, actual cable point and the local
+// wall normal. Locomotion, camera and IK therefore agree on transitions.
+export function ropeContactAt(plan,progress){
+  const {points,grips,walls,normals}=plan;
   for(let i=1;i<points.length;i++){
-    const length=d3(points[i-1],points[i]);
-    if(progress<=length)return mix(grips[i-1],grips[i],clamp(progress/Math.max(.001,length),0,1));
-    progress-=length;
+    const length=d3(points[i-1],points[i]);if(progress>length){progress-=length;continue;}
+    const t=clamp(progress/Math.max(.001,length),0,1),position=mix(points[i-1],points[i],t),
+      normal=normals?normals[i-1].map((n,j)=>lerp(n,normals[i][j],t)):terrainNormal(position.x,position.z),l=Math.hypot(...normal)||1;
+    return {position,grip:grips?mix(grips[i-1],grips[i],t):position,wall:walls?lerp(walls[i-1],walls[i],t):0,normal:normal.map(n=>n/l)};
   }
-  return {...grips.at(-1)};
+  const position={...points.at(-1)};return {position,grip:grips?.at(-1)??position,wall:walls?.at(-1)??0,normal:normals?.at(-1)??[0,1,0]};
+}
+export function ropeGripPoint(plan,progress){return ropeContactAt(plan,progress).grip;}
+// Select a real point on the cable within the arm's reach, prioritizing
+// height and the natural forearm direction. Never ask IK for a target
+// behind the body or far down the rope (the old percentage offset did).
+export function ropeHandTarget(plan,shoulder,wantedY,reach=.364){
+  let best=null,score=Infinity,fallback=null,nearest=Infinity;
+  for(let i=1;i<plan.rope.length;i++){
+    const a=plan.rope[i-1],b=plan.rope[i],dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z,den=dx*dx+dy*dy+dz*dz;
+    if(den<1e-8)continue;
+    const close=clamp(((shoulder.x-a.x)*dx+(shoulder.y-a.y)*dy+(shoulder.z-a.z)*dz)/den,0,1);
+    if(d3(shoulder,mix(a,b,close))>reach+.25)continue;
+    const t=Math.abs(dy)>.001?clamp((wantedY-a.y)/dy,0,1):close;
+    for(const k of [t,lerp(t,close,.5),close]){
+      const p=mix(a,b,k),distance=d3(shoulder,p);
+      if(distance<nearest){nearest=distance;fallback=p;}
+      const value=Math.abs(p.y-wantedY)+distance*.19;
+      if(distance<=reach&&value<score){score=value;best=p;}
+    }
+  }
+  return best?{point:best,reachable:true}:fallback?{point:fallback,reachable:false}:null;
 }
 
 // Find a locally reachable grip anywhere on the deployed rope, rather
