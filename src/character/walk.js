@@ -1,6 +1,7 @@
 import { clamp, lerp, smooth, angleDelta } from "../math.js";
 import { stanceDimensions, createMotion, advanceMotion, presentMotion, paceName as motionPace, walkDefaults, gaitAt, jumpSettings, airbornePose,slopeSlidePose,logSupport,sampleRopeMotion,ropeWallFoot,ropeBalanceFoot } from "../game/motor.js";
 export { walkDefaults, gaitAt, jumpSettings, airbornePose };
+import { ropeContactAt } from "../game/rope.js";
 import { supportOn } from "../game/collision.js";
 import { terrainNormal } from "../environment/terrain.js";
 import { handTraversalSample,isHandTraversal,mantlePose,mantleWrist,traversalStow } from "../game/mantle.js";
@@ -352,7 +353,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     for(const [side,sign] of [["L",1],["R",-1]]){
       if(side!==primary&&edge<.008)continue;
       const shoulder=ik.position("shoulder"+side),
-        down=new V(sign*.27,.52,-.055),
+        down=new V(sign*.32,shoulder.y-.17,shoulder.z-.19),
         two=new V(sign*.045,shoulder.y-.045+(side==="L"?.045:-.045),shoulder.z-.22),
         target=V.Lerp(down,two,edge),weight=side===primary?grab:edge*grab;
       ik.blendHand(side,target,weight,new V(sign*.60,-.40,.15));
@@ -363,32 +364,62 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
   function renderRopeSpan(dt,m,a){
     const sample=sampleRopeMotion(a),balance=a.plan.type==="balance",
       weight=sample.air*sample.mount,pace=clamp(Math.abs(a.velocity??0)/.95,0,1),
-      sliding=a.sliding?1:0,phase=a.travel*10,climb=1-sliding;
+      sliding=a.sliding?1:0,phase=a.travel*10,climb=1-sliding,
+      zip=a.plan.type==="zipline",loaded=zip?weight:0,
+      // Even a low taut strand calls for a narrow stance and open arms.
+      balanceWeight=balance?Math.max(weight,sample.mount*smooth(a.progress/.65)*smooth((a.plan.length-a.progress)/.65)):weight,
+      // Look and trail along the actual direction of travel, not a
+      // fixed left/right choice tied to the camera.
+      before=zip?ropeContactAt(a.plan,Math.max(0,a.progress-.22)).grip:null,
+      after=zip?ropeContactAt(a.plan,Math.min(a.plan.length,a.progress+.22)).grip:null,
+      cable=zip?rotate(vec(after).subtract(vec(before)),-m.yaw).normalize():null,
+      along=zip?(a.direction<0?-1:1)*(cable.x<0?-1:1):0,
+      trail=loaded*sliding*pace*along;
+    if(cable&&cable.x<0)cable.scaleInPlace(-1);
     motion=m;root.position.set(m.position.x,m.position.y,m.position.z);root.rotation.y=m.yaw;
     const feet={},dir={x:-Math.sin(m.yaw),z:-Math.cos(m.yaw)};
     for(const [side,sign] of [["L",1],["R",-1]]){
       if(balance){feet[side]=ropeBalanceFoot(a,m,side);continue;}
       const cycle=Math.sin(phase+sign*Math.PI/2),
-        z=lerp(.025+cycle*.10*pace,-.04-sign*.065-.12*sliding,weight),
-        x=lerp(.106,.082,weight)*sign,y=m.position.y+(.07+.09*sliding+.07*cycle*climb*pace)*weight;
+        z=lerp(.025+cycle*.10*pace,lerp(-.04-sign*.065-.12*sliding,.025+sign*.055*sliding,loaded),weight),
+        x=lerp(.106,zip?.105:.082,weight)*sign-.14*trail,
+        y=m.position.y+lerp(.07+.09*sliding+.07*cycle*climb*pace,-.065+.037*sign*trail+.037*cycle*climb*pace,loaded)*weight;
       feet[side]={point:{x:m.position.x-dir.z*x+dir.x*z,y,z:m.position.z+dir.x*x+dir.z*z},yaw:m.yaw,lift:(1-weight)*Math.max(0,cycle)*pace*.07,pitch:-.10*weight,normal:[0,1,0],supportId:"ground"};
     }
-    const pelvis=new V(0,lerp(visual.pelvisY,hipY-(balance?.015:.025)*weight,response(dt,.13)),0);
+    const pelvis=new V(-.065*trail,lerp(visual.pelvisY,hipY-(balance?.015:zip?.095:.025)*weight,response(dt,.13)),zip?-.035*loaded:0);
     solveContacts(vec(m.position),pelvis,feet,1);visual.pelvisY=pelvis.y;
     const swing=a.swing?.angle??0;
-    smoothRotation("spine",new V(balance?-.03*pace:.22*weight,0,balance?.085*Math.sin(phase*.55)*pace:-swing*.32),dt,.12,1);
-    smoothRotation("chest",new V(balance?0:.05*weight,0,0),dt,.12,1);
-    smoothRotation("head",new V(balance?.045:-.11*weight,0,balance?-.045*Math.sin(phase*.55)*pace:0),dt,.12,1);
+    smoothRotation("spine",new V(balance?-.03*pace:zip?.04*weight:.22*weight,zip?.10*trail:0,balance?.11*Math.sin(phase*.55)*pace:zip?-.22*trail:-swing*.32),dt,.12,1);
+    smoothRotation("chest",new V(balance?0:zip?.015*weight:.05*weight,0,balance?.045*Math.sin(phase*.55)*pace:0),dt,.12,1);
+    smoothRotation("head",new V(balance?.045:zip?.38*weight:-.11*weight,zip?.28*trail:0,balance?-.055*Math.sin(phase*.55)*pace:zip?.12*trail:0),dt,.12,1);
     smoothVolume("spine",1,dt,.10,1);smoothVolume("head",1,dt,.10,1);
     for(const [side,sign] of [["L",1],["R",-1]]){
       const cycle=Math.sin(phase+sign*Math.PI/2),alpha=response(dt,.11);
-      armRotation("shoulder"+side,-cycle*.20*pace,0,-sign*lerp(.98,balance?lerp(.48,.11,pace):.78,weight),alpha);
+      armRotation("shoulder"+side,-cycle*.20*pace,0,-sign*lerp(.98,balance?lerp(.32,.065,pace)+sign*.09*Math.sin(phase*.55)*pace:.78,balanceWeight),alpha);
       armRotation("elbow"+side,0,sign*.25,0,alpha);
       armRotation("wrist"+side,0,0,0,alpha);
     }
     if(balance)return;
     rig.skeleton.computeAbsoluteMatrices();
     for(const [side,sign] of [["L",1],["R",-1]]){
+      if(zip){
+        // The cable owns the grips. Set the wrist just short of the
+        // hand centre, then orient the palm onto the loaded strand.
+        const centre=rotate(vec(sample.grip).subtract(vec(m.position)),-m.yaw),
+          grip=centre.add(cable.scale(sign*(.145+(climb*pace*.045*Math.sin(phase+sign*Math.PI/2))))),
+          shoulder=ik.position("shoulder"+side),
+          handDirection=grip.subtract(shoulder).normalize(),
+          wrist=grip.subtract(handDirection.scale(.065));
+        ik.blendHand(side,wrist,loaded,new V(sign*.48,-.72,.26));
+        rig.skeleton.computeAbsoluteMatrices();
+        const bone=bones["wrist"+side],actual=ik.position("wrist"+side),
+          delta=grip.subtract(actual);
+        if(delta.lengthSquared()>1e-6){
+          const x=delta.normalize().scale(sign),z=V.Cross(x,V.Up()).normalize(),y=V.Cross(z,x).normalize();
+          if(z.lengthSquared()>.001)bone.setRotationQuaternion(B.Quaternion.Slerp(bone.getRotationQuaternion(B.Space.WORLD),B.Quaternion.RotationQuaternionFromAxis(x,y,z),loaded),B.Space.WORLD);
+        }
+        continue;
+      }
       const f=((a.progress/.42+(side==="L"?0:.5))%1+1)%1,
         cycle=f<.64?lerp(.09,-.065,f/.64):lerp(-.065,.09,smooth((f-.64)/.36)),
         shoulder=ik.position("shoulder"+side),
