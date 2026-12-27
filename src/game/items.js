@@ -7,7 +7,7 @@ import { beginWaterDrift,floatBurial } from "./floating-items.js";
 // IDs stay individual: a pocket slot points to its leading item, while all
 // stack members share the same authoritative inventory location.
 export const stackLimit=4;
-export const sameItem=(a,b)=>!!a&&!!b&&a.kind===b.kind&&!isTorchKind(a.kind)&&!a.rope&&!b.rope&&!!a.cooked===!!b.cooked;
+export const sameItem=(a,b)=>!!a&&!!b&&a.kind===b.kind&&a.kind!=="branch"&&!isTorchKind(a.kind)&&!a.rope&&!b.rope&&!!a.cooked===!!b.cooked;
 const ground=i=>i?.location.type==="ground";
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 // Derive from the shared item index, keeping the representative first.
@@ -30,7 +30,9 @@ export function pocketSlot(state,player,item,slots=inventorySlots(state,player))
 export const handSlot=4;
 export const handItem=(state,p)=>state.items[p.slots[handSlot]];
 export const potInHands=(state,p)=>handItem(state,p)?.kind==="pot";
-export const usesHandSlot=(item,tick)=>item?.kind==="pot"||!!item?.rope||item?.kind==="torch"&&item.burnUntil>tick;
+export const branchInHands=(state,p)=>handItem(state,p)?.kind==="branch";
+export const bulkyRightInHands=(state,p)=>potInHands(state,p)||branchInHands(state,p);
+export const usesHandSlot=(item,tick)=>item?.kind==="pot"||item?.kind==="branch"||!!item?.rope||item?.kind==="torch"&&item.burnUntil>tick;
 export function planPickup(state,player,members){
   const slots=inventorySlots(state,player),assignments=[];
   let selected=player.selected;
@@ -50,7 +52,7 @@ export function pileMembers(state,item){
   return [item,...itemIndex(state).members(id).filter(i=>i.id!==item.id&&ground(i)&&i.location.containerId===id&&sameItem(i,item))];
 }
 export function pileTarget(state,item,point){
-  if(item.kind==="pot"||item.rope||isTorchKind(item.kind)||itemSupport(point)===waterSupport)return {point,existing:[]};
+  if(item.kind==="pot"||item.kind==="branch"||item.rope||isTorchKind(item.kind)||itemSupport(point)===waterSupport)return {point,existing:[]};
   const radius=item.kind==="stick"?.56:.43;
   let near=null,best=radius;
   for(const i of itemIndex(state).near(point.x,point.z,radius)){
@@ -108,7 +110,7 @@ export function commitGroundDrop(state,plan,colliders=[]){
 // Bounding circles are intentionally conservative: only a substantial
 // overlap with a different item triggers a rebound. Compatible crafting
 // ingredients and matching piles keep their existing contact behavior.
-const footprint={stick:.72,torch:.72,burntTorch:.72,pot:.60,basket:.50,openBasket:.50,cloth:.63,thread:.55,rope:1.02,stone:.53,mushroom:.45,berry:.48};
+const footprint={stick:.72,branch:.95,torch:.72,burntTorch:.72,pot:.60,basket:.50,openBasket:.50,cloth:.63,thread:.55,rope:1.02,stone:.53,mushroom:.45,berry:.48};
 const radius=i=>(footprint[i.kind]??.50)*Math.max(i.scale?.[0]??.3,i.scale?.[2]??.3);
 const compatible=(a,b)=>recipeBook.some(r=>r.ingredients.includes(a.kind)&&r.ingredients.includes(b.kind)&&a.kind!==b.kind);
 function overlapping(state,item,point){

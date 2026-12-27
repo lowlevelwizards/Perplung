@@ -1,0 +1,39 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {generateLayout,profiles} from "../src/game/layout.js";
+import {woodFamilies} from "../src/environment/wood-geometry.js";
+import {createWorld,createSession,joinPlayer,execute,restoreWorld,persistentCheckpoint} from "../src/game/world.js";
+import {createMotion} from "../src/game/motor.js";
+import {canStoreBasket} from "../src/game/crafting.js";
+import {sameItem} from "../src/game/items.js";
+test("branches replace a mature tree's stick allocation and inherit all three actual bark colors",()=>{
+  const colors=new Set();
+  for(const seed of [0,2,5]){
+    const l=generateLayout(seed),trees=new Map(l.treeHulls.map((h,i)=>[h.id,l.trees[i]])),used=new Set();
+    assert(l.placements.branch.length>0);
+    assert.equal([...l.placements.stick,...l.placements.branch].filter(p=>/^(stick|branch)-/.test(p.id)).length,profiles.stick.count);
+    for(const b of l.placements.branch){
+      const source=trees.get(b.anchorId);
+      assert(source&&["adult","elder"].includes(source.age));
+      assert(!used.has(b.anchorId));used.add(b.anchorId);
+      assert(!l.placements.stick.some(p=>p.anchorId===b.anchorId));
+      assert.equal(b.color,woodFamilies[source.family].bark);colors.add(b.color);
+      assert.equal(l.items.find(i=>i.id===b.id)?.kind,"branch");
+    }
+  }
+  assert.equal(colors.size,3);
+});
+test("branch is nonstacking, bulky, stays the same item through pickup, save and drop",()=>{
+  const l=generateLayout(0),w=createWorld(0,l),p=joinPlayer(w,"test"),s=createSession(w),item=Object.values(w.items).find(i=>i.kind==="branch");
+  Object.assign(p.motion,createMotion(item.x,item.z));
+  const cmd=c=>execute(w,p.id,p.lastSequence+1,c);
+  assert(cmd({type:"pickup",id:item.id}).ok);
+  assert.equal(p.slots[4],item.id);assert.equal(p.selected,4);assert(p.equipped);
+  assert(!p.slots.slice(0,4).includes(item.id));assert(!sameItem(item,item));
+  assert(!canStoreBasket({kind:"openBasket",location:{type:"ground"}},item));
+  assert.equal(restoreWorld(persistentCheckpoint(w)).items[item.id].location.slot,4);
+  Object.assign(p.motion,createMotion(-1.55,-2.3));
+  assert(cmd({type:"drop",slot:4,id:item.id,point:{x:-1.55,z:-2.8,supportId:"ground"}}).ok);
+  for(let i=0;i<100;i++)s.tick();
+  assert.equal(item.location.type,"ground");assert.equal(p.slots[4],null);assert.equal(item.color,l.placements.branch[0].color);
+});

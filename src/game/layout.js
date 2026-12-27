@@ -8,13 +8,13 @@ import { randomStream, sampleAnnulus, createAnchorSampler, footprintIndex } from
 import { ecologyAnchors, habitatSampler, bushRadius, createCrownSampler, reachableCrown, habitatRules, anchorPoint, weightedHabitat, resourceAnchorId, meadowPatchCandidates, quietMeadowCenters } from "../environment/ecology.js";
 import { rockWorldVertices, sampleRockTop } from "../environment/rock-geometry.js";
 import { placedWood, woodGeometry, rememberTreeFacts, woodForms, treeDimensions,woodFamilies } from "../environment/wood-geometry.js";
-import { seededItemSurface } from "./item-surfaces.js";
+import { seededItemSurface,resolveItemSurface,pickupReachable } from "./item-surfaces.js";
 import { bodyRadius, rockColliders, solidHull } from "./collision.js";
 import { stickSize, potSize, stonePalette, rockShapes, blackberryBushScale } from "./catalog.js";
 
 import { groundY,clearingSize,clearingEdge,surfaceAt,campExtent,playableExtent,clearOfTrails,clearOfSteepTerrain,sampleTrail,sampleLocalTrail,trailsInBounds,waterAt,waterProfile,clearOfWater } from "../environment/terrain.js";
 export { groundY,clearingSize,clearingLift,clearingCoverage,surfaceAt } from "../environment/terrain.js";
-export const layoutVersion=38,defaultSeed=0;
+export const layoutVersion=39,defaultSeed=0;
 export const spawn={x:-1.55,z:-.2,yaw:0};
 export const firepitId="campfire-0",firepitScale=.66,firepitRadius=1.15*firepitScale;
 const terrain={kindAt:(x,z)=>surfaceAt(x,z).kind,edgeAt:a=>(clearingEdge(a)-.085)*clearingSize/2,edgeRadius:clearingSize/2,sampleTrail,sampleEdge:(r,max)=>sampleLocalTrail(r,trailsInBounds({minX:-max,maxX:max,minZ:-max,maxZ:max}),true)};
@@ -137,6 +137,7 @@ export const profiles = {
   unripeBerry:{align:0,collectible:false,shadow:[0,0,0],bury:[0,0]},
   brambles:{align:.16,collectible:false,shadow:[.72,.66,.30],bury:[.015,.015]},
   pebble:   { align:1, collectible: false, count: 18, habitats: habitatRules.pebble.weights, bury: [0,0],       shadow: [0.80,0.85,0.25], colors: true },
+  branch:   { align:1, bury:[.08,.14],shadow:[1.05,.25,.34],colors:true },
   stick:    { align:1, count: 8, habitats: habitatRules.stick.weights, bury: [0.12,0.28], shadow: [1.02,0.58,0.34], colors:true },
   stone:    { align:.65, count: 7, habitats: habitatRules.stone.weights, bury: [0.23,0.43], shadow: [0.86,0.80,0.37], colors: true },
   mushroom: { align:.12, count: 6, habitats: habitatRules.mushroom.weights, bury: [0.05,0.15], shadow: [0.86,0.83,0.33] },
@@ -522,7 +523,50 @@ export function generateCampLayout(seed=defaultSeed){
   return inheritLooseColors({seed,version:layoutVersion,grass,placements,items,bushes,rockHulls,deadwood:wood.specs,woodHulls:wood.hulls,trees:trees.specs,treeHulls:trees.hulls,treeCrowns:trees.crowns,solidHulls});
 }
 
+// Upgrade only an existing stick allocation at a mature living tree.
+// This pass does not consume any other habitat's random stream or change
+// the resource budget. Full-length support is checked before replacement.
+export function replaceMatureTreeSticks(layout){
+  const trees=new Map(layout.treeHulls.map((h,i)=>[h.id,{h,spec:layout.trees[i]}])),
+    byId=new Map(layout.items.map(i=>[i.id,i])),rng=randomStream((layout.seed^0x248dd3)>>>0),
+    anchors=ecologyAnchors(layout.placements.boulder,layout.bushes,layout.rockHulls,layout.woodHulls,layout.treeHulls,layout.ruinHulls),
+    branches=[],retained=[],used=new Set();
+  for(const [i,p] of layout.placements.stick.entries()){
+    const id=p.id??"stick-"+i,item=byId.get(id),tree=trees.get(p.anchorId),roll=rng();
+    p.id=id;
+    if(!item||!tree||!["adult","elder"].includes(tree.spec.age)||used.has(p.anchorId)||roll>.62){retained.push(p);continue;}
+    const scale=.90+rng()*.11,dx=p.x-tree.spec.x,dz=p.z-tree.spec.z,d=Math.hypot(dx,dz)||1,
+      nx=dx/d,nz=dz/d,base=Math.atan2(-nx,-nz),color=woodFamilies[tree.spec.family]?.bark;
+    let placement=null;
+    // Lay the branch tangent to the base, tucked alongside the tree
+    // without penetrating the trunk, bush, rock or an existing item.
+    for(const outward of [0,.12,.25,.37])for(const turn of [0,.18,-.18,.35,-.35,Math.PI]){
+      if(placement)break;
+      const x=p.x+nx*outward,z=p.z+nz*outward,yaw=base+turn,c=Math.cos(yaw),s=Math.sin(yaw),
+        support=resolveItemSurface(layout.solidHulls,{x,z,supportId:"ground"},"branch");
+      if(!support||support.supportId!=="ground")continue;
+      const valid=[-.84,-.56,-.28,0,.29,.58,.88].every(t=>{
+        const xx=x+c*t*scale,zz=z-s*t*scale,r=t>.5?.20:.11;
+        if(!anchors.clear(xx,zz,r)||!clearOfSteepTerrain(xx,zz,r)||!clearOfWater(xx,zz,r)||Math.abs(surfaceAt(xx,zz).y-support.surfaceY)>.32)return false;
+        if(layout.campsites?.some(c=>Math.hypot(c.x-xx,c.z-zz)<firepitRadius+.25))return false;
+        return !layout.items.some(other=>other.id!==id&&Math.hypot(other.x-xx,other.z-zz)<r+.20);
+      });
+      if(!valid||![.40,.58].some(r=>[0,1,2,3,4,5,6,7].some(k=>{
+        const a=k*Math.PI/4,xx=x+Math.cos(a)*r,zz=z+Math.sin(a)*r;
+        return anchors.clear(xx,zz,bodyRadius)&&pickupReachable({x:xx,z:zz,y:surfaceAt(xx,zz).y},{x,z,...support,kind:"branch"},layout.solidHulls);
+      })))continue;
+      placement={...p,...support,id:id.replace(/^stick/,"branch"),x,z,scale:[scale,scale,scale],
+        rotation:[Math.PI/2,yaw,0],burial:.09,color};
+    }
+    if(!placement){retained.push(p);continue;}
+    used.add(p.anchorId);branches.push(placement);
+    const {habitat,anchorId,...data}=placement;
+    Object.assign(item,data,{kind:"branch"});
+  }
+  layout.placements.stick=retained;layout.placements.branch=branches;return layout;
+}
+
 export function generateLayout(seed=defaultSeed){
   const core=addCrossingAnchors(generateCampLayout(seed));
-  return addCampsites(addBaskets(addForage(inheritLooseColors(expandLandscape(seed,core,{generateScatter,generateGrass,profiles})))));
+  return replaceMatureTreeSticks(addCampsites(addBaskets(addForage(inheritLooseColors(expandLandscape(seed,core,{generateScatter,generateGrass,profiles}))))));
 }

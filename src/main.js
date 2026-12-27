@@ -8,6 +8,7 @@ import { createViewport } from "./workbench/viewport.js";
 import { bindControls } from "./workbench/controls.js";
 import { createCharacter } from "./character/model.js";
 import { createCraftingAssets } from "./objects/crafting.js";
+import { createBranch } from "./objects/branch.js";
 import { createStick } from "./objects/stick.js";
 import { createStone } from "./objects/stone.js";
 import { createMushroom } from "./objects/mushroom.js";
@@ -39,7 +40,7 @@ try {
   const client=online??createLocalClient(createSession(createWorld(layout.seed,layout)));
   const viewport = createViewport(canvas,layout,client.motion().position,client.world().tick);
   const { engine, scene } = viewport;
-  const stick = createStick(scene);
+  const stick = createStick(scene),branch=createBranch(scene);
   const stone = createStone(scene);
   const mushroom = createMushroom(scene);
   const pot = createPot(scene);
@@ -54,7 +55,7 @@ try {
   for(const c of camps.slice(1))c.root.setEnabled(false);
   // Transfer presenters resolve the committed ID, not the currently nearby pit.
   const campTransfers={nextDrop:(item,transfer)=>byCamp.get(transfer.pitId)?.nextDrop(item,transfer)};
-  viewport.buildOutdoorDetails({stick, stone, mushroom, pot,berry,...crafting}, camps.flatMap(c=>c.groundContacts), [.44,.32,.34]);
+  viewport.buildOutdoorDetails({stick, branch, stone, mushroom, pot,berry,...crafting}, camps.flatMap(c=>c.groundContacts), [.44,.32,.34]);
   const water = createWater(scene);
   const particles = createParticleFactory(scene, campfire.root.position.y,viewport.lighting);
   const leaves=createLeafEffects(scene,particles,layout,viewport.wind,viewport.lighting);
@@ -81,9 +82,9 @@ try {
   const surfaceEffects=createSurfaceEffects(scene,particles,viewport.surfaceAt,viewport.waterEntryRipple),foodEffects=createFoodEffects(scene,particles);
   viewport.setWaterSplash?.(surfaceEffects.waterImpact);
   viewport.syncWorld(client.world());
-  const remotes=online?createRemotePlayers(viewport,client,{stick,stone,mushroom,pot,berry,...crafting},campTransfers,surfaceEffects,foodEffects):null;
+  const remotes=online?createRemotePlayers(viewport,client,{stick,branch,stone,mushroom,pot,berry,...crafting},campTransfers,surfaceEffects,foodEffects):null;
   const torches=createTorchEffects(scene,viewport,particles,client.world,character);
-  const controls = bindControls(viewport, { stick, stone, mushroom, pot, berry, ...crafting, campfire, camps, fire, water, heat, character, surfaceEffects,foodEffects,client });
+  const controls = bindControls(viewport, { stick, branch, stone, mushroom, pot, berry, ...crafting, campfire, camps, fire, water, heat, character, surfaceEffects,foodEffects,client });
 
   const perf=createPerformanceCapture(scene,{seed:layout.seed,layoutMs,setupMs:performance.now()-started-layoutMs,solids:layout.solidHulls.length,items:layout.items.length,terrain:viewport.terrain,scenery:viewport.sceneryMetrics,lighting:viewport.lighting,quality:viewport.quality});
   let accumulator=0;const vegetationActors=[];

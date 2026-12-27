@@ -26,7 +26,7 @@ test("basket generation is seeded, sparse and dry; opening works once even with 
   const {w,s,a,b}=fixture();const baskets=layout.items.filter(i=>i.kind==="basket");
   assert(baskets.length>=6&&baskets.length<=12);
   for(const i of baskets){assert(!waterAt(i.x,i.z));assert(resolveItemSurface(layout.solidHulls,i,"basket"));}
-  a.slots[0]="stick-0";a.slots[1]="stick-1";a.slots[2]="stick-2";a.slots[3]="stick-3";
+  a.slots.splice(0,4,...Object.values(w.items).filter(i=>i.kind==="stick").slice(0,4).map(i=>i.id));
   const {basket,cloth}=opened(s,a);assert.equal(cloth.kind,"cloth");assert.equal(cloth.location.type,"ground");
   assert.equal(w.items[basket.id+":open"].kind,"openBasket");near(b,basket);
   assert(!cmd(s,b,{type:"pickup",id:basket.id}).ok);assert(!cmd(s,b,{type:"pickup",id:basket.id+":open"}).ok);

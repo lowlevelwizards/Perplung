@@ -38,8 +38,7 @@ test("compact checkpoint preserves piles, cooked state and in-flight transfers a
 });
 test("remote observers need not visit an item to preserve it; fuel keeps ticking",()=>{
   const s=createSession(createWorld()),p=s.join("explorer"),state=s.state;
-  for(let i=0;i<3;i++){
-    const item=state.items["stick-"+i];
+  for(const item of Object.values(state.items).filter(i=>i.kind==="stick").slice(0,3)){
     item.location={type:"fuel",containerId:"campfire-0"};state.campfire.fuel.push({id:item.id,remaining:.01,exposure:0});itemsChanged(state,[item.id]);
   }
   state.campfire.lit=true;

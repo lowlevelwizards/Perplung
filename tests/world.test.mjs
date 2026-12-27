@@ -58,7 +58,7 @@ test("same fixed ticks and inputs reproduce movement; disconnected input expires
 
 test("roasting returns the same mushroom, cooked after three seconds, then can be eaten once",()=>{
   const {w,a,s}=fixture(),item=w.items["mushroom-0"];
-  for(let i=0;i<3;i++){const f=w.items["stick-"+i];f.location={type:"fuel",containerId:firepitId};w.campfire.fuel.push({id:f.id,remaining:1,exposure:0});}
+  for(const f of Object.values(w.items).filter(i=>i.kind==="stick").slice(0,3)){f.location={type:"fuel",containerId:firepitId};w.campfire.fuel.push({id:f.id,remaining:1,exposure:0});}
   assert(take(w,a,item).ok);put(a,1,0,Math.PI/2);
   assert(!cmd(w,a,{type:"drop",slot:0,id:item.id,pitId:firepitId}).ok);
   assert(cmd(w,a,{type:"light",pitId:firepitId}).ok);
@@ -74,7 +74,7 @@ test("roasting returns the same mushroom, cooked after three seconds, then can b
 test("soup reserves the third ingredient, protects the pot, and yields exactly four servings",()=>{
   const {w,a,b,s}=fixture(),pot=w.items["pot-0"];
   pot.location={type:"pot",containerId:firepitId};w.campfire.potId=pot.id;
-  for(let i=0;i<3;i++){const f=w.items["stick-"+i];f.location={type:"fuel",containerId:firepitId};w.campfire.fuel.push({id:f.id,remaining:1,exposure:0});}
+  for(const f of Object.values(w.items).filter(i=>i.kind==="stick").slice(0,3)){f.location={type:"fuel",containerId:firepitId};w.campfire.fuel.push({id:f.id,remaining:1,exposure:0});}
   for(let i=0;i<2;i++){
     const item=w.items["mushroom-"+i];assert(take(w,a,item).ok);put(a,1,0,Math.PI/2);
     assert(cmd(w,a,{type:"drop",id:item.id,slot:0,pitId:firepitId}).ok);ticks(s,60);

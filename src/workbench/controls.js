@@ -8,7 +8,7 @@ import { bindFirepit } from "./firepit.js";
 
 export function bindControls(viewport, models) {
   const { engine, camera } = viewport;
-  const { stick, stone, mushroom, pot, berry, campfire, camps, fire, water, heat, character, surfaceEffects, foodEffects,client } = models;
+  const { stick, branch, stone, mushroom, pot, berry, campfire, camps, fire, water, heat, character, surfaceEffects, foodEffects,client } = models;
   const cooking = campfire.cooking;
   const tray = document.getElementById("model-controls");
   const trayToggle = document.getElementById("controls-toggle");
@@ -23,7 +23,7 @@ export function bindControls(viewport, models) {
   qualitySelect.addEventListener("change",()=>viewport.quality.set(qualitySelect.value));
   const poseWorkbench = bindPoseWorkbench(viewport,character);
   const firepit=bindFirepit(viewport,camps,character);
-  const movement=bindMovement(viewport,character,poseWorkbench,{stick,stone,mushroom,pot,berry,...Object.fromEntries(craftedMeshKinds.map(kind=>[kind,models[kind]]))},firepit,surfaceEffects,client,foodEffects);
+  const movement=bindMovement(viewport,character,poseWorkbench,{stick,branch,stone,mushroom,pot,berry,...Object.fromEntries(craftedMeshKinds.map(kind=>[kind,models[kind]]))},firepit,surfaceEffects,client,foodEffects);
   const pose=document.getElementById("character-pose");
   document.getElementById("pose-reset").addEventListener("click",()=>movement.reset());
   const outfitToggle = document.getElementById("character-outfit");
@@ -94,6 +94,7 @@ export function bindControls(viewport, models) {
   const shading = document.getElementById("shading");
   function applyShading() {
     stick.shade(shading.value);
+    branch.shade(shading.value);
     stone.shade(shading.value);
     mushroom.shade(shading.value);
     cooking.shade(shading.value);
@@ -193,6 +194,7 @@ export function bindControls(viewport, models) {
     document.getElementById("shading-control").hidden = showCharacter;
     document.getElementById("character-outfit-control").hidden = !showCharacter;
     stick.mesh.setEnabled(showStick);
+    branch.mesh.setEnabled(model.value==="branch");
     stone.mesh.setEnabled(model.value === "stone");
     mushroom.mesh.setEnabled(showMushroom);
     pot.mesh.setEnabled(showPot);
@@ -203,7 +205,7 @@ export function bindControls(viewport, models) {
       finish.value = finishValues[showCampfire ? "stick" : model.value];
       applySelectedFinish();
     }
-    camera.radius = showCampfire ? 5.4 : showStick ? 5 : showPot ? 4.1 : model.value==="rope" ? 5.2 : model.value==="thread" ? 3.7 : 3.2;
+    camera.radius = showCampfire ? 5.4 : showStick ? 5 : model.value==="branch"?5: showPot ? 4.1 : model.value==="rope" ? 5.2 : model.value==="thread" ? 3.7 : 3.2;
     updateEnvironment(true);
     if(model.value==="thread"||model.value==="rope")camera.target.y=.32;
   }

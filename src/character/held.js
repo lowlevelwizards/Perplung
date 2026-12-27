@@ -26,6 +26,7 @@ export const heldPoses={
   thread:{pitch:.20,shoulder:1.16,elbow:.55,wrist:0,grip:[0,.30,0]},
   rope:{pitch:.34,shoulder:.97,elbow:1.02,wrist:.06,grip:[0,.25,0]},
   cloth:{pitch:.20,shoulder:1.16,elbow:.50,wrist:0,grip:[0,.10,0]},
+  branch:{pitch:.24,shoulder:.98,elbow:.75,wrist:.03,grip:[-.28,-.035,0]},
   stick:{pitch:.29,shoulder:1.06,elbow:.92,wrist:.08,grip:[-.57,-.025,0]},
   berry:{pitch:.24,shoulder:1.10,elbow:.78,wrist:0,grip:[0,.51,.05]},
   mushroom:{pitch:.27,shoulder:1.10,elbow:.78,wrist:0,grip:[-.025,-.31,0]},
@@ -39,7 +40,10 @@ export function gripRotation(B,kind,side){
     .multiply(Q.RotationYawPitchRoll(sign*p.elbow,0,0))
     .multiply(Q.RotationYawPitchRoll(sign*p.wrist,0,0));
   let desired=Q.Identity();
-  if(kind==="stick"||kind==="torch"){
+  if(kind==="branch"){
+    const x=new V(sign*.13,.97,-.20).normalize(),z=V.Cross(x,V.Forward()).normalize(),y=V.Cross(z,x).normalize();
+    desired=Q.RotationQuaternionFromAxis(x,y,z);
+  }else if(kind==="stick"||kind==="torch"){
     const x=new V(sign*(kind==="torch"?.46:.22),kind==="torch"?.84:.77,kind==="torch"?-.28:-.60).normalize(),z=V.Cross(x,V.Up()).normalize(),y=V.Cross(z,x).normalize();
     desired=Q.RotationQuaternionFromAxis(x,y,z);
   }else if(kind==="mushroom")desired=Q.RotationYawPitchRoll(0,-.08,sign*.04);
@@ -76,9 +80,9 @@ export function attachHeldModel(character,mesh,item,side,name){
 const torchMeshes=new WeakMap();
 export function visibleTorchModels(scene){let models=torchMeshes.get(scene);if(!models){models=new Map();torchMeshes.set(scene,models);}return models;}
 export function createHeldModel(character,assets,item,side,name){
-  const B=BABYLON,asset=assets[item.kind],mesh=(item.kind==="stick"&&item.color?asset.gatheredMesh:asset.meshFor?.(item.id)??asset.mesh).clone(name,null,true);
+  const B=BABYLON,asset=assets[item.kind],mesh=((item.kind==="stick"||item.kind==="branch")&&item.color?asset.gatheredMesh:asset.meshFor?.(item.id)??asset.mesh).clone(name,null,true);
   attachHeldModel(character,mesh,item,side,name);
-  if((item.kind==="stone"||item.kind==="stick")&&item.color||item.kind==="mushroom"&&item.cooked){
+  if((item.kind==="stone"||item.kind==="stick"||item.kind==="branch")&&item.color||item.kind==="mushroom"&&item.cooked){
     mesh.material=mesh.material.clone(name+" tint");
     mesh.material.diffuseColor=item.cooked?new B.Color3(...cookedMushroomTint):B.Color3.FromHexString(item.color);
     mesh.metadata={privateMaterial:mesh.material};

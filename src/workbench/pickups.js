@@ -9,7 +9,7 @@ import { consuming, consumeTicks, throwReach, pitReach,holdGestureMs,isBasket,ba
 import { dropAvailability, pendingDrops, canTakeFuel, interactionFor,campfireById,allCampfires } from "../game/campfire-state.js";
 import { pickupReachable,itemSurfaceNormal,itemSurfaceY,resolveItemSurface,groundSupport } from "../game/item-surfaces.js";
 import { changedItemIdsSince } from "../game/item-index.js";
-import { inventorySlots, pocketSlot, planItemDrop } from "../game/items.js";
+import { inventorySlots, pocketSlot, planItemDrop, usesHandSlot } from "../game/items.js";
 import { angleDelta } from "../math.js";
 import { firepitRadius } from "../game/layout.js";
 import { bindHotbar, itemTitle } from "./hotbar.js";
@@ -95,8 +95,10 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     onHover:previewDrop
   });
   const potHeld=()=>slots[4]?.kind==="pot";
-  const activeHand=()=>potHeld()?slots[4]:equipWanted?slots[selected]:null;
-  const leftItem=()=>!potHeld()&&(slots[4]??(equipWanted&&slots[selected]?.kind==="torch"?slots[selected]:null));
+  const branchHeld=()=>slots[4]?.kind==="branch";
+  const bulkyRightHeld=()=>potHeld()||branchHeld();
+  const activeHand=()=>bulkyRightHeld()?slots[4]:equipWanted?slots[selected]:null;
+  const leftItem=()=>!bulkyRightHeld()&&(slots[4]??(equipWanted&&slots[selected]?.kind==="torch"?slots[selected]:null));
   const storeHand=()=>activeHand()??(slots[4]?.kind==="torch"&&!slots[4].burnUntil?slots[4]:null);
   function pitIntent(item,potTarget=false,view=firepit.campfire){
     const w=client.world(),camp=campfireById(w,view.id);
@@ -113,7 +115,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   function selectSlot(i){
     cancelQ();
     if(busy()||isTraversing(client.motion()))return;
-    if(potHeld()){queuedSelect=i===4?null:i;dropHandAtFeet();return;}
+    if(bulkyRightHeld()){queuedSelect=i===4?null:i;dropHandAtFeet();return;}
     if(i===4){if(slots[4])dropHandAtFeet();return;}
     command({type:"select",slot:i},r=>{if(r.ok)syncEquip();else flash(r.reason);});
   }
@@ -261,7 +263,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     pending={item:basket,slot:index,store:true,grabbed:false};release();setCandidate(basket);return true;
   }
   function updateCandidateOptions(){
-    hotbar.candidate(candidate?itemView(candidate.id):null,{enabled,busy:busy()||isTraversing(client.motion()),toss:!!toss,full:!!candidate&&candidate.kind!=="pot"&&!(stateItem(candidate)?.burnUntil>client.world().tick)&&candidate.kind!=="basket"&&candidate.kind!=="openBasket"&&emptySlot(candidate)<0});
+    hotbar.candidate(candidate?itemView(candidate.id):null,{enabled,busy:busy()||isTraversing(client.motion()),toss:!!toss,full:!!candidate&&!usesHandSlot(stateItem(candidate),client.world().tick)&&!(stateItem(candidate)?.burnUntil>client.world().tick)&&candidate.kind!=="basket"&&candidate.kind!=="openBasket"&&emptySlot(candidate)<0});
   }
   const probe={valid:false};
   function setCandidate(item,records=undefined){
@@ -296,8 +298,8 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(!item){refresh(true);item=candidate;}
     if(!item?.active)return;
     if(item.kind==="openBasket"){beginStore(item,storeHand()===slots[4]?4:selected);return;}
-    if(potHeld()||slots[4]&&(item.kind==="pot"||stateItem(item)?.rope||stateItem(item)?.burnUntil>client.world().tick)){flash("Hands occupied");return;}
-    const slot=item.kind==="pot"||stateItem(item)?.burnUntil>client.world().tick?4:item.kind==="basket"?0:emptySlot(item);
+    if(bulkyRightHeld()||slots[4]&&usesHandSlot(stateItem(item),client.world().tick)){flash("Hands occupied");return;}
+    const slot=usesHandSlot(stateItem(item),client.world().tick)?4:item.kind==="basket"?0:emptySlot(item);
     if(slot<0){flash("Hotbar full");return;}
     const d=distance(item);
     if(d>approachRange){flash("Move closer");return;}
@@ -335,7 +337,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   // Q is another gesture for the same drop/preview owner as hotbar drag.
   // Capture the item's identity at keydown; a changed slot or interrupted
   // action must never throw the next item by accident.
-  const qSlot=()=>potHeld()?4:equipWanted&&slots[selected]?selected:slots[4]?4:-1;
+  const qSlot=()=>bulkyRightHeld()?4:equipWanted&&slots[selected]?selected:slots[4]?4:-1;
   function cancelQ(){
     if(!qPress)return;
     qPress=null;previewDrop(null,0,0);
@@ -526,7 +528,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     });
     if(!view){flash("Waiting for placement");return;}
     toss={...view,index,time:0};
-    if(view.pot){potLift=null;queuedSelect=null;}
+    if(view.pot||item.kind==="branch"){potLift=null;queuedSelect=null;}
     hotbar.render();if(handSide(item)==="L")walk.setLeftCarrying(item.kind);else walk.setCarrying(item.kind);setCandidate(null);firepit.setSelected(intoPit);
     });
   }
@@ -746,7 +748,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
       if(pending.readyAge>.6){cancel("Move a little closer",false);return true;}
       grab(pending.readySide);
     }
-    if(!pending.action&&distance(item)<.92&&(reachable(item)||Math.abs(itemSurfaceY(stateItem(item))-root.position.y)<.65&&distance(item)>.68))pending.action=createPickupAction(character,item,grab,pending.store?(slots[pending.slot]?.kind==="torch"?"L":"R"):item.kind==="torch"?(slots[4]?"R":"L"):slots[4]?"R":null);
+    if(!pending.action&&distance(item)<.92&&(reachable(item)||Math.abs(itemSurfaceY(stateItem(item))-root.position.y)<.65&&distance(item)>.68))pending.action=createPickupAction(character,item,grab,pending.store?(slots[pending.slot]?.kind==="torch"?"L":"R"):item.kind==="branch"?"R":item.kind==="torch"?(slots[4]?"R":"L"):slots[4]?"R":null);
     if(pending.action&&pending.action.update(dt,walk)&&!pending.requesting&&!pending.readySide)cancel(pending.grabbed?null:"Move a little closer",false);
     return true;
   }

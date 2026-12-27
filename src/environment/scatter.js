@@ -108,7 +108,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
   // regional instance pools. Meshes own their instance buffers, never IDs
   // or inventory. A dropped object may move to another pool in one sync.
   function family(template,kind,itemIndices){
-    if(!itemIndices.length&&!dynamicCraftKinds.includes(kind)){template.dispose();return;}
+    if(!itemIndices.length&&kind!=="branch"&&!dynamicCraftKinds.includes(kind)){template.dispose();return;}
     template.setEnabled(false);
     const profile=profiles[kind],collectible=profile.collectible!==false,fruit=kind==="berry"||kind==="unripeBerry",hasColor=profile.colors||kind==="mushroom";
     const vertices=template.getVerticesData(BABYLON.VertexBuffer.PositionKind),regions=new Map(),emptyPools=new Set();
@@ -269,6 +269,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
   stones.material=setGloss(mineralMaterial.clone("scattered stone finish"));
   family(createPebble(scene,mineralMaterial),"pebble",all("pebble"));
   family(clone({mesh:assets.stick.gatheredMesh,shade(){} },"scattered sticks"),"stick",all("stick"));
+  family(clone({mesh:assets.branch.gatheredMesh,shade(){} },"scattered branches"),"branch",all("branch"));
   family(stones,"stone",all("stone"));
   const masonryAndRocks=[...placements.boulder,...ruins];
   if(masonryAndRocks.length){
