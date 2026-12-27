@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {createWorld,createSession,joinPlayer,execute,restoreWorld,persistentCheckpoint,advancePlayerMotion} from "../src/game/world.js";
 import {generateLayout} from "../src/game/layout.js";
-import {createMotion,ropeVerticalDrive,sampleRopeMotion,ropeWallFoot,ropeTangent,ropeBalanceFoot} from "../src/game/motor.js";
+import {createMotion,ropeVerticalDrive,sampleRopeMotion,ropeWallFoot,ropeTangent,ropeBalanceFoot,ropeSpanHand,ropeSpanFoot} from "../src/game/motor.js";
 import {ropeAnchor,ropeCurve,ropeTravelPlan,ropeLength,ropeLimitDrive,pointOnRope,ropeDropPlan,ropeGrip,ropeFlightPoint,ropeContactAt,deployedRopeCurve,ropeRadius,liftRopePath,swingRopePoint} from "../src/game/rope.js";
 import {regionalCrossings} from "../src/environment/terrain-relief.js";
 import {solidHull,hullContains} from "../src/game/collision.js";
@@ -360,4 +360,38 @@ test("jump releases a conventional cliff rope away from the cliff",()=>{
   s.input(p.id,{x:0,z:0,jumpId:1});s.tick();
   assert.equal(p.motion.traversal.kind,"air");assert.equal(p.motion.traversal.releasedRopeId,item.id);
   assert(p.motion.traversal.velocityX*c.normal[0]+p.motion.traversal.velocityZ*c.normal[2]>=0);
+});
+
+
+test("open-span climb keeps a fixed hand while the other reaches, then brakes against the real bank",()=>{
+  const f=fixture(),{l,w,p,s}=f,item=take(f),a=ropeAnchor(l.solidHulls,"rope-anchor:north",2),b=ropeAnchor(l.solidHulls,"rope-anchor:south",6);
+  attach(f,item,a);put(p,b.stand.x,b.stand.z);assert(cmd(w,p,{type:"ropeAttach",id:item.id,slot:4,anchorId:b.id,side:b.side}).ok);
+  const plan=ropeTravelPlan(item,l.solidHulls),d=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
+  let fixed=0,swings=0,prior={};
+  for(let progress=plan.length*.33;progress<plan.length*.67;progress+=.008){
+    const t={plan,progress,sliding:false,direction:-1,entry:-1};
+    const handL=ropeSpanHand(t,"L"),handR=ropeSpanHand(t,"R");
+    assert(!handL.swing||!handR.swing,"one hand is always planted");
+    for(const [side,h] of [["L",handL],["R",handR]]){
+      if(!h.swing&&prior[side]&&!prior[side].swing){assert(d(prior[side].point,h.point)<1e-6);fixed++;}
+      if(h.swing)swings++;
+      prior[side]=h;
+    }
+  }
+  assert(fixed>100&&swings>100);
+  put(p,plan.a.x,plan.a.z);assert(cmd(w,p,{type:"ropeMount",id:item.id,end:"a"}).ok);
+  let midSpeed=0,bankSpeed=0,wallFrames=0,exitFrames=0,maxDelta=0;
+  for(let n=0;n<1200&&p.motion.traversal;n++){
+    const prior={...p.motion.position},t=p.motion.traversal;
+    s.input(p.id,ropeVerticalDrive(t,-1,1));s.tick();
+    if(!p.motion.traversal)break;
+    const sample=sampleRopeMotion(t);
+    if(t.progress>plan.length*.4&&t.progress<plan.length*.75)midSpeed=Math.max(midSpeed,Math.abs(t.velocity));
+    if(t.progress>plan.length*.88)bankSpeed=Math.max(bankSpeed,Math.abs(t.velocity));
+    if(sample.wall>.40&&t.progress>plan.length*.70){wallFrames++;for(const side of ["L","R"]){const foot=ropeSpanFoot(t,p.motion,side);assert(Number.isFinite(foot.point.y));}}
+    if(t.exitElapsed>0)exitFrames++;
+    maxDelta=Math.max(maxDelta,d(prior,p.motion.position));
+  }
+  assert(!p.motion.traversal&&midSpeed>bankSpeed*1.25&&wallFrames>4&&exitFrames>5);
+  assert(maxDelta<.22,"bank transition cannot teleport the body");
 });

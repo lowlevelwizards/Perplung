@@ -1,7 +1,7 @@
 import {hullById} from "../game/spatial.js";
 import {ropeRadius,ropeLength,ropeCurve,ropeEndFor,pointOnRope,nearbyRopeAnchors,ropeItems,occupiedAnchor,ropeTravelPlan,ropeFlightPoint,ropeGrip,relaxRope,deployedRopeCurve,liftRopePath,ropeContactAt,swingRopePoint} from "../game/rope.js";
-import {ropeBalanceFoot} from "../game/motor.js";
-import { clamp,lerp } from "../math.js";
+import {ropeBalanceFoot,ropeSpanHand,sampleRopeMotion} from "../game/motor.js";
+import { clamp,lerp,smooth } from "../math.js";
 
 // Only installed ropes get render resources. Static spans are rebuilt on
 // item revision; moving free ends update in small spatial increments.
@@ -71,18 +71,34 @@ export function createRopeView(viewport,character,client,assets){
       // The rope uses the current skinned hand, not an attachment matrix
       // cached by Babylon before the final interpolated root update.
       const socket=side=>B.Vector3.TransformCoordinates(actor.rig.ik.position("hand"+side),actor.root.getWorldMatrix());
-      const main=traversal.gripSide??"L",second=main==="L"?"R":"L",
-        both=traversal.phase==="span"?ropeContactAt(traversal.plan,traversal.progress).air:traversal.phase==="wall"?Math.max(ropeContactAt(traversal.plan,traversal.progress).wall,traversal.edgeWeight??0):traversal.phase==="edge"?traversal.edgeWeight??0:0,
+      const span=traversal.phase==="span",zip=span&&traversal.plan.type==="zipline",sample=zip?sampleRopeMotion(traversal):null,
+        weight=zip?sample.air*sample.mount:0,braceWeight=zip?sample.wall*sample.mount:0,
+        twoGrip=zip?smooth((weight+.65*braceWeight-.08)/.55):0,
+        // On monkey-bar travel the planted hand owns the visible rope,
+        // the reaching hand is free until it reaches its next contact.
+        transfer=zip&&twoGrip>.98&&(!traversal.sliding||weight*(1-braceWeight)<.83),
+        main=transfer?(ropeSpanHand(traversal,"L",false).swing?"R":"L"):(traversal.gripSide??"L"),second=main==="L"?"R":"L",
+        both=zip?twoGrip:span?ropeContactAt(traversal.plan,traversal.progress).air:traversal.phase==="wall"?Math.max(ropeContactAt(traversal.plan,traversal.progress).wall,traversal.edgeWeight??0):traversal.phase==="edge"?traversal.edgeWeight??0:0,
         hand=socket(main),contact=ropeContactAt(traversal.plan,traversal.progress),groundGrip=swingRopePoint(traversal.plan,contact.grip,contact.along,swing),grab=clamp(traversal.elapsed/.24,0,1),primary={x:lerp(groundGrip.x,hand.x,grab),y:lerp(groundGrip.y,hand.y,grab),z:lerp(groundGrip.z,hand.z,grab)};
-      pins=traversal.phase==="span"&&both<.05?null:[primary];
-      if(traversal.phase==="wall"&&both>.65){
+      pins=[primary];
+      if((traversal.phase==="wall"||zip&&braceWeight>.65)&&both>.65){
         const pos=actor.root.position,yaw=actor.root.rotation.y;
         brace={position:{x:pos.x,y:pos.y,z:pos.z},forward:{x:-Math.sin(yaw),z:-Math.cos(yaw)}};
       }
-      if(both>.08&&pins){
+      if(both>.08&&pins&&!(transfer&&ropeSpanHand(traversal,second,false).swing)){
         const other=socket(second),t=clamp(both,0,1);
         // The second grip fades onto the strand as the character turns.
         pins.push({x:lerp(primary.x,other.x,t),y:lerp(primary.y,other.y,t),z:lerp(primary.z,other.z,t)});
+      }
+      // Keep the last loaded contact for a short relaxation after
+      // dismount. It is presentation-only and never keeps a rope in use.
+      if(zip)row.gripRelease={pins,pivot:groundGrip,age:0};
+    }else if(row.gripRelease){
+      if(moving||active){row.gripRelease=null;}
+      else{
+        const r=row.gripRelease,t=smooth(r.age/.22);
+        if(t<1)pins=r.pins.map(p=>({x:lerp(p.x,r.pivot.x,t),y:lerp(p.y,r.pivot.y,t),z:lerp(p.z,r.pivot.z,t)}));
+        else row.gripRelease=null;
       }
     }
     const fallProgress=r.fall?clamp((client.world().tick-r.fall.releaseTick)/Math.max(1,r.fall.finishTick-r.fall.releaseTick),0,1):0,
@@ -235,7 +251,7 @@ export function createRopeView(viewport,character,client,assets){
     present(){
       if(!enabled)return;
       const remoteGrips=new Set(Array.from(viewport.ropeActors?.values()??[]).map(a=>a.motion.traversal?.ropeId).filter(Boolean));
-      for(const item of list)if(item.location.type==="inventory"||item.location.type==="transfer"||client.motion().traversal?.ropeId===item.id||remoteGrips.has(item.id)||rows.get(item.id)?.swing)updateLine(item,rows.get(item.id));
+      for(const item of list)if(item.location.type==="inventory"||item.location.type==="transfer"||client.motion().traversal?.ropeId===item.id||remoteGrips.has(item.id)||rows.get(item.id)?.swing||rows.get(item.id)?.gripRelease)updateLine(item,rows.get(item.id));
     },
     hit,update(dt,item){
       if(!enabled)return;sync();held=item?.kind==="rope"?item:null;clock+=dt;
@@ -243,7 +259,9 @@ export function createRopeView(viewport,character,client,assets){
       // A released loose tail springs back rather than snapping to its
       // resting path in one frame. Idle rope meshes stay untouched.
       for(const item of list){
-        const row=rows.get(item.id);if(!row?.swing||Object.values(client.world().players).some(p=>p.motion?.traversal?.ropeId===item.id))continue;
+        const row=rows.get(item.id);if(!row||Object.values(client.world().players).some(p=>p.motion?.traversal?.ropeId===item.id))continue;
+        if(row.gripRelease)row.gripRelease.age+=dt;
+        if(!row.swing)continue;
         row.swingAge=(row.swingAge??0)+dt;
         row.swing.speed+=(-24*row.swing.angle-8*row.swing.speed)*dt;
         row.swing.angle+=row.swing.speed*dt;

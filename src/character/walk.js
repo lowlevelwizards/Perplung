@@ -1,5 +1,5 @@
 import { clamp, lerp, smooth, angleDelta } from "../math.js";
-import { stanceDimensions, createMotion, advanceMotion, presentMotion, paceName as motionPace, walkDefaults, gaitAt, jumpSettings, airbornePose,slopeSlidePose,logSupport,sampleRopeMotion,ropeWallFoot,ropeBalanceFoot } from "../game/motor.js";
+import { stanceDimensions, createMotion, advanceMotion, presentMotion, paceName as motionPace, walkDefaults, gaitAt, jumpSettings, airbornePose,slopeSlidePose,logSupport,sampleRopeMotion,ropeWallFoot,ropeBalanceFoot,ropeSpanHand,ropeSpanFoot } from "../game/motor.js";
 export { walkDefaults, gaitAt, jumpSettings, airbornePose };
 import { ropeContactAt } from "../game/rope.js";
 import { supportOn } from "../game/collision.js";
@@ -362,39 +362,51 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
   // Suspended poses share the same rig, cable sample, planted-foot
   // solver and pose response used by the wall and ground traversals.
   function renderRopeSpan(dt,m,a){
-    const sample=sampleRopeMotion(a),balance=a.plan.type==="balance",
+    const sample=sampleRopeMotion(a),balance=a.plan.type==="balance",zip=a.plan.type==="zipline",
       weight=sample.air*sample.mount,pace=clamp(Math.abs(a.velocity??0)/.95,0,1),
-      sliding=a.sliding?1:0,phase=a.travel*10,climb=1-sliding,
-      zip=a.plan.type==="zipline",loaded=zip?weight:0,
-      // Even a low taut strand calls for a narrow stance and open arms.
+      phase=a.travel*10,
+      // Weight transfers through the soles when approaching the cliff,
+      // and through the palms once the body is suspended.
+      brace=zip?sample.wall*sample.mount:0,
+      grounded=zip?Math.max(1-weight,brace):0,
+      loaded=zip?weight*(1-brace):0,
+      sliding=a.sliding?(zip?smooth((loaded-.40)/.45):1):0,climb=1-sliding,
       balanceWeight=balance?Math.max(weight,sample.mount*smooth(a.progress/.65)*smooth((a.plan.length-a.progress)/.65)):weight,
-      // Look and trail along the actual direction of travel, not a
-      // fixed left/right choice tied to the camera.
-      before=zip?ropeContactAt(a.plan,Math.max(0,a.progress-.22)).grip:null,
-      after=zip?ropeContactAt(a.plan,Math.min(a.plan.length,a.progress+.22)).grip:null,
-      cable=zip?rotate(vec(after).subtract(vec(before)),-m.yaw).normalize():null,
-      along=zip?(a.direction<0?-1:1)*(cable.x<0?-1:1):0,
-      trail=loaded*sliding*pace*along;
-    if(cable&&cable.x<0)cable.scaleInPlace(-1);
+      primary=a.gripSide??"L";
     motion=m;root.position.set(m.position.x,m.position.y,m.position.z);root.rotation.y=m.yaw;
     const feet={},dir={x:-Math.sin(m.yaw),z:-Math.cos(m.yaw)};
     for(const [side,sign] of [["L",1],["R",-1]]){
       if(balance){feet[side]=ropeBalanceFoot(a,m,side);continue;}
       const cycle=Math.sin(phase+sign*Math.PI/2),
-        z=lerp(.025+cycle*.10*pace,lerp(-.04-sign*.065-.12*sliding,.025+sign*.055*sliding,loaded),weight),
-        x=lerp(.106,zip?.105:.082,weight)*sign-.14*trail,
-        y=m.position.y+lerp(.07+.09*sliding+.07*cycle*climb*pace,-.065+.037*sign*trail+.037*cycle*climb*pace,loaded)*weight;
-      feet[side]={point:{x:m.position.x-dir.z*x+dir.x*z,y,z:m.position.z+dir.x*x+dir.z*z},yaw:m.yaw,lift:(1-weight)*Math.max(0,cycle)*pace*.07,pitch:-.10*weight,normal:[0,1,0],supportId:"ground"};
+        z=zip?lerp(.02+cycle*.075*pace,.12+sign*.045,loaded*sliding):lerp(.025+cycle*.10*pace,-.04-sign*.065-.12*sliding,weight),
+        x=lerp(.106,zip?.105:.082,weight)*sign,
+        y=m.position.y+lerp(.07+.09*sliding+.07*cycle*climb*pace,-.06+.045*sign+.035*cycle*climb*pace,loaded)*weight,
+        point={x:m.position.x-dir.z*x+dir.x*z,y,z:m.position.z+dir.x*x+dir.z*z};
+      let foot={point,yaw:m.yaw,lift:(1-weight)*Math.max(0,cycle)*pace*.07,pitch:zip?.15*loaded:-.10*weight,normal:[0,1,0],supportId:"ground"};
+      if(zip&&ground&&grounded>.001){
+        const planted=ropeSpanFoot(a,m,side,ground),p=planted.point,
+          // A foot that cannot yet reach the wall stays airborne until
+          // the motor brings the body within reach; never teleports.
+          contact=grounded*(1-smooth((Math.abs(p.y-m.position.y)-.30)/.28));
+        foot.point={x:lerp(point.x,p.x,contact),y:lerp(point.y,p.y,contact),z:lerp(point.z,p.z,contact)};
+        foot.normal=planted.normal;foot.ankleOnNormal=planted.ankleOnNormal&&contact>.5;
+        foot.pitch*=1-contact;foot.lift*=1-contact;
+      }
+      if(!a.airCatch&&a.mountFeet?.[side]&&sample.mount<1){
+        const p=a.mountFeet[side].point,t=sample.mount;
+        foot.point={x:lerp(p.x,foot.point.x,t),y:lerp(p.y,foot.point.y,t),z:lerp(p.z,foot.point.z,t)};
+      }
+      feet[side]=foot;
     }
-    const pelvis=new V(-.065*trail,lerp(visual.pelvisY,hipY-(balance?.015:zip?.095:.025)*weight,response(dt,.13)),zip?-.035*loaded:0);
+    const pelvis=new V(0,lerp(visual.pelvisY,hipY-(balance?.015:zip?.095:.025)*weight-.055*brace,response(dt,.09)),zip?-.025*loaded:0);
     solveContacts(vec(m.position),pelvis,feet,1);visual.pelvisY=pelvis.y;
-    const swing=a.swing?.angle??0;
-    smoothRotation("spine",new V(balance?-.03*pace:zip?.04*weight:.22*weight,zip?.10*trail:0,balance?.11*Math.sin(phase*.55)*pace:zip?-.22*trail:-swing*.32),dt,.12,1);
-    smoothRotation("chest",new V(balance?0:zip?.015*weight:.05*weight,0,balance?.045*Math.sin(phase*.55)*pace:0),dt,.12,1);
-    smoothRotation("head",new V(balance?.045:zip?.38*weight:-.11*weight,zip?.28*trail:0,balance?-.055*Math.sin(phase*.55)*pace:zip?.12*trail:0),dt,.12,1);
+    const swing=a.swing?.angle??0,reachBeat=zip&&!sliding?Math.sin(phase*.66)*pace*loaded:0;
+    smoothRotation("spine",new V(balance?-.03*pace:zip?-.10*(1-weight)+.10*loaded+.36*brace:.22*weight,zip?.13*reachBeat:0,balance?.11*Math.sin(phase*.55)*pace:zip?.10*reachBeat:-swing*.32),dt,.09,1);
+    smoothRotation("chest",new V(balance?0:zip?.045*loaded:.05*weight,zip?.13*reachBeat:0,balance?.045*Math.sin(phase*.55)*pace:0),dt,.10,1);
+    smoothRotation("head",new V(balance?.045:zip?.46*loaded-.10*brace:-.11*weight,zip?-.10*reachBeat:0,balance?-.055*Math.sin(phase*.55)*pace:0),dt,.10,1);
     smoothVolume("spine",1,dt,.10,1);smoothVolume("head",1,dt,.10,1);
     for(const [side,sign] of [["L",1],["R",-1]]){
-      const cycle=Math.sin(phase+sign*Math.PI/2),alpha=response(dt,.11);
+      const cycle=Math.sin(phase+sign*Math.PI/2),alpha=response(dt,.10);
       armRotation("shoulder"+side,-cycle*.20*pace,0,-sign*lerp(.98,balance?lerp(.32,.065,pace)+sign*.09*Math.sin(phase*.55)*pace:.78,balanceWeight),alpha);
       armRotation("elbow"+side,0,sign*.25,0,alpha);
       armRotation("wrist"+side,0,0,0,alpha);
@@ -403,20 +415,30 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     rig.skeleton.computeAbsoluteMatrices();
     for(const [side,sign] of [["L",1],["R",-1]]){
       if(zip){
-        // The cable owns the grips. Set the wrist just short of the
-        // hand centre, then orient the palm onto the loaded strand.
-        const centre=rotate(vec(sample.grip).subtract(vec(m.position)),-m.yaw),
-          grip=centre.add(cable.scale(sign*(.145+(climb*pace*.045*Math.sin(phase+sign*Math.PI/2))))),
-          shoulder=ik.position("shoulder"+side),
+        const shoulder=ik.position("shoulder"+side),
+          before=ropeContactAt(a.plan,Math.max(0,a.progress-.22)).grip,
+          after=ropeContactAt(a.plan,Math.min(a.plan.length,a.progress+.22)).grip,
+          cable=rotate(vec(after).subtract(vec(before)),-m.yaw).normalize(),
+          hand=ropeSpanHand(a,side,false),centre=rotate(vec(sample.grip).subtract(vec(m.position)),-m.yaw),
+          // While sliding, both grips are ahead/above the chest. While
+          // climbing, the planted hand stays at an exact cable coordinate
+          // and the other follows one continuous reach arc.
+          raw=V.Lerp(rotate(vec(hand.point).subtract(vec(m.position)),-m.yaw),centre.add(cable.scale((cable.x<0?-1:1)*sign*.125)),sliding),
+          low=new V(sign*.29,shoulder.y-.19,shoulder.z-.17),
+          high=raw.add(new V(0,-hand.lift*loaded*climb,.055*(hand.swing?1:0)*loaded*climb)),
+          grip=V.Lerp(low,high,smooth(weight+.50*brace)),
+          grab=smooth(a.elapsed/.20),
+          second=smooth((weight+.65*brace-.08)/.55),
+          influence=grab*(side===primary?1:second),
           handDirection=grip.subtract(shoulder).normalize(),
           wrist=grip.subtract(handDirection.scale(.065));
-        ik.blendHand(side,wrist,loaded,new V(sign*.48,-.72,.26));
+        if(influence<.001)continue;
+        ik.blendHand(side,wrist,influence,new V(sign*.48,-.72,.26));
         rig.skeleton.computeAbsoluteMatrices();
-        const bone=bones["wrist"+side],actual=ik.position("wrist"+side),
-          delta=grip.subtract(actual);
+        const bone=bones["wrist"+side],actual=ik.position("wrist"+side),delta=grip.subtract(actual);
         if(delta.lengthSquared()>1e-6){
           const x=delta.normalize().scale(sign),z=V.Cross(x,V.Up()).normalize(),y=V.Cross(z,x).normalize();
-          if(z.lengthSquared()>.001)bone.setRotationQuaternion(B.Quaternion.Slerp(bone.getRotationQuaternion(B.Space.WORLD),B.Quaternion.RotationQuaternionFromAxis(x,y,z),loaded),B.Space.WORLD);
+          if(z.lengthSquared()>.001)bone.setRotationQuaternion(B.Quaternion.Slerp(bone.getRotationQuaternion(B.Space.WORLD),B.Quaternion.RotationQuaternionFromAxis(x,y,z),influence),B.Space.WORLD);
         }
         continue;
       }
@@ -424,7 +446,7 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
         cycle=f<.64?lerp(.09,-.065,f/.64):lerp(-.065,.09,smooth((f-.64)/.36)),
         shoulder=ik.position("shoulder"+side),
         target=new V(sign*.115,lerp(shoulder.y-.16,shoulder.y+.15+cycle*climb*pace,weight),shoulder.z-lerp(.10,.28,weight));
-      ik.blendHand(side,target,weight,new V(sign*.54,-.46,.05));
+      ik.blendHand(side,target,side===primary?Math.max(weight,smooth(a.elapsed/.24)):weight,new V(sign*.54,-.46,.05));
     }
   }
   function renderRope(dt,m,a){

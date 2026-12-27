@@ -577,7 +577,7 @@ export function beginRopeTraversal(m,id,plan,end,obstacles,airCatch=false){
     entry=progress>plan.length*.5?-1:1;
   const contact=ropeContactAt(plan,progress),phase=suspendedRope(plan)?"span":contact.wall<.25?"ground":"wall",
     right=v(Math.cos(m.yaw),-Math.sin(m.yaw)),side=dot(right,sub(contact.grip,m.position))>=0?"L":"R";
-  m.traversal={kind:"rope",id:++m.traversalSerial,ropeId:id,elapsed:0,progress,plan,mount:{...m.position},mountYaw:m.yaw,entry,travel:0,velocity:0,rappel:plan.type==="climb"&&entry!==uphill?1:0,uphill,phase,gripSide:side,wasWall:phase==="wall"};
+  m.traversal={kind:"rope",id:++m.traversalSerial,ropeId:id,elapsed:0,progress,plan,mount:{...m.position},mountYaw:m.yaw,mountFeet:{L:{...m.feet.L,point:{...m.feet.L.point}},R:{...m.feet.R,point:{...m.feet.R.point}}},entry,travel:0,velocity:0,rappel:plan.type==="climb"&&entry!==uphill?1:0,uphill,phase,gripSide:side,wasWall:phase==="wall"};
   if(suspendedRope(plan)&&plan.type!=="balance"){
     const t=ropeTangent(m.traversal),perp=v(-t.z,t.x);
     m.traversal.spanSide=dot(perp,sub(m.position,contact.grip))>=0?1:-1;
@@ -612,14 +612,23 @@ export function sampleRopeMotion(a){
       d={x:grip.x-contact.grip.x,y:grip.y-contact.grip.y,z:grip.z-contact.grip.z},
       sag=balance?balanceRopeSag(a,weight):0,side=a.spanSide??1,
       outward=v(-t.z*side,t.x*side);
+    const zip=plan.type==="zipline",
+      rx=p.x+d.x+(balance?0:outward.x*(zip?.27:.34)*weight),
+      rz=p.z+d.z+(balance?0:outward.z*(zip?.27:.34)*weight),
+      floor=zip?surfaceAt(rx,rz).y:p.y,
+      normal=zip?terrainNormal(rx,rz):[0,1,0],
+      // Feet meet the actual cliff before the torso. Steep, nearby ground
+      // is support, not a second airborne traversal or a snap to the bank.
+      wall=zip?smooth((.86-normal[1])/.42)*(1-smooth((p.y-floor-.16)/.58)):0;
     if(!balance){
-      const face=scale(outward,-1),blend=mix(heading,face,weight);
+      const face=scale(outward,-1),blend=mix(heading,face,weight*(zip?.56:1));
       heading=length(blend)>.05?scale(blend,1/length(blend)):face;
+      if(wall>.001){const h=Math.hypot(normal[0],normal[2])||1,toward=v(-normal[0]/h,-normal[2]/h),f=mix(heading,toward,wall*.88);if(length(f)>.05)heading=scale(f,1/length(f));}
     }
-    const rx=p.x+d.x+(balance?0:outward.x*.34*weight),rz=p.z+d.z+(balance?0:outward.z*.34*weight),ry=p.y+d.y+sag,
+    const ry=zip?Math.max(floor,p.y+d.y+sag):p.y+d.y+sag,
       yaw=Math.atan2(-heading.x,-heading.z);
     return {position:{x:lerp(a.mount.x,rx,mount),y:lerp(a.mount.y,ry,mount),z:lerp(a.mount.z,rz,mount)},
-      yaw:a.mountYaw+angleDelta(a.mountYaw,yaw)*mount,heading,mount,wall:0,air:weight,normal:[0,1,0],
+      yaw:a.mountYaw+angleDelta(a.mountYaw,yaw)*mount,heading,mount,wall,air:weight,normal,
       grip:{...grip,y:grip.y+sag},rappel:0,suspended:true,hang};
   }
   if(plan.type==="climb"){
@@ -657,6 +666,31 @@ export function ropeBalanceFoot(a,m,side){
     sign=side==="L"?1:-1,t=ropeTangent(a),w=lerp(.09,.018,weight);
   return {point:{x:c.position.x-t.z*w*sign,y:c.position.y+balanceRopeSag(a,weight),z:c.position.z+t.x*w*sign},
     yaw:m.yaw,lift,pitch:0,normal:[0,1,0],supportId:"ground",swing};
+}
+// A shared distance cycle for the carried span: one fixed grip remains
+// while the other reaches the next point on the same cable. Sliding
+// holds both hands; no free-hand animation changes the rope progression.
+export function ropeSpanHand(a,side,sliding=a.sliding){
+  const direction=a.direction??a.entry??1,sign=side==="L"?1:-1,
+    stride=.46,cycle=a.progress/stride+(side==="L"?0:.5),
+    f=cycle-Math.floor(cycle),swing=!sliding&&f>.60,
+    u=swing?(f-.60)/.40:0,
+    offset=sliding?sign*.13:(.30-f+(swing?smooth(u):0))*stride;
+  const c=ropeContactAt(a.plan,clamp(a.progress+offset,0,a.plan.length));
+  return {point:c.grip,swing,lift:swing?Math.sin(Math.PI*u)*.07:0,direction};
+}
+// The shore approach is an alternating stride on real terrain. On a
+// steep bank the same feet reach forward onto the face and push away.
+export function ropeSpanFoot(a,m,side,ground=surfaceAt){
+  const stride=.37,sign=side==="L"?1:-1,cycle=a.progress/stride+(side==="L"?0:.5),
+    f=cycle-Math.floor(cycle),swing=f>.60,u=swing?(f-.60)/.40:0,
+    progress=clamp(a.progress+(.30-f+(swing?smooth(u):0))*stride,0,a.plan.length),
+    ref=sampleRopeMotion({...a,progress}),depth=.22*ref.wall,
+    x=ref.position.x-ref.heading.z*.115*sign+ref.heading.x*depth,
+    z=ref.position.z+ref.heading.x*.115*sign+ref.heading.z*depth,
+    y=ground(x,z).y,normal=terrainNormal(x,z),
+    lift=swing?Math.sin(Math.PI*u)*.09*clamp(Math.abs(a.velocity??0)/.7,0,1):0;
+  return {point:{x:x+normal[0]*lift,y:y+normal[1]*lift,z:z+normal[2]*lift},yaw:m.yaw,normal,lift:0,pitch:0,ankleOnNormal:ref.wall>.35,supportId:"ground"};
 }
 // A distance-driven two-foot cycle on the real cliff, rather than a
 // fresh best-contact search around the moving actor. Each stance interval
@@ -742,14 +776,19 @@ function advanceSuspended(m,a,dt,direction,strength,settings,view,obstacles){
     uphill=a.uphill,hang=plan.type==="hanging",balance=plan.type==="balance",
     moving=Math.abs(input)>.10&&a.elapsed>.18,sign=Math.sign(input),down=moving&&sign!==uphill,oldProgress=a.progress;
   if(moving)a.direction=sign;
-  const speed=balance?1.12:hang?.75:down||a.sliding?3.8:.90;
+  // Slow the slide before either bank: the same signed motor moves
+  // through the foot-braced climb instead of rocketing up the wall.
+  const ahead=ropeContactAt(plan,clamp(a.progress+(a.direction??a.entry)*.65,0,plan.length)),
+    open=Math.min(contact.air??0,ahead.air??0),
+    slideSpeed=lerp(.72,3.8,smooth((open-.15)/.75)),
+    speed=balance?1.12:hang?.75:down||a.sliding?slideSpeed:.90;
   if(!hang&&!balance&&(down||a.sliding&&!(moving&&!down))&&(contact.air>.22||a.sliding)){
     a.sliding=true;
     const before=ropeContactAt(plan,Math.max(0,a.progress-.25)).grip,
       after=ropeContactAt(plan,Math.min(plan.length,a.progress+.25)).grip,
       grade=(after.y-before.y)/Math.max(.01,Math.hypot(after.x-before.x,after.y-before.y,after.z-before.z)),
       accel=Math.max(.2,grade*uphill*4.5);
-    a.velocity= -uphill*clamp(Math.abs(a.velocity??0)+accel*dt,.45,speed);
+    a.velocity= -uphill*lerp(Math.abs(a.velocity??0),clamp(Math.abs(a.velocity??0)+accel*dt,.45,speed),1-Math.exp(-dt/(speed<Math.abs(a.velocity??0)?.075:.018)));
     a.direction=-uphill;
   }else{
     a.sliding=false;
@@ -781,11 +820,14 @@ function advanceSuspended(m,a,dt,direction,strength,settings,view,obstacles){
   view?.traverse?.(dt,m,a,obstacles);
   const reached=a.elapsed>.32&&(a.progress<=.00001&&input<-.10||a.progress>=plan.length-.00001&&(input>.10||a.sliding&&uphill<0)||a.progress<=.00001&&a.sliding&&uphill>0);
   if(reached){
+    // Retain the final hand contact through a brief planted exit instead
+    // of switching to a relaxed rig on the exact endpoint frame.
+    if(!balance&&!hang){a.exitElapsed=(a.exitElapsed??0)+dt;if(a.exitElapsed<.24){a.velocity=0;return true;}}
     if(plan.dangling&&a.progress>=plan.length-.001&&m.position.y>surfaceAt(m.position.x,m.position.z).y+.20){releaseRope(m,a,direction,strength,settings);return true;}
     m.traversal=null;m.supportId="ground";m.position.y=surfaceAt(m.position.x,m.position.z).y;m.velocityY=0;
     settleFeet(m,obstacles);m.lastSpeed=Math.min(1.5,Math.abs(a.velocity));m.lastVelocity=scale(t,a.velocity<0?-m.lastSpeed:m.lastSpeed);
     m.walking=m.lastSpeed>.20;m.pace=Math.min(m.pace,.56);m.idleTime=0;
-  }
+  }else a.exitElapsed=0;
   return true;
 }
 function trySwingFromCliff(m,a,direction,contact){
