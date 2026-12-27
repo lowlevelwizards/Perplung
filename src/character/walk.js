@@ -1,4 +1,4 @@
-import {pointOnRope,ropeHandTarget,ropeContactAt} from "../game/rope.js";
+import {ropeContactAt} from "../game/rope.js";
 import { clamp, lerp, smooth, angleDelta } from "../math.js";
 import { stanceDimensions, createMotion, advanceMotion, presentMotion, paceName as motionPace, walkDefaults, gaitAt, jumpSettings, airbornePose,slopeSlidePose,logSupport,sampleRopeMotion } from "../game/motor.js";
 export { walkDefaults, gaitAt, jumpSettings, airbornePose };
@@ -365,13 +365,13 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
       wall=climbing?Math.max(sample.wall*sample.mount,a.phase==="wall"&&a.edgeWeight?(1-smooth((a.wallElapsed??0)/.65))*.75:0):0,rappel=climbing?(a.rappel??0)*wall:0,
       pace=clamp(Math.abs(a.velocity??0)/.80,0,1),phase=a.travel*lerp(12,8.4,wall);
     motion=m;root.position.set(m.position.x,m.position.y,m.position.z);root.rotation.y=m.yaw;
-    const feet={},dir={x:-Math.sin(m.yaw),z:-Math.cos(m.yaw)},uphill=a.uphill??(plan.a.y>=plan.b.y?-1:1),
-      travelSign=climbing?uphill*(1-2*(a.rappel??0)):(a.direction??a.entry),stride=lerp(.27,.39,rappel),
+    const feet={},baseContact=ropeContactAt(plan,a.progress),dir={x:-Math.sin(m.yaw),z:-Math.cos(m.yaw)},uphill=a.uphill??(plan.a.y>=plan.b.y?-1:1),
+      travelSign=climbing?uphill*(1-2*(a.rappel??0)):(a.direction??a.entry),stride=lerp(.38,.56,rappel),
       footPhase=side=>((a.travel/stride+(side==="L"?0:.5))%1+1)%1;
     // Find real, reachable boot contacts on the cliff face. The pose no
     // longer puts the soles at an arbitrary clamped height in the air.
     for(const [side,sign] of [["L",1],["R",-1]]){
-      const cycle=Math.sin(phase+sign*Math.PI/2),width=balance?.035:lerp(.105,.158,rappel),
+      const cycle=Math.sin(phase+sign*Math.PI/2),width=balance?.035:lerp(.12,.16,rappel),
         f=footPhase(side),swing=f>.60,u=swing?smooth((f-.60)/.40):f/.60,
         // A held foot retains approximately the same world contact while
         // the root advances. The other foot swings to its next placement.
@@ -383,28 +383,33 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
       let x=fx+dir.x*walkForward,z=fz+dir.z*walkForward,y=balance?m.position.y:ground?ground(x,z).y:m.position.y;
       let best=null,cost=Infinity;
       if(wall>.015&&ground){
-        const desired=planted.position.y+lerp(.035,.16,rappel);
+        const desired=m.position.y+lerp(.18,.22,rappel)+clamp(planted.position.y-baseContact.position.y,-.13,.13);
         // Sample towards the cliff at boot height. Prefer a modest knee
         // bend instead of snapping feet uphill or hiking the pelvis.
         for(let j=0;j<=8;j++){
-          const d=.045+j*lerp(.035,.052,rappel),qx=fx+dir.x*d,qz=fz+dir.z*d,qy=ground(qx,qz).y,v=Math.abs(qy-desired)+Math.abs(d-lerp(.17,.30,rappel))*.14;
-          if(qy<m.position.y-.21||qy>m.position.y+.30)continue;
+          const d=.06+j*.052,qx=m.position.x-dir.z*width*sign+dir.x*d,qz=m.position.z+dir.x*width*sign+dir.z*d,qy=ground(qx,qz).y,
+            n=terrainNormal(qx,qz),ankleDepth=d+(n[0]*dir.x+n[2]*dir.z)*ankleY,
+            reach=Math.hypot(ankleDepth,qy+n[1]*ankleY-(m.position.y+.37)),
+            v=Math.abs(qy-desired)*.72+Math.abs(reach-.32)*1.8+Math.max(0,reach-.35)*4;
+          if(qy<m.position.y-.18||qy>m.position.y+.38)continue;
           if(v<cost){cost=v;best={x:qx,z:qz,y:qy};}
         }
       }
       if(best){x=lerp(x,best.x,wall);z=lerp(z,best.z,wall);y=ground(x,z).y;}
       const lift=lerp(pace*Math.max(0,cycle)*.065,(swing?Math.sin(Math.PI*u)*lerp(.065,.035,rappel)*pace:0),wall);
-      feet[side]={point:{x,y,z},yaw:m.yaw,lift,pitch:0,normal:balance?[0,1,0]:[...terrainNormal(x,z)],ankleOnNormal:wall>.25,supportId:"ground"};
+      const normal=balance?[0,1,0]:[...terrainNormal(x,z)],away=lift*wall;
+      feet[side]={point:{x:x+normal[0]*away,y:y+normal[1]*away,z:z+normal[2]*away},yaw:m.yaw,lift:lift*(1-wall),pitch:0,normal,ankleOnNormal:wall>.25,supportId:"ground"};
     }
     // Narrow hand-over-hand stance, then a lower, seated counterweight
     // in rappel. On flat approach travel, restore an ordinary walking pose.
-    const desiredPelvis=hipY-lerp(.075,.12,rappel)*wall;
+    const desiredPelvis=hipY-lerp(.055,.085,rappel)*wall;
     visual.pelvisY=lerp(visual.pelvisY,desiredPelvis,response(dt,.12));
-    const pelvis=new V(.012*Math.sin(phase)*pace*(1-wall),visual.pelvisY,lerp(-.035,-.01,rappel)*wall);
+    const pelvis=new V(.012*Math.sin(phase)*pace*(1-wall),visual.pelvisY,.015*wall);
     solveContacts(vec(m.position),pelvis,feet,1);visual.pelvisY=pelvis.y;
-    smoothRotation("spine",new V(lerp(-.055*pace,lerp(-.28,.52,rappel),wall),.035*Math.sin(phase)*pace*(1-wall),balance?.05*Math.sin(phase):.018*Math.sin(phase)*pace*(1-wall)),dt,.10,1);
-    smoothRotation("chest",new V(lerp(0,lerp(-.07,.025,rappel),wall),0,0),dt,.10,1);
-    smoothRotation("head",new V(lerp(0,lerp(.10,-.20,rappel),wall),0,0),dt,.105,1);
+    smoothRotation("spine",new V(lerp(-.055*pace,lerp(.66,.78,rappel),wall),.035*Math.sin(phase)*pace*(1-wall),balance?.05*Math.sin(phase):.018*Math.sin(phase)*pace*(1-wall)),dt,.10,1);
+    smoothRotation("chest",new V(lerp(0,lerp(.025,.045,rappel),wall),0,0),dt,.10,1);
+    smoothRotation("head",new V(lerp(0,lerp(-.24,-.32,rappel),wall),0,0),dt,.105,1);
+    smoothVolume("spine",1,dt,.10,1);smoothVolume("head",1,dt,.10,1);
     // Establish the ordinary arm movement first, then solve each hand
     // onto an actually reachable grip of the paid-out rope. Shoulders
     // and elbows follow one IK owner, with stable side/downward poles.
@@ -417,20 +422,16 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     rig.skeleton.computeAbsoluteMatrices();
     for(const [side,sign] of [["L",1],["R",-1]]){
       if(wall<.015)continue;
-      const localShoulder=ik.position("shoulder"+side),worldShoulder=rotate(localShoulder,m.yaw).add(vec(m.position)),
-        // On ascent alternate two distinct holds, on descent the upper
-        // hand guides and the lower hand feeds the rope by the chest.
-        f=((a.travel/.31+(side==="L"?0:.5))%1+1)%1,
-        swing=f>.63,u=swing?smooth((f-.63)/.37):f/.63,
-        holdOffset=swing?lerp(-.09,.15,u):lerp(.15,-.09,u),
-        height=worldShoulder.y+lerp(holdOffset,side==="L"?.09:-.14,rappel),
-        contact=ropeHandTarget(plan,worldShoulder,height,ik.chains["hand"+side].max-.012);
-      const climbTarget=contact?rotate(vec(contact.point).subtract(vec(m.position)),-m.yaw):new V(sign*.04,localShoulder.y-.08,localShoulder.z-.21);
-      const reachTarget=new V(sign*.035,localShoulder.y+(side==="L"?.06:-.10),localShoulder.z-.235),
-        grip=V.Lerp(climbTarget,reachTarget,rappel);
-      if(swing&&rappel<.5)grip.z+=Math.sin(Math.PI*u)*.035*pace*(1-rappel);
-      const targetWeight=wall*lerp(contact?.reachable?1:.70,1,rappel);
-      ik.blendHand(side,grip,targetWeight,new V(sign*.56,-.53,.10));
+      const shoulder=ik.position("shoulder"+side),
+        // Both directions take weight through the boots. Keep the two
+        // wrist targets in front of the chest rather than chasing the
+        // nearest point of a strand that may turn underneath the actor.
+        f=((a.travel/.48+(side==="L"?0:.5))%1+1)%1,
+        swing=f>.62,u=swing?smooth((f-.62)/.38):f/.62,
+        offset=swing?lerp(-.085,.12,u):lerp(.12,-.085,u),
+        y=lerp(offset,side==="L"?.075:-.10,rappel);
+      const grip=new V(sign*.075,shoulder.y+y,shoulder.z-.285);
+      ik.blendHand(side,grip,wall,new V(sign*.56,-.55,-.12));
     }
   }
   function renderTraversal(dt,m,a){

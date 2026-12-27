@@ -103,7 +103,7 @@ try {
     }
     const simEnd=perf?performance.now():0;
     controls.presentMovement();
-    remotes?.update(dt,now,controls.gameVisible());roomUI.update(remotes?.count()??0);
+    remotes?.update(dt,now,controls.gameVisible());controls.presentRopes();roomUI.update(remotes?.count()??0);
     const presentEnd=perf?performance.now():0;
     vegetationActors.length=0;
     if(controls.gameVisible()){vegetationActors.push(character.root.position);remotes?.appendPositions(vegetationActors);}

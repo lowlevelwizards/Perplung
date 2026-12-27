@@ -608,9 +608,16 @@ export function sampleRopeMotion(a){
     }else if(a.phase==="wall")heading=scale(t,uphill);
   }
   const yaw=Math.atan2(-heading.x,-heading.z),mount=smooth(a.elapsed/.32);
-  const rappel=(a.rappel??0)*contact.wall,normal=contact.normal,nh=Math.hypot(normal[0],normal[2])||1,
-    lean=.14*rappel,leanX=normal[0]/nh*lean,leanZ=normal[2]/nh*lean;
-  const position={x:lerp(a.mount.x,p.x+leanX,mount),y:lerp(a.mount.y,p.y-.035*rappel,mount),z:lerp(a.mount.z,p.z+leanZ,mount)};
+  const normal=contact.normal,nh=Math.hypot(normal[0],normal[2])||1,
+    lean=.12*contact.wall,leanX=normal[0]/nh*lean,leanZ=normal[2]/nh*lean;
+  const rx=p.x+leanX,rz=p.z+leanZ;
+  // A two-ended span may hang well above the underlying cliff. The
+  // character should walk the wall, not suspend its root from the chord.
+  // Place the sole origin relative to the actual reachable uphill face.
+  const braceY=plan.type==="climb"&&contact.wall>.015
+    ?Math.max(surfaceAt(rx,rz).y,surfaceAt(rx+heading.x*.40,rz+heading.z*.40).y-.18):p.y,
+    y=lerp(p.y,braceY,smooth(contact.wall/.72));
+  const position={x:lerp(a.mount.x,rx,mount),y:lerp(a.mount.y,y,mount),z:lerp(a.mount.z,rz,mount)};
   if(a.wallMount){const blend=smooth((a.wallElapsed??0)/.42);position.x=lerp(a.wallMount.x,position.x,blend);position.y=lerp(a.wallMount.y,position.y,blend);position.z=lerp(a.wallMount.z,position.z,blend);}
   return {position,yaw:a.mountYaw+angleDelta(a.mountYaw,yaw)*mount,heading,mount,rappel:a.rappel??0,wall:contact.wall,normal:contact.normal,grip:contact.grip};
 }

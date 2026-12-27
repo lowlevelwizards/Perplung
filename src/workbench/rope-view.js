@@ -56,14 +56,20 @@ export function createRopeView(viewport,character,client,assets){
     const r=item.rope,end=endpoint(item);if(!end||!Number.isFinite(end.x+end.y+end.z))return;
     const remote=Array.from(viewport.ropeActors?.values()??[]).find(a=>a.motion.traversal?.ropeId===item.id),actor=remote?.character??character,
       traversal=remote?.motion.traversal??client.motion().traversal,activeGrip=traversal?.ropeId===item.id&&traversal.plan.type!=="balance",moving=item.location.type==="inventory"||item.location.type==="transfer";
-    let pins=null;
+    let pins=null,brace=null;
     if(activeGrip){
       actor.root.computeWorldMatrix(true);actor.rig.skeleton.computeAbsoluteMatrices();
-      const socket=side=>actor.sockets["hand"+side].computeWorldMatrix(true).getTranslation();
+      // The rope uses the current skinned hand, not an attachment matrix
+      // cached by Babylon before the final interpolated root update.
+      const socket=side=>B.Vector3.TransformCoordinates(actor.rig.ik.position("hand"+side),actor.root.getWorldMatrix());
       const main=traversal.gripSide??"L",second=main==="L"?"R":"L",
         both=traversal.phase==="wall"?Math.max(ropeContactAt(traversal.plan,traversal.progress).wall,traversal.edgeWeight??0):traversal.phase==="edge"?traversal.edgeWeight??0:0,
         hand=socket(main),groundGrip=ropeContactAt(traversal.plan,traversal.progress).grip,grab=clamp(traversal.elapsed/.24,0,1),primary={x:lerp(groundGrip.x,hand.x,grab),y:lerp(groundGrip.y,hand.y,grab),z:lerp(groundGrip.z,hand.z,grab)};
       pins=[primary];
+      if(traversal.phase==="wall"&&both>.65){
+        const pos=actor.root.position,yaw=actor.root.rotation.y;
+        brace={position:{x:pos.x,y:pos.y,z:pos.z},forward:{x:-Math.sin(yaw),z:-Math.cos(yaw)}};
+      }
       if(both>.08){
         const other=socket(second),t=clamp(both,0,1);
         // The second grip fades onto the strand as the character turns.
@@ -93,7 +99,7 @@ export function createRopeView(viewport,character,client,assets){
       // The next contact refresh replaces this temporary taut segment.
       curve={points:[r.a.point,{x:end.x,y:end.y,z:end.z}],length:Math.hypot(end.x-r.a.point.x,end.y-r.a.point.y,end.z-r.a.point.z)};
     }
-    const n=72,length=curve.length,path=pins?liftRopePath(curve.points,length,pins,n).map(v):Array.from({length:n+1},(_,i)=>v(pointOnRope(curve.points,length*i/n)));
+    const n=72,length=curve.length,path=pins?liftRopePath(curve.points,length,pins,n,brace).map(v):Array.from({length:n+1},(_,i)=>v(pointOnRope(curve.points,length*i/n)));
     // The deployed curve is already known from the authoritative toss.
     // Ease slack onto the cliff in the final quarter of the actual
     // flight, with the moving free end still exactly attached.
@@ -199,6 +205,11 @@ export function createRopeView(viewport,character,client,assets){
   }
   return {
     setActive(on){enabled=on;cue.setEnabled(false);ghost?.setEnabled(false);for(const r of rows.values()){r.mesh?.setEnabled(on);r.coil?.setEnabled(on);for(const m of r.knots)m.setEnabled(on);}},
+    present(){
+      if(!enabled)return;
+      const remoteGrips=new Set(Array.from(viewport.ropeActors?.values()??[]).map(a=>a.motion.traversal?.ropeId).filter(Boolean));
+      for(const item of list)if(item.location.type==="inventory"||item.location.type==="transfer"||client.motion().traversal?.ropeId===item.id||remoteGrips.has(item.id))updateLine(item,rows.get(item.id));
+    },
     hit,update(dt,item){
       if(!enabled)return;sync();held=item?.kind==="rope"?item:null;clock+=dt;
       const p=client.motion().position;
@@ -207,11 +218,10 @@ export function createRopeView(viewport,character,client,assets){
         if(key!==cacheKey){cacheKey=key;
           const seen=new Set();near=held?nearbyRopeAnchors(viewport.colliders,p,4.5).filter(a=>{if(seen.has(a.id))return false;seen.add(a.id);return true;}).slice(0,10):[];
         }
-        for(const item of list)if(item.location.type!=="inventory"&&item.location.type!=="transfer")updateLine(item,rows.get(item.id));
+        for(const item of list)if(item.location.type!=="inventory"&&item.location.type!=="transfer"&&!Object.values(client.world().players).some(p=>p.motion?.traversal?.ropeId===item.id))updateLine(item,rows.get(item.id));
         optionsCache=candidates();
       }
-      const remoteGrips=new Set(Array.from(viewport.ropeActors?.values()??[]).map(a=>a.motion.traversal?.ropeId).filter(Boolean));
-      for(const item of list)if(item.location.type==="inventory"||item.location.type==="transfer"||client.motion().traversal?.ropeId===item.id||remoteGrips.has(item.id))updateLine(item,rows.get(item.id));
+
       for(const item of list){
         const row=rows.get(item.id);if(!row?.mesh)continue;
         const nearGrip=optionsCache.some(c=>c.action==="mount"&&c.id===item.id&&dist(p,c.stand)<1.55);

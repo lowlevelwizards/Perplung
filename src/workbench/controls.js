@@ -231,5 +231,5 @@ export function bindControls(viewport, models) {
     }
     heat.update({dt,target:liveCooking()?(liquidCamp?.lit?1.8:0):heatTarget,visible});
   }
-  return { updateTime, updateWater, updateHeat, updateMovement:movement.update,presentMovement:movement.present, updateFireState,gameVisible:()=>model.value==="character"&&environment.value==="outdoors"&&pose.value==="walk" };
+  return { updateTime, updateWater, updateHeat, updateMovement:movement.update,presentMovement:movement.present,presentRopes:movement.presentRopes, updateFireState,gameVisible:()=>model.value==="character"&&environment.value==="outdoors"&&pose.value==="walk" };
 }

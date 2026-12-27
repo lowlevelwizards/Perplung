@@ -201,5 +201,5 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
     r.position.x=pose.x;r.position.z=pose.z;r.position.y=newY;r.rotation.y=pose.yaw;
     if(dx||dy||dz){camera.target.x+=dx;camera.target.z+=dz;viewport.moveReferenceShadow(r.position);}
   }
-  return {setActive,update,reset,present,setTraversalPreview};
+  return {setActive,update,reset,present,presentRopes:pickups.presentRopes,setTraversalPreview};
 }

@@ -424,7 +424,7 @@ export function ropeTravelPlan(item,hulls){
       // A single-ended rope lying on flat ground is a walking approach.
       // Only on a steep face does the cable sample represent the actor's
       // chest grip. Offset by enough wall clearance for the whole body.
-      const bodyOffset=clamp(.68*ny/horizontal+.045,.21,.40)*wall;
+      const bodyOffset=clamp(.68*ny/horizontal+.10,.31,.45)*wall;
       p.x+=nx/horizontal*bodyOffset;p.z+=nz/horizontal*bodyOffset;
       const lateral=.19*(1-wall)*side*fit;
       p.x+=(d>.025?-dz/d:-overallZ/overallLength)*lateral;
@@ -468,27 +468,6 @@ export function ropeContactAt(plan,progress){
   const position={...points.at(-1)};return {position,grip:grips?.at(-1)??position,wall:walls?.at(-1)??0,normal:normals?.at(-1)??[0,1,0]};
 }
 export function ropeGripPoint(plan,progress){return ropeContactAt(plan,progress).grip;}
-// Select a real point on the cable within the arm's reach, prioritizing
-// height and the natural forearm direction. Never ask IK for a target
-// behind the body or far down the rope (the old percentage offset did).
-export function ropeHandTarget(plan,shoulder,wantedY,reach=.364){
-  let best=null,score=Infinity,fallback=null,nearest=Infinity;
-  for(let i=1;i<plan.rope.length;i++){
-    const a=plan.rope[i-1],b=plan.rope[i],dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z,den=dx*dx+dy*dy+dz*dz;
-    if(den<1e-8)continue;
-    const close=clamp(((shoulder.x-a.x)*dx+(shoulder.y-a.y)*dy+(shoulder.z-a.z)*dz)/den,0,1);
-    if(d3(shoulder,mix(a,b,close))>reach+.25)continue;
-    const t=Math.abs(dy)>.001?clamp((wantedY-a.y)/dy,0,1):close;
-    for(const k of [t,lerp(t,close,.5),close]){
-      const p=mix(a,b,k),distance=d3(shoulder,p);
-      if(distance<nearest){nearest=distance;fallback=p;}
-      const value=Math.abs(p.y-wantedY)+distance*.19;
-      if(distance<=reach&&value<score){score=value;best=p;}
-    }
-  }
-  return best?{point:best,reachable:true}:fallback?{point:fallback,reachable:false}:null;
-}
-
 // Find a locally reachable grip anywhere on the deployed rope, rather
 // than only at two authored markers. Samples share the actual cable path.
 export function ropeGrip(plan,actor,colliders,wanted=null,reach=.95){
@@ -513,8 +492,9 @@ export function ropeGrip(plan,actor,colliders,wanted=null,reach=.95){
 // through each actual hand and pay the bend out gradually on either side.
 // The immutable laid curve still owns collision and traversal; this is a
 // bounded presentation contact solve, not a second gameplay rope.
-export function liftRopePath(points,length,pins,count=72){
+export function liftRopePath(points,length,pins,count=72,brace=null){
   const out=Array.from({length:count+1},(_,i)=>pointOnRope(points,length*i/count));
+  out[0]={...points[0]};out[count]={...points.at(-1)};
   if(!pins?.length||length<.06)return out;
   const resolved=pins.map((pin)=>{
     let along=0,best=Infinity,s=0;
@@ -526,6 +506,14 @@ export function liftRopePath(points,length,pins,count=72){
     const index=clamp(Math.round(s/length*count),1,count-1),base=pointOnRope(points,s);
     return {pin,s,index,delta:{x:pin.x-base.x,y:pin.y-base.y,z:pin.z-base.z},span:clamp(.72+best*.85,.85,1.6)};
   }).sort((a,b)=>a.s-b.s);
+  if(brace&&resolved.length===2){
+    // The higher grip always leads toward the upper anchor, even if a
+    // taut lower span passes closer to the other hand in world space.
+    const ascending=points.at(-1).y>points[0].y;
+    const ordered=[...resolved].sort((a,b)=>(a.pin.y-b.pin.y)*(ascending?1:-1));
+    const start=Math.min(...resolved.map(p=>p.s)),end=Math.max(...resolved.map(p=>p.s));
+    for(let i=0;i<2;i++){const r=ordered[i];r.s=i?end:start;r.index=clamp(Math.round(r.s/length*count),1,count-1);resolved[i]=r;}
+  }
   // Two hands touching adjacent parts of the strand still get separate
   // vertices; do not let coarse resampling collapse them into one grip.
   for(let i=1;i<resolved.length;i++)if(resolved[i].index<=resolved[i-1].index){
@@ -538,6 +526,18 @@ export function liftRopePath(points,length,pins,count=72){
   const first=resolved[0],last=resolved.at(-1),left=Math.max(0,first.index-Math.ceil(first.span/length*count)),
     right=Math.min(count,last.index+Math.ceil(last.span/length*count)),
     contacts=[{index:left,pin:out[left]},...resolved,{index:right,pin:out[right]}];
+  if(brace&&resolved.length===2){
+    // Feed the lower strand down the wall-facing side of the hips before
+    // letting it turn toward the lower anchor. A distant tied end must
+    // never pull a straight chord through the character.
+    const ascending=points.at(-1).y>points[0].y,lower=ascending?first:last,
+      index=ascending?Math.max(left+1,lower.index-Math.ceil(.45/length*count)):Math.min(right-1,lower.index+Math.ceil(.45/length*count));
+    if(ascending?index<lower.index:index>lower.index){
+      const pin={x:brace.position.x+brace.forward.x*.36,y:brace.position.y+.04,z:brace.position.z+brace.forward.z*.36};
+      pin.y=Math.max(pin.y,surfaceAt(pin.x,pin.z).y+ropeRadius);
+      contacts.splice(ascending?1:contacts.length-1,0,{index,pin});
+    }
+  }
   for(let k=1;k<contacts.length;k++){
     const a=contacts[k-1],b=contacts[k],n=b.index-a.index;
     for(let i=a.index+1;i<b.index;i++){
@@ -546,6 +546,23 @@ export function liftRopePath(points,length,pins,count=72){
       out[i]=p;
     }
   }
-  for(const r of resolved)out[r.index]={x:r.pin.x,y:r.pin.y,z:r.pin.z};
+  for(const r of contacts)out[r.index]={x:r.pin.x,y:r.pin.y,z:r.pin.z};
+  if(brace){
+    // Treat the torso as a small clearance envelope in the wall frame.
+    // A tied lower anchor can lie BEHIND the climber. Redirect that
+    // section down the front instead of drawing it through the tunic.
+    const {position:p,forward:f}=brace,locked=new Set(resolved.map(r=>r.index));
+    for(let i=1;i<count;i++){
+      if(locked.has(i))continue;
+      const q=out[i],dx=q.x-p.x,dz=q.z-p.z,h=q.y-p.y,
+        side=Math.abs(dx*f.z-dz*f.x),front=dx*f.x+dz*f.z;
+      if(h<-.02||h>1.5||side>.50||front<-.85)continue;
+      const fade=smooth((h+.02)/.18)*smooth((1.5-h)/.22)*smooth((.50-side)/.16),
+        boundary=.35-.31*smooth((h-.40)/.55),push=Math.max(0,boundary-front)*fade;
+      if(push<.001)continue;
+      q.x+=f.x*push;q.z+=f.z*push;
+      q.y=Math.max(q.y,surfaceAt(q.x,q.z).y+ropeRadius*.55);
+    }
+  }
   return out;
 }

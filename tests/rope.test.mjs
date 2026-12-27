@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {createWorld,createSession,joinPlayer,execute,restoreWorld,persistentCheckpoint,advancePlayerMotion} from "../src/game/world.js";
 import {generateLayout} from "../src/game/layout.js";
-import {createMotion,ropeVerticalDrive} from "../src/game/motor.js";
-import {ropeAnchor,ropeCurve,ropeTravelPlan,ropeLength,ropeLimitDrive,pointOnRope,ropeDropPlan,ropeGrip,ropeFlightPoint,ropeContactAt,deployedRopeCurve,ropeHandTarget,ropeRadius,liftRopePath} from "../src/game/rope.js";
+import {createMotion,ropeVerticalDrive,sampleRopeMotion} from "../src/game/motor.js";
+import {ropeAnchor,ropeCurve,ropeTravelPlan,ropeLength,ropeLimitDrive,pointOnRope,ropeDropPlan,ropeGrip,ropeFlightPoint,ropeContactAt,deployedRopeCurve,ropeRadius,liftRopePath} from "../src/game/rope.js";
 import {regionalCrossings} from "../src/environment/terrain-relief.js";
 import {solidHull,hullContains} from "../src/game/collision.js";
 import {surfaceAt} from "../src/environment/terrain.js";
@@ -183,4 +183,38 @@ test("a grabbed cable lifts smoothly through one or two exact hand pins and keep
   assert(lifted.some(p=>p.x===hand.x&&p.y===hand.y&&p.z===hand.z));
   assert(lifted.some(p=>p.x===other.x&&p.y===other.y&&p.z===other.z));
   assert(lifted.filter(p=>p.y>1.1).length>6);
+});
+
+
+test("two-ended cliff rope supports both directions with the same outward body clearance",()=>{
+  const f=fixture(),{l,w,p}=f,item=take(f),
+    a=ropeAnchor(l.solidHulls,"rope-anchor:high",7),b=ropeAnchor(l.solidHulls,"rope-anchor:low",3);
+  attach(f,item,a);put(p,b.stand.x,b.stand.z);
+  assert(cmd(w,p,{type:"ropeAttach",id:item.id,slot:4,anchorId:b.id,side:b.side}).ok);
+  const plan=ropeTravelPlan(item,l.solidHulls);assert.equal(plan.type,"climb");
+  let tested=0;
+  for(let t=.15;t<.85;t+=.04){
+    const progress=t*plan.length,c=ropeContactAt(plan,progress);
+    if(c.wall<.8)continue;
+    const m={plan,progress,phase:"wall",elapsed:2,mount:c.position,mountYaw:0,entry:1,travel:1};
+    const up=sampleRopeMotion({...m,rappel:0}),down=sampleRopeMotion({...m,rappel:1});
+    assert.deepEqual(up.position,down.position);
+    assert((up.position.x-c.position.x)*c.normal[0]+(up.position.z-c.position.z)*c.normal[2]>.07);
+    tested++;
+  }
+  assert(tested>=5);
+  travel(f,item,"b");travel(f,item,"a");
+});
+test("a lower tied anchor behind the climber feeds the cable down in front of the hips",()=>{
+  const position={x:0,y:surfaceAt(0,0).y+1,z:0},forward={x:1,z:0},p=position,
+    points=[{x:.7,y:p.y+2.5,z:0},{x:.35,y:p.y+.65,z:0},{x:-1.6,y:p.y-.1,z:0}],
+    length=points.slice(1).reduce((sum,q,i)=>sum+Math.hypot(q.x-points[i].x,q.y-points[i].y,q.z-points[i].z),0),
+    pins=[{x:.32,y:p.y+.73,z:.04},{x:.32,y:p.y+.55,z:-.04}];
+  for(const route of [points,[...points].reverse()]){
+    const path=liftRopePath(route,length,pins,72,{position,forward});
+    assert.deepEqual(path[0],route[0]);assert.deepEqual(path.at(-1),route.at(-1));
+    for(const pin of pins)assert(path.some(q=>Math.hypot(q.x-pin.x,q.y-pin.y,q.z-pin.z)<1e-6));
+    const waist=path.filter(q=>q.y>p.y+.22&&q.y<p.y+.52&&Math.abs(q.z)<.2&&q.x>-.7);
+    assert(waist.length>1);assert(waist.every(q=>q.x>.20));
+  }
 });
