@@ -12,6 +12,7 @@ export const canQueueTraversalJump=a=>!isHandTraversal(a)||a.duration-a.elapsed<
 // The complete reservation owns both hands, including the climb seam.
 // Stow/restore is only a presentation envelope, never a slot mutation.
 export function traversalStow(a){
+  if(a?.kind==="rope")return smooth(a.elapsed/.15);
   if(!isHandTraversal(a))return 0;
   return smooth(a.elapsed/.095)*(1-smooth((a.elapsed-a.duration+.19)/.19));
 }

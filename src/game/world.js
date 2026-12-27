@@ -1,9 +1,10 @@
+import {ropeLength,ropeAttached,ropeAnchor,anchorReachable,occupiedAnchor,ropeCurve,ropeDropPlan,ropeEndFor,ropeLimitDrive,ropeTravelPlan} from "./rope.js";
 import { openBasket,closeBasket,canStoreBasket,craftGround,igniteTorch,advanceTorches } from "./crafting.js";
 import { rememberSeededItems,compactWorld,applyWorldChanges,changedSeededItems } from "./world-checkpoint.js";
 import { itemsChanged } from "./item-index.js";
 import { indexHulls } from "./spatial.js";
 import { dropProfile, consuming, pitReach } from "./actions.js";
-import { createMotion, advanceMotion, walkDefaults, isTraversing, landingInjuryImpact } from "./motor.js";
+import { createMotion, advanceMotion, walkDefaults, isTraversing, landingInjuryImpact,beginRopeTraversal } from "./motor.js";
 import { generateLayout, layoutVersion, spawn, firepitId, firepitRadius } from "./layout.js";
 import { vegetationForLayout,terrainPace } from "../environment/vegetation-query.js";
 import { surfaceAt,terrainExtent,playableExtent } from "../environment/terrain.js";
@@ -19,7 +20,7 @@ import { tickRate } from "./day-clock.js";
 import { forgetWaterDrift,advanceFloatingItems } from "./floating-items.js";
 import { scheduleBerryGrowth,advanceBerryGrowth } from "./forage-growth.js";
 export { tickRate };
-export const tickSeconds=1/tickRate,protocolVersion=51;
+export const tickSeconds=1/tickRate,protocolVersion=52;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=terrainExtent&&Math.abs(p.z)<=terrainExtent;
@@ -53,7 +54,7 @@ function receive(state,p,item,slot){
   scheduleBerryGrowth(state,item);forgetWaterDrift(state,item.id);
   p.slots[slot]??=item.id;if(slot===4&&p.selected<4)p.lastPocket=p.selected;
   if(slot!==4||item.kind==="pot"){p.selected=slot;p.equipped=!(slot<4&&isTorchKind(item.kind)&&handItem(state,p));}
-  else if(isTorchKind(state.items[p.slots[p.selected]]?.kind))p.equipped=false;
+  else if(isTorchKind(state.items[p.slots[p.selected]]?.kind)||item.rope)p.equipped=false;
   item.location={type:"inventory",playerId:p.id,slot};itemsChanged(state,[item.id]);
   return accept({id:item.id,slot});
 }
@@ -86,12 +87,63 @@ function pitBounceLandings(state,ids,pos,yaw,hulls,camp){
   }
   return points;
 }
+function removeSlot(state,p,index,id){
+  p.slots[index]=slotItems(state,p,index).find(i=>i.id!==id)?.id??null;
+  if(p.selected===index)p.equipped=!!p.slots[index];
+}
+const inUse=(state,id)=>Object.values(state.players).some(p=>p.motion.traversal?.ropeId===id);
+function attachRope(state,p,cmd){
+  const item=state.items[p.slots[cmd.slot]],hulls=obstacles(state),a=ropeAnchor(hulls,cmd.anchorId,cmd.side);
+  if(!item||item.id!==cmd.id||item.kind!=="rope"||item.location.playerId!==p.id||!anchorReachable(p.motion.position,a,hulls))return reject("Move closer to an anchor");
+  if(occupiedAnchor(state,a.id,item.id)||inUse(state,item.id))return reject("Anchor occupied");
+  if(item.rope){
+    if(cmd.slot!==4||item.rope.b||item.rope.a.id===a.id)return reject("Choose another anchor");
+    const curve=ropeCurve(item.rope.a,a.point,hulls,a);
+    if(!curve||curve.length>ropeLength)return reject("Not enough rope");
+    removeSlot(state,p,4,item.id);item.rope={...item.rope,b:a,end:a.point,grounded:false};item.location={type:"rope"};
+  }else{
+    if(cmd.slot!==p.selected||!p.equipped||p.slots[4])return reject("Free your other hand");
+    removeSlot(state,p,cmd.slot,item.id);p.lastPocket=cmd.slot;p.equipped=false;p.slots[4]=item.id;
+    item.location={type:"inventory",playerId:p.id,slot:4};item.rope={a,b:null,end:null,grounded:false};
+  }
+  itemsChanged(state,[item.id]);return accept({id:item.id});
+}
+function untieRope(state,p,cmd){
+  const item=state.items[cmd.id],r=item?.rope,hulls=obstacles(state);
+  if(!r||item.location.type==="transfer"||inUse(state,item.id)||item.location.type==="inventory"&&item.location.playerId!==p.id)return reject("Rope in use");
+  const anchor=cmd.anchorId===r.a.id?r.a:cmd.anchorId===r.b?.id?r.b:null;
+  if(!anchorReachable(p.motion.position,anchor,hulls)||p.slots[4]&&p.slots[4]!==item.id)return reject("Free your hands and approach the anchor");
+  if(r.b){
+    item.rope={a:anchor===r.a?r.b:r.a,b:null,end:null,grounded:false};
+    p.slots[4]=item.id;item.location={type:"inventory",playerId:p.id,slot:4};
+  }else{
+    const slot=pocketSlot(state,p,{...item,rope:null});
+    if(slot<0)return reject("Make space for the coil");
+    if(p.slots[4]===item.id)p.slots[4]=null;
+    delete item.rope;p.slots[slot]??=item.id;p.selected=slot;p.equipped=true;
+    item.location={type:"inventory",playerId:p.id,slot};
+  }
+  itemsChanged(state,[item.id]);return accept({id:item.id});
+}
+function beginTetherDrop(state,p,cmd,item){
+  if(cmd.slot!==4||cmd.pitId||!finitePoint(cmd.point))return reject("Aim at clear ground");
+  const drop=ropeDropPlan(item.rope,p.motion.position,cmd.point,obstacles(state));
+  if(!drop)return reject("Choose a reachable landing");
+  const q=drop.point,profile=dropProfile("rope",p.motion.position,p.motion.yaw,q),fall=Math.max(0,p.motion.position.y-q.surfaceY);
+  profile.flight=Math.max(profile.flight,Math.min(1.25,.25+Math.sqrt(fall/4.9)));profile.duration=profile.release+profile.flight;
+  const landing={id:item.id,x:q.x,z:q.z,supportId:q.supportId,surfaceY:q.surfaceY,yaw:profile.yaw,burial:.025};
+  const transfer={id:item.id,ids:[item.id],slot:4,point:q,landings:[landing],ropeDrop:true,...profile,startTick:state.tick,
+    releaseTick:state.tick+ticks(profile.release),finishTick:state.tick+ticks(profile.duration)+1};
+  item.rope={...item.rope,end:drop.end,grounded:drop.grounded,fall:{from:ropeEndFor(p.motion.position),releaseTick:transfer.releaseTick,finishTick:transfer.finishTick}};
+  item.location={type:"transfer",playerId:p.id};p.slots[4]=null;p.transfer=transfer;itemsChanged(state,[item.id]);return accept({transfer:clone(transfer)});
+}
 const pitBounceSeconds=.43;
 function beginDrop(state,p,cmd){
   if(!slotNumber(cmd.slot)||p.transfer)return reject("Item transfer in progress");
   const item=state.items[p.slots[cmd.slot]],camp=fire.campfireById(state,cmd.pitId),requested=camp??cmd.point;
   if(!item||item.id!==cmd.id||item.location.type!=="inventory"||item.location.playerId!==p.id||item.location.slot!==cmd.slot)return reject("Item no longer available");
   if(potInHands(state,p)&&cmd.slot!==4)return reject("Set the pot down first");
+  if(ropeAttached(item))return beginTetherDrop(state,p,cmd,item);
   if(cmd.pitId!=null&&!camp)return reject("Unknown firepit");
   if(!finitePoint(requested))return reject("Aim at the ground");
   const pos=p.motion.position,pot=item.kind==="pot",pit=!!camp;
@@ -156,6 +208,11 @@ function impactPit(state,p){
 }
 function finishDrop(state,p){
   const t=p.transfer;p.transfer=null;
+  if(t.ropeDrop){
+    const item=state.items[t.id],l=t.landings[0],r=item.rope;
+    delete r.fall;Object.assign(item,{x:l.x,z:l.z,surfaceY:l.surfaceY,supportId:l.supportId,burial:l.burial,rotation:[0,l.yaw,0],location:{type:r.grounded?"ground":"rope"}});
+    itemsChanged(state,[item.id]);return;
+  }
   if(t.pitId){
     const bounced=new Set(t.pitItems.filter(e=>e.destination==="bounce").map(e=>e.id));
     const landings=t.landings.filter(l=>bounced.has(l.id));
@@ -210,6 +267,14 @@ export function execute(state,id,sequence,cmd){
       p.slots[cmd.slot]=remaining[0]?.id??null;if(p.selected===cmd.slot)p.equipped=!!p.slots[cmd.slot];return accept({id:item.id});
     }
     case "drop":return beginDrop(state,p,cmd);
+    case "ropeAttach":return attachRope(state,p,cmd);
+    case "ropeUntie":return untieRope(state,p,cmd);
+    case "ropeMount":{
+      if(p.slots[4]||inUse(state,cmd.id))return reject("Free your hands or wait for the rope");
+      const item=state.items[cmd.id],plan=ropeTravelPlan(item,obstacles(state));
+      if(!plan||!beginRopeTraversal(p.motion,item.id,plan,cmd.end,obstacles(state)))return reject("Approach a usable end");
+      return accept({id:item.id});
+    }
     case "takeFuel":{
       if(!camp)return reject("Unknown firepit");
       if(distance(pos,camp)>pitReach)return reject("Move closer to the firepit");
@@ -275,13 +340,14 @@ export function disconnectPlayer(state,id){
 }
 export function movementMode(state,p,tick=state.tick){
   const kind=potInHands(state,p)?"pot":p.transfer&&tick<p.transfer.releaseTick?state.items[p.transfer.id].kind:null;
-  return {kind,obstacles:obstacles(state),vegetation:vegetationForLayout(layoutForWorld(state)),exhausted:!!p.vitality?.exhausted,locked:!!p.transfer?.pitId&&kind==="pot",jumpAllowed:!p.transfer&&!consuming(p.foodAction,tick)&&kind!=="pot",lowStepAllowed:!p.transfer&&!consuming(p.foodAction,tick)};
+  const rope=handItem(state,p)?.rope;
+  return {kind,rope,obstacles:obstacles(state),vegetation:vegetationForLayout(layoutForWorld(state)),exhausted:!!p.vitality?.exhausted,locked:!!p.transfer?.pitId&&kind==="pot",jumpAllowed:!rope&&!p.transfer&&!consuming(p.foodAction,tick)&&kind!=="pot",lowStepAllowed:!rope&&!p.transfer&&!consuming(p.foodAction,tick)};
 }
 export function advancePlayerMotion(motion,dt,input,mode,settings=walkDefaults,view=null){
   const strength=Math.hypot(input.x,input.z),
     local=mode.vegetation?.motionAt(motion.position,motion.supportId),pace=terrainPace(local??{}),
     cap=Math.min(mode.exhausted?.73:1,pace.cap),factor=strength>cap?cap/strength:1;
-  const drive=factor===1?input:{...input,x:input.x*factor,z:input.z*factor};
+  const drive=ropeLimitDrive(mode.rope,motion.position,factor===1?input:{...input,x:input.x*factor,z:input.z*factor},mode.obstacles);
   // The already-planted stride finishes normally. The next stride obeys
   // the new gait immediately instead of continuing to sprint in foliage.
   if(pace.cap<.99){motion.pace=Math.min(motion.pace,pace.cap);if(pace.cap<.65)motion.slopeMomentum=Math.min(0,motion.slopeMomentum??0);}
@@ -364,6 +430,12 @@ export function retirePlayer(state,id){
   const slots=inventorySlots(state,p);
   for(let i=0;i<p.slots.length;i++){
     const members=slots[i];if(!members.length)continue;
+    if(members[0].rope){
+      const item=members[0],q=resolveItemSurface(obstacles(state),{...p.motion.position,supportId:groundSupport},"rope",true);
+      if(q){item.rope.end={x:q.x,y:q.surfaceY+.06,z:q.z};item.rope.grounded=true;Object.assign(item,{x:q.x,z:q.z,surfaceY:q.surfaceY,supportId:q.supportId,location:{type:"ground"}});}
+      else{item.rope.end=ropeEndFor(p.motion.position);item.rope.grounded=false;item.location={type:"rope"};}
+      itemsChanged(state,[item.id]);p.slots[i]=null;continue;
+    }
     const angle=p.motion.yaw+i*1.25,position=p.motion.position;
     let x=position.x+.48*Math.sin(angle),z=position.z+.48*Math.cos(angle);
     const camp=fire.allCampfires(state).find(c=>distance({x,z},c)<firepitRadius+.12),r=firepitRadius+.12;

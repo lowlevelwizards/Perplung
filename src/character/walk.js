@@ -1,5 +1,6 @@
+import {pointOnRope} from "../game/rope.js";
 import { clamp, lerp, smooth, angleDelta } from "../math.js";
-import { stanceDimensions, createMotion, advanceMotion, presentMotion, paceName as motionPace, walkDefaults, gaitAt, jumpSettings, airbornePose,slopeSlidePose,logSupport } from "../game/motor.js";
+import { stanceDimensions, createMotion, advanceMotion, presentMotion, paceName as motionPace, walkDefaults, gaitAt, jumpSettings, airbornePose,slopeSlidePose,logSupport,sampleRopeMotion } from "../game/motor.js";
 export { walkDefaults, gaitAt, jumpSettings, airbornePose };
 import { supportOn } from "../game/collision.js";
 import { terrainNormal } from "../environment/terrain.js";
@@ -342,7 +343,36 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
       }
     }
   }
+  function renderRope(dt,m,a){
+    const p=sampleRopeMotion(a),plan=a.plan,climbing=plan.type==="climb",balance=plan.type==="balance",phase=a.travel*13;
+    motion=m;root.position.set(m.position.x,m.position.y,m.position.z);root.rotation.y=m.yaw;
+    const weight=p.mount,feet={},dir=p.heading;
+    for(const [side,sign] of [["L",1],["R",-1]]){
+      const step=Math.sin(phase+sign*Math.PI/2),width=balance?.035:.105,
+        x=m.position.x-dir.z*width*sign+dir.x*.07*step,z=m.position.z+dir.x*width*sign+dir.z*.07*step;
+      const y=balance?m.position.y:ground?(ground(x,z).y):m.position.y;
+      feet[side]={point:{x,y:Math.max(m.position.y-.15,Math.min(m.position.y+.19,y)),z},yaw:m.yaw,lift:.055*Math.max(0,step),pitch:0,
+        normal:climbing?[...terrainNormal(x,z)]:[0,1,0],ankleOnNormal:climbing,supportId:"ground"};
+    }
+    const pelvis=new V(0,hipY-(climbing?.09:.045)*weight,climbing?.035:0);
+    solveContacts(vec(m.position),pelvis,feet,1);
+    smoothRotation("spine",new V(climbing?-.26*weight:.03,0,balance?.055*Math.sin(phase):0),dt,.08,1);
+    smoothRotation("chest",new V(climbing?-.12*weight:0,0,0),dt,.08,1);
+    smoothRotation("head",new V(climbing?-.08*weight:0,0,0),dt,.08,1);
+    const uphill=plan.a.y>=plan.b.y?-1:1;
+    for(const [side,sign] of [["L",1],["R",-1]]){
+      const phaseOffset=Math.sin(phase+sign*Math.PI/2),alpha=response(dt,.065);
+      armRotation("shoulder"+side,climbing?-.25:.12*phaseOffset,0,-sign*(balance?.23:.78),alpha);
+      armRotation("elbow"+side,0,sign*(climbing?.55:.30),0,alpha);
+      if(climbing||!balance&&side==="L"){
+        const along=a.progress/plan.length*plan.ropeLength+(climbing?uphill*(.58+phaseOffset*.13):.12),
+          hand=pointOnRope(plan.rope,clamp(along,0,plan.ropeLength)),local=rotate(vec(hand).subtract(vec(m.position)),-m.yaw);
+        ik.blendHand(side,local,weight,new V(sign*.6,-.3,.55));
+      }
+    }
+  }
   function renderTraversal(dt,m,a){
+    if(a.kind==="rope"){renderRope(dt,m,a);return;}
     if(a.slopeSlide){renderSlopeSlide(dt,m,a);return;}
     slideFX=null;
     if(isHandTraversal(a)){renderMantle(dt,m,a);return;}

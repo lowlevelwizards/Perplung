@@ -7,7 +7,7 @@ import { beginWaterDrift,floatBurial } from "./floating-items.js";
 // IDs stay individual: a pocket slot points to its leading item, while all
 // stack members share the same authoritative inventory location.
 export const stackLimit=4;
-export const sameItem=(a,b)=>!!a&&!!b&&a.kind===b.kind&&!isTorchKind(a.kind)&&!!a.cooked===!!b.cooked;
+export const sameItem=(a,b)=>!!a&&!!b&&a.kind===b.kind&&!isTorchKind(a.kind)&&!a.rope&&!b.rope&&!!a.cooked===!!b.cooked;
 const ground=i=>i?.location.type==="ground";
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 // Derive from the shared item index, keeping the representative first.
@@ -30,7 +30,7 @@ export function pocketSlot(state,player,item,slots=inventorySlots(state,player))
 export const handSlot=4;
 export const handItem=(state,p)=>state.items[p.slots[handSlot]];
 export const potInHands=(state,p)=>handItem(state,p)?.kind==="pot";
-export const usesHandSlot=(item,tick)=>item?.kind==="pot"||item?.kind==="torch"&&item.burnUntil>tick;
+export const usesHandSlot=(item,tick)=>item?.kind==="pot"||!!item?.rope||item?.kind==="torch"&&item.burnUntil>tick;
 export function planPickup(state,player,members){
   const slots=inventorySlots(state,player),assignments=[];
   let selected=player.selected;
@@ -50,7 +50,7 @@ export function pileMembers(state,item){
   return [item,...itemIndex(state).members(id).filter(i=>i.id!==item.id&&ground(i)&&i.location.containerId===id&&sameItem(i,item))];
 }
 export function pileTarget(state,item,point){
-  if(item.kind==="pot"||isTorchKind(item.kind)||itemSupport(point)===waterSupport)return {point,existing:[]};
+  if(item.kind==="pot"||item.rope||isTorchKind(item.kind)||itemSupport(point)===waterSupport)return {point,existing:[]};
   const radius=item.kind==="stick"?.56:.43;
   let near=null,best=radius;
   for(const i of itemIndex(state).near(point.x,point.z,radius)){

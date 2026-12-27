@@ -12,7 +12,7 @@ export function mirrorState(world,state,localId){
     let p=world.players[id];if(!p)p=world.players[id]={id,slots:Array(5).fill(null)};
     Object.assign(p,{selected:row.selected,equipped:row.equipped,connected:row.connected,lastSequence:row.sequence});
     Object.assign(p.vitality??={}, {current:row.vitalCurrent,cap:row.vitalCap,reserve:row.vitalReserve,exhausted:row.vitalExhausted,resting:row.resting});
-    p.resting=row.resting;
+    p.resting=row.resting;if(id!==localId)p.motion={position:{x:row.x,y:row.y,z:row.z},yaw:row.yaw};
     for(let i=0;i<5;i++)p.slots[i]=row.slots[i]||null;
     if(row.foodKind&&p.foodAction?.startTick!==row.foodTick)p.foodAction={kind:row.foodKind,id:row.foodId||null,startTick:row.foodTick};
     if(!row.transferId)p.transfer=null;
@@ -39,7 +39,7 @@ export function mirrorState(world,state,localId){
       // replication only introduces a rounding difference.
       for(const key of ["x","z","burial","surfaceY"])if(!Number.isFinite(item[key])||Math.abs(item[key]-row[key])>1e-5)item[key]=row[key];
       if(Math.abs(item.rotation[1]-row.yaw)>1e-5)item.rotation[1]=row.yaw;
-      item.kind=row.kind;item.location=loc;item.supportId=row.supportId||"ground";item.cooked=row.cooked;if(item.kind==="torch"||item.kind==="burntTorch"){item.fuelTicks=row.fuelTicks;item.burnUntil=row.burnUntil;}
+      item.kind=row.kind;item.location=loc;item.rope=row.rope?JSON.parse(row.rope):undefined;item.supportId=row.supportId||"ground";item.cooked=row.cooked;if(item.kind==="torch"||item.kind==="burntTorch"){item.fuelTicks=row.fuelTicks;item.burnUntil=row.burnUntil;}
     }
     world.itemRevision=state.itemRevision;
   }

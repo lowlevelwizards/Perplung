@@ -15,7 +15,7 @@ const PlayerView=schema({x:t.float32(),y:t.float32(),z:t.float32(),yaw:t.float32
   vitalCurrent:t.float32(),vitalCap:t.float32(),vitalReserve:t.float32(),vitalExhausted:t.boolean(),resting:t.boolean(),
   selected:t.uint8(),equipped:t.boolean(),connected:t.boolean(),sequence:t.number(),slots:t.array("string"),
   transferId:t.string(),transferPlan:t.string(),transferImpacted:t.boolean(),transferYaw:t.float32(),transferReach:t.float32(),transferFlight:t.float32(),transferStartTick:t.number(),transferStyle:t.string(),transferX:t.float32(),transferZ:t.float32(),releaseTick:t.number(),finishTick:t.number(),pitId:t.string(),destination:t.string(),foodKind:t.string(),foodId:t.string(),foodTick:t.number()});
-const ItemView=schema({kind:t.string(),location:t.string(),playerId:t.string(),containerId:t.string(),slot:t.int8(),x:t.float32(),z:t.float32(),supportId:t.string(),surfaceY:t.float32(),yaw:t.float32(),burial:t.float32(),cooked:t.boolean(),fuelTicks:t.number(),burnUntil:t.number(),spec:t.string()});
+const ItemView=schema({kind:t.string(),location:t.string(),playerId:t.string(),containerId:t.string(),slot:t.int8(),x:t.float32(),z:t.float32(),supportId:t.string(),surfaceY:t.float32(),yaw:t.float32(),burial:t.float32(),cooked:t.boolean(),fuelTicks:t.number(),burnUntil:t.number(),spec:t.string(),rope:t.string()});
 const FuelView=schema({id:t.string(),remaining:t.float32(),exposure:t.float32()});
 const RoastView=schema({id:t.string(),slot:t.uint8(),startTick:t.number(),ejectTick:t.number(),landTick:t.number(),x:t.float32(),z:t.float32(),cooked:t.boolean()});
 const CampView=schema({stones:t.array("string"),fuel:t.array(FuelView),lit:t.boolean(),ember:t.float32(),potId:t.string(),potYaw:t.float32(),ingredients:t.uint8(),servings:t.uint8(),stirUntil:t.number(),roasts:t.array(RoastView)});
@@ -99,13 +99,13 @@ export class PerplungRoom extends Room {
       // Public plans change only at step boundaries; phase is a compact sample.
       // The owning client alone receives the exact motor checkpoint for rollback.
       const last=this.plans.get(p.id);
-      if(!last||last.step!==m.step||last.traversal!==m.traversal||last.position!==m.position&&m.step===null&&!m.traversal){
+      if(!last||last.step!==m.step||last.traversal!==m.traversal||m.traversal?.kind==="rope"||last.position!==m.position&&m.step===null&&!m.traversal){
         row.plan=motorState;this.plans.set(p.id,{step:m.step,position:m.position,traversal:m.traversal});
       }
       row.elapsed=m.traversal?.elapsed??m.step?.elapsed??0;row.idleTime=m.idleTime;
       row.lookYaw=Math.hypot(p.input.x,p.input.z)>.06?Math.atan2(-p.input.x,-p.input.z):m.yaw;
       row.motorState=motorState;
-      if(row.transferId!==(t?.id??"")||row.transferStartTick!==(t?.startTick??0)||row.transferImpacted!==!!t?.impacted)row.transferPlan=t?JSON.stringify({ids:t.ids,landings:t.landings,point:t.point,groundBounce:t.groundBounce,pitItems:t.pitItems,impactTick:t.impactTick,impacted:t.impacted,bounceFlight:t.bounceFlight}):"";
+      if(row.transferId!==(t?.id??"")||row.transferStartTick!==(t?.startTick??0)||row.transferImpacted!==!!t?.impacted)row.transferPlan=t?JSON.stringify({ids:t.ids,landings:t.landings,point:t.point,groundBounce:t.groundBounce,pitItems:t.pitItems,impactTick:t.impactTick,impacted:t.impacted,bounceFlight:t.bounceFlight,ropeDrop:t.ropeDrop}):"";
       Object.assign(row,{x:m.position.x,y:m.position.y,z:m.position.z,yaw:m.yaw,speed:m.traversal?.launchSpeed??m.step?.average??0,phase:m.step?m.step.elapsed/m.step.duration:0,swing:m.step?.swing??"",
         vitalCurrent:p.vitality.current,vitalCap:p.vitality.cap,vitalReserve:p.vitality.reserve,vitalExhausted:p.vitality.exhausted,resting:p.vitality.resting,
         selected:p.selected,equipped:p.equipped,connected:p.connected,sequence:p.lastSequence,
@@ -119,7 +119,7 @@ export class PerplungRoom extends Room {
         const item=s.items[id];if(!item)continue;
         let row=view.items.get(item.id);if(!row){row=new ItemView();if(dynamicCraftItem(item.kind))row.spec=JSON.stringify({scale:item.scale,rotation:item.rotation,popped:!!item.popped,popFrom:item.popFrom});view.items.set(item.id,row);}
         const loc=item.location;
-        Object.assign(row,{kind:item.kind,location:loc.type,playerId:loc.playerId??"",containerId:loc.containerId??"",slot:loc.slot??-1,x:item.x,z:item.z,supportId:item.supportId??"ground",surfaceY:item.surfaceY??0,yaw:item.rotation[1],burial:item.burial,cooked:!!item.cooked,fuelTicks:item.fuelTicks??0,burnUntil:item.burnUntil??0});
+        Object.assign(row,{kind:item.kind,location:loc.type,playerId:loc.playerId??"",containerId:loc.containerId??"",slot:loc.slot??-1,x:item.x,z:item.z,supportId:item.supportId??"ground",surfaceY:item.surfaceY??0,yaw:item.rotation[1],burial:item.burial,cooked:!!item.cooked,fuelTicks:item.fuelTicks??0,burnUntil:item.burnUntil??0,rope:item.rope?JSON.stringify(item.rope):""});
       }
       view.itemRevision=s.itemRevision;this.projectedItemRevision=s.itemRevision;
     }

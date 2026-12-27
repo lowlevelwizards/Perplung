@@ -1,3 +1,5 @@
+import {createRopeView} from "./rope-view.js";
+import {ropeHoldMs,ropeDropPlan,anchorReachable} from "../game/rope.js";
 import { groundRecipe,canStoreBasket } from "../game/crafting.js";
 import { foodKind,canNourish } from "../game/vitality.js";
 import { isTraversing,planHandTraversal } from "../game/motor.js";
@@ -20,7 +22,8 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   let queuedSelect=null,potLift=null,waiting=false,leftHeld=null,leftHeldId=null;
   let selected=0,enabled=false,candidate=null,pending=null,held=null,check=0;
   let equipWanted=false,equipped=null,equippedSlot=-1,equippedItemId=null,popTime=0,toss=null;
-  let qPress=null,mouse=null;
+  let qPress=null,mouse=null,ropeHold=false;
+  const ropeView=createRopeView(viewport,character,client,assets);
   const range=.64,approachRange=4.5,itemView=itemViewLookup(client.world,viewport.getRecord,assets);
   function syncInventory(){
     const p=client.player(),w=client.world();let changed=selected!==p.selected||equipWanted!==p.equipped;
@@ -83,7 +86,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   const eating=createEatingPresenter(character,assets,itemView,foodEffects);
   const isEating=()=>consuming(client.player().foodAction,client.world().tick);
   let wasEating=false;
-  const busy=()=>craftBusy||lightingHold||waiting||!!pending||!!toss||!!client.player().transfer||isEating();
+  const busy=()=>craftBusy||lightingHold||ropeHold||waiting||!!pending||!!toss||!!client.player().transfer||isEating();
   const hotbar=bindHotbar({
     state:()=>({slots,counts,selected,equipWanted,enabled,canEat:canNourish(client.player().vitality,foodKind(slots[selected])),busy:busy()||isTraversing(client.motion())}),
     onSelect:selectSlot,onDrop:(i,x,y,all)=>drop(i,x,y,false,all),onPickup:all=>begin(null,all),onEat:()=>{
@@ -121,6 +124,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   function dropPlan(item,point,all=false){
     if(!point||!item)return null;
     const w=client.world(),member=stateItem(item);
+    if(member?.rope)return ropeDropPlan(member.rope,client.motion().position,point,hulls);
     const group=all?inventory.find(s=>s.some(i=>i.id===item.id))??[member]:[member];
     return planItemDrop(w,group.map(i=>i.id),client.motion().position,client.motion().yaw,point,hulls);
   }
@@ -145,7 +149,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     const basket=item&&basketHit(x,y,item);
     if(hoverBasket&&!basket){hoverBasket=null;outline(!pair&&candidate?.active?candidate:null);}
     if(basket){firepit.setHover(null);hoverBasket=basket;outline(basket);outlineFor(basket).show(basket.displayMatrix??basket.matrix,false);landingMarker?.setEnabled(false);return;}
-    const pit=!!item&&firepit.hit(x,y);
+    const pit=!!item&&!item.rope&&firepit.hit(x,y);
     firepit.setHover(pit?item:null);
     const target=item&&!pit?craftTarget(item,x,y):null;
     if(!target){landingMarker?.setEnabled(false);return;}
@@ -211,6 +215,15 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   }
   viewport.onHold((x,y)=>{
     if(!enabled||busy()||isTraversing(client.motion()))return null;
+    const ropeTarget=ropeView.hit(x,y,true);
+    if(ropeTarget){
+      const interrupt=craftInterrupt;
+      return {duration:ropeHoldMs,update(progress){
+        if(!enabled||interrupt!==craftInterrupt||isTraversing(client.motion()))return false;
+        if(!ropeHold){ropeHold=true;release();}showProgress(progress);return true;
+      },complete(){ropeHold=false;ring.hidden=true;beginRopeAction(ropeTarget);},
+      cancel(){ropeHold=false;ring.hidden=true;},hint:hintHold};
+    }
     if(firepit.hit(x,y)&&pitIntent(activeHand(),firepit.potHit(x,y))?.mode==="light"){
       const interrupt=craftInterrupt,fire=firepit.campfire;firepit.setSelected(true);
       return {duration:750,
@@ -282,7 +295,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(!item){refresh(true);item=candidate;}
     if(!item?.active)return;
     if(item.kind==="openBasket"){beginStore(item,storeHand()===slots[4]?4:selected);return;}
-    if(potHeld()||slots[4]&&(item.kind==="pot"||stateItem(item)?.burnUntil>client.world().tick)){flash("Hands occupied");return;}
+    if(potHeld()||slots[4]&&(item.kind==="pot"||stateItem(item)?.rope||stateItem(item)?.burnUntil>client.world().tick)){flash("Hands occupied");return;}
     const slot=item.kind==="pot"||stateItem(item)?.burnUntil>client.world().tick?4:item.kind==="basket"?0:emptySlot(item);
     if(slot<0){flash("Hotbar full");return;}
     const d=distance(item);
@@ -292,6 +305,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   }
   viewport.onTap((x,y,all)=>{
     if(!enabled||busy())return false;
+    const ropeTarget=ropeView.hit(x,y,false);if(ropeTarget){beginRopeAction(ropeTarget);return true;}
     const hand=storeHand(),basket=basketHit(x,y,hand);if(basket)return beginStore(basket,hand===slots[4]?4:selected);
     const item=viewport.pickCollectible(x,y);
     if(!item)return false;
@@ -383,11 +397,11 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     clearLeft();
     if(!item){disposeHand(acquired);return;}
     leftHeld=acquired?attachHeldModel(character,acquired,item,"L","left-hand torch"):makeHandModel(item,"L","left-hand torch");
-    leftHeldId=item.id;walk.setLeftCarrying("torch");
+    leftHeldId=item.id;walk.setLeftCarrying(item.kind);
   }
   function syncEquip(acquired=null){
     const left=leftItem();
-    if(acquired&&left?.id===acquired.metadata?.torchId){syncLeft(acquired);acquired=null;}
+    if(acquired&&left?.id===(acquired.metadata?.heldItemId??acquired.metadata?.torchId)){syncLeft(acquired);acquired=null;}
     else syncLeft();
     const item=enabled&&!pending&&!toss&&!isEating()&&equipWanted&&slots[selected]?.kind!=="torch"?slots[selected]:null;
     if(item&&equippedSlot===selected&&equipped&&equippedItemId===item.id){disposeHand(acquired);return;}
@@ -409,7 +423,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   }
   function setActive(on){
     if(enabled===on)return;
-    enabled=on;cancelQ();hotbar.setActive(on);
+    enabled=on;cancelQ();ropeView.setActive(on);ropeHold=false;hotbar.setActive(on);
     if(!on){if(basketCue)outlineFor(basketCue).hide();basketCue=null;craftBusy=false;lightingHold=false;hintAge=9;ring.hidden=true;setPair(null);eating.clear();potLift=null;finishDrop();clearHeld();clearEquipped();clearLeft();pending=null;candidate=null;outline(null);firepit.setSelected(false);}
     else {syncInventory();hotbar.render();candidate=null;refresh(true);syncEquip();}
   }
@@ -474,6 +488,11 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     const item=slots[index];
     if(!enabled||busy()||!item||item.record.active)return;
     if(potHeld()&&index!==4){flash("Set the pot down first");return;}
+    if(item.rope){
+      const point=viewport.groundAt(screenX,screenY);
+      if(!dropPlan(item,point)){flash("Choose a reachable landing");return;}
+      startDrop(index,point,false);return;
+    }
     const basket=!feed&&basketHit(screenX,screenY,item);if(basket){beginStore(basket,index);return;}
     const point=feed?firepit.campfire.root.position:craftTarget(item,screenX,screenY);
     const intoPit=feed||firepit.hit(screenX,screenY)||firepit.atPoint(point);
@@ -610,10 +629,47 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     command({type:"takeFuel",pitId:camp.id},result=>{if(result.ok){syncEquip();flash("Stick recovered");}else flash(result.reason);});
     return true;
   }
+  function beginRopeAction(target){
+    if(!enabled||busy()||isTraversing(client.motion()))return;
+    pending={ropeAction:target,age:0,best:Infinity,stalled:0};release();setCandidate(null);
+  }
+  function advanceRopeAction(dt,manual){
+    const p=pending,target=p.ropeAction,m=client.motion();
+    if(manual.lengthSquared()>.01||isTraversing(m)){cancel(null,false);walk.update(dt,manual);return true;}
+    const stand=target.stand,dx=stand.x-m.position.x,dz=stand.z-m.position.z,d=Math.hypot(dx,dz);
+    if(d>.52){
+      if(d<p.best-.025){p.best=d;p.stalled=0;}else p.stalled+=dt;
+      if(p.stalled>1.7){cancel(null,false);return true;}
+      walk.update(dt,new B.Vector3(dx,0,dz).normalize().scale(d>1.8?.73:.32));return true;
+    }
+    if(target.anchor){
+      const a=target.anchor.point,ax=a.x-m.position.x,az=a.z-m.position.z,yaw=Math.atan2(-ax,-az);
+      if(Math.abs(angleDelta(m.yaw,yaw))>.24){walk.update(dt,new B.Vector3(ax,0,az).normalize().scale(.34),true);return true;}
+    }
+    walk.update(dt,B.Vector3.Zero());
+    if(m.walking||m.step)return true;
+    p.age+=dt;
+    if(target.action!=="mount"&&p.age<.46){
+      // Both hands gather around the same visible loop placement. A
+      // small tug at the end follows the completed hold interaction.
+      const a=target.point,delta=new B.Vector3(a.x-root.position.x,a.y-root.position.y,a.z-root.position.z),c=Math.cos(m.yaw),sn=Math.sin(m.yaw),
+        phase=p.age/.46,w=Math.sin(Math.PI*Math.min(1,phase*1.15))**.55;
+      for(const [side,sign] of [["L",1],["R",-1]]){
+        const hand=new B.Vector3(delta.x*c-delta.z*sn+sign*.10,delta.y+.055*Math.sin(phase*Math.PI*2+sign),delta.x*sn+delta.z*c);
+        character.rig.ik.blendHand(side,hand,w,new B.Vector3(sign*.6,-.4,.3));
+      }
+      showProgress(Math.min(1,phase));return true;
+    }
+    pending=null;ring.hidden=true;
+    const slot=slots[4]?.id===target.id?4:selected;
+    command({type:target.action==="attach"?"ropeAttach":target.action==="untie"?"ropeUntie":"ropeMount",id:target.id,slot,anchorId:target.anchor?.id,side:target.anchor?.side,end:target.end},r=>{if(!r.ok)flash(r.reason);syncEquip();});
+    return true;
+  }
   function advance(dt,manual){
-    if(craftBusy||lightingHold){if(manual.lengthSquared()>.01){craftInterrupt++;craftBusy=false;lightingHold=false;ring.hidden=true;setPair(null);}else{walk.update(dt,B.Vector3.Zero());return true;}}
+    if(craftBusy||lightingHold||ropeHold){if(manual.lengthSquared()>.01){craftInterrupt++;craftBusy=false;lightingHold=false;ropeHold=false;ring.hidden=true;setPair(null);}else{walk.update(dt,B.Vector3.Zero());return true;}}
     if(toss)return updateDrop(dt,manual);
     if(!pending)return false;
+    if(pending.ropeAction)return advanceRopeAction(dt,manual);
     if(isTraversing(client.motion())){
       // A ledge can disappear beneath a reach; finish/cancel its visual
       // overlay immediately and never start a second hand action midair.
@@ -716,11 +772,12 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     const active=isEating();
     if(active!==wasEating){wasEating=active;hotbar.render();if(!active){ring.hidden=true;if(!pending&&!toss)syncEquip();}}
     if(active){const action=client.player().foodAction;showProgress((client.world().tick-action.startTick)/consumeTicks,true);}
-    else if(!craftBusy&&!lightingHold&&hintAge<.65){hintAge+=dt;showProgress(.18+.18*Math.min(1,hintAge/.18),false,Math.max(0,1-Math.max(0,hintAge-.16)/.46));if(hintAge>=.65)ring.hidden=true;}
+    else if(!craftBusy&&!lightingHold&&!ropeHold&&hintAge<.65){hintAge+=dt;showProgress(.18+.18*Math.min(1,hintAge/.18),false,Math.max(0,1-Math.max(0,hintAge-.16)/.46));if(hintAge>=.65)ring.hidden=true;}
     eating.update(client.player().foodAction,client.world().tick,dt,enabled&&!isTraversing(client.motion()));
     if(!pending&&!toss){check+=dt;if(check>=.10){check=0;refresh();hotbar.updateButton();}}
+    ropeView.update(dt,stateItem(slots[4]?.rope?slots[4]:equipWanted&&slots[selected]?.kind==="rope"&&!slots[4]?slots[selected]:null));
     updateQ(dt);
   }
   hotbar.render();
-  return {setActive,advance,update,beforePose:eating.restore,jumpBlocked:()=>craftBusy||lightingHold||waiting||!!toss||!!pending?.action||!!pending?.requesting,cancel:(resetRig=true)=>{cancelQ();craftInterrupt++;craftBusy=false;lightingHold=false;hintAge=9;ring.hidden=true;setPair(null);hotbar.clearDrag();landingMarker?.setEnabled(false);finishDrop();if(pending)cancel(null,resetRig);},interruptApproach:(all=false)=>{if(pending&&!pending.action&&!pending.requesting&&(all||pending.pit||pending.potDrop||distance(pending.item)>.92))cancel(null,false);},busy};
+  return {setActive,advance,update,beforePose:eating.restore,jumpBlocked:()=>craftBusy||lightingHold||ropeHold||!!pending?.ropeAction||waiting||!!toss||!!pending?.action||!!pending?.requesting,cancel:(resetRig=true)=>{cancelQ();craftInterrupt++;craftBusy=false;lightingHold=false;ropeHold=false;hintAge=9;ring.hidden=true;setPair(null);hotbar.clearDrag();landingMarker?.setEnabled(false);finishDrop();if(pending)cancel(null,resetRig);},interruptApproach:(all=false)=>{if(pending&&!pending.action&&!pending.requesting&&(all||pending.pit||pending.potDrop||pending.ropeAction||distance(pending.item)>.92))cancel(null,false);},busy};
 }

@@ -43,6 +43,8 @@ export function motionTrack(){
         motion.position={x:lerp(lo.x,hi.x,alpha),y:lerp(lo.y,hi.y,alpha),z:lerp(lo.z,hi.z,alpha)};
         motion.yaw=lo.yaw+angleDelta(lo.yaw,hi.yaw)*alpha;
         motion.traversal={...f.plan.traversal,elapsed:Math.max(0,f.elapsed+age)};
+        if(motion.traversal.kind==="rope"&&lo.plan.traversal?.ropeId===hi.plan.traversal?.ropeId)
+          motion.traversal.progress=lerp(lo.plan.traversal.progress,hi.plan.traversal.progress,alpha);
       }else if(f.plan.step)motion.step={...f.plan.step,elapsed:clamp(f.elapsed+age,0,f.plan.step.duration)};
       else motion.idleTime=Math.max(0,f.idleTime+age);
       return {motion,plan:f.plan,tick:t,lookYaw:f.lookYaw};
@@ -60,7 +62,7 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
   }
   function clearHeld(a){disposeHeldModel(a.held);a.held=null;a.heldId=null;a.pickup=null;}
   function clearLeft(a){disposeHeldModel(a.leftHeld);a.leftHeld=null;a.leftId=null;a.walk.setLeftCarrying(null);}
-  function setLeft(a,id){if(a.leftId===id)return;clearLeft(a);const item=itemView(id);if(item){a.leftId=id;a.leftHeld=createHeldModel(a.character,assets,item,"L","remote-left:"+id);a.walk.setLeftCarrying("torch");}}
+  function setLeft(a,id){if(a.leftId===id)return;clearLeft(a);const item=itemView(id);if(item){a.leftId=id;a.leftHeld=createHeldModel(a.character,assets,item,"L","remote-left:"+id);a.walk.setLeftCarrying(item.kind);}}
   function clearTransfer(a){if(a.transfer){disposeTransferGroup(a.transfer);a.transfer=null;}}
   function dispose(a){
     clearHeld(a);clearLeft(a);clearTransfer(a);a.eating.clear();a.shadow.dispose();
@@ -120,7 +122,7 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
       if(!visible)continue;
       const frame=a.track.sample(now);if(!frame)continue;
       const transfer=p.transfer,selectedItem=itemView(p.slots[p.selected]),extra=itemView(p.slots[4]);
-      const leftId=extra?.kind==="torch"?extra.id:p.equipped&&selectedItem?.kind==="torch"?selectedItem.id:null;
+      const leftId=extra?.kind==="torch"||extra?.rope?extra.id:p.equipped&&selectedItem?.kind==="torch"?selectedItem.id:null;
       const heldId=p.equipped&&selectedItem?.kind!=="torch"&&!consuming(p.foodAction,frame.tick)?p.slots[p.selected]:null;
       if(!sameTransferView(a.transfer,transfer))clearTransfer(a);
       if(transfer&&!a.transfer)beginTransfer(a,transfer);
@@ -129,7 +131,7 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
       if(!a.initialized||p.slots.some((id,i)=>id!==a.slots[i]))a.slots=[...p.slots];a.initialized=true;
       const s=a.transfer,heldItem=itemView(a.heldId),traversing=isTraversing(frame.motion);
       a.walk.setCarrying(s&&!s.released&&handSide(s.item)==="R"?s.item.kind:a.held?heldItem?.kind:null);
-      a.walk.setLeftCarrying(s&&!s.released&&handSide(s.item)==="L"||a.leftHeld?"torch":null);
+      a.walk.setLeftCarrying(s&&!s.released&&handSide(s.item)==="L"?s.item.kind:a.leftHeld?itemView(a.leftId)?.kind:null);
       if(a.plan!==frame.plan&&a.plan?.step){
         const old=a.plan.step;
         if(old.lowStep?.kind==="down")surfaceEffects?.footfall(frame.motion.position,old.heading,1.5,frame.plan.supportId);

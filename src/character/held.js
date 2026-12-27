@@ -16,7 +16,7 @@ export function itemViewLookup(world,recordFor,assets){
       view={id,kind:itemMeshKind(item.kind),color:item.kind==="mushroom"?assets.mushroom.colorFor(id):item.color,scale:item.scale,record,cooked:false};
       views.set(id,view);
     }
-    view.type=item.kind;view.cooked=!!item.cooked;view.fuelTicks=item.fuelTicks;view.burnUntil=item.burnUntil;return view;
+    view.rope=item.rope??null;view.type=item.kind;view.cooked=!!item.cooked;view.fuelTicks=item.fuelTicks;view.burnUntil=item.burnUntil;return view;
   };
 }
 // Authored resting hand poses and actual mesh-local grip points. Each grip
@@ -56,14 +56,16 @@ export function setGripScale(B,mesh,item,factor=1){
 const shownScale=new WeakMap();
 export function poseHeldTraversal(mesh,item,motion,pop=1){
   if(!mesh||!item||item.kind==="pot")return;
-  const scale=pop*(item.kind==="torch"&&item.burnUntil?1:1-traversalStow(motion.traversal));
+  const r=item.rope,d=r?Math.hypot(motion.position.x-r.a.point.x,motion.position.y+.62-r.a.point.y,motion.position.z-r.a.point.z):0;
+  const coil=r?.a?.point?.y!=null ? .14+.86*Math.sqrt(Math.max(0,1-d/12)) : 1;
+  const scale=pop*coil*(item.kind==="torch"&&item.burnUntil?1:1-traversalStow(motion.traversal));
   if(shownScale.get(mesh)===scale)return;
   shownScale.set(mesh,scale);
   mesh.setEnabled(scale>.012);
   setGripScale(BABYLON,mesh,item,Math.max(.012,scale));
 }
 
-export const handSide=item=>isTorchKind(item?.kind)?"L":"R";
+export const handSide=item=>isTorchKind(item?.kind)||item?.rope?"L":"R";
 export function attachHeldModel(character,mesh,item,side,name){
   const B=BABYLON;
   mesh.name=name;mesh.parent=item.kind==="pot"?character.root:character.sockets["hand"+side];
@@ -82,7 +84,7 @@ export function createHeldModel(character,assets,item,side,name){
     mesh.metadata={privateMaterial:mesh.material};
   }
   if(item.kind==="torch"){mesh.material=mesh.material.clone(name+" torch tint");installTorchCharMaterial(mesh.material);mesh.metadata={privateMaterial:mesh.material,torchId:item.id};const models=visibleTorchModels(mesh.getScene());models.set(item.id,mesh);mesh.onDisposeObservable.addOnce(()=>{if(models.get(item.id)===mesh)models.delete(item.id);});}
-  mesh.isPickable=false;mesh.setEnabled(true);
+  mesh.metadata={...mesh.metadata,heldItemId:item.id};mesh.isPickable=false;mesh.setEnabled(true);
   return mesh;
 }
 export function disposeHeldModel(mesh){

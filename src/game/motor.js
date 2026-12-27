@@ -1,3 +1,4 @@
+import {pointOnRope} from "./rope.js";
 import { stanceDimensions } from "./stance.js";
 export { stanceDimensions } from "./stance.js";
 import { planLowStep,sampleLowStep } from "./low-step.js";
@@ -566,8 +567,43 @@ function advanceBoundTrail(m,a,t,obstacles){
     f.point={...point,y:contact.y};f.lift=.075+.025*Math.sin(Math.PI*t);f.grounded=false;
   }
 }
+// Shared rope traversal is a reserved path on real terrain. Input chooses
+// travel along the span, and the motor alone owns all mount/exit positions.
+export function beginRopeTraversal(m,id,plan,end,obstacles){
+  const from=end==="b"?plan.b:plan.a;
+  if(distance(m.position,from)>.85||Math.abs(m.position.y-from.y)>.40||sweepContact(obstacles,m.position,from,bodyRadius-.05))return false;
+  const progress=end==="b"?plan.length:0;
+  m.traversal={kind:"rope",id:++m.traversalSerial,ropeId:id,elapsed:0,progress,plan,mount:{...m.position},mountYaw:m.yaw,entry:end==="b"?-1:1,travel:0};
+  m.step=null;m.supportId=null;m.walking=false;m.velocityY=0;m.lastSpeed=0;m.lastVelocity=v();m.lastFlight=0;m.idleTime=0;return true;
+}
+export function sampleRopeMotion(a){
+  const {plan,progress}=a,p=pointOnRope(plan.points,progress),before=pointOnRope(plan.points,Math.max(0,progress-.16)),after=pointOnRope(plan.points,Math.min(plan.length,progress+.16));
+  let heading=scale(sub(after,before),1/Math.max(.0001,distance(after,before)));
+  if(plan.type==="climb"&&after.y<before.y)heading=scale(heading,-1);
+  else if(plan.type!=="climb"&&(a.direction??a.entry)<0)heading=scale(heading,-1);
+  const yaw=Math.atan2(-heading.x,-heading.z),mount=smooth(a.elapsed/.20);
+  const position={x:lerp(a.mount.x,p.x,mount),y:lerp(a.mount.y,p.y,mount),z:lerp(a.mount.z,p.z,mount)};
+  return {position,yaw:a.mountYaw+angleDelta(a.mountYaw,yaw)*mount,heading,mount};
+}
+function advanceRope(m,a,dt,direction,strength,view,obstacles){
+  a.elapsed+=dt;
+  const before=pointOnRope(a.plan.points,Math.max(0,a.progress-.20)),after=pointOnRope(a.plan.points,Math.min(a.plan.length,a.progress+.20)),tangent=scale(sub(after,before),1/Math.max(.001,distance(after,before)));
+  const input=dot(tangent,direction),speed=a.plan.type==="climb"?1.32:a.plan.type==="balance"?1.35:1.65;
+  if(a.elapsed>.20&&Math.abs(input)>.10){
+    const next=clamp(a.progress+input*speed*dt,0,a.plan.length);
+    a.direction=Math.sign(input);a.travel+=Math.abs(next-a.progress);a.progress=next;
+  }
+  const sample=sampleRopeMotion(a);m.position=sample.position;m.yaw=sample.yaw;
+  view?.traverse?.(dt,m,a,obstacles);
+  if(a.elapsed>.22&&(a.progress<=.00001&&input<-.10||a.progress>=a.plan.length-.00001&&input>.10)){
+    m.traversal=null;m.supportId="ground";m.position.y=surfaceAt(m.position.x,m.position.z).y;m.velocityY=0;settleFeet(m,obstacles);
+    m.lastSpeed=m.lastFlight=m.lastTurn=0;m.lastVelocity=v();m.walking=false;m.pace=0;m.idleTime=0;
+  }
+  return true;
+}
 function advanceTraversal(m,dt,direction,strength,settings,view,obstacles,automatic=false){
   const a=m.traversal;
+  if(a.kind==="rope")return advanceRope(m,a,dt,direction,strength,view,obstacles);
   if(isHandTraversal(a)){
     a.elapsed=Math.min(a.duration,a.elapsed+dt);
     const pose=handTraversalSample(a);
@@ -745,7 +781,7 @@ export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settin
   updateEdgeIntent(m,dt,direction,strength,faceOnly,obstacles);
   const lookYaw=strength>.06?Math.atan2(-direction.x,-direction.z):null;
   if(jumpId>(m.lastJumpId??0)){m.lastJumpId=jumpId;m.jumpBuffer=jumpAllowed&&carrying!=="pot"?jumpSettings.buffer:0;}
-  if(!jumpAllowed||carrying==="pot"||!canQueueTraversalJump(m.traversal))m.jumpBuffer=0;
+  if(!jumpAllowed||carrying==="pot"||m.traversal?.kind==="rope"||!canQueueTraversalJump(m.traversal))m.jumpBuffer=0;
   if(m.jumpBuffer>0&&!m.step?.lowStep&&!m.step?.pivot&&(!m.traversal||m.traversal.kind==="air"&&!m.traversal.jump&&!m.traversal.hop&&!m.traversal.slopeSlide&&m.traversal.elapsed<.085)){
     if(m.traversal)m.supportId=m.traversal.fromSupport;
     m.jumpBuffer=0;
@@ -813,7 +849,7 @@ export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settin
   return changed;
 }
 export function paceName(m,settings=walkDefaults){
-  if(m.traversal)return m.traversal.slopeSlide?"Sliding":m.traversal.kind==="lower"?"Lowering":m.traversal.kind==="climb"?"Climbing":m.traversal.kind==="mantle"?"Mantling":m.traversal.kind==="air"?"Airborne":"Landing";
+  if(m.traversal)return m.traversal.kind==="rope"?"On rope":m.traversal.slopeSlide?"Sliding":m.traversal.kind==="lower"?"Lowering":m.traversal.kind==="climb"?"Climbing":m.traversal.kind==="mantle"?"Mantling":m.traversal.kind==="air"?"Airborne":"Landing";
   const s=m.step;if(s?.pivot)return "Skid turn";if(s?.lowStep)return s.lowStep.kind==="up"?"Step up":s.lowStep.kind==="down"?"Step down":"Step over";
   return s?(s.settling||s.braking?"Stopping":s.turnOnly?"Turning":s.gait.name):m.walking?gaitAt(m.pace,settings).name:"Idle";
 }

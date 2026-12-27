@@ -186,6 +186,7 @@ test("weighted basket finds are deterministic and thread/rope reuse transfer, st
     assert(Math.abs(counts[kind]/24000-weight)<.035,kind+":"+counts[kind]);
   const {w,s,a,b}=fixture();
   for(const kind of ["thread","rope"]){
+    const originalCount=Object.values(w.items).filter(i=>i.kind===kind).length;
     const basket=layout.items.find(i=>i.kind==="basket"&&basketFind(w.seed,i.id).kind===kind);
     assert(basket,kind);near(a,basket);near(b,basket);
     const opened=cmd(s,a,{type:"pickup",id:basket.id});assert(opened.ok,opened.reason);
@@ -197,7 +198,7 @@ test("weighted basket finds are deterministic and thread/rope reuse transfer, st
     near(b,item);assert(cmd(s,b,{type:"pickup",id:item.id}).ok);
     put(b,-1.8,-1.4);const drop=cmd(s,b,{type:"drop",id:item.id,slot:b.selected,point:{x:-2.4,z:-1.4,supportId:"ground"}});
     assert(drop.ok,drop.reason);tick(s,90);assert.equal(item.location.type,"ground");
-    assert.equal(Object.values(w.items).filter(i=>i.kind===kind).length,1);
+    assert.equal(Object.values(w.items).filter(i=>i.kind===kind).length,originalCount+1);
     assert.deepEqual(restoreWorld(s.checkpoint()),s.snapshot());
   }
 });

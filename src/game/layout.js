@@ -1,3 +1,4 @@
+import { addCrossingAnchors } from "./rope.js";
 import { addCampsites } from "../environment/campsites.js";
 import { addBaskets } from "./crafting.js";
 import { addForage } from "../environment/forage.js";
@@ -13,7 +14,7 @@ import { stickSize, potSize, stonePalette, rockShapes, blackberryBushScale } fro
 
 import { groundY,clearingSize,clearingEdge,surfaceAt,campExtent,playableExtent,clearOfTrails,clearOfSteepTerrain,sampleTrail,sampleLocalTrail,trailsInBounds,waterAt,waterProfile,clearOfWater } from "../environment/terrain.js";
 export { groundY,clearingSize,clearingLift,clearingCoverage,surfaceAt } from "../environment/terrain.js";
-export const layoutVersion=37,defaultSeed=0;
+export const layoutVersion=38,defaultSeed=0;
 export const spawn={x:-1.55,z:-.2,yaw:0};
 export const firepitId="campfire-0",firepitScale=.66,firepitRadius=1.15*firepitScale;
 const terrain={kindAt:(x,z)=>surfaceAt(x,z).kind,edgeAt:a=>(clearingEdge(a)-.085)*clearingSize/2,edgeRadius:clearingSize/2,sampleTrail,sampleEdge:(r,max)=>sampleLocalTrail(r,trailsInBounds({minX:-max,maxX:max,minZ:-max,maxZ:max}),true)};
@@ -522,6 +523,6 @@ export function generateCampLayout(seed=defaultSeed){
 }
 
 export function generateLayout(seed=defaultSeed){
-  const core=generateCampLayout(seed);
+  const core=addCrossingAnchors(generateCampLayout(seed));
   return addCampsites(addBaskets(addForage(inheritLooseColors(expandLandscape(seed,core,{generateScatter,generateGrass,profiles})))));
 }
