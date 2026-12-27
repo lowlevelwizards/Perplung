@@ -107,3 +107,16 @@ test("running staff turns from the shoulder with a consistent, softly extended e
     assert(Math.abs(elbow*180/Math.PI-150)<1e-6);
   }
 });
+
+test("running staff follow-through settles gently and remains bounded",async()=>{
+  const {staffFollowThrough}=await import("../src/character/staff.js");
+  let rock=0,peak=0;
+  for(let i=0;i<240;i++){
+    const phase=Math.sin(i/60*2*Math.PI*2.5),next=staffFollowThrough(rock,phase,1/60);
+    assert(Math.abs(next-rock)<.045);
+    peak=Math.max(peak,Math.abs(next));rock=next;
+  }
+  assert(peak>.05&&peak<.20);
+  for(let i=0;i<120;i++)rock=staffFollowThrough(rock,0,1/60);
+  assert(Math.abs(rock)<.001);
+});
