@@ -76,6 +76,12 @@ export function staffWalkContact(motion,colliders,stroke,prior,dt){
   }
   return {side:frameStep,t,start:ordinary?s.start:null,from,to,point};
 }
+// A constant-length shoulder arc with a soft thirty-degree elbow bend.
+export function staffRunArc(swing,upper,forearm){
+  const reach=Math.sqrt(upper*upper+forearm*forearm+2*upper*forearm*Math.cos(Math.PI/6)),
+    pitch=.43-.68*clamp(swing,-1,1),side=.53,sagittal=Math.sqrt(1-side*side);
+  return {reach,direction:[-side,-Math.cos(pitch)*sagittal,-Math.sin(pitch)*sagittal]};
+}
 const presentation=new WeakMap();
 
 
@@ -112,14 +118,18 @@ export function poseStaffCarry(character,mesh,item,motion,colliders,dt=1/60){
     runPitch=1.02-.18*swing,
     runAxis=new V(-.035,Math.cos(runPitch),-Math.sin(runPitch)).normalize(),
     axis=V.Lerp(walkAxis,runAxis,stroke.run).normalize(),
-    runningGrip=new V(-.50,.62-.035*swing,-.245+.155*swing),
-    grip=V.Lerp(walkingGrip,runningGrip,stroke.run),
-    desiredTip=grip.subtract(axis.scale(length)),
-    wristX=new V(lerp(.12,.36+.10*swing,stroke.run),lerp(.48,.61+.17*swing,stroke.run),lerp(.87,.72-.12*swing,stroke.run)).normalize(),
+    // Shoulder-centered arc: maintain a softly bent elbow throughout
+    // the swing, rather than pulling a fixed point towards the torso.
+    shoulder=ik.position("shoulderR"),chain=ik.chains.handR,
+    arm=staffRunArc(swing,chain.a,chain.b),runDir=V.FromArray(arm.direction),
+    runningWrist=shoulder.add(runDir.scale(arm.reach)),
+    wristX=V.Lerp(new V(.12,.48,.87).normalize(),runDir.negate(),stroke.run).normalize(),
     wristZ=V.Cross(wristX,V.Up()).normalize(),wristY=V.Cross(wristZ,wristX).normalize(),wristQ=Q.RotationQuaternionFromAxis(wristX,wristY,wristZ),
     gripOffset=new V(-.077,-.024,0),shift=new V();
   presentation.set(mesh,{...stroke,plant,walkAxis});
   gripOffset.rotateByQuaternionToRef(wristQ,shift);
+  const grip=V.Lerp(walkingGrip,runningWrist.add(shift),stroke.run),
+    desiredTip=grip.subtract(axis.scale(length));
   ik.solve("handR",grip.subtract(shift),null,new V(lerp(-.26,.10,stroke.run),-.85,.42));
   bones.wristR.setRotationQuaternion(wristQ,B.Space.WORLD);
   rig.skeleton.computeAbsoluteMatrices();rig.skeleton.prepare(true);

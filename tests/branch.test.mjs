@@ -93,3 +93,17 @@ test("walking staff keeps the same world contact throughout support, then lifts 
   }
   assert(locked>100&&lifted>30);
 });
+
+test("running staff turns from the shoulder with a consistent, softly extended elbow",async()=>{
+  const {staffRunArc}=await import("../src/character/staff.js");
+  const upper=.195,forearm=.18,front=staffRunArc(-1,upper,forearm),back=staffRunArc(1,upper,forearm);
+  assert(front.direction[2]<back.direction[2]);
+  assert(front.direction[2]<0&&back.direction[2]>0);
+  for(let i=0;i<=30;i++){
+    const a=staffRunArc(i/15-1,upper,forearm);
+    assert(Math.abs(a.reach-front.reach)<1e-9);
+    assert(Math.abs(Math.hypot(...a.direction)-1)<1e-9);
+    const elbow=Math.acos((upper*upper+forearm*forearm-a.reach*a.reach)/(2*upper*forearm));
+    assert(Math.abs(elbow*180/Math.PI-150)<1e-6);
+  }
+});
