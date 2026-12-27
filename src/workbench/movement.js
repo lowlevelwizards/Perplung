@@ -1,7 +1,7 @@
 import { thumbstickStrength,thumbstickTravel,thumbstickDeadZone } from "./thumbstick.js";
 import { bindVitality } from "./vitality.js";
 import { createWalkController, walkDefaults } from "../character/walk.js";
-import { planHandTraversal,isHandTraversal,isTraversing } from "../game/motor.js";
+import { planHandTraversal,isHandTraversal,isTraversing,ropeVerticalDrive } from "../game/motor.js";
 import { traversalPreview } from "../game/traversal-preview.js";
 import { canQueueTraversalJump } from "../game/mantle.js";
 import { movementMode } from "../game/world.js";
@@ -143,7 +143,14 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
         const strength=pointer!==null?thumbstickStrength(magnitude):shift?1:.44;
         camera.target.subtractToRef(camera.position,forward);forward.y=0;forward.normalize();
         B.Vector3.CrossToRef(B.Axis.Y,forward,right);
-        right.scaleToRef(nx/magnitude*strength,drive);forward.scaleAndAddToRef(-ny/magnitude*strength,drive);direction=drive;
+        right.scaleToRef(nx/magnitude*strength,drive);forward.scaleAndAddToRef(-ny/magnitude*strength,drive);
+        // Up/down on the stick always means ascend/descend on a steep
+        // rope, regardless of orbit angle. Sideways remains world-relative.
+        const traversal=client.motion().traversal;
+        if(traversal?.kind==="rope"&&traversal.plan.type==="climb"&&Math.abs(ny)>=Math.abs(nx)*.65){
+          const d=ropeVerticalDrive(traversal,-ny,strength*Math.abs(ny)/magnitude);drive.set(d.x,0,d.z);
+        }
+        direction=drive;
       }
     }else if(previewing){
       const yaw=character.root.rotation.y;

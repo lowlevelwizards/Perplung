@@ -1,4 +1,4 @@
-import {pointOnRope} from "../game/rope.js";
+import {pointOnRope,ropeGripPoint} from "../game/rope.js";
 import { clamp, lerp, smooth, angleDelta } from "../math.js";
 import { stanceDimensions, createMotion, advanceMotion, presentMotion, paceName as motionPace, walkDefaults, gaitAt, jumpSettings, airbornePose,slopeSlidePose,logSupport,sampleRopeMotion } from "../game/motor.js";
 export { walkDefaults, gaitAt, jumpSettings, airbornePose };
@@ -344,30 +344,40 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     }
   }
   function renderRope(dt,m,a){
-    const p=sampleRopeMotion(a),plan=a.plan,climbing=plan.type==="climb",balance=plan.type==="balance",phase=a.travel*13;
+    const p=sampleRopeMotion(a),plan=a.plan,climbing=plan.type==="climb",balance=plan.type==="balance",
+      rappel=climbing?(a.rappel??0):0,phase=a.travel*(climbing?10:13),uphill=a.uphill??(plan.a.y>=plan.b.y?-1:1);
     motion=m;root.position.set(m.position.x,m.position.y,m.position.z);root.rotation.y=m.yaw;
-    const weight=p.mount,feet={},dir=p.heading;
+    const weight=p.mount,feet={},dir=p.heading,braced=climbing?smooth((.92-terrainNormal(m.position.x,m.position.z)[1])/.50):0;
+    // Climbing: alternating close steps. Rappelling: hips sit back,
+    // wider planted boots push against the wall in softly timed bounds.
     for(const [side,sign] of [["L",1],["R",-1]]){
-      const step=Math.sin(phase+sign*Math.PI/2),width=balance?.035:.105,
-        x=m.position.x-dir.z*width*sign+dir.x*.07*step,z=m.position.z+dir.x*width*sign+dir.z*.07*step;
-      const y=balance?m.position.y:ground?(ground(x,z).y):m.position.y;
-      feet[side]={point:{x,y:Math.max(m.position.y-.15,Math.min(m.position.y+.19,y)),z},yaw:m.yaw,lift:.055*Math.max(0,step),pitch:0,
+      const cycle=Math.sin(phase+sign*Math.PI/2),width=balance?.035:lerp(.105,.158,rappel),
+        forward=climbing?lerp(.09,.19,rappel)*braced+.025*cycle:.07*cycle,
+        x=m.position.x-dir.z*width*sign+dir.x*forward,z=m.position.z+dir.x*width*sign+dir.z*forward;
+      const y=balance?m.position.y:ground?(ground(x,z).y):m.position.y,
+        contact=climbing?clamp(y,m.position.y-.13,m.position.y+lerp(.20,.27,rappel)):Math.max(m.position.y-.15,Math.min(m.position.y+.19,y));
+      feet[side]={point:{x,y:contact,z},yaw:m.yaw,lift:lerp(.065,.035,rappel)*Math.max(0,cycle),pitch:0,
         normal:climbing?[...terrainNormal(x,z)]:[0,1,0],ankleOnNormal:climbing,supportId:"ground"};
     }
-    const pelvis=new V(0,hipY-(climbing?.09:.045)*weight,climbing?.035:0);
-    solveContacts(vec(m.position),pelvis,feet,1);
-    smoothRotation("spine",new V(climbing?-.26*weight:.03,0,balance?.055*Math.sin(phase):0),dt,.08,1);
-    smoothRotation("chest",new V(climbing?-.12*weight:0,0,0),dt,.08,1);
-    smoothRotation("head",new V(climbing?-.08*weight:0,0,0),dt,.08,1);
-    const uphill=plan.a.y>=plan.b.y?-1:1;
+    const pelvis=new V(0,hipY-(climbing?lerp(.065,.115,rappel):.045)*weight,climbing?lerp(.015,.075,rappel)*braced:0);
+    solveContacts(vec(m.position),pelvis,feet,1);visual.pelvisY=pelvis.y;
+    smoothRotation("spine",new V(climbing?lerp(-.07,.32,rappel)*weight:.03,climbing?.045*Math.sin(phase)*(1-rappel):0,balance?.055*Math.sin(phase):0),dt,.10,1);
+    smoothRotation("chest",new V(climbing?lerp(-.045,.12,rappel)*weight:0,0,0),dt,.10,1);
+    smoothRotation("head",new V(climbing?lerp(-.055,-.14,rappel)*weight:0,0,0),dt,.11,1);
     for(const [side,sign] of [["L",1],["R",-1]]){
-      const phaseOffset=Math.sin(phase+sign*Math.PI/2),alpha=response(dt,.065);
-      armRotation("shoulder"+side,climbing?-.25:.12*phaseOffset,0,-sign*(balance?.23:.78),alpha);
-      armRotation("elbow"+side,0,sign*(climbing?.55:.30),0,alpha);
+      // Each hand alternately releases and catches a higher point on
+      // the real cable. During rappel one hand guides near the chest,
+      // the other stays lower; neither flies away from the rope.
+      const phaseOffset=Math.sin(phase+sign*Math.PI/2),alpha=response(dt,.075);
+      armRotation("shoulder"+side,climbing?lerp(-.30,-.10,rappel):.12*phaseOffset,0,-sign*(balance?.23:.78),alpha);
+      armRotation("elbow"+side,0,sign*(climbing?lerp(.55,.72,rappel):.30),0,alpha);
       if(climbing||!balance&&side==="L"){
-        const along=a.progress/plan.length*plan.ropeLength+(climbing?uphill*(.58+phaseOffset*.13):.12),
-          hand=pointOnRope(plan.rope,clamp(along,0,plan.ropeLength)),local=rotate(vec(hand).subtract(vec(m.position)),-m.yaw);
-        ik.blendHand(side,local,weight,new V(sign*.6,-.3,.55));
+        const offset=climbing?lerp(.33+.19*phaseOffset,side==="L"?.31:-.10,rappel):.12,
+          hand=ropeGripPoint(plan,clamp(a.progress+uphill*offset,0,plan.length)),
+          local=rotate(vec(hand).subtract(vec(m.position)),-m.yaw);
+        local.x+=sign*.018;
+        // The entry and release blend matches the motor's mount phase.
+        ik.blendHand(side,local,weight,new V(sign*.65,-.28,.48));
       }
     }
   }

@@ -223,7 +223,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
         if(!enabled||interrupt!==craftInterrupt||isTraversing(client.motion()))return false;
         if(!ropeHold){ropeHold=true;release();}showProgress(progress);return true;
       },complete(){ropeHold=false;ring.hidden=true;beginRopeAction(ropeTarget);},
-      cancel(){ropeHold=false;ring.hidden=true;},hint:hintHold};
+      cancel(){ropeHold=false;ring.hidden=true;},hint(){const mount=ropeView.hit(x,y,false);if(ropeTarget.action==="untie"&&mount)beginRopeAction(mount);else hintHold();}};
     }
     if(firepit.hit(x,y)&&pitIntent(activeHand(),firepit.potHit(x,y))?.mode==="light"){
       const interrupt=craftInterrupt,fire=firepit.campfire;firepit.setSelected(true);
@@ -635,8 +635,12 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   }
   function advanceRopeAction(dt,manual){
     const p=pending,target=p.ropeAction,m=client.motion();
-    if(manual.lengthSquared()>.01||isTraversing(m)){cancel(null,false);walk.update(dt,manual);return true;}
+    if(isTraversing(m)||manual.lengthSquared()>.01&&(target.action!=="mount"||Math.hypot(target.stand.x-m.position.x,target.stand.z-m.position.z)>.92)){cancel(null,false);walk.update(dt,manual);return true;}
     const stand=target.stand,dx=stand.x-m.position.x,dz=stand.z-m.position.z,d=Math.hypot(dx,dz);
+    if(target.action==="mount"&&d<.90&&Math.abs(stand.y-m.position.y)<.56&&!m.step){
+      pending=null;ring.hidden=true;
+      command({type:"ropeMount",id:target.id,end:target.end,progress:target.progress},r=>{if(!r.ok)flash(r.reason);syncEquip();});return true;
+    }
     if(d>.52){
       if(d<p.best-.025){p.best=d;p.stalled=0;}else p.stalled+=dt;
       if(p.stalled>1.7){cancel(null,false);return true;}

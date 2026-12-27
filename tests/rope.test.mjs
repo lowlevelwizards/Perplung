@@ -2,9 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {createWorld,createSession,joinPlayer,execute,restoreWorld,persistentCheckpoint,advancePlayerMotion} from "../src/game/world.js";
 import {generateLayout} from "../src/game/layout.js";
-import {createMotion} from "../src/game/motor.js";
+import {createMotion,ropeVerticalDrive} from "../src/game/motor.js";
 import {ropeAnchor,ropeCurve,ropeTravelPlan,ropeLength,ropeLimitDrive,pointOnRope,ropeDropPlan,ropeGrip,ropeFlightPoint} from "../src/game/rope.js";
 import {regionalCrossings} from "../src/environment/terrain-relief.js";
+import {solidHull,hullContains} from "../src/game/collision.js";
 import {surfaceAt} from "../src/environment/terrain.js";
 const put=(p,x,z,yaw=0)=>Object.assign(p.motion,createMotion(x,z,yaw));
 const cmd=(w,p,c)=>execute(w,p.id,p.lastSequence+1,c);
@@ -103,4 +104,37 @@ test("render socket coordinates with accessor properties remain finite in the ro
   const route=ropeCurve(a,new SocketPosition(),[]);
   assert(route&&Number.isFinite(route.length));
   assert.deepEqual(route.points.at(-1),{x:1.5,y:1,z:.5});
+});
+
+
+test("two consecutive corners retain the same wrapped side and never lose the moving free end",()=>{
+  const make=(id,x,z)=>{const points=[];
+    for(const y of [-1,3])for(const dx of [-.65,.65])for(const dz of [-.70,.70])points.push({x:x+dx,y,z:z+dz});
+    const h=solidHull(points,x,z,{id,indices:[]});h.traversable=false;return h;};
+  const hulls=[make("first",2,0),make("second",4.4,.4)],a={id:"anchor",point:{x:0,y:.7,z:0}};
+  let guide=[],previous=0;
+  for(const z of [-2,-1.7,-1.4,-1.1,-.9,-.7,-.5,-.25,0,.4,.7,.9,1.2,1.5,1.8,2]){
+    const end={x:6,y:.65,z},q=ropeCurve(a,end,hulls,null,guide);
+    assert(q,"route must not disappear at a corner");assert.deepEqual(q.points.at(-1),end);
+    assert(q.points.every(p=>hulls.every(h=>!hullContains(h,p.x,p.z,.014))));
+    if(previous)assert(Math.abs(q.length-previous)<.9);previous=q.length;guide=q.guide;
+  }
+  assert(guide.some(g=>g.id==="first")&&guide.some(g=>g.id==="second"));
+  const clear=ropeCurve(a,{x:.6,y:.7,z:-2},hulls,null,guide);assert(clear&&clear.guide.length===0);
+});
+
+test("screen-up and screen-down command smooth climb and rappel, including stop and reverse mid-wall",()=>{
+  const f=fixture(),{l,w,p,s}=f,item=take(f),a=ropeAnchor(l.solidHulls,"rope-anchor:high",7);
+  attach(f,item,a);const [x,z]=regionalCrossings.escarpment.upper,[ex,ez]=regionalCrossings.escarpment.lower;put(p,x,z);
+  assert(cmd(w,p,{type:"drop",id:item.id,slot:4,point:{x:ex,z:ez}}).ok);ticks(s,220);
+  const plan=ropeTravelPlan(item,l.solidHulls);assert(plan?.type==="climb");
+  put(p,plan.b.x,plan.b.z);const grip=ropeGrip(plan,p.motion.position,l.solidHulls,plan.length);assert(grip);
+  assert(cmd(w,p,{type:"ropeMount",id:item.id,progress:grip.progress}).ok);
+  const move=(up,n)=>{for(let i=0;i<n;i++){const t=p.motion.traversal;if(!t)break;s.input(p.id,ropeVerticalDrive(t,up,1));s.tick();}};
+  move(1,160);assert(p.motion.traversal?.kind==="rope"&&p.motion.position.y>plan.b.y+.65);
+  assert(p.motion.traversal.rappel<.15);const height=p.motion.position.y;
+  for(let i=0;i<40;i++){s.input(p.id,{x:0,z:0});s.tick();}
+  assert(Math.abs(p.motion.position.y-height)<.15);
+  move(-1,75);assert(p.motion.traversal?.rappel>.80&&p.motion.position.y<height-.40);
+  move(1,1200);assert(!p.motion.traversal&&Math.abs(p.motion.position.y-plan.a.y)<.10);
 });

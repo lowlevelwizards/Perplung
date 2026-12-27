@@ -1,5 +1,5 @@
 import {hullById} from "../game/spatial.js";
-import {ropeLength,ropeCurve,ropeEndFor,pointOnRope,nearbyRopeAnchors,ropeItems,occupiedAnchor,ropeTravelPlan,ropeFlightPoint,ropeGrip,relaxRope} from "../game/rope.js";
+import {ropeRadius,ropeLength,ropeCurve,ropeEndFor,pointOnRope,nearbyRopeAnchors,ropeItems,occupiedAnchor,ropeTravelPlan,ropeFlightPoint,ropeGrip,relaxRope} from "../game/rope.js";
 import { clamp,lerp } from "../math.js";
 
 // Only installed ropes get render resources. Static spans are rebuilt on
@@ -21,7 +21,7 @@ export function createRopeView(viewport,character,client,assets){
   function knot(a){
     const ring=a.wrap??Array.from({length:32},(_,i)=>{const h=i*Math.PI/16;return {x:a.center.x+Math.cos(h)*(a.rx+.028),y:a.center.y,z:a.center.z+Math.sin(h)*(a.rz+.028)};});
     const start=(a.side*4)%ring.length,loop=[...ring.slice(start),...ring.slice(0,start+1)];
-    const tie=tube("rope wrapped onto object",loop,.025),lump=assets.rope.mesh.clone("rope knot",null,true);
+    const tie=tube("rope wrapped onto object",loop,ropeRadius),lump=assets.rope.mesh.clone("rope knot",null,true);
     lump.material=material;lump.position.copyFrom(v(a.point));lump.scaling.setAll(.040);lump.rotation.y=a.side*Math.PI/4;lump.isPickable=false;lump.setEnabled(true);
     return [tie,lump];
   }
@@ -33,33 +33,68 @@ export function createRopeView(viewport,character,client,assets){
     for(const item of list){
       const r=item.rope,key=JSON.stringify([r.a,r.b]);let row=rows.get(item.id);
       if(!row||row.key!==key){if(row)dispose(row);row={key,knots:[...knot(r.a),...(r.b?knot(r.b):[])],mesh:null,coil:null,last:"",travel:null};rows.set(item.id,row);}
-      const route=JSON.stringify([r.end,r.grounded,item.location.type]);if(route!==row.route){row.route=route;row.travel=ropeTravelPlan(item,viewport.colliders);row.last="";}
+      const route=JSON.stringify([r.end,r.grounded,item.location.type]);if(route!==row.route){row.route=route;row.travel=ropeTravelPlan(item,viewport.colliders);row.last="";row.curve=null;row.guide=r.guide;}
     }
   }
   function endpoint(item){
     const r=item.rope,world=client.world(),loc=item.location;
     if(r.b)return r.b.point;
     if(loc.type==="inventory"){
-      if(loc.playerId===client.id){character.root.computeWorldMatrix(true);return character.sockets.handL.getAbsolutePosition();}
+      if(loc.playerId===client.id){character.root.computeWorldMatrix(true);character.rig.skeleton.computeAbsoluteMatrices();return character.sockets.handL.computeWorldMatrix(true).getTranslation();}
       const p=world.players[loc.playerId]?.motion?.position;return p?ropeEndFor(p):r.a.point;
     }
     if(r.fall){
       const t=clamp((world.tick-r.fall.releaseTick)/Math.max(1,r.fall.finishTick-r.fall.releaseTick),0,1);
-      if(world.tick<r.fall.releaseTick&&loc.playerId===client.id)return character.sockets.handL.getAbsolutePosition();
+      if(world.tick<r.fall.releaseTick&&loc.playerId===client.id)return character.sockets.handL.computeWorldMatrix(true).getTranslation();
       return ropeFlightPoint(r.fall.frames,t)??r.end;
     }
     return r.end??r.a.point;
   }
-  function updateLine(item,row){
-    const r=item.rope,end=endpoint(item);if(!end||!Number.isFinite(end.x+end.y+end.z))return;const key=[end.x,end.y,end.z].map(n=>Math.round(n*25)).join(":");
-    if(key===row.last)return;row.last=key;
-    const route=ropeCurve(r.a,end,viewport.colliders,r.b),curve=relaxRope(route,viewport.colliders,r.a,r.b);
-    if(!curve){row.mesh?.setEnabled(false);return;}
-    // Fixed topology allows in-place tube updates. A little natural sag
-    // comes from the shared route; idle lines do not allocate new meshes.
-    const n=32,length=Math.min(ropeLength,curve.length),path=Array.from({length:n+1},(_,i)=>v(pointOnRope(curve.points,length*i/n)));
-    if(length<.05){row.mesh?.setEnabled(false);return;}
-    row.mesh=B.MeshBuilder.CreateTube("deployed rope "+item.id,{path,radius:.024,tessellation:7,cap:B.Mesh.CAP_ALL,updatable:true,...(row.mesh?{instance:row.mesh}:{})},scene);
+  function updateLine(item,row,force=false){
+    const r=item.rope,end=endpoint(item);if(!end||!Number.isFinite(end.x+end.y+end.z))return;
+    const traversal=client.motion().traversal,climber=traversal?.ropeId===item.id&&traversal.plan.type==="climb"?client.motion():null,
+      moving=item.location.type==="inventory"||item.location.type==="transfer",key=[end.x,end.y,end.z,...(climber?[climber.position.x,climber.position.y,climber.position.z,climber.yaw]:[])].map(n=>Math.round(n*(moving||climber?160:25))).join(":");
+    if(key===row.last&&!force)return;row.last=key;
+    const local=item.location.playerId===client.id,guide=local?client.motion().tether?.guide??row.guide??r.guide:row.guide??r.guide;
+    let curve;
+    // Keep the exact moving hand attached every frame. Recalculate
+    // obstacle contacts only when moving meaningfully; between queries
+    // the last segment follows the real socket, never a clamped length.
+    if(force||!row.curve||!row.routeEnd||Math.hypot(end.x-row.routeEnd.x,end.y-row.routeEnd.y,end.z-row.routeEnd.z)>.075){
+      const route=ropeCurve(r.a,end,viewport.colliders,r.b,guide);
+      curve=relaxRope(route,viewport.colliders,r.a,r.b);
+      if(curve){row.curve=curve;row.routeEnd={x:end.x,y:end.y,z:end.z};row.guide=curve.guide;}
+    }
+    if(!curve&&row.curve){
+      const points=row.curve.points.slice(0,-1).concat([{x:end.x,y:end.y,z:end.z}]);
+      let length=0;for(let i=1;i<points.length;i++)length+=Math.hypot(points[i].x-points[i-1].x,points[i].y-points[i-1].y,points[i].z-points[i-1].z);
+      curve={points,length};
+    }
+    if(!curve){
+      // Never detach a held end because a corner solve missed a frame.
+      // The next contact refresh replaces this temporary taut segment.
+      curve={points:[r.a.point,{x:end.x,y:end.y,z:end.z}],length:Math.hypot(end.x-r.a.point.x,end.y-r.a.point.y,end.z-r.a.point.z)};
+    }
+    const n=48,length=curve.length,path=Array.from({length:n+1},(_,i)=>v(pointOnRope(curve.points,length*i/n)));
+    if(climber){
+      // Soft rope contact against the little torso: the loose segment
+      // below the gripping hands slides around the hip rather than
+      // penetrating the tunic. Preserve the upper grip and both ends.
+      const p=climber.position,cs=Math.cos(climber.yaw),sn=Math.sin(climber.yaw);
+      let side=1,best=Infinity;
+      for(const q of path){const h=q.y-p.y,d=Math.hypot(q.x-p.x,q.z-p.z);if(h>.20&&h<.70&&d<best){best=d;side=(q.x-p.x)*cs-(q.z-p.z)*sn>=0?1:-1;}}
+      const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
+      for(let i=1;i<n;i++){
+        const q=path[i],h=q.y-p.y,dx=q.x-p.x,dz=q.z-p.z;
+        if(h<-.12||h>.81||Math.hypot(dx,dz)>.34)continue;
+        const local=dx*cs-dz*sn,weight=smooth((h+.12)/.20)*smooth((.81-h)/.18)*smooth((.34-Math.hypot(dx,dz))/.14),
+          shift=(side*.285-local)*weight;
+        q.x+=cs*shift;q.z-=sn*shift;
+      }
+    }
+    path[n].copyFrom(v(end));
+    if(length<.025){row.mesh?.setEnabled(false);return;}
+    row.mesh=B.MeshBuilder.CreateTube("deployed rope "+item.id,{path,radius:ropeRadius,tessellation:7,cap:B.Mesh.CAP_ALL,updatable:true,...(row.mesh?{instance:row.mesh}:{})},scene);
     row.mesh.material=material;row.mesh.isPickable=false;row.mesh.setEnabled(enabled);
     if(!row.baseUV)row.baseUV=Array.from(row.mesh.getVerticesData(B.VertexBuffer.UVKind));
     if(row.uvLength===undefined||Math.abs(row.uvLength-length)>.3){const uv=row.baseUV.slice();for(let i=1;i<uv.length;i+=2)uv[i]*=Math.max(1,length*6);row.mesh.updateVerticesData(B.VertexBuffer.UVKind,uv);row.uvLength=length;}
@@ -70,7 +105,7 @@ export function createRopeView(viewport,character,client,assets){
   }
   function available(anchor,item){
     const r=item?.rope;
-    return !!item&&!occupiedAnchor(client.world(),anchor.id,item.id)&&(!r||r.a.id!==anchor.id&&(()=>{const c=ropeCurve(r.a,anchor.point,viewport.colliders,anchor);return c&&c.length<=ropeLength;})());
+    return !!item&&!occupiedAnchor(client.world(),anchor.id,item.id)&&(!r||r.a.id!==anchor.id&&(()=>{const c=ropeCurve(r.a,anchor.point,viewport.colliders,anchor,client.motion().tether?.guide??r.guide);return c&&c.length<=ropeLength;})());
   }
   function candidates(){
     const p=client.motion().position,world=client.world(),out=[];
@@ -133,8 +168,8 @@ export function createRopeView(viewport,character,client,assets){
             length=Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z),
             t=clamp(((x-pa.x)*dx+(y-pa.y)*dy)/Math.max(.001,dx*dx+dy*dy),0,1),
             d=Math.hypot(x-pa.x-dx*t,y-pa.y-dy*t);
-          if(pa.z>=0&&pa.z<=1&&pb.z>=0&&pb.z<=1&&d<23&&d<score){
-            const grip=ropeGrip(plan,actor,viewport.colliders,(along+t*length)/plan.ropeLength*plan.length);
+          if(pa.z>=0&&pa.z<=1&&pb.z>=0&&pb.z<=1&&d<34&&d<score){
+            const wanted=(along+t*length)/plan.ropeLength*plan.length,grip=ropeGrip(plan,actor,viewport.colliders,wanted)??ropeGrip(plan,actor,viewport.colliders,wanted,3.8);
             if(grip){score=d;best={action:"mount",id:item.id,progress:grip.progress,point:grip.stand,stand:grip.stand,line:true};}
           }
           along+=length;
@@ -159,8 +194,15 @@ export function createRopeView(viewport,character,client,assets){
         if(key!==cacheKey){cacheKey=key;
           const seen=new Set();near=held?nearbyRopeAnchors(viewport.colliders,p,4.5).filter(a=>{if(seen.has(a.id))return false;seen.add(a.id);return true;}).slice(0,10):[];
         }
-        for(const item of list)updateLine(item,rows.get(item.id));
+        for(const item of list)if(item.location.type!=="inventory"&&item.location.type!=="transfer")updateLine(item,rows.get(item.id));
         optionsCache=candidates();
+      }
+      for(const item of list)if(item.location.type==="inventory"||item.location.type==="transfer"||client.motion().traversal?.ropeId===item.id)updateLine(item,rows.get(item.id));
+      for(const item of list){
+        const row=rows.get(item.id);if(!row?.mesh)continue;
+        const nearGrip=optionsCache.some(c=>c.action==="mount"&&c.id===item.id&&dist(p,c.stand)<1.55);
+        row.mesh.renderOutline=nearGrip&&!client.player().slots[4];
+        if(row.mesh.renderOutline){row.mesh.outlineColor=B.Color3.White();row.mesh.outlineWidth=.009;}
       }
       const options=optionsCache.filter(c=>dist(p,c.stand)<1.45).sort((a,b)=>Number(b.action==="attach")-Number(a.action==="attach")||dist(p,a.stand)-dist(p,b.stand));
       const c=options.find(x=>x.anchor)??options[0];shown=c;showGhost(c);if(!c||c.line||c.anchor&&ghost?.isEnabled()){cue.setEnabled(false);return;}
