@@ -507,3 +507,45 @@ export function ropeGrip(plan,actor,colliders,wanted=null,reach=.95){
   }
   return best;
 }
+
+
+// Local rope grip deformation. Preserve both endpoints; lift the strand
+// through each actual hand and pay the bend out gradually on either side.
+// The immutable laid curve still owns collision and traversal; this is a
+// bounded presentation contact solve, not a second gameplay rope.
+export function liftRopePath(points,length,pins,count=72){
+  const out=Array.from({length:count+1},(_,i)=>pointOnRope(points,length*i/count));
+  if(!pins?.length||length<.06)return out;
+  const resolved=pins.map((pin)=>{
+    let along=0,best=Infinity,s=0;
+    for(let i=1;i<points.length;i++){
+      const a=points[i-1],b=points[i],dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z,l=d3(a,b),t=clamp(((pin.x-a.x)*dx+(pin.y-a.y)*dy+(pin.z-a.z)*dz)/Math.max(.000001,l*l),0,1),q=mix(a,b,t),d=d3(pin,q);
+      if(d<best){best=d;s=along+l*t;}along+=l;
+    }
+    s=clamp(s,length/count,length*(count-1)/count);
+    const index=clamp(Math.round(s/length*count),1,count-1),base=pointOnRope(points,s);
+    return {pin,s,index,delta:{x:pin.x-base.x,y:pin.y-base.y,z:pin.z-base.z},span:clamp(.72+best*.85,.85,1.6)};
+  }).sort((a,b)=>a.s-b.s);
+  // Two hands touching adjacent parts of the strand still get separate
+  // vertices; do not let coarse resampling collapse them into one grip.
+  for(let i=1;i<resolved.length;i++)if(resolved[i].index<=resolved[i-1].index){
+    resolved[i].index=Math.min(count-1,resolved[i-1].index+1);
+    if(resolved[i].index===resolved[i-1].index)resolved[i-1].index=Math.max(1,resolved[i].index-1);
+  }
+  // Tension straightens the short lifted region between grounded contact,
+  // hand(s), and the next grounded contact. This is deliberately a pulled
+  // strand rather than a rubbery S curve floating around the pelvis.
+  const first=resolved[0],last=resolved.at(-1),left=Math.max(0,first.index-Math.ceil(first.span/length*count)),
+    right=Math.min(count,last.index+Math.ceil(last.span/length*count)),
+    contacts=[{index:left,pin:out[left]},...resolved,{index:right,pin:out[right]}];
+  for(let k=1;k<contacts.length;k++){
+    const a=contacts[k-1],b=contacts[k],n=b.index-a.index;
+    for(let i=a.index+1;i<b.index;i++){
+      const t=(i-a.index)/Math.max(1,n),p=mix(a.pin,b.pin,t);
+      p.y=Math.max(p.y-.025*Math.sin(Math.PI*t),surfaceAt(p.x,p.z).y+ropeRadius*.42);
+      out[i]=p;
+    }
+  }
+  for(const r of resolved)out[r.index]={x:r.pin.x,y:r.pin.y,z:r.pin.z};
+  return out;
+}

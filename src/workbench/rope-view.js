@@ -1,5 +1,5 @@
 import {hullById} from "../game/spatial.js";
-import {ropeRadius,ropeLength,ropeCurve,ropeEndFor,pointOnRope,nearbyRopeAnchors,ropeItems,occupiedAnchor,ropeTravelPlan,ropeFlightPoint,ropeGrip,relaxRope,deployedRopeCurve} from "../game/rope.js";
+import {ropeRadius,ropeLength,ropeCurve,ropeEndFor,pointOnRope,nearbyRopeAnchors,ropeItems,occupiedAnchor,ropeTravelPlan,ropeFlightPoint,ropeGrip,relaxRope,deployedRopeCurve,liftRopePath,ropeContactAt} from "../game/rope.js";
 import { clamp,lerp } from "../math.js";
 
 // Only installed ropes get render resources. Static spans are rebuilt on
@@ -41,6 +41,8 @@ export function createRopeView(viewport,character,client,assets){
     if(r.b)return r.b.point;
     if(loc.type==="inventory"){
       if(loc.playerId===client.id){character.root.computeWorldMatrix(true);character.rig.skeleton.computeAbsoluteMatrices();return character.sockets.handL.computeWorldMatrix(true).getTranslation();}
+      const remote=viewport.ropeActors?.get(loc.playerId);
+      if(remote)return remote.character.sockets.handL.computeWorldMatrix(true).getTranslation();
       const p=world.players[loc.playerId]?.motion?.position;return p?ropeEndFor(p):r.a.point;
     }
     if(r.fall){
@@ -52,9 +54,24 @@ export function createRopeView(viewport,character,client,assets){
   }
   function updateLine(item,row,force=false){
     const r=item.rope,end=endpoint(item);if(!end||!Number.isFinite(end.x+end.y+end.z))return;
-    const moving=item.location.type==="inventory"||item.location.type==="transfer",
-      fallProgress=r.fall?clamp((client.world().tick-r.fall.releaseTick)/Math.max(1,r.fall.finishTick-r.fall.releaseTick),0,1):0,
-      key=[end.x,end.y,end.z,fallProgress].map(n=>Math.round(n*(moving?160:25))).join(":");
+    const remote=Array.from(viewport.ropeActors?.values()??[]).find(a=>a.motion.traversal?.ropeId===item.id),actor=remote?.character??character,
+      traversal=remote?.motion.traversal??client.motion().traversal,activeGrip=traversal?.ropeId===item.id&&traversal.plan.type!=="balance",moving=item.location.type==="inventory"||item.location.type==="transfer";
+    let pins=null;
+    if(activeGrip){
+      actor.root.computeWorldMatrix(true);actor.rig.skeleton.computeAbsoluteMatrices();
+      const socket=side=>actor.sockets["hand"+side].computeWorldMatrix(true).getTranslation();
+      const main=traversal.gripSide??"L",second=main==="L"?"R":"L",
+        both=traversal.phase==="wall"?Math.max(ropeContactAt(traversal.plan,traversal.progress).wall,traversal.edgeWeight??0):traversal.phase==="edge"?traversal.edgeWeight??0:0,
+        hand=socket(main),groundGrip=ropeContactAt(traversal.plan,traversal.progress).grip,grab=clamp(traversal.elapsed/.24,0,1),primary={x:lerp(groundGrip.x,hand.x,grab),y:lerp(groundGrip.y,hand.y,grab),z:lerp(groundGrip.z,hand.z,grab)};
+      pins=[primary];
+      if(both>.08){
+        const other=socket(second),t=clamp(both,0,1);
+        // The second grip fades onto the strand as the character turns.
+        pins.push({x:lerp(primary.x,other.x,t),y:lerp(primary.y,other.y,t),z:lerp(primary.z,other.z,t)});
+      }
+    }
+    const fallProgress=r.fall?clamp((client.world().tick-r.fall.releaseTick)/Math.max(1,r.fall.finishTick-r.fall.releaseTick),0,1):0,
+      key=[end.x,end.y,end.z,fallProgress,...(pins??[]).flatMap(p=>[p.x,p.y,p.z])].map(n=>Math.round(n*(moving||activeGrip?160:25))).join(":");
     if(key===row.last&&!force)return;row.last=key;
     const local=item.location.playerId===client.id,guide=local?client.motion().tether?.guide??row.guide??r.guide:row.guide??r.guide;
     let curve;
@@ -76,7 +93,7 @@ export function createRopeView(viewport,character,client,assets){
       // The next contact refresh replaces this temporary taut segment.
       curve={points:[r.a.point,{x:end.x,y:end.y,z:end.z}],length:Math.hypot(end.x-r.a.point.x,end.y-r.a.point.y,end.z-r.a.point.z)};
     }
-    const n=72,length=curve.length,path=Array.from({length:n+1},(_,i)=>v(pointOnRope(curve.points,length*i/n)));
+    const n=72,length=curve.length,path=pins?liftRopePath(curve.points,length,pins,n).map(v):Array.from({length:n+1},(_,i)=>v(pointOnRope(curve.points,length*i/n)));
     // The deployed curve is already known from the authoritative toss.
     // Ease slack onto the cliff in the final quarter of the actual
     // flight, with the moving free end still exactly attached.
@@ -193,7 +210,8 @@ export function createRopeView(viewport,character,client,assets){
         for(const item of list)if(item.location.type!=="inventory"&&item.location.type!=="transfer")updateLine(item,rows.get(item.id));
         optionsCache=candidates();
       }
-      for(const item of list)if(item.location.type==="inventory"||item.location.type==="transfer")updateLine(item,rows.get(item.id));
+      const remoteGrips=new Set(Array.from(viewport.ropeActors?.values()??[]).map(a=>a.motion.traversal?.ropeId).filter(Boolean));
+      for(const item of list)if(item.location.type==="inventory"||item.location.type==="transfer"||client.motion().traversal?.ropeId===item.id||remoteGrips.has(item.id))updateLine(item,rows.get(item.id));
       for(const item of list){
         const row=rows.get(item.id);if(!row?.mesh)continue;
         const nearGrip=optionsCache.some(c=>c.action==="mount"&&c.id===item.id&&dist(p,c.stand)<1.55);

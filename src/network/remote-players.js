@@ -31,7 +31,7 @@ export function motionTrack(){
       let f=frames[0];
       for(const x of frames){
         const start=x.tick-(x.plan.step||x.plan.traversal?x.elapsed-(x.plan.traversal?.slopeSlide?.startElapsed??0):x.idleTime)*tickRate;
-        if(x.tick<=t||x.plan!==f.plan&&start<=t)f=x;else break;
+        if(x.tick<=t||x.plan!==f.plan&&start<=t&&x.plan.traversal?.kind!=="rope")f=x;else break;
       }
       const age=(t-f.tick)/tickRate,motion={...f.plan,position:{...f.plan.position}};
       if(f.plan.traversal){
@@ -43,8 +43,10 @@ export function motionTrack(){
         motion.position={x:lerp(lo.x,hi.x,alpha),y:lerp(lo.y,hi.y,alpha),z:lerp(lo.z,hi.z,alpha)};
         motion.yaw=lo.yaw+angleDelta(lo.yaw,hi.yaw)*alpha;
         motion.traversal={...f.plan.traversal,elapsed:Math.max(0,f.elapsed+age)};
-        if(motion.traversal.kind==="rope"&&lo.plan.traversal?.ropeId===hi.plan.traversal?.ropeId)
-          motion.traversal.progress=lerp(lo.plan.traversal.progress,hi.plan.traversal.progress,alpha);
+        if(motion.traversal.kind==="rope"){
+          if(lo.plan.traversal?.ropeId===hi.plan.traversal?.ropeId)motion.traversal.progress=lerp(lo.plan.traversal.progress,hi.plan.traversal.progress,alpha);
+          if(f.plan.step&&(motion.traversal.phase==="ground"||motion.traversal.phase==="edge"))motion.step={...f.plan.step,elapsed:clamp(f.plan.step.elapsed+age,0,f.plan.step.duration)};
+        }
       }else if(f.plan.step)motion.step={...f.plan.step,elapsed:clamp(f.elapsed+age,0,f.plan.step.duration)};
       else motion.idleTime=Math.max(0,f.idleTime+age);
       return {motion,plan:f.plan,tick:t,lookYaw:f.lookYaw};
@@ -53,6 +55,7 @@ export function motionTrack(){
 }
 export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffects,foodEffects){
   const actors=new Map(),{scene}=viewport,itemView=itemViewLookup(client.world,viewport.getRecord,assets);
+  viewport.ropeActors=new Map();
   function make(id){
     const character=createCharacter(scene);viewport.lighting.registerCharacter(character);character.root.name="remote-player:"+id;
     character.root.position.y=viewport.referenceSpot.y;
@@ -65,6 +68,7 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
   function setLeft(a,id){if(a.leftId===id)return;clearLeft(a);const item=itemView(id);if(item){a.leftId=id;a.leftHeld=createHeldModel(a.character,assets,item,"L","remote-left:"+id);a.walk.setLeftCarrying(item.kind);}}
   function clearTransfer(a){if(a.transfer){disposeTransferGroup(a.transfer);a.transfer=null;}}
   function dispose(a){
+    viewport.ropeActors.delete(a.id);
     clearHeld(a);clearLeft(a);clearTransfer(a);a.eating.clear();a.shadow.dispose();
     const {character:c}=a,materials=new Set(c.meshes.map(m=>m.material));
     for(const s of Object.values(c.sockets))s.dispose();
@@ -119,7 +123,7 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
         a.visible=visible;a.character.root.setEnabled(visible);a.shadow.setEnabled(visible);
         if(!visible){a.eating.clear();clearTransfer(a);}
       }
-      if(!visible)continue;
+      if(!visible){viewport.ropeActors.delete(id);continue;}
       const frame=a.track.sample(now);if(!frame)continue;
       const transfer=p.transfer,selectedItem=itemView(p.slots[p.selected]),extra=itemView(p.slots[4]);
       const leftId=extra?.kind==="torch"||extra?.rope?extra.id:p.equipped&&selectedItem?.kind==="torch"?selectedItem.id:null;
@@ -152,6 +156,7 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
       if(a.leftHeld)poseHeldTraversal(a.leftHeld,itemView(a.leftId),frame.motion);
       a.eating.update(p.foodAction,frame.tick,dt,visible&&!traversing);
       viewport.movePlayerShadow(a.shadow,a.character.root.position);
+      viewport.ropeActors.set(id,{character:a.character,motion:frame.motion});
     }
   }
   return {update,count:()=>actors.size,appendPositions(out){for(const a of actors.values())if(a.character.root.isEnabled())out.push(a.character.root.position);}};

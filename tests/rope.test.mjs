@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {createWorld,createSession,joinPlayer,execute,restoreWorld,persistentCheckpoint,advancePlayerMotion} from "../src/game/world.js";
 import {generateLayout} from "../src/game/layout.js";
 import {createMotion,ropeVerticalDrive} from "../src/game/motor.js";
-import {ropeAnchor,ropeCurve,ropeTravelPlan,ropeLength,ropeLimitDrive,pointOnRope,ropeDropPlan,ropeGrip,ropeFlightPoint,ropeContactAt,deployedRopeCurve,ropeHandTarget,ropeRadius} from "../src/game/rope.js";
+import {ropeAnchor,ropeCurve,ropeTravelPlan,ropeLength,ropeLimitDrive,pointOnRope,ropeDropPlan,ropeGrip,ropeFlightPoint,ropeContactAt,deployedRopeCurve,ropeHandTarget,ropeRadius,liftRopePath} from "../src/game/rope.js";
 import {regionalCrossings} from "../src/environment/terrain-relief.js";
 import {solidHull,hullContains} from "../src/game/collision.js";
 import {surfaceAt} from "../src/environment/terrain.js";
@@ -156,4 +156,31 @@ test("deployed free-ended rope lies flush to the real cliff rather than forming 
   const saved=restoreWorld(persistentCheckpoint(w));assert.deepEqual(saved.items[item.id].rope.path,item.rope.path);
   const plan=ropeTravelPlan(item,l.solidHulls);assert(plan);
   assert(plan.walls.some(q=>q>.8));assert(plan.walls[0]===0&&plan.walls.at(-1)===0);
+});
+
+
+test("rappel starts with normal planted walking, turns at the lip, then walks out on the lower bank",()=>{
+  const f=fixture(),{l,w,p,s}=f,item=take(f),a=ropeAnchor(l.solidHulls,"rope-anchor:high",7);
+  attach(f,item,a);const [x,z]=regionalCrossings.escarpment.upper,[ex,ez]=regionalCrossings.escarpment.lower;put(p,x,z);
+  assert(cmd(w,p,{type:"drop",id:item.id,slot:4,point:{x:ex,z:ez}}).ok);ticks(s,250);
+  const plan=ropeTravelPlan(item,l.solidHulls);put(p,plan.a.x,plan.a.z);
+  assert(cmd(w,p,{type:"ropeMount",id:item.id,end:"a"}).ok);
+  let groundSteps=0,edge=0,wall=0,exitSteps=0,pivotFinished=false;
+  for(let n=0;n<1800&&p.motion.traversal;n++){
+    const t=p.motion.traversal;s.input(p.id,ropeVerticalDrive(t,-1,1));s.tick();
+    if(t.phase==="ground"&&p.motion.step){if(wall)exitSteps++;else groundSteps++;}
+    if(t.phase==="edge"){edge++;assert(t.edgeWeight>=0&&t.edgeWeight<=1);}
+    if(t.phase==="wall"){wall++;if(!pivotFinished){assert(edge>12);pivotFinished=true;}}
+  }
+  assert(groundSteps>5&&edge>12&&wall>20&&exitSteps>5);
+  assert(!p.motion.traversal,"dismounts at the bottom rather than remaining in a climbing pose");
+});
+test("a grabbed cable lifts smoothly through one or two exact hand pins and keeps its endpoints",()=>{
+  const points=[{x:-2,y:1,z:0},{x:0,y:1,z:0},{x:2,y:1,z:0}],length=4,
+    hand={x:.2,y:1.5,z:.12},other={x:.32,y:1.65,z:.08};
+  const lifted=liftRopePath(points,length,[hand,other],72);
+  assert.deepEqual(lifted[0],points[0]);assert.deepEqual(lifted.at(-1),points.at(-1));
+  assert(lifted.some(p=>p.x===hand.x&&p.y===hand.y&&p.z===hand.z));
+  assert(lifted.some(p=>p.x===other.x&&p.y===other.y&&p.z===other.z));
+  assert(lifted.filter(p=>p.y>1.1).length>6);
 });

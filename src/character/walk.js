@@ -343,9 +343,26 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
       }
     }
   }
+  // Ground travel uses the same planted stride and upper-body motion as
+  // ordinary walking. Only the hand holding the cable gets an overlay.
+  function renderRopeGround(dt,m,a){
+    const ordinary={...m,traversal:null};
+    presentMotion(ordinary,dt,view,null,settings,obstacles);
+    motion=m;
+    const edge=a.phase==="edge"?a.edgeWeight??0:0,grab=smooth(a.elapsed/.24),primary=a.gripSide??"L";
+    for(const [side,sign] of [["L",1],["R",-1]]){
+      if(side!==primary&&edge<.008)continue;
+      const shoulder=ik.position("shoulder"+side),
+        down=new V(sign*.27,.52,-.055),
+        two=new V(sign*.045,shoulder.y-.045+(side==="L"?.045:-.045),shoulder.z-.22),
+        target=V.Lerp(down,two,edge),weight=side===primary?grab:edge*grab;
+      ik.blendHand(side,target,weight,new V(sign*.60,-.40,.15));
+    }
+  }
   function renderRope(dt,m,a){
+    if(a.phase==="ground"||a.phase==="edge"){renderRopeGround(dt,m,a);return;}
     const sample=sampleRopeMotion(a),plan=a.plan,balance=plan.type==="balance",climbing=plan.type==="climb",
-      wall=climbing?sample.wall*sample.mount:0,rappel=climbing?(a.rappel??0)*wall:0,
+      wall=climbing?Math.max(sample.wall*sample.mount,a.phase==="wall"&&a.edgeWeight?(1-smooth((a.wallElapsed??0)/.65))*.75:0):0,rappel=climbing?(a.rappel??0)*wall:0,
       pace=clamp(Math.abs(a.velocity??0)/.80,0,1),phase=a.travel*lerp(12,8.4,wall);
     motion=m;root.position.set(m.position.x,m.position.y,m.position.z);root.rotation.y=m.yaw;
     const feet={},dir={x:-Math.sin(m.yaw),z:-Math.cos(m.yaw)},uphill=a.uphill??(plan.a.y>=plan.b.y?-1:1),
@@ -366,11 +383,11 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
       let x=fx+dir.x*walkForward,z=fz+dir.z*walkForward,y=balance?m.position.y:ground?ground(x,z).y:m.position.y;
       let best=null,cost=Infinity;
       if(wall>.015&&ground){
-        const desired=planted.position.y+lerp(.04,.13,rappel);
+        const desired=planted.position.y+lerp(.035,.16,rappel);
         // Sample towards the cliff at boot height. Prefer a modest knee
         // bend instead of snapping feet uphill or hiking the pelvis.
         for(let j=0;j<=8;j++){
-          const d=.035+j*.035,qx=fx+dir.x*d,qz=fz+dir.z*d,qy=ground(qx,qz).y,v=Math.abs(qy-desired)+Math.abs(d-.17)*.14;
+          const d=.045+j*lerp(.035,.052,rappel),qx=fx+dir.x*d,qz=fz+dir.z*d,qy=ground(qx,qz).y,v=Math.abs(qy-desired)+Math.abs(d-lerp(.17,.30,rappel))*.14;
           if(qy<m.position.y-.21||qy>m.position.y+.30)continue;
           if(v<cost){cost=v;best={x:qx,z:qz,y:qy};}
         }
@@ -381,13 +398,13 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
     }
     // Narrow hand-over-hand stance, then a lower, seated counterweight
     // in rappel. On flat approach travel, restore an ordinary walking pose.
-    const desiredPelvis=hipY-lerp(.075,.155,rappel)*wall;
+    const desiredPelvis=hipY-lerp(.075,.12,rappel)*wall;
     visual.pelvisY=lerp(visual.pelvisY,desiredPelvis,response(dt,.12));
-    const pelvis=new V(.012*Math.sin(phase)*pace*(1-wall),visual.pelvisY,lerp(-.035,-.095,rappel)*wall);
+    const pelvis=new V(.012*Math.sin(phase)*pace*(1-wall),visual.pelvisY,lerp(-.035,-.01,rappel)*wall);
     solveContacts(vec(m.position),pelvis,feet,1);visual.pelvisY=pelvis.y;
-    smoothRotation("spine",new V(lerp(-.055*pace,lerp(-.28,.29,rappel),wall),.035*Math.sin(phase)*pace*(1-wall),balance?.05*Math.sin(phase):.018*Math.sin(phase)*pace*(1-wall)),dt,.10,1);
-    smoothRotation("chest",new V(lerp(0,lerp(-.07,-.055,rappel),wall),0,0),dt,.10,1);
-    smoothRotation("head",new V(lerp(0,lerp(.10,-.13,rappel),wall),0,0),dt,.105,1);
+    smoothRotation("spine",new V(lerp(-.055*pace,lerp(-.28,.52,rappel),wall),.035*Math.sin(phase)*pace*(1-wall),balance?.05*Math.sin(phase):.018*Math.sin(phase)*pace*(1-wall)),dt,.10,1);
+    smoothRotation("chest",new V(lerp(0,lerp(-.07,.025,rappel),wall),0,0),dt,.10,1);
+    smoothRotation("head",new V(lerp(0,lerp(.10,-.20,rappel),wall),0,0),dt,.105,1);
     // Establish the ordinary arm movement first, then solve each hand
     // onto an actually reachable grip of the paid-out rope. Shoulders
     // and elbows follow one IK owner, with stable side/downward poles.
@@ -408,11 +425,12 @@ export function createWalkController(character,onFootfall=null,ground=null,obsta
         holdOffset=swing?lerp(-.09,.15,u):lerp(.15,-.09,u),
         height=worldShoulder.y+lerp(holdOffset,side==="L"?.09:-.14,rappel),
         contact=ropeHandTarget(plan,worldShoulder,height,ik.chains["hand"+side].max-.012);
-      if(!contact)continue;
-      const target=rotate(vec(contact.point).subtract(vec(m.position)),-m.yaw);
-      if(swing&&rappel<.5){target.z+=Math.sin(Math.PI*u)*.035*pace*(1-rappel);}
-      const targetWeight=wall*(contact.reachable?1:.70);
-      ik.blendHand(side,target,targetWeight,new V(sign*.56,-.53,.10));
+      const climbTarget=contact?rotate(vec(contact.point).subtract(vec(m.position)),-m.yaw):new V(sign*.04,localShoulder.y-.08,localShoulder.z-.21);
+      const reachTarget=new V(sign*.035,localShoulder.y+(side==="L"?.06:-.10),localShoulder.z-.235),
+        grip=V.Lerp(climbTarget,reachTarget,rappel);
+      if(swing&&rappel<.5)grip.z+=Math.sin(Math.PI*u)*.035*pace*(1-rappel);
+      const targetWeight=wall*lerp(contact?.reachable?1:.70,1,rappel);
+      ik.blendHand(side,grip,targetWeight,new V(sign*.56,-.53,.10));
     }
   }
   function renderTraversal(dt,m,a){
