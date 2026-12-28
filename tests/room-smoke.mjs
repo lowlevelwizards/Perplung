@@ -10,8 +10,8 @@ try{
  assert.equal(a.state().items.size,0);
  assert.equal(a.state().wildlife.size,Object.keys(first.wildlife).length);
  const frogs=[...a.state().wildlife.values()].filter(f=>f.species==="frog");
-  assert(frogs.length>=4&&frogs.length<=7);
-  assert([...a.state().wildlife.values()].filter(f=>f.species==="rabbit").length>=8);
+  assert(frogs.length>=2&&frogs.length<=4);
+  assert([...a.state().wildlife.values()].filter(f=>f.species==="rabbit").length===6);
  b=await connectRoom('http://127.0.0.1:25678',{roomId:a.room.roomId});
  await b.checkpoint();
  const state=await (async()=>{for(let i=0;i<50;i++){if(a.state()?.players?.get(b.id))return a.state();await sleep(50)}throw Error('no second player')})();

@@ -12,8 +12,8 @@ try{
   assert.equal(a.state().wildlife.size,Object.keys(cp.wildlife).length);
   assert.equal(a.state().wildlife.size,b.state().wildlife.size);
   const frogs=[...a.state().wildlife.values()].filter(f=>f.species==="frog");
-  assert(frogs.length>=4&&frogs.length<=7);
-  assert([...a.state().wildlife.values()].filter(f=>f.species==="rabbit").length>=8);
+  assert(frogs.length>=2&&frogs.length<=4);
+  assert([...a.state().wildlife.values()].filter(f=>f.species==="rabbit").length===6);
   // A test-only fixture places a room member on a bank. Both clients
   // must observe the exact same committed frog action, not run local AI.
   const room=matchMaker.getLocalRoomById(a.room.roomId),f=Object.values(room.sim.state.wildlife)[0],p=room.sim.state.players[a.id],node=f.nodes[f.node],serial=f.serial;

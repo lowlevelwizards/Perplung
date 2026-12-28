@@ -12,7 +12,7 @@ const dist=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z);
 test("seeded frog territories are sparse, navigable, and share real surfaces",()=>{
   for(const seed of [0,7,42]){
     const l=seed===0?layout:generateLayout(seed),rows=Object.values(generateFrogs(l));
-    assert(rows.length>=4&&rows.length<=7,rows.length);
+    assert(rows.length>=2&&rows.length<=4,rows.length);
     assert.deepEqual(generateFrogs(l),Object.fromEntries(rows.map(f=>[f.id,f])));
     for(const [i,f] of rows.entries()){
       assert(frogGround(l.solidHulls,f.home.x,f.home.z));

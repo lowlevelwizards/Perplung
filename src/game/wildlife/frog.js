@@ -128,7 +128,7 @@ export function generateFrogs(layout){
   // old saves. Thin the resident population by habitat distance rather
   // than rerolling every bank or concentrating all frogs in one pond.
   const candidates=Object.values(frogs),selected=[];
-  const cap=Math.min(7,Math.max(1,Math.round(candidates.length*.55)));
+  const cap=Math.min(4,Math.max(1,Math.round(candidates.length*.33)));
   while(candidates.length&&selected.length<cap){
     let bestIndex=0,best=-Infinity;
     for(let i=0;i<candidates.length;i++){

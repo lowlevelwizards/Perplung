@@ -8,7 +8,7 @@ import {clamp,lerp,smooth,angleDelta} from "../../math.js";
 import {distance,point,rngFor,solidAt,begin,stepsTo,closestPlayer,senseVisitors,curiosityStep,quietLinkClear} from "./common.js";
 
 export const rabbitVariants=["chestnut","gray","sandy"];
-export const rabbitRules=Object.freeze({size:.51,count:10,awakeRange:15,stillAlarm:.78,walkAlarm:1.95,runAlarm:5.2,curiosityRange:4.8,curiosityStop:1.12,hideSeconds:9,decisionTicks:6,bodyRadius:.23,bodyHeight:.52});
+export const rabbitRules=Object.freeze({size:.51,count:6,candidateBudget:10,awakeRange:15,stillAlarm:.78,walkAlarm:1.95,runAlarm:5.2,curiosityRange:4.8,curiosityStop:1.12,hideSeconds:9,decisionTicks:6,bodyRadius:.23,bodyHeight:.52});
 const isMoving=kind=>["hop","bound","return"].includes(kind);
 const grounded=(hulls,x,z,margin=rabbitRules.bodyRadius)=>{
   if(Math.max(Math.abs(x),Math.abs(z))>playableExtent-.7||waterAt(x,z)?.depth>.015||Math.hypot(...terrainSlope(x,z))>.49)return null;
@@ -61,7 +61,7 @@ export function generateRabbits(layout){
   // if a suitable bush exists near the starting woodland.
   const near=candidates.filter(({b})=>distance(b,{x:0,z:0})<14);
   let attempts=0,pairs=0;
-  while(selected.length<rabbitRules.count&&candidates.length&&attempts++<50){
+  while(selected.length<rabbitRules.candidateBudget&&candidates.length&&attempts++<50){
     const score=c=>selected.length===0?-Math.abs(distance(c.b,{x:0,z:0})-8)+c.roll:
       Math.min(18,Math.min(...selected.map(q=>distance(q,c.b))))+c.roll*10;
     const core=candidates.filter(({b})=>distance(b,{x:0,z:0})<23);
@@ -82,7 +82,17 @@ export function generateRabbits(layout){
     rabbits[id]={id,species:"rabbit",variant,size,home:home.p,homeNode:home.i,nodes,links,coverSteps,
       node:home.i,serial:0,yaw:random()*Math.PI*2,action:{kind:"graze",from:home.i,to:home.i,startTick:0,endTick:Math.round((2+random()*5)*60)},calmUntil:0};
   }
-  return rabbits;
+  // Keep authored/seeded identities and the first two core encounters.
+  // Thin the remaining population spatially rather than rerolling homes.
+  const rows=Object.values(rabbits);
+  if(rows.length<=rabbitRules.count)return rabbits;
+  const kept=rows.slice(0,2),pool=rows.slice(2);
+  while(kept.length<rabbitRules.count){
+    const score=f=>Math.min(...kept.map(q=>distance(q.home,f.home)));
+    const best=pool.reduce((a,b)=>score(a)>=score(b)?a:b);
+    pool.splice(pool.indexOf(best),1);kept.push(best);
+  }
+  return Object.fromEntries(kept.map(f=>[f.id,f]));
 }
 export function rabbitSample(f,tick,out={}){
   const a=f.action,s=f.nodes[a.from],d=f.nodes[a.to],t=clamp((tick-a.startTick)/Math.max(1,a.endTick-a.startTick),0,1);

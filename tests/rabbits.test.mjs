@@ -10,7 +10,7 @@ const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const layouts=[0,7,42].map(seed=>{const layout=generateLayout(seed);return {layout,rabbits:Object.values(generateRabbits(layout))};});
 test("stable sparse rabbits use grass feeding contacts and connected real cover",()=>{
   for(const {layout,rabbits} of layouts){
-    assert(rabbits.length>=8&&rabbits.length<=12);
+    assert(rabbits.length>=5&&rabbits.length<=6);
     assert.deepEqual(Object.values(generateRabbits(layout)),rabbits);
     assert(rabbits.some(f=>dist(f.home,{x:0,z:0})<15));
     for(const f of rabbits){
@@ -137,9 +137,24 @@ test("wildlife reacts continuously to movement speeds and occasionally approache
       }
       if(moved)approached++;
     }
-    assert(possible>50&&approached/possible>.75,JSON.stringify({possible,approached}));
+    assert(possible>30&&approached/possible>.75,JSON.stringify({possible,approached}));
     console.log("curiosity approaches",possible,approached);
   }
   assert(Math.abs(rabbitPose("curious",.5,0,1).headRoll)>.24);
   assert(Math.abs(rabbitPose("alert",.5,0,1).headRoll)>.20);
+});
+
+test("legacy larger wildlife populations are thinned without changing the surviving animal decisions",()=>{
+  const {layout}=layouts[0],s=createWorld(layout.seed,layout);
+  const rabbit=Object.values(s.wildlife).find(f=>f.species==="rabbit");
+  rabbit.serial=9;rabbit.action={...rabbit.action,kind:"sniff",startTick:20,endTick:200};
+  const legacy=structuredClone(s);legacy.version=64;
+  legacy.wildlife["rabbit:removed"]={...rabbit,id:"rabbit:removed"};
+  const frog=Object.values(s.wildlife).find(f=>f.species==="frog");
+  legacy.wildlife["frog:removed"]={...frog,id:"frog:removed"};
+  const restored=restoreWorld(legacy);
+  assert.deepEqual(restored.wildlife,s.wildlife);
+  assert.deepEqual(restored.items,s.items);
+  const cp=persistentCheckpoint(s);cp.version=64;cp.wildlife["rabbit:removed"]=cp.wildlife[rabbit.id];
+  assert.deepEqual(restoreWorld(cp).wildlife,s.wildlife);
 });
