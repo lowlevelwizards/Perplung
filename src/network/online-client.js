@@ -16,6 +16,7 @@ export function mirrorState(world,state,localId){
     p.resting=row.resting;if(id!==localId)p.motion={position:{x:row.x,y:row.y,z:row.z},yaw:row.yaw};
     for(let i=0;i<slotCount;i++)p.slots[i]=row.slots[i]||null;
     if(row.foodKind&&p.foodAction?.startTick!==row.foodTick)p.foodAction={kind:row.foodKind,id:row.foodId||null,hand:row.foodHand||"R",startTick:row.foodTick};
+    const fishing=row.fishing||"";if(p._fishingText!==fishing){p._fishingText=fishing;p.fishing=fishing?JSON.parse(fishing):null;}
     if(!row.transferId)p.transfer=null;
     else if(p.transfer?.id!==row.transferId||p.transfer?.startTick!==row.transferStartTick||!!p.transfer?.impacted!==row.transferImpacted){const plan=JSON.parse(row.transferPlan||"{}");p.transfer={...plan,id:row.transferId,style:row.transferStyle,yaw:row.transferYaw,reach:row.transferReach,flight:row.transferFlight,
       point:plan.point??{x:row.transferX,z:row.transferZ},startTick:row.transferStartTick,releaseTick:row.releaseTick,finishTick:row.finishTick,pitId:row.pitId||null,destination:row.destination||null};}
@@ -50,7 +51,7 @@ export function mirrorState(world,state,localId){
 function mirrorCamp(camp,state){
   if(state.stones)for(let i=0;i<state.stones.length;i++)camp.stones[i]=state.stones[i]==="initial"?true:state.stones[i]||null;
   Object.assign(camp,{lit:state.lit,ember:state.ember,potId:state.potId||null,potYaw:state.potYaw,ingredients:state.ingredients,servings:state.servings,stirUntil:state.stirUntil});
-  camp.roasts=Array.from(state.roasts,r=>({id:r.id,slot:r.slot,startTick:r.startTick,ejectTick:r.ejectTick,landTick:r.landTick,x:r.x,z:r.z,cooked:r.cooked}));
+  camp.roasts=Array.from(state.roasts,r=>({id:r.id,slot:r.slot,startTick:r.startTick,ejectTick:r.ejectTick,landTick:r.landTick,...(r.cookTicks?{cookTicks:r.cookTicks}:{}),x:r.x,z:r.z,cooked:r.cooked}));
   camp.fuel.length=state.fuel.length;
   for(let i=0;i<state.fuel.length;i++)camp.fuel[i]={id:state.fuel[i].id,remaining:state.fuel[i].remaining,exposure:state.fuel[i].exposure};
 }

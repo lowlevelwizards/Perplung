@@ -61,7 +61,7 @@ export function createItemSettling(scene,flush){
       const pop=fling?.pop??1+.065*first*(1-t);
       s.scale.scaleInPlace(pop);
       B.Quaternion.SlerpToRef(s.q0,s.q1,ease,s.rotation);
-      const wobble=fling?fling.tumble*2:Math.sin(t*Math.PI*5)*(1-t)*(1-t);
+      const wobble=s.mode==="fish"?Math.sin(t*Math.PI*5)*.9*(1-t)**2:fling?fling.tumble*2:Math.sin(t*Math.PI*5)*(1-t)*(1-t);
       B.Quaternion.RotationYawPitchRollToRef(wobble*.21,wobble*.08,-wobble*.10,s.wiggle);
       s.rotation.multiplyToRef(s.wiggle,s.turned);
       B.Matrix.ComposeToRef(s.scale,s.turned,s.position,s.matrix);

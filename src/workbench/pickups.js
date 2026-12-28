@@ -1,6 +1,9 @@
+import {createFishingPresenter} from "../character/fishing-view.js";
+import {fishingStand,validFishingStand,bobberAt,fishingPhase} from "../game/fishing.js";
+import {isFish} from "../game/catalog.js";
 import {createRopeView} from "./rope-view.js";
 import {ropeHoldMs,ropeDropPlan,anchorReachable} from "../game/rope.js";
-import { groundRecipe,canStoreBasket } from "../game/crafting.js";
+import { groundRecipe,canStoreBasket,recipeBook } from "../game/crafting.js";
 import { foodKind,canNourish } from "../game/vitality.js";
 import { isTraversing,planHandTraversal } from "../game/motor.js";
 import { createTransferView, updateTransferView, disposeTransferGroup } from "../character/transfer-view.js";
@@ -25,6 +28,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   let equipWanted=false,equipped=null,equippedSlot=-1,equippedItemId=null,popTime=0,toss=null;
   let qPress=null,mouse=null,ropeHold=false;
   const ropeView=createRopeView(viewport,character,client,assets);
+  const fishingView=createFishingPresenter(viewport,character,assets,surfaceEffects,{ambient:true});
   const range=.64,approachRange=4.5,itemView=itemViewLookup(client.world,viewport.getRecord,assets);
   function syncInventory(){
     const p=client.player(),w=client.world();let changed=selected!==p.selected||equipWanted!==p.equipped;
@@ -110,10 +114,10 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   const leftItem=()=>slots[displaySlots().L]??null;
   const storeHand=()=>activeHand()?.kind==="branch"?(slots[leftSlot]?.kind==="torch"&&!slots[leftSlot].burnUntil?slots[leftSlot]:null):activeHand()??(slots[leftSlot]?.kind==="torch"&&!slots[leftSlot].burnUntil?slots[leftSlot]:null);
   const itemSlot=item=>item?slots.findIndex(s=>s?.id===item.id):-1;
-  const pitHand=()=>{const a=activeHand(),left=slots[leftSlot];return (!a||a.kind==="branch")&&left?.kind==="torch"&&!left.burnUntil&&left.fuelTicks>0?left:a;};
+  const pitHand=()=>{const a=activeHand(),left=slots[leftSlot];return (!a||a.kind==="branch"||a.kind==="rod")&&(left?.kind==="torch"&&!left.burnUntil&&left.fuelTicks>0||isFish(left?.kind))?left:a;};
   function pitIntent(item,potTarget=false,view=firepit.campfire){
     const w=client.world(),camp=campfireById(w,view.id);
-    if(item?.kind==="branch"||item?.rope||item?.kind==="torch"&&item.burnUntil)item=null;
+    if(item?.kind==="branch"||item?.kind==="rod"||item?.rope||item?.kind==="torch"&&item.burnUntil)item=null;
     if(!item&&!free())return null;
     const storeFuel=!item&&canTakeFuel(camp)&&emptySlot(w.items[camp.fuel.at(-1).id])>=0;
     const intent=interactionFor(camp,item,pendingDrops(w,camp.id),storeFuel,potTarget);
@@ -123,7 +127,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     return intent?.mode==="serveSoup"&&!canNourish(client.player().vitality,"soup")?null:intent;
   }
   firepit.setActionSource(hover=>{
-    if(isTraversing(client.motion())||isEating()||busy()&&!pending?.pit)return null;
+    if(client.player().fishing||isTraversing(client.motion())||isEating()||busy()&&!pending?.pit)return null;
     const item=hover||(pending?.pit&&["placePot","feed","food","throwPit","restore"].includes(pending.pit)?slots[pending.index]:pitHand());
     return pitIntent(item??(slots[leftSlot]?.kind==="torch"&&!slots[leftSlot].burnUntil&&slots[leftSlot].fuelTicks>0?slots[leftSlot]:null));
   });
@@ -145,9 +149,9 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     return planItemDrop(w,group.map(i=>i.id),client.motion().position,client.motion().yaw,point,hulls);
   }
   function craftTarget(item,x,y){
-    if(["stick","cloth"].includes(item.kind)){
+    if(recipeBook.some(r=>r.ingredients.includes(item.kind))){
       const hit=viewport.pickCollectible(x,y),other=stateItem(hit);
-      if(other&&((item.kind==="stick"&&other.kind==="cloth")||(item.kind==="cloth"&&other.kind==="stick"))){
+      if(other&&recipeBook.some(r=>item.kind!==other.kind&&r.ingredients.includes(item.kind)&&r.ingredients.includes(other.kind))){
         const angle=Math.atan2(root.position.z-other.z,root.position.x-other.x);
         // Show both ingredients rather than burying one inside the other.
         for(const offset of [Math.PI/2,-Math.PI/2,0,Math.PI,Math.PI/4,-Math.PI/4]){
@@ -231,7 +235,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     }
   }
   viewport.onHold((x,y)=>{
-    if(!enabled||busy()||isTraversing(client.motion()))return null;
+    if(!enabled||busy()||client.player().fishing||isTraversing(client.motion()))return null;
     const ropeTarget=ropeView.hit(x,y,true);
     if(ropeTarget){
       const interrupt=craftInterrupt;
@@ -287,7 +291,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   }
   function refresh(force=false){
     const motion=client.motion(),position=motion.position,revision=client.world().itemRevision;
-    if(isTraversing(motion)){if(candidate)setCandidate(null);probe.valid=false;return;}
+    if(client.player().fishing||isTraversing(motion)){if(candidate)setCandidate(null);probe.valid=false;return;}
     // A stationary avatar and unchanged item table cannot gain a new
     // reachable item. A drop, moving float, crop, pickup or actual movement
     // invalidates the check; explicit taps can still force an exact query.
@@ -308,7 +312,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   }
   function begin(item=null,all=false){
     if(isTraversing(client.motion()))return;
-    if(!enabled||busy())return;
+    if(!enabled||busy()||client.player().fishing)return;
     if(!item){refresh(true);item=candidate;}
     if(!item?.active)return;
     if(item.kind==="openBasket"){beginStore(item,itemSlot(storeHand()));return;}
@@ -323,12 +327,44 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(leftHeld&&itemSlot(leftItem())<leftSlot&&(hand==="L"||item.kind==="pot"))clearLeft();
     setCandidate(item,null);
   }
+  function startCast(point){
+    const rod=slots[rightSlot];if(rod?.kind!=="rod"||point?.supportId!=="water")return false;
+    if(slots[leftSlot]){hotbar.blockHands();flash("Free your other hand");return true;}
+    const stand=fishingStand(client.motion().position,point,hulls);
+    if(!stand){flash("Find an open bank");return true;}
+    pending={fishingCast:{x:point.x,z:point.z},stand,bestDistance:Infinity,stalled:0};release();setCandidate(null);return true;
+  }
+  function advanceCast(dt,manual){
+    const p=pending,m=client.motion(),point=p.fishingCast;
+    if(manual.lengthSquared()>.01||slots[rightSlot]?.kind!=="rod"||slots[leftSlot]){cancel(null,false);walk.update(dt,manual);return true;}
+    if(!validFishingStand(m.position,point,hulls)){
+      const dx=p.stand.x-m.position.x,dz=p.stand.z-m.position.z,d=Math.hypot(dx,dz);
+      if(d<p.bestDistance-.035){p.bestDistance=d;p.stalled=0;}else p.stalled+=dt;
+      if(p.stalled>1.7||d<.09){cancel("Find an open bank",false);return true;}
+      walk.update(dt,new B.Vector3(dx,0,dz).normalize().scale(d>1.7?.73:d>.7?.44:.25));return true;
+    }
+    const delta=new B.Vector3(point.x-m.position.x,0,point.z-m.position.z),wanted=Math.atan2(-delta.x,-delta.z);
+    if(Math.abs(angleDelta(m.yaw,wanted))>.15){walk.update(dt,delta.normalize().scale(.34),true);return true;}
+    walk.update(dt,B.Vector3.Zero());if(m.walking||m.step)return true;
+    const id=slots[rightSlot]?.id;pending=null;
+    command({type:"fishCast",id,point},r=>{if(!r.ok)flash(r.reason);syncEquip();});return true;
+  }
+  function reel(){
+    if(!client.player().fishing)return false;
+    command({type:"fishReel"},r=>{if(!r.ok&&fishingPhase(client.player().fishing,client.world().tick)!=="cast")flash(r.reason);});return true;
+  }
   viewport.onTap((x,y,all)=>{
     if(!enabled||busy())return false;
+    const fishing=client.player().fishing;
+    if(fishing){
+      const p=viewport.groundAt(x,y),b=bobberAt(fishing,client.world().tick),q=viewport.projection().project(new B.Vector3(b.x,b.y,b.z));
+      if(p?.supportId==="water"||Math.hypot(q.x-x,q.y-y)<60)reel();
+      return true;
+    }
     const ropeTarget=ropeView.hit(x,y,false);if(ropeTarget){if(ropeTarget.action==="release"){releaseRopeTap?.();return true;}beginRopeAction(ropeTarget);return true;}
     const hand=storeHand(),basket=basketHit(x,y,hand);if(basket)return beginStore(basket,itemSlot(hand));
     const item=viewport.pickCollectible(x,y);
-    if(!item)return false;
+    if(!item)return startCast(viewport.groundAt(x,y));
     begin(item,all);return true;
   });
   function approachPit(mode,index=selected,all=false,allowReject=false){
@@ -344,7 +380,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   }
   firepit.onInteract((x,y)=>{
     if(!enabled)return false;
-    if(busy())return true;
+    if(client.player().fishing||busy())return true;
     const hand=pitHand();
     const intent=pitIntent(hand,firepit.potHit(x,y));
     if(!intent)return false;
@@ -395,7 +431,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
       hotbar.clearDrag();qPress={index,id:item.id,started:performance.now(),age:.05};return;
     }
     if(e.target.tagName==="BUTTON")return;
-    if(e.code==="KeyE"){cancelQ();e.preventDefault();begin();}
+    if(e.code==="KeyE"){cancelQ();e.preventDefault();if(!reel())begin();}
     if(/^Digit[1-6]$/.test(e.code))selectSlot(Number(e.code.slice(-1))-1);
   });
   window.addEventListener("keyup",e=>{
@@ -444,7 +480,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   function setActive(on){
     if(enabled===on)return;
     enabled=on;cancelQ();ropeView.setActive(on);ropeHold=false;hotbar.setActive(on);
-    if(!on){if(basketCue)outlineFor(basketCue).hide();basketCue=null;craftBusy=false;lightingHold=false;hintAge=9;ring.hidden=true;setPair(null);eating.clear();potLift=null;finishDrop();clearHeld();clearEquipped();clearLeft();pending=null;candidate=null;outline(null);firepit.setSelected(false);}
+    if(!on){fishingView.clear();if(basketCue)outlineFor(basketCue).hide();basketCue=null;craftBusy=false;lightingHold=false;hintAge=9;ring.hidden=true;setPair(null);eating.clear();potLift=null;finishDrop();clearHeld();clearEquipped();clearLeft();pending=null;candidate=null;outline(null);firepit.setSelected(false);}
     else {syncInventory();hotbar.render();candidate=null;refresh(true);syncEquip();}
   }
   function beginPotLift(world){
@@ -517,7 +553,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(intoPit&&!feed&&item.kind==="torch"&&pitIntent(item)?.mode==="lightTorch"){
       if(index>=leftSlot||index===selected&&equipWanted)approachPit("lightTorch",index);else command({type:"select",slot:index},r=>{if(r.ok){syncEquip();approachPit("lightTorch",index);}});return;
     }
-    if(intoPit&&!feed){approachPit(item.kind==="pot"?"placePot":item.kind==="mushroom"?"food":item.kind==="stick"?"feed":item.kind==="stone"?"restore":"throwPit",index,all,true);return;}
+    if(intoPit&&!feed){approachPit(item.kind==="pot"?"placePot":item.kind==="mushroom"||isFish(item.kind)?"food":item.kind==="stick"?"feed":item.kind==="stone"?"restore":"throwPit",index,all,true);return;}
     if(!point){flash("Aim at the ground");return;}
     const reach=Math.hypot(point.x-root.position.x,point.z-root.position.z);
     if(!intoPit&&reach>throwReach){flash("Too far away");return;}
@@ -693,6 +729,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(toss)return updateDrop(dt,manual);
     if(!pending)return false;
     if(pending.ropeAction)return advanceRopeAction(dt,manual);
+    if(pending.fishingCast)return advanceCast(dt,manual);
     if(isTraversing(client.motion())){
       // A ledge can disappear beneath a reach; finish/cancel its visual
       // overlay immediately and never start a second hand action midair.
@@ -802,9 +839,11 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     updateQ(dt);
   }
   function presentStaff(dt){
+    const action=client.player().fishing;
+    fishingView.update(action,client.world().tick,dt,enabled,equippedSlot===rightSlot&&slots[rightSlot]?.kind==="rod"?equipped:null,slots[rightSlot]);
     if(enabled&&(!pending||pending.hand==="L"||pending.pit&&pending.index!==rightSlot)&&(!toss||toss.transfer.hand==="L")&&equipped&&slots[equippedSlot]?.kind==="branch"&&popTime>=.20)
       poseStaffCarry(character,equipped,slots[equippedSlot],client.motion(),hulls,dt);
   }
   hotbar.render();
-  return {setActive,advance,update,presentStaff,presentRopes:ropeView.present,beforePose:eating.restore,jumpBlocked:()=>craftBusy||lightingHold||ropeHold||!!pending?.ropeAction||waiting||!!toss||!!pending?.action||!!pending?.requesting,cancel:(resetRig=true)=>{cancelQ();craftInterrupt++;craftBusy=false;lightingHold=false;ropeHold=false;hintAge=9;ring.hidden=true;setPair(null);hotbar.clearDrag();landingMarker?.setEnabled(false);finishDrop();if(pending)cancel(null,resetRig);},interruptApproach:(all=false)=>{if(pending&&!pending.action&&!pending.requesting&&(all||pending.pit||pending.potDrop||pending.ropeAction||distance(pending.item)>.92))cancel(null,false);},busy};
+  return {setActive,advance,update,presentStaff,presentRopes:ropeView.present,beforePose:eating.restore,jumpBlocked:()=>craftBusy||lightingHold||ropeHold||!!pending?.ropeAction||waiting||!!toss||!!pending?.action||!!pending?.requesting,cancel:(resetRig=true)=>{cancelQ();craftInterrupt++;craftBusy=false;lightingHold=false;ropeHold=false;hintAge=9;ring.hidden=true;setPair(null);hotbar.clearDrag();landingMarker?.setEnabled(false);finishDrop();if(pending)cancel(null,resetRig);},interruptApproach:(all=false)=>{if(pending&&!pending.action&&!pending.requesting&&(all||pending.pit||pending.potDrop||pending.ropeAction||pending.fishingCast||distance(pending.item)>.92))cancel(null,false);},busy};
 }

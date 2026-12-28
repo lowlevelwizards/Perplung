@@ -1,5 +1,5 @@
 import { flingSample } from "../game/actions.js";
-import { cookedMushroomTint,stonePalette } from "../game/catalog.js";
+import { cookedMushroomTint,cookedFishTint,isFish,stonePalette } from "../game/catalog.js";
 import { terrainHeight } from "../environment/terrain.js";
 import { firepitScale, firepitRadius } from "../game/layout.js";
 import * as rules from "../game/campfire-state.js";
@@ -8,7 +8,7 @@ import { transformedYRange } from "../geometry.js";
 import { stickSize } from "../objects/stick.js";
 import { potFloorY, potBaseY, potSize } from "../objects/pot.js";
 
-export function createCampfire(scene, stick, stone, material, pot, liveState, resolveItem, mushroom, currentTick, ghostMaterial=null) {
+export function createCampfire(scene, stick, stone, material, pot, liveState, resolveItem, foodAssets, currentTick, ghostMaterial=null) {
   // First composition: shared meshes, individually authored placements.
   const campfire = new BABYLON.TransformNode("campfire", scene);
   campfire.position.set(liveState.x,liveState.y??-.22,liveState.z);
@@ -217,8 +217,9 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
       const record=resolveItem(r.id);if(!record)continue;
       let view=roastViews.get(r.id);
       if(!view){
-        const mesh=mushroom.meshFor(r.id).clone("roasting mushroom "+r.id,null,true);mesh.isPickable=false;
-        mesh.material=mushroom.material.clone("roast tint "+r.id);
+        const asset=foodAssets[record.kind];if(!asset)continue;
+        const mesh=(asset.meshFor?.(r.id)??asset.mesh).clone("roasting "+record.kind+" "+r.id,null,true);mesh.isPickable=false;
+        mesh.material=asset.material.clone("roast tint "+r.id);
         const from=foodPlacement(record,"roast",r.slot).matrix.getTranslation();
         const end=record.prepareDrop(r.x,r.z,record.rotation[1]).matrix.getTranslation();
         mesh.scaling.set(...record.scale);
@@ -228,13 +229,13 @@ export function createCampfire(scene, stick, stone, material, pot, liveState, re
       if(!mesh.isEnabled())mesh.setEnabled(true);
       const t=r.ejectTick?clamp((tick-r.ejectTick)/Math.max(1,r.landTick-r.ejectTick),0,1):0;
       if(t!==view.lastT){
-        const sample=flingSample(t,"mushroom","roast");
+        const sample=flingSample(t,record.kind,"roast");
         view.lastT=t;B.Vector3.LerpToRef(from,end,sample.travel,mesh.position);
         mesh.position.y+=sample.lift;
         mesh.rotation.set(record.rotation[0]+sample.tumble,record.rotation[1],record.rotation[2]);
       }
-      const elapsed=Math.max(0,tick-r.startTick),toast=r.ejectTick?(r.cooked?1:0):clamp(elapsed/rules.recipe.roastTicks,0,1);
-      if(toast!==view.lastToast){view.lastToast=toast;mesh.material.diffuseColor.set(lerp(1,cookedMushroomTint[0],toast),lerp(1,cookedMushroomTint[1],toast),lerp(1,cookedMushroomTint[2],toast));}
+      const elapsed=Math.max(0,tick-r.startTick),toast=r.ejectTick?(r.cooked?1:0):clamp(elapsed/(r.cookTicks??rules.recipe.roastTicks),0,1);
+      if(toast!==view.lastToast){view.lastToast=toast;const tint=isFish(record.kind)?cookedFishTint:cookedMushroomTint;mesh.material.diffuseColor.set(lerp(1,tint[0],toast),lerp(1,tint[1],toast),lerp(1,tint[2],toast));}
       if(foodEffects&&r.cooked&&r.ejectTick&&t<1&&tick-view.lastTrailTick>=4){
         foodEffects.roastTrail(mesh.position,end.x-from.x,end.z-from.z);
         view.lastTrailTick=tick;

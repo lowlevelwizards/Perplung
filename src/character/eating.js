@@ -1,3 +1,4 @@
+import {isFish} from "../game/catalog.js";
 import { consuming, consumeTicks } from "../game/actions.js";
 import { tickRate } from "../game/world.js";
 import { clamp, smooth } from "../math.js";
@@ -60,7 +61,7 @@ export function createEatingPresenter(character,assets,itemFor,effects){
         // Keep the cap mostly upright during the bite rather than letting
         // the forearm's changing axial roll turn the mushroom sideways.
         character.sockets["hand"+side].computeWorldMatrix(true).decompose(undefined,handRotation);
-        B.Quaternion.RotationYawPitchRollToRef(root.rotation.y,-.13*reach,-sign*.08*reach,upright);
+        B.Quaternion.RotationYawPitchRollToRef(root.rotation.y+(isFish(action.kind)?Math.PI/2:0),-.13*reach,-sign*.08*reach,upright);
         mesh.rotationQuaternion=handRotation.conjugate().multiply(upright);
         setGripScale(B,mesh,item,size);
       }

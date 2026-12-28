@@ -44,7 +44,7 @@ export function createWorldItemView(scene,terrain){
       if(state.location.type==="ground"){
         itemSpatial.set(record.id,record,around(record.x,record.z),record.spatialOrder);
         if(record.supportId!==waterSupport)shadow?.moveContact(record.contact,[...record.contact]);
-        if(!initial&&state.popped){const from=record.matrix.clone();if(state.popFrom)from.setTranslationFromFloats(state.popFrom.x,state.popFrom.y,state.popFrom.z);settling.start(record,from,state.id.startsWith("craft:")?null:"basket");}
+        if(!initial&&state.popped){const from=record.matrix.clone();if(state.popFrom)from.setTranslationFromFloats(state.popFrom.x,state.popFrom.y,state.popFrom.z);settling.start(record,from,state.id.startsWith("craft:")?null:state.id.startsWith("fish:")?"fish":"basket");}
       }
     }
     // Keep the pre-confirmed endpoint for incoming props. A late-joining

@@ -1,3 +1,5 @@
+import {startFishing,reelFishing,cancelFishing,advanceFishing} from "./fishing.js";
+import {isFish,fishUnits} from "./catalog.js";
 import {ropeLength,ropeAttached,ropeAnchor,anchorReachable,occupiedAnchor,ropeCurve,ropeDropPlan,ropeEndFor,ropeLimitDrive,ropeTravelPlan,ropeAirCatch,ropeItems} from "./rope.js";
 import { openBasket,closeBasket,canStoreBasket,craftGround,igniteTorch,advanceTorches } from "./crafting.js";
 import { rememberSeededItems,compactWorld,applyWorldChanges,changedSeededItems } from "./world-checkpoint.js";
@@ -19,7 +21,7 @@ import { tickRate } from "./day-clock.js";
 import { forgetWaterDrift,advanceFloatingItems } from "./floating-items.js";
 import { scheduleBerryGrowth,advanceBerryGrowth } from "./forage-growth.js";
 export { tickRate };
-export const tickSeconds=1/tickRate,protocolVersion=57;
+export const tickSeconds=1/tickRate,protocolVersion=58;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=terrainExtent&&Math.abs(p.z)<=terrainExtent;
@@ -39,7 +41,7 @@ function obstacles(state){
   return collisionCache.get(state);
 }
 export function createWorld(seed=0,layout=generateLayout(seed)){
-  const state={version:protocolVersion,layoutVersion,seed,tick:0,itemRevision:0,berryGrowth:{},floatingItems:{},players:{},items:Object.fromEntries(layout.items.map(item=>[item.id,{...clone(item),location:{type:"ground"}}])),campfire:{...fire.createCampfireState(),id:firepitId,x:0,z:0},campfires:Object.fromEntries((layout.campsites??[]).map(site=>[site.id,{...site,...fire.createCampfireState(site.stones)}]))};
+  const state={version:protocolVersion,layoutVersion,seed,tick:0,itemRevision:0,berryGrowth:{},floatingItems:{},fishStocks:{},players:{},items:Object.fromEntries(layout.items.map(item=>[item.id,{...clone(item),location:{type:"ground"}}])),campfire:{...fire.createCampfireState(),id:firepitId,x:0,z:0},campfires:Object.fromEntries((layout.campsites??[]).map(site=>[site.id,{...site,...fire.createCampfireState(site.stones)}]))};
   layoutCache.set(state,layout);rememberSeededItems(state,layout);collisionCache.set(state,indexHulls(layout.solidHulls??layout.rockHulls??rockColliders(layout.placements.boulder)));return state;
 }
 export function joinPlayer(state,id){
@@ -47,7 +49,7 @@ export function joinPlayer(state,id){
   if(Object.hasOwn(state.players,id))return state.players[id];
   const n=Object.keys(state.players).length;
   return state.players[id]={id,motion:createMotion(spawn.x,spawn.z+n*.55,spawn.yaw),slots:Array(slotCount).fill(null),settings:{...walkDefaults},selected:0,equipped:false,lastPocket:0,
-    vitality:createVitality(),resting:false,transfer:null,foodAction:null,lastSequence:0,input:{x:0,z:0,faceOnly:false,jumpId:0,tick:state.tick},connected:true};
+    vitality:createVitality(),resting:false,transfer:null,foodAction:null,fishing:null,lastSequence:0,input:{x:0,z:0,faceOnly:false,jumpId:0,tick:state.tick},connected:true};
 }
 function receive(state,p,item,slot){
   scheduleBerryGrowth(state,item);forgetWaterDrift(state,item.id);
@@ -64,7 +66,7 @@ function setSelection(state,p,i){
   if(!slotNumber(i))return reject("Invalid slot");
   if(i>=leftSlot||p.transfer)return reject("Set down hand items directly");
   if(p.slots[i]&&!handForSlot(state,p,i))return reject("Free a hand first");
-  p.equipped=i===p.selected&&p.equipped?false:!!p.slots[i];p.selected=i;p.lastPocket=i;
+  if(p.fishing)cancelFishing(state,p);p.equipped=i===p.selected&&p.equipped?false:!!p.slots[i];p.selected=i;p.lastPocket=i;
   return accept();
 }
 // A compact deterministic fan of off-pit landing points. All candidates
@@ -178,7 +180,7 @@ function beginDrop(state,p,cmd){
   const impactTick=state.tick+ticks(profile.duration)+1,willBounce=!!drop?.groundBounce||pitItems?.some(e=>e.destination==="bounce");
   const transfer={id:item.id,ids,landings,requested:drop?.requested??{x:requested.x,z:requested.z},fallback:plan?{point,pileId:plan.pileId,landings:plan.landings.filter(l=>ids.includes(l.id))}:null,slot:cmd.slot,hand,pitId:pit?camp.id:null,destination,point:drop?.groundBounce??{x:point.x,z:point.z,...(!pit?{supportId:point.supportId,surfaceY:point.surfaceY}:{})},...profile,startTick:state.tick,
     releaseTick:state.tick+ticks(profile.release),finishTick:impactTick+(willBounce?ticks(pitBounceSeconds):0),...(drop?.groundBounce?{groundBounce:drop.groundBounce,impactTick,bounceFlight:pitBounceSeconds}:{}),...(pit?{pitItems,impactTick,impacted:false,bounceFlight:pitBounceSeconds}:{})};
-  p.transfer=transfer;p.slots[cmd.slot]=members.find(i=>!ids.includes(i.id))?.id??null;
+  if(p.fishing)cancelFishing(state,p);p.transfer=transfer;p.slots[cmd.slot]=members.find(i=>!ids.includes(i.id))?.id??null;
   if(p.selected===cmd.slot)p.equipped=!!p.slots[cmd.slot];
   if(cmd.slot>=leftSlot&&p.selected===cmd.slot){p.selected=p.lastPocket;p.equipped=false;}
   for(const id of ids)state.items[id].location={type:"transfer",playerId:p.id};itemsChanged(state,ids);
@@ -198,7 +200,7 @@ function impactPit(state,p){
     if(available.ok&&available.destination===entry.destination){
       ok=entry.destination==="stone"?fire.addStone(camp,item.id,entry.index):entry.destination==="pot"?fire.placePot(camp,item.id,t.yaw):
         entry.destination==="fuel"?fire.addFuel(camp,item.id):
-        entry.destination==="soup"?fire.addMushroom(camp):fire.beginRoast(camp,item.id,state.tick,entry.index,(x,z)=>!!resolveItemSurface(obstacles(state),{x,z,supportId:groundSupport},"mushroom"));
+        entry.destination==="soup"?fire.addIngredient(camp,fishUnits(item)):fire.beginRoast(camp,item.id,state.tick,entry.index,(x,z)=>!!resolveItemSurface(obstacles(state),{x,z,supportId:groundSupport},item.kind),isFish(item.kind)?(3+fishUnits(item))*tickRate:fire.recipe.roastTicks);
     }
     if(ok){
       item.location=["soup","stone"].includes(entry.destination)?{type:"consumed"}:{type:entry.destination,containerId:t.pitId};
@@ -237,9 +239,18 @@ export function execute(state,id,sequence,cmd){
   if(p.transfer)return reject("Item transfer in progress");
   if(consuming(p.foodAction,state.tick))return reject("Finish eating first");
   if(isTraversing(p.motion))return reject("Stable footing first");
+  if(p.fishing&&!["fishReel","fishCancel","select","drop"].includes(cmd.type))return reject("Reel in first");
   const pos=p.motion.position,camp=fire.campfireById(state,cmd.pitId);
   if(cmd.type!=="rest")p.resting=false;
   switch(cmd.type){
+    case "fishCast":{
+      const rod=state.items[p.slots[rightSlot]];
+      if(!rod||rod.id!==cmd.id||p.slots[leftSlot]||!finitePoint(cmd.point)||!startFishing(state,p,rod,cmd.point,obstacles(state)))return reject("Free your other hand and choose fishable water");
+      p.equipped=false;return accept({fishing:clone(p.fishing)});
+    }
+    case "fishReel":return reelFishing(state,p,obstacles(state))?accept({fishing:clone(p.fishing)}):reject("Wait for the float");
+    case "fishCancel":cancelFishing(state,p);return accept();
+
     case "rest":{
       if(p.equipped||!canUseHands(state,p,2))return reject("Free your hands first");
       p.resting=!p.resting;return accept({resting:p.resting});
@@ -339,7 +350,7 @@ export function setInput(state,id,input){
 }
 export function disconnectPlayer(state,id){
   const p=Object.hasOwn(state.players,id)?state.players[id]:null;if(!p)return;
-  p.connected=false;p.input={x:0,z:0,faceOnly:false,jumpId:0,tick:state.tick};
+  if(p.fishing)cancelFishing(state,p);p.connected=false;p.input={x:0,z:0,faceOnly:false,jumpId:0,tick:state.tick};
 }
 function catchRopes(state,position,releasedId){
   let cache=ropeCatchCache.get(state);
@@ -394,7 +405,7 @@ export function advancePlayerMotion(motion,dt,input,mode,settings=walkDefaults,v
 export function movePlayer(state,p,view=null){
   const input=p.connected&&state.tick-p.input.tick<=ticks(.30)?p.input:{x:0,z:0,faceOnly:false};
   const m=p.motion,old={x:m.position.x,z:m.position.z},serial=m.traversalSerial,prior=m.traversal;
-  if(Math.hypot(input.x,input.z)>.06||input.jumpId>(m.lastJumpId??0))p.resting=false;
+  if(Math.hypot(input.x,input.z)>.06||input.jumpId>(m.lastJumpId??0)){p.resting=false;if(p.fishing)cancelFishing(state,p);}
   const changed=advancePlayerMotion(m,tickSeconds,input,movementMode(state,p),p.settings??walkDefaults,view);
   if(m.traversal?.kind==="rope"&&prior?.kind!=="rope")p.equipped=false;
   const speed=Math.hypot(m.position.x-old.x,m.position.z-old.z)/tickSeconds,near=fire.allCampfires(state).find(c=>(c.lit||c.ember>0)&&distance(m.position,c)<2.8);
@@ -412,6 +423,7 @@ export function advanceWorld(state){
   if(state.tick%6===0&&Object.keys(state.floatingItems??{}).length)advanceFloatingItems(state,obstacles(state));
   if(state.tick%tickRate===0&&Object.keys(state.berryGrowth).length)advanceBerryGrowth(state,layoutForWorld(state));
   for(const p of Object.values(state.players)){
+    if(p.fishing)advanceFishing(state,p,obstacles(state));
     if(p.transfer?.pitId&&!p.transfer.impacted&&state.tick>=p.transfer.impactTick)impactPit(state,p);
     if(p.transfer&&state.tick>=p.transfer.finishTick)finishDrop(state,p);
     if(p.retiring&&!p.transfer)retirePlayer(state,p.id);
@@ -429,16 +441,19 @@ export function snapshot(state){return clone(state);}
 export function persistentCheckpoint(state){layoutForWorld(state);return compactWorld(state);}
 export function persistentItemChanges(state){layoutForWorld(state);return changedSeededItems(state);}
 export function restoreWorld(data){
-  if(![56,protocolVersion].includes(data?.version)||data.layoutVersion!==layoutVersion)throw Error("Incompatible world version");
+  if(![56,57,protocolVersion].includes(data?.version)||data.layoutVersion!==layoutVersion)throw Error("Incompatible world version");
   if(data.format==="seed+changes"){
     const state=createWorld(data.seed);
     applyWorldChanges(state,data.changes);
-    Object.assign(state,{tick:data.tick,itemRevision:data.itemRevision,berryGrowth:clone(data.berryGrowth??{}),floatingItems:clone(data.floatingItems??{}),players:clone(data.players),campfire:clone(data.campfire),campfires:clone(data.campfires??{})});
-    return data.version===56?migrateHands(state):state;
+    Object.assign(state,{tick:data.tick,itemRevision:data.itemRevision,berryGrowth:clone(data.berryGrowth??{}),floatingItems:clone(data.floatingItems??{}),fishStocks:clone(data.fishStocks??{}),players:clone(data.players),campfire:clone(data.campfire),campfires:clone(data.campfires??{})});
+    return upgradeWorld(state,data.version);
   }
-  const state=clone(data);return data.version===56?migrateHands(state):state;
+  const state=clone(data);return upgradeWorld(state,data.version);
 }
-function migrateHands(state){
+function upgradeWorld(state,version){
+  if(version===protocolVersion)return state;
+  state.fishStocks??={};for(const p of Object.values(state.players))p.fishing??=null;
+  if(version===57){state.version=protocolVersion;return state;}
   state.version=protocolVersion;
   for(const p of Object.values(state.players)){
     p.slots.length=slotCount;p.slots[rightSlot]=null;

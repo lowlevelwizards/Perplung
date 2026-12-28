@@ -15,10 +15,10 @@ const PlayerView=schema({x:t.float32(),y:t.float32(),z:t.float32(),yaw:t.float32
   plan:t.string(),elapsed:t.float32(),idleTime:t.float32(),lookYaw:t.float32(),motorState:t.string().view(),
   vitalCurrent:t.float32(),vitalCap:t.float32(),vitalReserve:t.float32(),vitalExhausted:t.boolean(),resting:t.boolean(),
   selected:t.uint8(),equipped:t.boolean(),connected:t.boolean(),sequence:t.number(),slots:t.array("string"),
-  transferId:t.string(),transferPlan:t.string(),transferImpacted:t.boolean(),transferYaw:t.float32(),transferReach:t.float32(),transferFlight:t.float32(),transferStartTick:t.number(),transferStyle:t.string(),transferX:t.float32(),transferZ:t.float32(),releaseTick:t.number(),finishTick:t.number(),pitId:t.string(),destination:t.string(),foodKind:t.string(),foodId:t.string(),foodHand:t.string(),foodTick:t.number()});
+  transferId:t.string(),transferPlan:t.string(),transferImpacted:t.boolean(),transferYaw:t.float32(),transferReach:t.float32(),transferFlight:t.float32(),transferStartTick:t.number(),transferStyle:t.string(),transferX:t.float32(),transferZ:t.float32(),releaseTick:t.number(),finishTick:t.number(),pitId:t.string(),destination:t.string(),foodKind:t.string(),foodId:t.string(),foodHand:t.string(),foodTick:t.number(),fishing:t.string()});
 const ItemView=schema({kind:t.string(),location:t.string(),playerId:t.string(),containerId:t.string(),slot:t.int8(),x:t.float32(),z:t.float32(),supportId:t.string(),surfaceY:t.float32(),yaw:t.float32(),burial:t.float32(),cooked:t.boolean(),fuelTicks:t.number(),burnUntil:t.number(),spec:t.string(),rope:t.string()});
 const FuelView=schema({id:t.string(),remaining:t.float32(),exposure:t.float32()});
-const RoastView=schema({id:t.string(),slot:t.uint8(),startTick:t.number(),ejectTick:t.number(),landTick:t.number(),x:t.float32(),z:t.float32(),cooked:t.boolean()});
+const RoastView=schema({id:t.string(),slot:t.uint8(),startTick:t.number(),ejectTick:t.number(),landTick:t.number(),cookTicks:t.number(),x:t.float32(),z:t.float32(),cooked:t.boolean()});
 const CampView=schema({stones:t.array("string"),fuel:t.array(FuelView),lit:t.boolean(),ember:t.float32(),potId:t.string(),potYaw:t.float32(),ingredients:t.uint8(),servings:t.uint8(),stirUntil:t.number(),roasts:t.array(RoastView)});
 function projectCamp(view,camp){
   view.lit=camp.lit;view.ember=camp.ember;view.potId=camp.potId??"";view.potYaw=camp.potYaw;
@@ -26,7 +26,7 @@ function projectCamp(view,camp){
   if(view.stones)for(let i=0;i<camp.stones.length;i++)view.stones[i]=camp.stones[i]===true?"initial":camp.stones[i]??"";
   for(let i=0;i<camp.roasts.length;i++){
     let row=view.roasts[i];if(!row){row=new RoastView();view.roasts.push(row);}
-    Object.assign(row,camp.roasts[i]);
+    Object.assign(row,camp.roasts[i],{cookTicks:camp.roasts[i].cookTicks??0});
   }
   while(view.roasts.length>camp.roasts.length)view.roasts.pop();
   for(let i=0;i<camp.fuel.length;i++){
@@ -112,13 +112,14 @@ export class PerplungRoom extends Room {
         selected:p.selected,equipped:p.equipped,connected:p.connected,sequence:p.lastSequence,
         transferId:t?.id??"",transferImpacted:!!t?.impacted,transferYaw:t?.yaw??0,transferReach:t?.reach??0,transferFlight:t?.flight??0,transferStartTick:t?.startTick??0,transferStyle:t?.style??"",transferX:t?.point.x??0,transferZ:t?.point.z??0,releaseTick:t?.releaseTick??0,finishTick:t?.finishTick??0,pitId:t?.pitId??"",destination:t?.destination??"",
         foodKind:p.foodAction?.kind??"",foodId:p.foodAction?.id??"",foodHand:p.foodAction?.hand??"",foodTick:p.foodAction?.startTick??0});
+      const fishing=p.fishing?JSON.stringify(p.fishing):"";if(row.fishing!==fishing)row.fishing=fishing;
       for(let i=0;i<slotCount;i++)if(row.slots[i]!== (p.slots[i]??""))row.slots[i]=p.slots[i]??"";
     }
     if(this.projectedItemRevision!==s.itemRevision){
       const ids=changedItemIdsSince(s,this.projectedItemRevision)??[...new Set([...view.items.keys(),...Object.keys(persistentItemChanges(s))])];
       for(const id of ids){
         const item=s.items[id];if(!item)continue;
-        let row=view.items.get(item.id);if(!row){row=new ItemView();if(dynamicCraftItem(item.kind))row.spec=JSON.stringify({scale:item.scale,rotation:item.rotation,popped:!!item.popped,popFrom:item.popFrom});view.items.set(item.id,row);}
+        let row=view.items.get(item.id);if(!row){row=new ItemView();if(dynamicCraftItem(item.kind))row.spec=JSON.stringify({scale:item.scale,rotation:item.rotation,popped:!!item.popped,popFrom:item.popFrom,sizeClass:item.sizeClass});view.items.set(item.id,row);}
         const loc=item.location;
         Object.assign(row,{kind:item.kind,location:loc.type,playerId:loc.playerId??"",containerId:loc.containerId??"",slot:loc.slot??-1,x:item.x,z:item.z,supportId:item.supportId??"ground",surfaceY:item.surfaceY??0,yaw:item.rotation[1],burial:item.burial,cooked:!!item.cooked,fuelTicks:item.fuelTicks??0,burnUntil:item.burnUntil??0,rope:item.rope?JSON.stringify(item.rope):""});
       }

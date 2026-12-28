@@ -2,7 +2,7 @@ import { descriptorBounds } from "./streaming/lod.js";
 import { partitionRegions,renderRegionAt,regionMesh,residencySeconds,residencyGrace,residentActors,regionWanted,showRegion } from "./streaming/regions.js";
 import { countBufferUpload } from "../performance-metrics.js";
 import { setGloss } from "../materials.js";
-import { berryShape,cookedMushroomTint,itemMeshKind,dynamicCraftKinds,craftedMeshKinds } from "../game/catalog.js";
+import { berryShape,cookedMushroomTint,cookedFishTint,isFish,itemMeshKind,dynamicCraftKinds,craftedMeshKinds } from "../game/catalog.js";
 import { itemSurfaceNormal,groundSupport,itemSupport,waterSupport } from "../game/item-surfaces.js";
 import { profiles } from "../game/layout.js";
 import { seatTerrain,terrainNormal,terrainHeight,tiltVector,waterAt } from "./terrain.js";
@@ -110,7 +110,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
   function family(template,kind,itemIndices){
     if(!itemIndices.length&&kind!=="branch"&&!dynamicCraftKinds.includes(kind)){template.dispose();return;}
     template.setEnabled(false);
-    const profile=profiles[kind],collectible=profile.collectible!==false,fruit=kind==="berry"||kind==="unripeBerry",hasColor=profile.colors||kind==="mushroom";
+    const profile=profiles[kind],collectible=profile.collectible!==false,fruit=kind==="berry"||kind==="unripeBerry",hasColor=profile.colors||kind==="mushroom"||isFish(kind);
     const vertices=template.getVerticesData(BABYLON.VertexBuffer.PositionKind),regions=new Map(),emptyPools=new Set();
     if(!collectible&&!fruit){
       for(const [key,rows] of partitionRegions(itemIndices,i=>placements[kind][i])){
@@ -131,7 +131,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
       return;
     }
     function color(record){
-      return kind==="mushroom"?[...(record.cooked?cookedMushroomTint:[1,1,1]),1]:record.color?[record.color.r,record.color.g,record.color.b,1]:[1,1,1,1];
+      return kind==="mushroom"||isFish(kind)?[...(record.cooked?(isFish(kind)?cookedFishTint:cookedMushroomTint):[1,1,1]),1]:record.color?[record.color.r,record.color.g,record.color.b,1]:[1,1,1,1];
     }
     function poolFor(key){
       if(regions.has(key)){const pool=regions.get(key);emptyPools.delete(pool);return pool;}

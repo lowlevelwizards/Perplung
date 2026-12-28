@@ -1,3 +1,4 @@
+import {isFish,fishUnits} from "./catalog.js";
 // One authoritative budget for exertion, composure and injury. Presentation
 // reads it; food and movement never maintain independent stamina counters.
 import { tickRate,daySettings } from "./day-clock.js";
@@ -22,8 +23,8 @@ export const dawnAfter=tick=>{
   const day=daySettings.durationSeconds*tickRate,offset=(6-daySettings.startHour)/24*day;
   return Math.floor((tick-offset)/day+1)*day+offset;
 };
-const foodRules={berry:{current:12,cap:0},raw:{current:20,cap:0},roasted:{current:12,cap:12},soup:{current:25,cap:6,reserve:r.prepared}};
-export const foodKind=item=>item?.kind==="berry"?"berry":item?.kind==="mushroom"?(item.cooked?"roasted":"raw"):null;
+const foodRules={berry:{current:12,cap:0},raw:{current:20,cap:0},roasted:{current:12,cap:12},fish1:{current:18,cap:10},fish2:{current:24,cap:14},fish3:{current:34,cap:18},soup:{current:25,cap:6,reserve:r.prepared}};
+export const foodKind=item=>item?.kind==="berry"?"berry":item?.kind==="mushroom"?(item.cooked?"roasted":"raw"):isFish(item?.kind)&&item.cooked?"fish"+fishUnits(item):null;
 export function canNourish(v,kind){
   const f=foodRules[kind];return !!f&&(!v||v.current<v.cap-.001||f.cap>0&&v.cap<r.maximum-.001||f.reserve>0&&v.reserve<r.prepared-.001);
 }

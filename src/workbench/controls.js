@@ -1,4 +1,4 @@
-import { craftedMeshKinds } from "../game/catalog.js";
+import { craftedMeshKinds,fishKinds,fishScale,fishSizeScale } from "../game/catalog.js";
 import { formatHour } from "../game/day-clock.js";
 import { defaultGloss, setGloss } from "../materials.js";
 import { characterHeight } from "../character/rig.js";
@@ -23,7 +23,7 @@ export function bindControls(viewport, models) {
   qualitySelect.addEventListener("change",()=>viewport.quality.set(qualitySelect.value));
   const poseWorkbench = bindPoseWorkbench(viewport,character);
   const firepit=bindFirepit(viewport,camps,character);
-  const movement=bindMovement(viewport,character,poseWorkbench,{stick,branch,stone,mushroom,pot,berry,...Object.fromEntries(craftedMeshKinds.map(kind=>[kind,models[kind]]))},firepit,surfaceEffects,client,foodEffects);
+  const movement=bindMovement(viewport,character,poseWorkbench,{stick,branch,stone,mushroom,pot,berry,...Object.fromEntries(craftedMeshKinds.map(kind=>[kind,models[kind]])),bobber:models.bobber},firepit,surfaceEffects,client,foodEffects);
   const pose=document.getElementById("character-pose");
   document.getElementById("pose-reset").addEventListener("click",()=>movement.reset());
   const outfitToggle = document.getElementById("character-outfit");
@@ -97,6 +97,7 @@ export function bindControls(viewport, models) {
     branch.shade(shading.value);
     stone.shade(shading.value);
     mushroom.shade(shading.value);
+    for(const kind of ["rod",...fishKinds])models[kind].shade(shading.value);
     cooking.shade(shading.value);
   }
   shading.addEventListener("change", applyShading);
@@ -198,7 +199,9 @@ export function bindControls(viewport, models) {
     stone.mesh.setEnabled(model.value === "stone");
     mushroom.mesh.setEnabled(showMushroom);
     pot.mesh.setEnabled(showPot);
-    for(const kind of ["thread","rope"])models[kind].mesh.setEnabled(model.value===kind);
+    for(const kind of ["thread","rope","rod",...fishKinds])models[kind].mesh.setEnabled(model.value===kind);
+    if(fishKinds.includes(model.value)){const scale=2.3*fishScale[model.value]*fishSizeScale[document.getElementById("fish-size").value];models[model.value].mesh.scaling.setAll(scale);}
+    document.getElementById("fish-size-control").hidden=!fishKinds.includes(model.value);
     woodPalette.hidden = !showStick && !showCampfire;
     finishControl.hidden = !showStick && !showMushroom && !showCampfire && !showPot;
     if (!finishControl.hidden) {
@@ -208,9 +211,14 @@ export function bindControls(viewport, models) {
     camera.radius = showCampfire ? 5.4 : showStick ? 5 : model.value==="branch"?5: showPot ? 4.1 : model.value==="rope" ? 5.2 : model.value==="thread" ? 3.7 : 3.2;
     updateEnvironment(true);
     if(model.value==="thread"||model.value==="rope")camera.target.y=.32;
+    if(fishKinds.includes(model.value)||model.value==="rod"){
+      camera.alpha=-Math.PI/2+.27;camera.beta=Math.PI/2-.18;
+      camera.radius=model.value==="rod"?4.0:Math.max(2.0,6.4*fishScale[model.value]);
+    }
   }
   fireToggle.addEventListener("click",()=>{if(model.value==="campfire")campfire.togglePreview();else client.command({type:"toggleFire",pitId:firepit.campfire.id});updateFireState();});
   finish.addEventListener("input", applySelectedFinish);
+  document.getElementById("fish-size").addEventListener("change",selectModel);
   model.addEventListener("change", selectModel);
   selectModel();
   applyShading();

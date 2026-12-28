@@ -9,7 +9,13 @@ export const basketLoot=Object.freeze([
   {kind:"rope",weight:10,scale:.22}
 ]);
 export const basketLootKinds=basketLoot.map(row=>row.kind);
-export const craftedMeshKinds=["basket","openBasket",...basketLootKinds,"torch"];
+export const fishKinds=Object.freeze(["minnow","perch","trout","carp"]);
+export const fishScale=Object.freeze({minnow:.18,perch:.28,trout:.36,carp:.43});
+export const fishSizeScale=Object.freeze({small:.72,medium:1,large:1.48});
+export const isFish=kind=>fishKinds.includes(kind);
+export const fishUnits=item=>isFish(item?.kind)?({small:1,medium:2,large:3}[item.sizeClass]??1):1;
+export const bulkyFish=item=>isFish(item?.kind)&&item.sizeClass==="large"&&item.kind!=="minnow";
+export const craftedMeshKinds=["basket","openBasket",...basketLootKinds,"torch","rod",...fishKinds];
 export const dynamicCraftKinds=craftedMeshKinds.filter(kind=>kind!=="basket");
 export const dynamicCraftItem=kind=>dynamicCraftKinds.includes(itemMeshKind(kind));
 export const blackberryBushScale=1.28;
@@ -28,6 +34,7 @@ export const foliagePalette=["#58954D","#639F51","#72AD58","#7BB45C","#538D4D"];
 
 // Shared warm toasted tint for a cooked mushroom, applied to its original colors.
 export const cookedMushroomTint=[.68,.50,.37];
+export const cookedFishTint=[.78,.59,.43];
 
 // Stable authored visual families, independent of collectible identities.
 export const rockShapes=["round","slab","upright","fractured","irregular"];

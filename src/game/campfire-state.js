@@ -1,3 +1,4 @@
+import {isFish,fishUnits} from "./catalog.js";
 import { canLightTorch } from "./crafting.js";
 import { randomStream } from "../environment/generation.js";
 // Serializable campfire rules: no scene, meshes, UI, or wall-clock dependence.
@@ -14,17 +15,17 @@ export function addStone(camp,id,index){
 export function dropAvailability(camp,item,pending=[]){
   const deny=reason=>({ok:false,reason}),count=kind=>pending.filter(t=>t.destination===kind).length;
   if(!completeRing(camp))return item?.kind==="stone"&&camp.stones.filter(s=>!s).length>count("stone")?{ok:true,destination:"stone"}:deny("Restore the stone ring first");
-  if(!item||!["stick","pot","mushroom"].includes(item.kind))return deny("Not for the firepit");
+  if(!item||!["stick","pot","mushroom"].includes(item.kind)&&!isFish(item.kind))return deny("Not for the firepit");
   if(item.kind==="pot"){
     if(camp.potId||count("pot"))return deny("Firepit already has a pot");
-    if(camp.roasts.length||count("roast"))return deny("Wait for the mushrooms to finish");
+    if(camp.roasts.length||count("roast"))return deny("Wait for the food to finish");
     return {ok:true,destination:"pot"};
   }
   if(item.kind==="stick")return camp.fuel.length+count("fuel")<5?{ok:true,destination:"fuel"}:deny("Firepit full");
   if(item.cooked)return deny("Already cooked");
   if(!camp.lit&&camp.ember>0)return deny("Wait for a flame");
   if(camp.potId){
-    return !camp.servings&&!camp.stirUntil&&camp.ingredients+count("soup")<recipe.mushrooms?{ok:true,destination:"soup"}:deny("Soup pot full");
+    return !camp.servings&&!camp.stirUntil&&camp.ingredients+pending.filter(t=>t.destination==="soup").reduce((n,t)=>n+(t.units??1),0)+fishUnits(item)<=recipe.mushrooms?{ok:true,destination:"soup"}:deny("Soup pot full");
   }
   if(!camp.lit)return deny("Light the fire first");
   if(count("pot"))return deny("Wait for the pot");
@@ -45,9 +46,9 @@ export function planPitItems(camp,items,pending=[]){
     let index=0;
     if(destination==="stone")index=camp.stones.findIndex((s,i)=>!s&&!reserved.some(r=>r.destination==="stone"&&r.index===i));
     if(destination==="fuel")index=camp.fuel.length+count;
-    if(destination==="soup")index=camp.ingredients+count;
+    if(destination==="soup")index=camp.ingredients+reserved.filter(t=>t.destination==="soup").reduce((n,t)=>n+(t.units??1),0);
     if(destination==="roast")index=[0,1,2].find(i=>!camp.roasts.some(r=>r.slot===i)&&!reserved.some(r=>r.destination==="roast"&&r.index===i))??0;
-    const entry={id:item.id,destination,index};result.push(entry);reserved.push(entry);
+    const entry={id:item.id,destination,index,...(destination==="soup"&&isFish(item.kind)?{units:fishUnits(item)}:{})};result.push(entry);reserved.push(entry);
   }
   return result;
 }
@@ -120,7 +121,8 @@ export function coalStrength(state){
 // A small shared recipe, not a crafting tree. Times are authoritative ticks.
 export const recipe={mushrooms:3,servings:4,roastTicks:180,stirTicks:54,maxRoasts:3};
 export function foodContents(state){return state.ingredients>0||state.servings>0||state.stirUntil>0;}
-export function addMushroom(state){if(!state.potId||!state.lit&&state.ember>0||state.servings||state.stirUntil||state.ingredients>=recipe.mushrooms)return false;state.ingredients++;return true;}
+export function addIngredient(state,units=1){if(!state.potId||!state.lit&&state.ember>0||state.servings||state.stirUntil||state.ingredients+units>recipe.mushrooms)return false;state.ingredients+=units;return true;}
+export const addMushroom=state=>addIngredient(state,1);
 export const canStir=state=>!!state.potId&&state.lit&&state.ingredients===recipe.mushrooms&&!state.stirUntil&&!state.servings;
 export const canTakePot=(state,pending=[])=>!!state.potId&&!foodContents(state)&&!pending.some(t=>t.destination==="soup");
 export function beginStir(state,tick){if(!canStir(state))return false;state.stirUntil=tick+recipe.stirTicks;return true;}
@@ -131,7 +133,7 @@ export function roastFlight(id,tick){
   const random=randomStream(seed);
   return {angle:random()*Math.PI*2,radius:1.03+random()*.26,ticks:Math.round(26+random()*13)};
 }
-export function beginRoast(state,id,tick,preferred=null,validLanding=()=>true){
+export function beginRoast(state,id,tick,preferred=null,validLanding=()=>true,cookTicks=recipe.roastTicks){
   if(!state.lit||state.potId||state.roasts.length>=recipe.maxRoasts)return null;
   const open=i=>!state.roasts.some(r=>r.slot===i);
   const slot=Number.isInteger(preferred)&&preferred>=0&&preferred<recipe.maxRoasts&&open(preferred)?preferred:[0,1,2].find(open);
@@ -145,7 +147,7 @@ export function beginRoast(state,id,tick,preferred=null,validLanding=()=>true){
     if(validLanding(x,z)&&state.roasts.every(r=>Math.hypot(r.x-x,r.z-z)>.23))landing={x,z};
   }
   if(!landing)return null;
-  const r={id,slot,startTick:tick,ejectTick:0,landTick:0,...landing,cooked:false};
+  const r={id,slot,startTick:tick,ejectTick:0,landTick:0,...landing,cooked:false,...(cookTicks!==recipe.roastTicks?{cookTicks}:{})};
   state.roasts.push(r);return r;
 }
 // The world owns item locations; the recipe owns its timing and count.
@@ -154,8 +156,8 @@ export function advanceCooking(state,tick){
   const landed=[];
   for(const r of state.roasts){
     const hot=state.lit||state.ember>0;
-    if(!r.ejectTick&&(!hot||tick-r.startTick>=recipe.roastTicks)){
-      r.cooked=hot&&tick-r.startTick>=recipe.roastTicks;r.ejectTick=tick;r.landTick=tick+roastFlight(r.id,r.startTick).ticks;
+    if(!r.ejectTick&&(!hot||tick-r.startTick>=(r.cookTicks??recipe.roastTicks))){
+      r.cooked=hot&&tick-r.startTick>=(r.cookTicks??recipe.roastTicks);r.ejectTick=tick;r.landTick=tick+roastFlight(r.id,r.startTick).ticks;
     }
     if(r.landTick&&tick>=r.landTick)landed.push(r);
   }

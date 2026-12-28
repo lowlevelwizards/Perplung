@@ -3,7 +3,7 @@ import { randomStream } from "../environment/generation.js";
 import { clearOfTrails,clearOfWater,playableExtent,waterAt } from "../environment/terrain.js";
 import { resolveItemSurface,pickupReachable,itemSupport,itemSurfaceY,waterSupport,groundSupport } from "./item-surfaces.js";
 import { itemIndex,itemsChanged,changedItemIdsSince } from "./item-index.js";
-import { basketSize,basketLoot,basketLootKinds } from "./catalog.js";
+import { basketSize,basketLoot,basketLootKinds,fishKinds,bulkyFish } from "./catalog.js";
 import { tickRate } from "./day-clock.js";
 
 export const torchFuelTicks=90*tickRate;
@@ -12,7 +12,7 @@ export const torchChar=(item,tick)=>Math.max(0,Math.min(1,1-fuelRemaining(item,t
 export const isBurning=(i,tick)=>i?.kind==="torch"&&i.burnUntil>tick;
 export const fuelRemaining=(i,tick)=>Math.max(0,i.burnUntil?i.burnUntil-tick:i.fuelTicks??torchFuelTicks);
 export const canLightTorch=(i,camp)=>i?.kind==="torch"&&camp.lit&&!i.burnUntil&&i.fuelTicks>0;
-export const recipeBook=Object.freeze([{ingredients:["stick","cloth"],result:"torch",radius:.38,scale:[.56,.56,.56],initial:{fuelTicks:torchFuelTicks,burnUntil:0}}]);
+export const recipeBook=Object.freeze([{ingredients:["stick","cloth"],result:"torch",radius:.38,scale:[.56,.56,.56],initial:{fuelTicks:torchFuelTicks,burnUntil:0}},{ingredients:["stick","thread"],result:"rod",radius:.38,scale:[.72,.72,.72],initial:{}}]);
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const ground=i=>i?.location?.type==="ground";
 const makeItem=(kind,id,point,scale,yaw,extra={})=>({id,kind,x:point.x,z:point.z,surfaceY:point.surfaceY,supportId:point.supportId,scale,rotation:[0,yaw,0],burial:.035,location:{type:"ground"},...extra});
@@ -85,8 +85,8 @@ export function openBasket(state,basket,actor,hulls){
   state.items[outgoing.id]=outgoing;
   itemsChanged(state,[basket.id,open.id,outgoing.id]);return outgoing;
 }
-const storableBasketKinds=new Set(["stick","stone","mushroom","berry",...basketLootKinds,"torch","burntTorch"]);
-export const canStoreBasket=(basket,item)=>ground(basket)&&basket.kind==="openBasket"&&!!item&&storableBasketKinds.has(item.kind)&&!item.burnUntil&&!item.rope;
+const storableBasketKinds=new Set(["stick","stone","mushroom","berry",...basketLootKinds,"torch","burntTorch",...fishKinds]);
+export const canStoreBasket=(basket,item)=>ground(basket)&&basket.kind==="openBasket"&&!!item&&storableBasketKinds.has(item.kind)&&!item.burnUntil&&!item.rope&&!bulkyFish(item);
 export function closeBasket(state,open,item){
   if(!canStoreBasket(open,item))return false;
   const basket=state.items[open.id.slice(0,-5)];
