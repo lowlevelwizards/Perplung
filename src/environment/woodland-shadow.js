@@ -88,6 +88,11 @@ export function createWoodlandShadow(mapSize,key,scene,seed,frame,wind){
   shadow.onBeforeShadowMapRenderObservable.add(effect=>{
     if(moving(mesh)){const f=wind.frame;effect.setFloat4("ambientWindFrame",f.x,f.z,f.time,f.strength);}
     const d=frame.daylight;
+    // Broad slanted rock faces use smoothed normals for shading. The
+    // low-resolution PCF atlas can otherwise compare those faces with
+    // their own texels, leaving repeating triangles across the stone.
+    // Offset only these casters, preserving their received canopy shadows.
+    if(mesh?.metadata?.stoneSurface)effect.setFloat3("biasAndScaleSM",mapSize<=512?.0048:.0035,.065,shadow.depthScale);
     if(foliage(mesh)){
       effect.setFloat("woodlandDapple",d>.01?d*.72:0);
       // Per-foliage bias accommodates the curved shading normals, with

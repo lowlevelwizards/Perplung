@@ -207,6 +207,6 @@ export function createBoulderBatch(scene,rocks,place,contacts,tufts,material,det
   const mesh=new BABYLON.Mesh("scattered boulders",scene),data=new BABYLON.VertexData();
   Object.assign(data,{positions,normals,uvs,colors,indices});data.applyToMesh(mesh);
   mesh.material=material;
-  mesh.metadata={staticEnvironment:true,solidOccluder:true,cutawayRanges};mesh.isPickable=false;mesh.freezeWorldMatrix();
+  mesh.metadata={staticEnvironment:true,solidOccluder:true,stoneSurface:true,cutawayRanges};mesh.isPickable=false;mesh.freezeWorldMatrix();
   return mesh;
 }

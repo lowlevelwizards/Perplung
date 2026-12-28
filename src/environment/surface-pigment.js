@@ -23,7 +23,7 @@ export function stoneProjection(u,v,top=false,out=[]){
 // rock it flows around the volume, on a cliff it is periodic in both axes.
 export function createStonePigment(seed,banded=true,cliff=false){
   const random=randomStream(seed+719),a=random()*Math.PI*2,c=Math.cos(a),s=Math.sin(a),tilt=.20+random()*.40,phase=random()*Math.PI*2;
-  const levels=banded?[.12,.34,.63,.82]:[.18,.52,.83],width=cliff?.005:.019;
+  const levels=banded?[.12,.34,.63,.82]:[.18,.52,.83],width=cliff?.005:.013;
   function paint(base,x,z,h,out,offset=0){
     const x0=x-.5,z0=z-.5;
     const bed=cliff?h+.074*Math.sin(x*Math.PI*2+.55)+.035*Math.sin(x*Math.PI*4-1.1)+.033*Math.sin((x+h)*Math.PI*2)+.009*Math.sin((3*x+h)*Math.PI*2):
@@ -43,9 +43,9 @@ export function createStonePigment(seed,banded=true,cliff=false){
     const strength=cliff?.76:banded?1:.77,bright=vein*strength*(which%3===1?0:.85)+twin*.38,darkLine=vein*strength*(which%3===1?.90:.10);
     for(let k=0;k<3;k++){
       const ground=base[k]*wash;
-      // Cliff veins are more neutral limestone highlights; the standalone
-      // rocks still get a restrained cool mineral accent on their old colors.
-      const highlight=base[k]*(cliff?(k===0?1.13:k===1?1.18:1.14):(k===0?.99:k===1?1.32:1.31))+(cliff?4:k===0?5:9);
+      // Mineral highlights stay in the same stone family, with a little
+      // warm chalkiness rather than mint-green pigment.
+      const highlight=base[k]*(cliff?(k===0?1.13:k===1?1.18:1.14):(k===0?1.17:k===1?1.15:1.12))+4;
       const seam=base[k]*(cliff?(k===0?.72:k===1?.77:.81):(k===0?.60:k===1?.72:.77));
       out[offset+k]=Math.round(Math.max(0,Math.min(255,mix(mix(ground,highlight,bright*.78),seam,darkLine*.74))));
     }

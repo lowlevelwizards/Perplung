@@ -32,3 +32,17 @@ test("cliff strata repeat seamlessly in both axes and keep the same palette logi
   assert(upper[0]>upper[1]&&upper[1]>upper[2]);
   assert(upper.every((v,i)=>v>lower[i]));
 });
+test("pale rock veins brighten the parent mineral without shifting it toward mint",()=>{
+  for(const [i,color] of Object.values(stonePalette).entries()){
+    const p=createStonePigment(i*31+15,true),base=rgb(color);
+    let highlights=0;
+    for(let x=0;x<=80;x++)for(let y=0;y<=80;y++){
+      const c=p(base,...stoneProjection(x/80,y/80,false),[]);
+      if(c[0]<=base[0]+3||c[1]<=base[1]+3||c[2]<=base[2]+3)continue;
+      const ratio=c.map((v,j)=>v/base[j]);
+      assert(ratio[0]>=ratio[1]-.015&&ratio[1]>=ratio[2]-.015);
+      highlights++;
+    }
+    assert(highlights>20,"retains visible pale veins");
+  }
+});
