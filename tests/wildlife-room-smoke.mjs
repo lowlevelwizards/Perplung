@@ -48,4 +48,18 @@ try{
   assert(bounded&&concealed,"both clients observe rabbit bounds and refuge");
   assert.equal((await b.checkpoint()).wildlife[rabbit.id].action.kind,"hidden");
   console.log("shared rabbit bound and concealment");
+  const bird=Object.values(room.sim.state.wildlife).find(f=>f.species==="bird"&&f.nodes[f.node].supportId==="ground"),at=bird.nodes[bird.node];
+  p.motion=createMotion(at.x,at.z,0);p.input={x:0,z:0,faceOnly:false,jumpId:0,tick:room.sim.state.tick};
+  let flight=false,landed=false;
+  for(let i=0;i<145;i++){
+    const x=a.state().wildlife.get(bird.id),y=b.state().wildlife.get(bird.id);
+    if(x.serial===y.serial&&x.kind===y.kind&&x.startTick===y.startTick){
+      if(x.kind==="flee"){flight=true;assert.notEqual(x.from,x.to);}
+      if(flight&&x.kind==="rest"){landed=true;break;}
+    }
+    await sleep(70);
+  }
+  assert(flight&&landed,"both room clients observe escape flight and landing");
+  assert((await b.checkpoint()).wildlife[bird.id]);
+  console.log("shared bird flee and landing");
 }finally{for(const c of [a,b])if(c)await c.leave();if(server)await server.gracefullyShutdown(false);}

@@ -17,6 +17,7 @@
     for (const path of [
       // BEGIN GENERATED MODULE MAP
       "./src/animals/audio.js",
+      "./src/animals/bird.js",
       "./src/animals/frog.js",
       "./src/animals/rabbit.js",
       "./src/animals/skin.js",
@@ -108,6 +109,7 @@
       "./src/game/stance.js",
       "./src/game/traversal-preview.js",
       "./src/game/vitality.js",
+      "./src/game/wildlife/bird.js",
       "./src/game/wildlife/common.js",
       "./src/game/wildlife/frog.js",
       "./src/game/wildlife/index.js",
@@ -234,6 +236,7 @@
         <option value="carp">Carp</option>
         <option value="frog">Frog</option>
         <option value="rabbit">Rabbit</option>
+        <option value="bird">Bird</option>
         <option value="thread">Thread spool</option>
         <option value="rope">Rope coil</option>
         <option value="campfire">Campfire</option>
@@ -248,6 +251,10 @@
     <div class="control" id="rabbit-controls" hidden>
       <label for="rabbit-color">Rabbit coat</label><select id="rabbit-color"><option value="chestnut">Chestnut</option><option value="gray">Wild gray</option><option value="sandy">Sandy</option></select>
       <label for="rabbit-pose">Rabbit behavior</label><select id="rabbit-pose"><option value="rest">Rest</option><option value="graze">Graze</option><option value="alert">Alert</option><option value="sniff">Sniff</option><option value="survey">Look around</option><option value="curious">Curious</option><option value="groom">Groom</option><option value="hop">Hop</option><option value="bound">Sprint bound</option></select>
+    </div>
+    <div class="control" id="bird-controls" hidden>
+      <label for="bird-color">Species</label><select id="bird-color"><option value="robin">Robin</option><option value="blueTit">Blue tit</option><option value="blackbird">Blackbird</option></select>
+      <label for="bird-pose">Bird behavior</label><select id="bird-pose"><option value="rest">Perch</option><option value="alert">Curious</option><option value="peck">Peck</option><option value="preen">Preen</option><option value="call">Call</option><option value="hop">Hop</option><option value="takeoff">Takeoff</option><option value="flight">Flight</option><option value="land">Landing</option></select>
     </div>
     <div class="control" id="fish-size-control" hidden><label for="fish-size">Fish size</label><select id="fish-size"><option value="small">Small</option><option value="medium" selected>Medium</option><option value="large">Large</option></select></div>
     <div class="control">

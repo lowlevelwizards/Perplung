@@ -267,11 +267,32 @@ export function woodGeometry(spec,detail=0){
     out.collisionPositions=rows.filter((_,i)=>levels[i]*h<=1.66+1e-7).flat();
     out.trunkVertices=out.positions.length/3;out.trunkIndices=out.indices.length;
     out.crowns=[];out.forked=topFork;out.hollow=!!hole;
+    // Only placement geometry needs these tiny real-contact facts. LOD
+    // mesh rebuilds neither retain nor regenerate wildlife surfaces.
+    if(!detail&&!treePlacementFacts(spec)){
+      out.birdPerches=[];out.birdLimbs=[];
+      for(let i=1;i<rows.length;i++){
+        const a=average(rows[i-1]),b=average(rows[i]),radius=Math.max(...[rows[i-1],rows[i]].flatMap((row,j)=>row.map(p=>Math.hypot(p[0]-(j?b:a)[0],p[2]-(j?b:a)[2]))));
+        out.birdLimbs.push({a,b,radius,limb:-1});
+      }
+    }
+
     const branchPhase=range(0,Math.PI*2),branchCount=integer(age.branches);
     function limb(base,mid,end,radius,sides=6,broken=false){
       const axis=unit(end.map((v,i)=>v-base[i])),u=unit(cross([0,1,0],axis)),v=cross(u,axis);
       const profile=elderSpecies?[[base,1],[mid,.81],[add(mid,scale(end.map((q,i)=>q-mid[i]),.60)),.49],[end,broken?.50:.10]]:[[base,1],[mid,.65],[end,broken?.50:.075]];
       const sections=profile.map(([p,f])=>ring(p,u,v,Array(sides).fill(radius*f),phase));
+      if(out.birdPerches){
+        const limb=out.birdLimbs.length;
+        for(let i=1;i<profile.length;i++)out.birdLimbs.push({a:profile[i-1][0],b:profile[i][0],radius:radius*Math.max(profile[i-1][1],profile[i][1]),limb});
+        // A vertex on the actual broad ridge of the branch, interpolated
+        // between rings, not its centreline or the canopy billboard.
+        const a=profile[0][0],b=profile[1][0],dx=b[0]-a[0],dz=b[2]-a[2],run=Math.hypot(dx,dz);
+        if(!broken&&run>.32&&Math.abs(b[1]-a[1])/run<1.05&&radius*profile[1][1]>.035){
+          const t=.88,top=sections[0].map((p,j)=>p.map((q,k)=>q+(sections[1][j][k]-q)*t)).reduce((p,q)=>p[1]>=q[1]?p:q);
+          out.birdPerches.push({point:top,a,b,radius:radius*profile[1][1],limb});
+        }
+      }
       // Lower solid elder limbs participate in the same trunk envelope.
       // Thin twig tips and high branches do not create invisible blockers.
       // Compute from the full profile before LOD removes a cut stub.
@@ -406,8 +427,11 @@ export function placedWood(spec,surface=0,geo=woodGeometry(spec),baseLift=null){
   const crowns=geo.crowns?.map(({center,...crown})=>{
     const p=transform(center);return {...crown,x:p.x,y:p.y+lift,z:p.z,yaw:crown.yaw+spec.yaw,windTree};
   });
+  const worldPoint=p=>{const q=transform(p);q.y+=lift;return q;};
+  const birdPerches=geo.birdPerches?.map(p=>({...p,point:worldPoint(p.point),a:worldPoint(p.a),b:worldPoint(p.b)}));
+  const birdLimbs=geo.birdLimbs?.map(p=>({...p,a:worldPoint(p.a),b:worldPoint(p.b)}));
   const collisionPoints=geo.collisionPositions?.map(p=>{const q=transform(p);q.y+=lift;return q;});
-  return {...geo,points,height:max-min,groundLift:lift,...(crowns?{crowns,collisionPoints,windTree}:{})};
+  return {...geo,points,height:max-min,groundLift:lift,...(crowns?{crowns,collisionPoints,windTree,birdPerches,birdLimbs}:{})};
 }
 
 
@@ -418,6 +442,6 @@ const treeFacts=new WeakMap();
 export function rememberTreeFacts(spec,geo){
   if(woodForms[spec.form].kind!=="tree")return;
   treeFacts.set(spec,{groundLift:geo.groundLift,height:geo.height,
-    spread:Math.max(...geo.crowns.map(c=>Math.hypot(c.x-spec.x,c.z-spec.z)+c.width*.45))});
+    spread:Math.max(...geo.crowns.map(c=>Math.hypot(c.x-spec.x,c.z-spec.z)+c.width*.45)),birdPerches:geo.birdPerches??[],birdLimbs:geo.birdLimbs??[],windTree:geo.windTree});
 }
 export const treePlacementFacts=spec=>treeFacts.get(spec);

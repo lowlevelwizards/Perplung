@@ -2,9 +2,11 @@
 // habitat and behavior; presentation never owns its simulation.
 import {generateFrogs,advanceFrogs,frogSample,frogRules} from "./frog.js";
 import {generateRabbits,advanceRabbits,rabbitSample,rabbitRules} from "./rabbit.js";
+import {generateBirds,advanceBirds,birdSample,birdRules} from "./bird.js";
 export const wildlifeSpecies=Object.freeze({
   frog:Object.freeze({generate:generateFrogs,advance:advanceFrogs,sample:frogSample,decisionTicks:frogRules.decisionTicks}),
-  rabbit:Object.freeze({generate:generateRabbits,advance:advanceRabbits,sample:rabbitSample,decisionTicks:rabbitRules.decisionTicks})
+  rabbit:Object.freeze({generate:generateRabbits,advance:advanceRabbits,sample:rabbitSample,decisionTicks:rabbitRules.decisionTicks}),
+  bird:Object.freeze({generate:generateBirds,advance:advanceBirds,sample:birdSample,decisionTicks:birdRules.decisionTicks})
 });
 export function createWildlife(layout){
   return Object.assign({},...Object.values(wildlifeSpecies).map(s=>s.generate(layout)));

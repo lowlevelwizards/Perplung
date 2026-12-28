@@ -23,7 +23,9 @@ test("accepted tree grounding facts produce the exact original contact footprint
   const expected=[];
   for(const spec of layout.trees){
     const geo=placedWood(spec,surfaceAt(spec.x,spec.z).y),spread=Math.max(...geo.crowns.map(c=>Math.hypot(c.x-spec.x,c.z-spec.z)+c.width*.45));
-    assert.deepEqual(treePlacementFacts(spec),{groundLift:geo.groundLift,height:geo.height,spread});
+    const {birdPerches,birdLimbs,windTree,...placement}=treePlacementFacts(spec);
+    assert.deepEqual(placement,{groundLift:geo.groundLift,height:geo.height,spread});
+    assert(birdPerches.length<=12&&birdLimbs.length<=64);assert(windTree&&Number.isFinite(windTree.base));
     expected.push([spec.x,spec.z,spec.diameter*.86,spec.diameter*.86,.48,spec.yaw],[spec.x-spec.height*.12,spec.z-spec.height*.12,spread,spread*.87,.36,spec.yaw]);
   }
   assert.deepEqual(contacts,expected);

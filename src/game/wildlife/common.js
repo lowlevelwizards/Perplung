@@ -52,8 +52,8 @@ export function senseVisitors(f,players,rules){
   const here=f.nodes[f.node];let threat=null,watch=null,curious=null,urgent=-Infinity,watchDistance=Infinity,curiousDistance=Infinity,refugeBusy=false;
   for(const actor of players){
     if(!actor.connected)continue;
-    const m=actor.motion,pos=m.position,d=distance(here,pos);
-    if(Math.abs(pos.y-here.y)>1.4)continue;
+    const m=actor.motion,pos=m.position,dy=Math.abs(pos.y-here.y),d=rules.heightWeight?Math.hypot(distance(here,pos),dy*rules.heightWeight):distance(here,pos);
+    if(dy>(rules.hearingHeight??1.4))continue;
     const speed=visitorSpeed(m),range=alarmRange(speed,rules),still=speed<.045&&(m.idleTime??0)>=1.5;
     if(d<range&&range-d>urgent){threat=pos;urgent=range-d;}
     if(d<Math.max(range+.45,rules.stillAlarm+.1))refugeBusy=true;

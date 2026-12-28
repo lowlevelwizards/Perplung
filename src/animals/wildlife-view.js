@@ -1,6 +1,9 @@
 import {sampleWildlife} from "../game/wildlife/index.js";
 import {frogVariants} from "../game/wildlife/frog.js";
 import {rabbitVariants} from "../game/wildlife/rabbit.js";
+import {birdVariants,birdSizes} from "../game/wildlife/bird.js";
+import {createBird} from "./bird.js";
+import {treeWindWeight} from "../environment/wind.js";
 import {createRabbit} from "./rabbit.js";
 import {distance} from "../game/wildlife/common.js";
 import {createFrog} from "./frog.js";
@@ -11,11 +14,12 @@ import {clamp} from "../math.js";
 
 const speciesView={
   frog:{create:createFrog,variants:frogVariants,shadow:[.30,.35,.62],studyScale:1.15*.70,scale:.70},
-  rabbit:{create:createRabbit,variants:rabbitVariants,shadow:[.27,.48,.58],studyScale:.92*.82,scale:.82}
+  rabbit:{create:createRabbit,variants:rabbitVariants,shadow:[.27,.48,.58],studyScale:.92*.82,scale:.82},
+  bird:{create:createBird,variants:birdVariants,shadow:[.25,.32,.47],studyScale:v=>.90*(birdSizes[v]??birdSizes.robin)/birdSizes.robin}
 };
 export function createWildlifeView(viewport,surfaceEffects){
   const B=BABYLON,{scene,lighting,camera}=viewport;
-  const models=new Map(),contacts=[],audio=createWildlifeAudio(),sample={},shadowMaterial=createContactMaterial(scene);
+  const models=new Map(),contacts=[],windFlow={},audio=createWildlifeAudio(),sample={},shadowMaterial=createContactMaterial(scene);
   lighting.registerContact(shadowMaterial);
   let lastTick=0,clock=null;
   function spawn(f){
@@ -48,8 +52,8 @@ export function createWildlifeView(viewport,surfaceEffects){
       if(!speciesView[f.species])continue;
       // Home territories are tiny; a distant animal needs no mesh or
       // animated skeleton, even if its authoritative record exists.
-      let r=models.get(f.id),p=f.nodes[f.action.to];
-      const d=Math.min(distance(p,target),listener?distance(p,listener):Infinity);
+      let r=models.get(f.id),p=f.nodes[f.action.to],bird=f.species==="bird";
+      const origin=f.nodes[f.action.from],d=Math.min(distance(p,target),listener?distance(p,listener):Infinity,bird?distance(origin,target):Infinity,bird&&listener?distance(origin,listener):Infinity);
       const range=r?.mesh.isEnabled()?15:13;
       if(d>range){
         if(r){hide(r);r.hiddenTime+=dt;if(r.hiddenTime>8){r.dispose();r.shadow.dispose();models.delete(f.id);}}
@@ -62,8 +66,18 @@ export function createWildlifeView(viewport,surfaceEffects){
       if(r.mesh.isEnabled()!==visibleAnimal)r.mesh.setEnabled(visibleAnimal);
       r.mesh.visibility=sample.opacity??1;
       const newAction=r.serial!==f.serial,from=f.nodes[f.action.from],to=f.nodes[f.action.to];
-      const rabbit=f.species==="rabbit",travelling=["hop","bound","return"].includes(sample.kind);
-      if(rabbit){
+      const rabbit=f.species==="rabbit",travelling=["hop","bound","return","flight","flee"].includes(sample.kind);
+      if(bird){
+        if(newAction&&r.serial>=0&&["flight","flee"].includes(sample.kind)&&sample.t<.30)effect("wingFlutter",sample,listener,f);
+        if(!newAction&&sample.kind==="call"&&r.t<.12&&sample.t>=.12)effect("birdCall",sample,listener,f);
+        if(!newAction&&travelling&&r.motion<1&&sample.motion>=1){
+          if(sample.kind!=="hop")effect("wingFlutter",to,listener,f);
+          if(to.supportId==="ground"){effect("rabbitLand",to,listener,f);if(sample.kind==="flee")surfaceEffects.wildlifeLanding(to,{x:Math.sin(sample.yaw),z:Math.cos(sample.yaw)});}
+        }
+        if(visibleAnimal&&sample.kind==="hop"&&d<7){
+          Object.assign(r.contact,{x:sample.x,y:sample.y,z:sample.z,strength:.15,radiusScale:.28});contacts.push(r.contact);
+        }
+      }else if(rabbit){
         if(!newAction&&travelling&&r.motion<1&&sample.motion>=1&&d<9){
           effect("rabbitLand",to,listener,f);
           if(sample.kind==="bound")surfaceEffects.wildlifeLanding(to,{x:Math.sin(sample.yaw),z:Math.cos(sample.yaw)});
@@ -90,8 +104,15 @@ export function createWildlifeView(viewport,surfaceEffects){
       if(sample.kind==="swim"&&!newAction&&Math.floor(sample.motion+.55)>Math.floor((r.motion??0)+.55)&&d<8)viewport.waterEntryRipple(sample.x,sample.z,.12);
       r.serial=f.serial;r.kind=sample.kind;r.t=sample.t;r.motion=sample.motion;
       if(!visibleAnimal){r.shadow.setEnabled(false);continue;}
-      r.mesh.position.set(sample.x,sample.y,sample.z);
-      r.mesh.rotation.y=sample.yaw;r.mesh.rotation.x=sample.pitch??0;r.mesh.rotation.z=rabbit?(sample.roll??0):0;
+      let x=sample.x,y=sample.y,z=sample.z;
+      // Match shader-displaced branch contacts at takeoff and touchdown.
+      if(bird)for(const [node,weight] of [[from,sample.windFrom],[to,sample.windTo]]){
+        if(!node.windTree||!(weight>0))continue;
+        const tree=node.windTree,flow=viewport.wind.sample(tree.x,tree.z,windFlow),bend=treeWindWeight(tree,node.y)*weight;
+        x+=flow.x*bend;z+=flow.z*bend;y-=(flow.x*flow.x+flow.z*flow.z)*bend*.16;
+      }
+      r.mesh.position.set(x,y,z);
+      r.mesh.rotation.y=sample.yaw;r.mesh.rotation.x=sample.pitch??0;r.mesh.rotation.z=rabbit||bird?(sample.roll??0):0;
       // At distance the frog is only a handful of pixels: keep a cheap
       // animated silhouette and update the rig at a reduced frequency.
       const interval=d<7?0:d<11?4:8;
@@ -100,11 +121,11 @@ export function createWildlifeView(viewport,surfaceEffects){
       }
       const airborne=travelling&&sample.motion>0&&sample.motion<1;
       const onWater=sample.wet||(airborne&&from.wet&&to.wet);
-      r.shadow.setEnabled(!onWater&&d<10);
+      r.shadow.setEnabled(!onWater&&d<10&&(!bird||!sample.perched));
       if(r.shadow.isEnabled()){
         const support=airborne?terrainHeight(sample.x,sample.z):sample.y;
         r.shadow.position.set(sample.x,support+.018,sample.z);r.shadow.rotation.y=sample.yaw;
-        r.shadow.visibility=(airborne?Math.max(.20,1-sample.arc*2.2):1)*(sample.opacity??1);
+        r.shadow.visibility=(bird?Math.max(.05,1-(sample.y-support)*.65):airborne?Math.max(.20,1-sample.arc*2.2):1)*(sample.opacity??1);
       }
     }
   }
@@ -116,10 +137,16 @@ export function createWildlifeView(viewport,surfaceEffects){
     const spec=speciesView[species];let preview=previews.get(species);
     if(!preview){preview=spec.create(scene,variant,species+" workbench");preview.mesh.setEnabled(false);preview.variant=variant;previews.set(species,preview);}
     const changed=!preview.mesh.isEnabled();preview.mesh.setEnabled(true);
-    if(changed){preview.mesh.position.set(0,-.32,0);preview.mesh.scaling.setAll(spec.studyScale);preview.elapsed=0;}
-    if(preview.variant!==variant){preview.variant=variant;preview.palette(variant);}
+    if(changed){preview.mesh.position.set(0,-.32,0);preview.mesh.scaling.setAll(typeof spec.studyScale==="function"?spec.studyScale(variant):spec.studyScale);preview.elapsed=0;}
+    if(preview.variant!==variant){preview.variant=variant;preview.palette(variant);if(typeof spec.studyScale==="function")preview.mesh.scaling.setAll(spec.studyScale(variant));}
     if(preview.kind!==kind){preview.kind=kind;preview.elapsed=0;}
     preview.elapsed=(preview.elapsed??0)+dt;
+    if(species==="bird"){
+      const period=kind==="hop"?.72:kind==="call"?1.10:kind==="flight"||kind==="takeoff"||kind==="land"?1.65:2.6,cycle=(preview.elapsed%period)/period;
+      const m=clamp((cycle-.10)/.80,0,1);preview.pose(kind,cycle,m,preview.elapsed);
+      preview.mesh.position.y=-.32+(kind==="hop"?.18*Math.sin(m*Math.PI):kind==="flight"?.52*Math.sin(m*Math.PI):kind==="takeoff"?.53*smooth(m):kind==="land"?.53*(1-smooth(m)):0);
+      return;
+    }
     const period=kind==="hop"?1.3:kind==="swim"?1.0:kind==="croak"?2.3:kind==="escape"?.92:kind==="bound"?.48:3;
     const cycle=(preview.elapsed%period)/period,pose=kind==="escape"?"hop":kind;
     const moving=["hop","bound"].includes(pose),motion=kind==="swim"?cycle*2:clamp((cycle-(pose==="bound"?.09:.16))/(pose==="bound"?.81:.66),0,1);

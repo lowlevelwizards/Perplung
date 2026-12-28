@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {generateLayout} from "../src/game/layout.js";
+import {createWorld,persistentCheckpoint,restoreWorld,protocolVersion} from "../src/game/world.js";
+import {birdHabitat,generateBirds,birdPathClear,birdSample,advanceBirds,birdVariants,birdRules} from "../src/game/wildlife/bird.js";
+import {birdPose} from "../src/animals/bird.js";
+import {terrainHeight} from "../src/environment/terrain.js";
+import {treePlacementFacts} from "../src/environment/wood-geometry.js";
+import {distance} from "../src/game/wildlife/common.js";
+const layouts=[0,7,42].map(seed=>{const layout=generateLayout(seed);return {layout,rows:Object.values(generateBirds(layout))};});
+test("sparse species and perches on real authored contact surfaces across seeds",()=>{
+  for(const {layout,rows} of layouts){
+    assert(rows.length>=5&&rows.length<=birdRules.count);
+    assert(birdVariants.every(v=>rows.some(f=>f.variant===v)));
+    assert(rows.some(f=>Math.hypot(f.home.x,f.home.z)<14));
+    assert.deepEqual(Object.values(generateBirds(layout)),rows);
+    const h=birdHabitat(layout);
+    for(const f of rows){
+      assert(f.airNodes.length>=2&&f.groundNodes.length>=2);
+      for(const i of f.airNodes){
+        const node=f.nodes[i];assert(node.y>terrainHeight(node.x,node.z)+.12);
+        if(node.branch!=null){
+          const index=layout.treeHulls.findIndex(h=>h.id===node.supportId);
+          const facts=treePlacementFacts(layout.trees[index]);
+          assert(facts.birdPerches.some(p=>p.limb===node.branch&&p.point.y===node.y&&distance(p.point,node)<1e-7));
+          assert(node.windTree);
+        }
+      }
+      for(const [i,links] of f.links.entries())for(const l of links)assert(birdPathClear(h,f.nodes[i],f.nodes[l.to],l));
+    }
+  }
+});
+test("flight has continuous takeoff, curved route and exact planted landing",()=>{
+  for(const {rows} of layouts)for(const f0 of rows){
+    const f=structuredClone(f0),from=f.groundNodes[0],l=f.links[from].find(l=>l.kind==="flight"&&f.nodes[l.to].supportId!=="ground");
+    assert(l);f.action={kind:"flight",from,to:l.to,startTick:0,endTick:120};f.yaw=0;
+    const a=birdSample(f,0),b=birdSample(f,120),mid=birdSample(f,60);
+    assert(!a.airborne&&mid.airborne&&!b.airborne&&b.perched);
+    assert.equal(a.x,f.nodes[from].x);assert.equal(a.y,f.nodes[from].y);
+    assert.equal(b.x,f.nodes[l.to].x);assert.equal(b.y,f.nodes[l.to].y);
+    assert(mid.arc>.1);
+    for(let t=0;t<120;t++){const p=birdSample(f,t),q=birdSample(f,t+1);assert(Math.hypot(q.x-p.x,q.y-p.y,q.z-p.z)<.30);}
+  }
+});
+test("running approach chooses a safe visible flee; a patient visitor can observe",()=>{
+  let fled=0,landed=0,total=0;
+  for(const {layout,rows} of layouts)for(const original of rows)for(let dir=0;dir<8;dir++){
+    const f=structuredClone(original);f.node=f.groundNodes[0];f.action={kind:"rest",from:f.node,to:f.node,startTick:0,endTick:10};
+    const p=f.nodes[f.node],pos={x:p.x+1.6*Math.cos(dir*Math.PI/4),y:p.y,z:p.z+1.6*Math.sin(dir*Math.PI/4)};
+    const state={seed:layout.seed,tick:6,wildlife:{[f.id]:f},players:{visitor:{connected:true,motion:{position:pos,step:{average:2.6}}}}};
+    advanceBirds(state);total++;
+    if(f.action.kind==="flee"){fled++;assert.notEqual(f.action.to,f.action.from);const end=f.nodes[f.action.to];assert(Math.hypot(end.x-pos.x,end.y-pos.y,end.z-pos.z)>Math.hypot(p.x-pos.x,p.y-pos.y,p.z-pos.z));}
+    for(let t=12;t<480;t+=6){state.tick=t;advanceBirds(state);if(f.nodes[f.node].supportId!=="ground"){landed++;break;}}
+  }
+  console.log("bird approach scenarios",total,"immediate flight",fled,"elevated escape",landed);
+  assert(fled/total>.80&&landed/total>.65);
+});
+test("nighttime resting bird does not chatter or perform restless foraging",()=>{
+  const f=structuredClone(layouts[0].rows[1]),p=f.nodes[f.node],state={seed:0,tick:Math.round(14/24*18*60*60/6)*6,wildlife:{[f.id]:f},players:{p:{connected:true,motion:{position:{x:p.x+8,y:p.y,z:p.z},idleTime:5}}}};
+  f.action.endTick=0;advanceBirds(state);assert.equal(f.action.kind,"rest");assert(f.action.endTick-state.tick>=480);
+});
+test("shared pose has tucked feet, articulated wings, and distinct peck, preen and call",()=>{
+  const rest=birdPose("rest",.5,0,1),flight=birdPose("flight",.25,.2,1),peck=birdPose("peck",.5,0,.23),preen=birdPose("preen",.5,0,1);
+  assert.equal(rest.spread,0);assert(flight.spread>.8&&flight.tuck>.6);assert(peck.headPitch<-.2);assert(preen.headYaw>1);
+  assert(birdPose("call",.5,0,1).jaw>.2);
+});
+test("compact bird decisions and legacy worlds restore the same seeded birds without changing other animals or items",()=>{
+  const {layout}=layouts[0],s=createWorld(layout.seed,layout),cp=persistentCheckpoint(s);
+  assert.equal(Object.values(cp.wildlife).filter(f=>f.action.kind==="peck"||f.action.kind==="rest").length>=6,true);
+  for(const f of Object.values(cp.wildlife))assert(!f.nodes&&!f.links);
+  const legacy=structuredClone(s);legacy.version=65;legacy.wildlife=Object.fromEntries(Object.entries(legacy.wildlife).filter(([,f])=>f.species!=="bird"));
+  const restored=restoreWorld(legacy);assert.equal(restored.version,protocolVersion);assert.deepEqual(restored.wildlife,s.wildlife);assert.deepEqual(restored.items,s.items);
+  assert.deepEqual(restoreWorld(cp).wildlife,s.wildlife);
+});
