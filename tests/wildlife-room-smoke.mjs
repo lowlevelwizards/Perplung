@@ -26,7 +26,7 @@ try{
   let hidden=false,sawSwim=false;
   for(let i=0;i<55;i++){
     const x=a.state().wildlife.get(f.id),y=b.state().wildlife.get(f.id);
-    if(x.kind==="swim"&&y.kind==="swim"&&x.serial===y.serial){sawSwim=true;assert.notEqual(x.from,x.to);}
+    if(x.kind==="diveSwim"&&y.kind==="diveSwim"&&x.serial===y.serial){sawSwim=true;assert.notEqual(x.from,x.to);}
     if(x.kind==="submerged"&&y.kind==="submerged"&&x.serial===y.serial){hidden=true;break;}
     await sleep(75);
   }

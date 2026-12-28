@@ -50,25 +50,37 @@ test("nearby running startles a frog into a committed valid move; distant frogs 
   assert.equal(far.serial,remote);
   p.motion.position={x:-2,y:0,z:0};
   while(s.tick<action.endTick+6)advanceWorld(s);
-  assert.equal(f.node,action.to);assert.equal(f.action.kind,"swim");
+  assert.equal(f.node,action.to);assert.equal(f.action.kind,"diveSwim");
   assert(f.nodes[f.node].wet);
 });
-test("all nearby approaches commit to the water, dive out of sight, and wait for a clear bank",()=>{
-  for(const original of frogs)for(let direction=0;direction<8;direction++){
+test("all nearby approaches swim away while submerging, then wait for a clear bank",()=>{
+  for(const seed of [0,7,42])for(const original of seed===0?frogs:Object.values(generateFrogs(generateLayout(seed))))for(let direction=0;direction<8;direction++){
     const f=structuredClone(original),node=f.nodes[f.node],a=direction*Math.PI/4;
-    const s={tick:0,seed:0,wildlife:{[f.id]:f},players:{visitor:{connected:true,motion:{position:{x:node.x+Math.cos(a)*1.25,y:node.y,z:node.z+Math.sin(a)*1.25},step:{average:0}}}}};
+    const s={tick:0,seed,wildlife:{[f.id]:f},players:{visitor:{connected:true,motion:{position:{x:node.x+Math.cos(a)*1.25,y:node.y,z:node.z+Math.sin(a)*1.25},step:{average:0}}}}};
     // Approach from any side, including between the frog and water.
     f.action.kind="croak";
     s.tick=6;advanceFrogs(s);assert.equal(f.action.kind,"hop");
     let swim=null;
     for(let i=0;i<55&&f.action.kind!=="submerged";i++){
-      s.tick+=6;advanceFrogs(s);if(f.action.kind==="swim")swim={...f.action};
+      s.tick+=6;advanceFrogs(s);if(f.action.kind==="diveSwim")swim={...f.action};
+      assert.notEqual(f.action.kind,"dive","no separate stationary dive");
     }
-    assert(swim,"frog swims before diving");
-    assert.notEqual(swim.from,swim.to,"actual surface travel");
+    assert(swim,"frog swims and sinks in one committed move");
+    assert.notEqual(swim.from,swim.to,"actual outward travel");
     const sampleFrog={...f,action:swim},firstSwim=frogSample(sampleFrog,swim.startTick),lastSwim=frogSample(sampleFrog,swim.endTick);
     assert.equal(lastSwim.motion,2,"two complete kicks");
     assert(dist(firstSwim,lastSwim)>.15);
+    const visitor=s.players.visitor.motion.position;
+    let clearance=dist(firstSwim,visitor),opacity=1;
+    for(let t=swim.startTick;t<=swim.endTick;t++){
+      const sample=frogSample(sampleFrog,t),d=dist(sample,visitor);
+      assert(d>=clearance-1e-5,"no backward swim toward the player");
+      assert(sample.opacity<=opacity+1e-6,"sinks during the movement");
+      assert(sample.y>=terrainHeight(sample.x,sample.z)-.02,"not through bed");
+      clearance=d;opacity=sample.opacity;
+    }
+    assert.equal(firstSwim.opacity,1);assert.equal(lastSwim.opacity,0);
+    assert(clearance>dist(firstSwim,visitor)+.02);
     assert.equal(f.action.kind,"submerged",f.id+" "+direction);
     assert(f.nodes[f.node].wet);assert.equal(frogSample(f,s.tick).opacity,0);
     const at=f.nodes[f.node];
@@ -95,7 +107,7 @@ test("dive lowers and fades the frog at the actual water contact without crossin
   }
   assert.equal(previous,0);
 });
-test("checkpoint keeps compact decisions and migrates v60/61 without resurrecting removed frogs",()=>{
+test("checkpoint keeps compact decisions and migrates v60/61/62 without resurrecting removed frogs",()=>{
   const s=createWorld(0,layout),p=joinPlayer(s,"p"),f=Object.values(s.wildlife)[0];
   p.motion.position={...f.nodes[f.node]};for(let i=0;i<6;i++)advanceWorld(s);
   const cp=persistentCheckpoint(s);
@@ -105,6 +117,7 @@ test("checkpoint keeps compact decisions and migrates v60/61 without resurrectin
   const restored=restoreWorld(old);assert.equal(restored.version,protocolVersion);assert.equal(Object.keys(restored.wildlife).length,frogs.length);
   const old61={...cp,version:61,wildlife:{...cp.wildlife,"frog:removed":cp.wildlife[f.id]}};
   assert.deepEqual(restoreWorld(old61).wildlife,s.wildlife);
+  assert.deepEqual(restoreWorld({...cp,version:62}).wildlife,s.wildlife);
   const full61=structuredClone(s);full61.version=61;full61.wildlife["frog:removed"]={...full61.wildlife[f.id],id:"frog:removed"};
   assert.deepEqual(restoreWorld(full61).wildlife,s.wildlife);
 });
