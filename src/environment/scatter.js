@@ -127,7 +127,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
           if(level)return null;
           const mesh=regionMesh(template.clone(template.name,null,true),key);mesh.makeGeometryUnique();
           mesh.thinInstanceSetBuffer("matrix",matrices,16,true);mesh.thinInstanceSetBuffer("color",colors,4,true);
-          mesh.isPickable=false;mesh.freezeWorldMatrix();return mesh;
+          mesh.isPickable=false;mesh.receiveShadows=!!profile.receiveShadows;mesh.freezeWorldMatrix();return mesh;
         },{size:kind==="brambles"?.18:.035,protect:6,max:1,key});
       }
       return;
@@ -155,7 +155,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
       function load(){
         if(mesh||!records.length)return;
         mesh=regionMesh(template.clone(template.name,null,true),key);mesh.makeGeometryUnique();mesh.freezeWorldMatrix();
-        mesh.isPickable=collectible;mesh.thinInstanceEnablePicking=collectible;if(collectible)mesh.metadata={...mesh.metadata,collectibleAt:i=>records[i]};
+        mesh.receiveShadows=!!profile.receiveShadows;mesh.isPickable=collectible;mesh.thinInstanceEnablePicking=collectible;if(collectible)mesh.metadata={...mesh.metadata,collectibleAt:i=>records[i]};
         const capacity=Math.max(4,2**Math.ceil(Math.log2(records.length)));
         matrices=new Float32Array(capacity*16);colors=hasColor?new Float32Array(capacity*4):null;
         records.forEach((r,i)=>{(r.displayMatrix??r.matrix).copyToArray(matrices,i*16);if(colors)colors.set(color(r),i*4);});

@@ -19,8 +19,10 @@ test("fallen leaves have shallow relief and upward-wound faces, not intersecting
     assert(up>1e-7,"left-handed upward winding");area+=up/2;
   }
   assert(area>1.25);
-  // A living-forest palette: no homogeneous orange-brown piles.
-  assert(colors.filter((_,i)=>i%4===1).every((g,i)=>g>colors[i*4]-.03));
+  // A muted mix of olive and dry tan without saturated orange.
+  let warm=0,cool=0;for(let i=0;i<colors.length;i+=4){const [r,g,b]=colors.slice(i,i+3);assert(r-g<.12&&r-b<.25);if(r>g)warm++;if(g>r)cool++;}
+  assert(warm>0&&cool>0);
+  assert(profiles.leafLitter.receiveShadows&&profiles.leafCache.receiveShadows);
   assert(profiles.leafCache.surfaceClearance>0&&profiles.leafLitter.surfaceClearance===profiles.leafCache.surfaceClearance);
 });
 test("ordinary leaf litter covers woodland anchors but is never a collectible",()=>{

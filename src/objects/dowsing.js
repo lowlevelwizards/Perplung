@@ -77,7 +77,7 @@ function coloredParts(scene,name,specs){
 }
 // Broad, flat fallen leaves echo the actual canopy and particle silhouettes:
 // lobed oak, a heart-shaped hazel and a pointed elder leaflet. Use the same
-// tree palettes, gently yellowed, instead of an unrelated brown material.
+// tree palettes aged toward muted warm tan, rather than bright orange.
 const oakHalf=[[-.52,0],[-.47,-.16],[-.36,-.31],[-.24,-.23],[-.20,-.43],[-.05,-.47],[.07,-.30],[.19,-.46],[.32,-.37],[.34,-.23],[.49,-.25],[.57,-.12],[.60,0]];
 const hazelHalf=[[-.38,0],[-.50,-.14],[-.49,-.30],[-.31,-.46],[-.06,-.50],[.20,-.39],[.42,-.18],[.58,0]];
 const elderHalf=[[-.51,0],[-.39,-.23],[-.17,-.44],[.08,-.43],[.30,-.31],[.51,-.11],[.58,0]];
@@ -85,7 +85,7 @@ const fullOutline=half=>[...half,...half.slice(1,-1).reverse().map(([u,v])=>[u,-
 const leafOutlines={oak:fullOutline(oakHalf),hazel:fullOutline(hazelHalf),elder:fullOutline(elderHalf)};
 const pigment=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255);
 const fadedLeaf=(species,index,fade)=>{
-  const rgb=pigment(treeSpecies[species].leafColors[index]),dry=pigment("#CAD47E");
+  const rgb=pigment(treeSpecies[species].leafColors[index]),dry=pigment("#B2A083");
   return rgb.map((v,i)=>v+(dry[i]-v)*fade);
 };
 export function leafLitterGeometry(){
@@ -94,12 +94,12 @@ export function leafLitterGeometry(){
   // pile, and no perfectly circular wreath of uniformly autumnal blobs.
   // x, z, length, width, yaw, species, pigment index, age tint, curl
   const leaves=[
-    [-.56,-.38,.73,.46,.16,"oak",2,.36,.019],
-    [.16,-.60,.71,.46,-.81,"hazel",3,.47,.013],
-    [.67,-.11,.72,.38,1.14,"elder",2,.22,.018],
-    [.24,.52,.71,.45,2.69,"oak",3,.29,.021],
-    [-.52,.39,.67,.43,-1.31,"hazel",2,.34,.016],
-    [.09,.015,.57,.35,-2.12,"elder",3,.38,.010]
+    [-.56,-.38,.73,.46,.16,"oak",2,.67,.019],
+    [.16,-.60,.71,.46,-.81,"hazel",3,.79,.013],
+    [.67,-.11,.72,.38,1.14,"elder",2,.46,.018],
+    [.24,.52,.71,.45,2.69,"oak",3,.60,.021],
+    [-.52,.39,.67,.43,-1.31,"hazel",2,.68,.016],
+    [.09,.015,.57,.35,-2.12,"elder",3,.59,.010]
   ];
   for(const [x,z,l,w,yaw,kind,index,fade,curl] of leaves){
     const base=positions.length/3,cs=Math.cos(yaw),sn=Math.sin(yaw),outline=leafOutlines[kind],tone=fadedLeaf(kind,index,fade);
@@ -114,7 +114,7 @@ export function leafLitterGeometry(){
     const k=positions.length/3,stem=tone.map(n=>n*.78);
     for(const [u,v] of [[-.38,-.044],[-.66,-.031],[-.69,.030],[-.38,.044]])add(u,v,height(u,v)+.002,stem);
     indices.push(k,k+2,k+1,k,k+3,k+2);
-    const m=positions.length/3,vein=tone.map((n,i)=>Math.min(1,n+(i===2?.035:.12)));
+    const m=positions.length/3,vein=tone.map((n,i)=>Math.min(1,n+(i===2?.035:.075)));
     for(const [u,v] of [[-.39,-.021],[.40,-.009],[.53,0],[.40,.009],[-.39,.021]])add(u,v,height(u,v)+.0025,vein);
     indices.push(m,m+1,m+4,m+1,m+3,m+4,m+1,m+2,m+3);
   }
