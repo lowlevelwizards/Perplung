@@ -8,6 +8,8 @@ try{
  a=await connectRoom('http://127.0.0.1:25678');
  const first=await a.checkpoint();console.log('joined',a.id,first.tick,Object.keys(first.items).length);
  assert.equal(a.state().items.size,0);
+ assert.equal(a.state().wildlife.size,Object.keys(first.wildlife).length);
+ assert(a.state().wildlife.size>=8);
  b=await connectRoom('http://127.0.0.1:25678',{roomId:a.room.roomId});
  await b.checkpoint();
  const state=await (async()=>{for(let i=0;i<50;i++){if(a.state()?.players?.get(b.id))return a.state();await sleep(50)}throw Error('no second player')})();
@@ -32,11 +34,13 @@ try{
  await winner.room.leave(false);await sleep(100);
  const recovered=await reconnectRoom('http://127.0.0.1:25678',token);
  const rejoined=await recovered.checkpoint();
+ assert.deepEqual(Object.keys(rejoined.wildlife).sort(),Object.keys(first.wildlife).sort());
  assert.equal(recovered.id,oldId);assert.equal(rejoined.items[target.id].location.playerId,oldId);
  if(winner===a)a=recovered;else b=recovered;
  console.log('reconnection retained item ownership');
  const result=await loser.command({type:'drop',slot:0,id:target.id,point:{x:0,z:0}});assert.equal(result.ok,false);
  c=await connectRoom('http://127.0.0.1:25678',{roomId:a.room.roomId});const late=await c.checkpoint();
+ assert.deepEqual(Object.keys(late.wildlife).sort(),Object.keys(first.wildlife).sort());
  assert.equal(late.items[target.id].location.playerId,winner.id);
  assert.equal(late.items[target.id].location.type,'inventory');
  const at=recovered.state().players.get(recovered.id);

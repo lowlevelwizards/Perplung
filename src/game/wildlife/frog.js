@@ -1,0 +1,222 @@
+// Frogs share the terrain lattice, solid hulls and authoritative clock. A
+// territory is made of reachable, prevalidated land/water contacts; no navmesh.
+import {waterAt,waterProfile,terrainHeight,terrainSlope,playableExtent} from "../../environment/terrain.js";
+import {randomStream} from "../../environment/generation.js";
+import {around,nearbyHulls,sweptBounds,chunkAt,indexHulls} from "../spatial.js";
+import {hullContains,climbContact} from "../collision.js";
+import {clamp,smooth,lerp,angleDelta} from "../../math.js";
+import {tickRate,worldHour} from "../day-clock.js";
+
+export const frogRules=Object.freeze({size:.43,awakeRange:13,walkAlarm:1.35,runAlarm:2.6,jumpAlarm:3.1,minSpacing:1.15,hopHeight:.27,swimDepth:.11,decisionTicks:6});
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+const point=(x,y,z,wet=false,supportId="ground")=>({x,y,z,wet,supportId});
+const hash=(seed,id)=>{let n=seed>>>0;for(let i=0;i<id.length;i++)n=Math.imul(n^id.charCodeAt(i),16777619);return n>>>0;};
+const rngFor=(seed,f)=>randomStream(hash(seed,f.id+":"+f.serial));
+export const frogVariants=["green","ochre","jade"];
+
+function solidAt(hulls,p,margin=.19){
+  return nearbyHulls(hulls,around(p.x,p.z,margin)).some(h=>h.id!==p.supportId&&p.y+.28>h.minY&&p.y<h.maxY-.025&&hullContains(h,p.x,p.z,margin));
+}
+export function frogGround(hulls,x,z){
+  if(Math.abs(x)>playableExtent-.3||Math.abs(z)>playableExtent-.3||waterAt(x,z)?.depth>.025||Math.hypot(...terrainSlope(x,z))>.56)return null;
+  const p=point(x,terrainHeight(x,z),z);
+  return solidAt(hulls,p)?null:p;
+}
+export function frogWater(hulls,x,z){
+  const w=waterAt(x,z);
+  if(!w||w.depth<frogRules.swimDepth||w.speed>.55)return null;
+  const p=point(x,w.y-.10,z,true,"water");
+  return solidAt(hulls,p,.14)?null:p;
+}
+export function frogPerch(hulls,h,x,z){
+  const top=climbContact(h,x,z,.77);
+  if(!top||top.y-terrainHeight(x,z)>.56||top.y-terrainHeight(x,z)<.08)return null;
+  if([[.13,0],[-.13,0],[0,.13],[0,-.13]].some(([dx,dz])=>{
+    const q=climbContact(h,x+dx,z+dz,.62);return !q||Math.abs(q.y-top.y)>.09;
+  }))return null;
+  const p=point(x,top.y,z,false,h.id);
+  return solidAt(hulls,p)?null:p;
+}
+// An actual arc is checked between contacts, including the whole
+// footprint. Endpoints on an allowed rock may touch that rock only.
+export function frogHopClear(hulls,a,b,height=frogRules.hopHeight){
+  const d=distance(a,b);
+  if(d<.18||d>2.25||b.y-a.y>.48||a.y-b.y>.85)return false;
+  const obstacles=nearbyHulls(hulls,sweptBounds(a,b,.18));
+  const n=Math.max(6,Math.ceil(d/.14));
+  for(let k=1;k<n;k++){
+    const t=k/n,u=smooth(t),x=lerp(a.x,b.x,u),z=lerp(a.z,b.z,u),y=lerp(a.y,b.y,u)+4*height*t*(1-t);
+    const surface=terrainHeight(x,z);
+    if(y<surface-.035)return false;
+    if(obstacles.some(h=>h.id!==a.supportId&&h.id!==b.supportId&&y+.25>h.minY&&y<h.maxY+.03&&hullContains(h,x,z,.15)))return false;
+    for(const id of [a.supportId,b.supportId]){
+      if(id==="ground"||id==="water")continue;
+      const h=obstacles.find(h=>h.id===id);
+      if(h&&hullContains(h,x,z,.07)){
+        const top=climbContact(h,x,z,.2);
+        if(y<(top?.y??h.maxY)-.06)return false;
+      }
+    }
+  }
+  return true;
+}
+function swimClear(hulls,a,b){
+  const d=distance(a,b);
+  if(d<.15||d>3.8)return false;
+  for(let k=0;k<=Math.ceil(d/.24);k++){
+    const t=k/Math.ceil(d/.24),x=lerp(a.x,b.x,t),z=lerp(a.z,b.z,t);
+    if(!frogWater(hulls,x,z))return false;
+  }
+  return true;
+}
+function territory(hulls,home,water){
+  const nodes=[home,water];
+  for(let i=0;i<16;i++){
+    const angle=i*Math.PI/8;
+    for(const r of [.65,1.22,1.95]){
+      const x=home.x+Math.cos(angle)*r,z=home.z+Math.sin(angle)*r;
+      const p=frogGround(hulls,x,z)??frogWater(hulls,x,z);
+      if(p&&nodes.every(q=>distance(p,q)>.44)&&nodes.length<24)nodes.push(p);
+    }
+  }
+  // Add nearby low rocky crowns (no vertical walls, no high outcrops).
+  for(const h of nearbyHulls(hulls,around(home.x,home.z,1.65))){
+    if(!h.surface||h.overhead)continue;
+    const x=(h.minX+h.maxX)/2,z=(h.minZ+h.maxZ)/2;
+    if(distance(home,{x,z})>1.9)continue;
+    const p=frogPerch(hulls,h,x,z);if(p&&nodes.every(q=>distance(p,q)>.30))nodes.push(p);
+  }
+  // Precompute a tiny directed graph so decisions never raycast every frame.
+  const links=nodes.map((a,i)=>nodes.map((b,j)=>i===j?null:
+    a.wet&&b.wet?(swimClear(hulls,a,b)?{to:j,kind:"swim"}:null):
+    frogHopClear(hulls,a,b,hopHeight(a,b))?{to:j,kind:"hop"}:null).filter(Boolean));
+  // No isolated or inaccessible homes: at least one viable water escape
+  // and a return route. Prefer connected perches rather than scripted hops.
+  if(!links[0].some(l=>nodes[l.to].wet)||!links[1].some(l=>!nodes[l.to].wet))return null;
+  return {nodes,links};
+}
+function hopHeight(a,b){return Math.max(frogRules.hopHeight,.14+Math.abs(b.y-a.y)*.60+distance(a,b)*.09);}
+export function generateFrogs(layout){
+  const hulls=indexHulls(layout.solidHulls??[]),random=randomStream((layout.seed^0x3b1f92e5)>>>0),frogs={};
+  const homes=[];
+  // Widened, slow reaches occasionally have two or three frogs. Narrower
+  // creek segments are sparse; no blanket distribution along both banks.
+  for(let region=-2;region<=8;region++){
+    const z=region*6+random()*2.8;const profile=waterProfile(z);
+    if(!profile||profile.width<.6)continue;
+    const count=profile.width>1.75&&profile.speed<.45?2+(random()<.43?1:0):random()<.93?1:0;
+    for(let n=0;n<count;n++){
+      let chosen=null;
+      for(let attempt=0;attempt<38&&!chosen;attempt++){
+        const zz=z+(random()-.5)*4.9,p=waterProfile(zz);if(!p||p.speed>.55)continue;
+        const side=random()<.5?-1:1;
+        const x=p.x+side*(p.width/p.side+random()*.48+.15),home=frogGround(hulls,x,zz);
+        if(!home||homes.some(q=>distance(home,q)<frogRules.minSpacing))continue;
+        // Search inward for the first adequately deep water at this bank.
+        for(let step=.38;step<=1.8&&!chosen;step+=.18){
+          const w=frogWater(hulls,x-side*step,zz);
+          if(!w||!frogHopClear(hulls,home,w,hopHeight(home,w)))continue;
+          const t=territory(hulls,home,w);if(t)chosen={home,...t};
+        }
+      }
+      if(!chosen)continue;
+      const {home,nodes,links}=chosen,id="frog:"+chunkAt(home.x,home.z)+":"+region+":"+n;
+      homes.push(home);
+      const variant=frogVariants[Math.floor(random()*frogVariants.length)],size=frogRules.size*(.84+random()*.27);
+      const perch=nodes.findIndex((p,i)=>i>1&&p.supportId!=="ground"&&!p.wet&&links[i].some(l=>nodes[l.to].wet));
+      const start=perch>=0&&random()<.48?perch:0;
+      frogs[id]={id,species:"frog",variant,size,home,nodes,links,node:start,serial:0,yaw:random()*Math.PI*2,
+        action:{kind:"rest",startTick:0,endTick:Math.round((2+random()*6)*tickRate),from:start,to:start},calmUntil:0};
+    }
+  }
+  return frogs;
+}
+export function frogSample(f,tick,out={}){
+  const a=f.action,s=f.nodes[a.from],d=f.nodes[a.to];
+  const t=clamp((tick-a.startTick)/Math.max(1,a.endTick-a.startTick),0,1);
+  let x=s.x,y=s.y,z=s.z,wet=s.wet,motion=0,arc=0;
+  if(a.kind==="hop"){
+    // Compression and landing remain grounded; the root travels only on
+    // the airborne portion. Feet and body use this same normalized phase.
+    motion=clamp((t-.16)/.66,0,1);
+    const eased=smooth(motion);x=lerp(s.x,d.x,eased);z=lerp(s.z,d.z,eased);
+    arc=4*hopHeight(s,d)*motion*(1-motion);y=lerp(s.y,d.y,eased)+arc;
+    wet=motion>=1&&d.wet;
+  }else if(a.kind==="swim"){
+    // Kicks and glides change longitudinal speed without cutting corners.
+    const cycles=Math.max(1,Math.round((a.endTick-a.startTick)/37)),u=t-Math.sin(t*Math.PI*2*cycles)*.65/(Math.PI*2*cycles);
+    x=lerp(s.x,d.x,u);z=lerp(s.z,d.z,u);y=(waterAt(x,z)?.y??lerp(s.y+.10,d.y+.10,u))-.10;
+    wet=true;motion=t*cycles;
+  }
+  const yaw=a.yawFrom==null?f.yaw:a.yawFrom+angleDelta(a.yawFrom,f.yaw)*smooth(clamp(t/(a.kind==="hop"?.16:.24),0,1));
+  return Object.assign(out,{x,y,z,wet,t,motion,arc,yaw,kind:a.kind,serial:f.serial});
+}
+function begin(f,kind,to,tick,seconds){
+  const from=f.node,a=f.nodes[from],b=f.nodes[to],yawFrom=f.yaw;
+  if(to!==from)f.yaw=Math.atan2(a.x-b.x,a.z-b.z);
+  f.serial++;f.action={kind,from,to,yawFrom,startTick:tick,endTick:tick+Math.max(1,Math.round(seconds*tickRate))};
+}
+function threatAt(f,players){
+  const p=f.nodes[f.node];let nearest=null,score=0;
+  for(const actor of players){
+    if(!actor.connected)continue;
+    const pos=actor.motion.position,d=distance(p,pos),vertical=Math.abs(pos.y-p.y);
+    const speed=actor.motion.step?.average??0,jump=!!actor.motion.traversal;
+    const range=jump?frogRules.jumpAlarm:speed>2.1?frogRules.runAlarm:frogRules.walkAlarm;
+    if(vertical>1.4||d>=range)continue;
+    const v=(range-d)/range;if(v>score){score=v;nearest=pos;}
+  }
+  return nearest;
+}
+function choice(f,others,threat,random){
+  const here=f.nodes[f.node];
+  let best=null,score=-Infinity;
+  for(const link of f.links[f.node]){
+    const p=f.nodes[link.to],crowd=others.some(o=>o.id!==f.id&&distance(p,o.nodes[o.action.to])<.46);
+    if(crowd)continue;
+    let value=random()*.75;
+    if(threat){
+      const gain=distance(p,threat)-distance(here,threat);
+      if(gain<.08)continue;
+      value+=gain*1.4+(p.wet?1.35:0);
+    }else{
+      if(here.wet)value+=!p.wet?1.3:0;
+      else value+=(!p.wet?.55:0)+(p.supportId!=="ground"&&!p.wet?.6:0);
+      value-=distance(p,f.home)*.15;
+    }
+    if(value>score){score=value;best=link;}
+  }
+  return best;
+}
+export function advanceFrogs(state){
+  const frogs=Object.values(state.wildlife??{}).filter(f=>f.species==="frog"),players=Object.values(state.players);
+  if(!frogs.length||!players.length)return;
+  const tick=state.tick,hour=worldHour(tick),night=hour>=17.5||hour<6.5;
+  for(const f of frogs){
+    const a=f.action,moving=a.kind==="hop"||a.kind==="swim";
+    if(moving&&tick<a.endTick)continue; // never override a committed move
+    const near=players.some(p=>p.connected&&distance(p.motion.position,f.nodes[a.to])<frogRules.awakeRange);
+    if(moving){
+      f.node=a.to;
+      const random=rngFor(state.seed,f);
+      begin(f,"rest",f.node,tick, f.nodes[f.node].wet?1.0+random()*1.5:2+random()*5);
+      continue;
+    }
+    if(!near)continue;
+    const random=rngFor(state.seed,f),threat=threatAt(f,players);
+    if(threat&&tick>=f.calmUntil){
+      const link=choice(f,frogs,threat,random);
+      if(link){f.calmUntil=tick+tickRate*2;const d=distance(f.nodes[f.node],f.nodes[link.to]);begin(f,link.kind,link.to,tick,link.kind==="hop"?.52+d*.21:.65+d*.57);continue;}
+    }
+    if(tick<a.endTick)continue;
+    // A second frog sometimes answers a first within its little habitat.
+    const answering=frogs.some(o=>o!==f&&o.action.kind==="croak"&&tick-o.action.startTick>18&&tick-o.action.startTick<65&&distance(f.nodes[f.node],o.nodes[o.node])<4.2);
+    if(!threat&&!f.nodes[f.node].wet&&a.kind!=="croak"&&random()<(answering?.58:night?.48:.16)){
+      begin(f,"croak",f.node,tick,1.1);continue;
+    }
+    const link=choice(f,frogs,threat,random);
+    if(link&&!threat&&(f.nodes[f.node].wet||random()<.43)){
+      const d=distance(f.nodes[f.node],f.nodes[link.to]);begin(f,link.kind,link.to,tick,link.kind==="hop"?.54+d*.27:.65+d*.63);
+    }else begin(f,"rest",f.node,tick,3+random()*7);
+  }
+}

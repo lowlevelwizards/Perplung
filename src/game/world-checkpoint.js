@@ -1,3 +1,4 @@
+import {wildlifeCheckpoint} from "./wildlife/index.js";
 // A compact checkpoint stores only authoritative changes from a versioned
 // seed. The runtime still uses the same item table and rules in every mode.
 const baselineCache=new WeakMap();
@@ -19,8 +20,8 @@ export function changedSeededItems(state){
   return out;
 }
 export function compactWorld(state){
-  const {items,...rest}=state;
-  return JSON.parse(JSON.stringify({...rest,format:"seed+changes",changes:changedSeededItems(state)}));
+  const {items,wildlife,...rest}=state;
+  return JSON.parse(JSON.stringify({...rest,wildlife:wildlifeCheckpoint(wildlife),format:"seed+changes",changes:changedSeededItems(state)}));
 }
 export function applyWorldChanges(state,changes){
   for(const [id,change] of Object.entries(changes??{})){

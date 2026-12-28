@@ -1,3 +1,4 @@
+import {createWildlifeView} from "./animals/wildlife-view.js";
 import {createForkedStick,createDiscoveryAssets} from "./objects/dowsing.js";
 import {createFishingAssets,createBobber} from "./objects/fishing.js";
 import { createPerformanceCapture } from "./workbench/performance.js";
@@ -84,10 +85,11 @@ try {
   const heat = createHeat(scene, particles.fireParticles, water.mesh,particles.registerAmbient);
   const surfaceEffects=createSurfaceEffects(scene,particles,viewport.surfaceAt,viewport.waterEntryRipple),foodEffects=createFoodEffects(scene,particles);
   viewport.setWaterSplash?.(surfaceEffects.waterImpact);
+  const wildlife=createWildlifeView(viewport,surfaceEffects);
   viewport.syncWorld(client.world());
   const remotes=online?createRemotePlayers(viewport,client,{...assets,bobber},campTransfers,surfaceEffects,foodEffects):null;
   const torches=createTorchEffects(scene,viewport,particles,client.world,character);
-  const controls = bindControls(viewport, { ...assets,bobber, campfire, camps, fire, water, heat, character, surfaceEffects,foodEffects,client });
+  const controls = bindControls(viewport, { ...assets,bobber, campfire, camps, fire, water, heat, character, surfaceEffects,foodEffects,client,wildlife });
 
   const perf=createPerformanceCapture(scene,{seed:layout.seed,layoutMs,setupMs:performance.now()-started-layoutMs,solids:layout.solidHulls.length,items:layout.items.length,terrain:viewport.terrain,scenery:viewport.sceneryMetrics,lighting:viewport.lighting,quality:viewport.quality});
   let accumulator=0;const vegetationActors=[];
@@ -111,6 +113,7 @@ try {
     const presentEnd=perf?performance.now():0;
     vegetationActors.length=0;
     if(controls.gameVisible()){vegetationActors.push(character.root.position);remotes?.appendPositions(vegetationActors);}
+    wildlife.update(dt,client.world(),vegetationActors,controls.gameVisible(),!!online,accumulator/tickSeconds);controls.updateWildlifeStudy(dt);
     viewport.reactVegetation(dt,vegetationActors,client.world().tick,client.motion().traversal);leaves.update(dt,vegetationActors);surfaceEffects.update(dt,vegetationActors);
     controls.updateTime(dt);particles.updateAmbient();
     updateCamps(dt,controls.gameVisible(),vegetationActors);controls.updateFireState(dt);

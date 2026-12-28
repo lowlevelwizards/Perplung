@@ -1,0 +1,194 @@
+import {setGloss} from "../materials.js";
+import {clamp,lerp,smooth} from "../math.js";
+
+// Local units, front -Z, origin at sole contact. A single skin, a common
+// atlas per colorway, and rigidly weighted anatomical parts on a tiny rig.
+// Low polygon count with broad smooth surfaces, not triangular flat shading.
+const palettes={
+  green:{skin:"#83B34C",top:"#A4C55B",spot:"#416D37",belly:"#D8D3A0"},
+  ochre:{skin:"#B68C50",top:"#D0AA67",spot:"#77573A",belly:"#E8D5A3"},
+  jade:{skin:"#46977F",top:"#77B7A0",spot:"#306D65",belly:"#C9D8AB"}
+};
+const names=["body","throat","eyeL","eyeR","frontL","frontLowerL","frontFootL","thighL","shinL","footL","frontR","frontLowerR","frontFootR","thighR","shinR","footR"];
+const rgb=s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16));
+const mixColor=(a,b,t)=>a.map((v,i)=>Math.round(lerp(v,b[i],t)));
+const materialCache=new WeakMap();
+function textureFor(scene,variant){
+  const B=BABYLON,p=palettes[variant]??palettes.green,skin=rgb(p.skin),top=rgb(p.top),spot=rgb(p.spot),belly=rgb(p.belly);
+  const w=128,h=128,pixels=new Uint8Array(w*h*4);
+  const spots=[[.12,.39,.070,.115],[.39,.52,.11,.11],[.25,.83,.075,.10],[.06,.75,.064,.12],[.47,.88,.052,.07],[.91,.58,.06,.07],[.01,.28,.055,.07],[.32,.25,.045,.072],[.23,.59,.04,.056]];
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const u=(x+.5)/w,v=(y+.5)/96;
+    let c;
+    if(y>=96){
+      const swatch=Math.floor(x/16);
+      c=[skin,top,spot,belly,rgb("#EAC457"),rgb("#292C22"),rgb("#F7E9C1"),rgb("#776F49")][swatch];
+    }else{
+      const height=Math.sin(u*Math.PI*2),light=smooth(clamp((height+.08)/1.08,0,1));
+      c=mixColor(skin,top,light*.80);
+      // A shaped pale chin and underside rises toward the broad muzzle.
+      const edge=-.12+.38*(1-smooth(clamp(v/.55,0,1)));
+      c=mixColor(c,belly,1-smooth(clamp((height-edge+.045)/.09,0,1)));
+      for(const [cx,cy,rx,ry] of spots){
+        const dx=Math.min(Math.abs(u-cx),1-Math.abs(u-cx))/rx,dy=(v-cy)/ry;
+        const q=dx*dx+dy*dy;
+        if(height>-.31&&q<1)c=mixColor(c,spot,(1-smooth(clamp((q-.83)/.17,0,1)))*.88);
+      }
+      const warm=1+.018*Math.sin(v*14+u*7);
+      c=c.map(n=>Math.min(255,n*warm));
+    }
+    pixels.set([...c,255],(y*w+x)*4);
+  }
+  const tex=B.RawTexture.CreateRGBATexture(pixels,w,h,scene,true,false,B.Texture.TRILINEAR_SAMPLINGMODE);
+  tex.wrapU=tex.wrapV=B.Texture.CLAMP_ADDRESSMODE;
+  return tex;
+}
+function getMaterial(scene,variant){
+  let cache=materialCache.get(scene);if(!cache){cache=new Map();materialCache.set(scene,cache);}
+  if(!cache.has(variant)){
+    const B=BABYLON,mat=setGloss(new B.StandardMaterial("frog skin "+variant,scene),.12);
+    mat.diffuseColor=B.Color3.White();mat.diffuseTexture=textureFor(scene,variant);cache.set(variant,mat);
+  }
+  return cache.get(variant);
+}
+const swatch=(n)=>[(n+.5)/8,112/128];
+let template=null;
+function modelData(){
+  if(template)return template;
+  const B=BABYLON,positions=[],indices=[],uvs=[],colors=[],weights=[],boneIndices=[],seams=[];
+  function vert(x,y,z,uv,bone,tint=1){
+    positions.push(x,y,z);uvs.push(...uv);colors.push(tint,tint,tint,1);
+    boneIndices.push(names.indexOf(bone),0,0,0);weights.push(1,0,0,0);
+  }
+  function loft(rings,bone,n,paint){
+    const start=positions.length/3,stride=n+1;
+    for(let i=0;i<rings.length;i++){
+      const [z,cx,cy,rx,ry]=rings[i];
+      for(let j=0;j<=n;j++){
+        const a=j/n*Math.PI*2,x=cx+rx*Math.cos(a),y=cy+ry*Math.sin(a),[uv,tint]=paint(i,j/n,a,y,z);
+        vert(x,y,z,uv,bone,tint);
+      }
+      seams.push([start+i*stride,start+i*stride+n]);
+      if(i)for(let j=0;j<n;j++){
+        const a=start+(i-1)*stride+j,b=a+1,c=b+stride,d=a+stride;
+        indices.push(a,c,b,a,d,c);
+      }
+    }
+    const end=start+(rings.length-1)*stride;
+    for(let j=1;j<n-1;j++)indices.push(start,start+j,start+j+1,end,end+j+1,end+j);
+  }
+  function bead(center,extents,bone,color,n=8,paint=null){
+    const [x,y,z]=center,[rx,ry,rz]=extents,rows=[[-1,.04],[-.64,.74],[0,1],[.64,.74],[1,.04]];
+    loft(rows.map(([t,r])=>[z+t*rz,x,y,rx*r,ry*r]),bone,n,
+      (i,u,a,Y,Z)=>paint?paint(i,u,a,Y,Z):[swatch(color),.91+.09*clamp((Math.sin(a)+1)/2,0,1)]);
+  }
+  // Wide flattened snout, full cheeks, rounded rump. Not a sphere.
+  const body=[[-.49,0,.295,.19,.076],[-.445,0,.31,.32,.13],[-.33,0,.345,.395,.22],
+    [-.13,0,.365,.412,.265],[.12,0,.35,.386,.273],[.33,0,.285,.30,.216],[.445,0,.24,.125,.114],[.47,0,.24,.024,.028]];
+  loft(body,"body",14,(i,u,a,y)=>[[u*.984+.008,(i/(body.length-1)*94+.7)/128],.97+.045*Math.sin(a)]);
+  // Mouth across the blunt snout, with a small rise into cheeks. Painted
+  // as one narrow dark curved lip, not a human smile or separate teeth.
+  function lipAlong(points){
+    const start=positions.length/3;
+    for(const [x,y,z] of points){
+      vert(x,y-.010,z,swatch(5),"body",.85);vert(x,y+.009,z-.001,swatch(5),"body",.85);
+    }
+    for(let i=1;i<points.length;i++){const a=start+(i-1)*2,b=a+1,c=a+3,d=a+2;indices.push(a,c,b,a,d,c);}
+  }
+  lipAlong([[-.396,.323,-.33],[-.321,.294,-.447],[-.193,.280,-.494],[0,.280,-.495],[.193,.280,-.494],[.321,.294,-.447],[.396,.323,-.33]]);
+  // Throat sac is nearly inside the resting body; it swells only during
+  // a croak. It uses the same cream pigment as the underside.
+  bead([0,0,0],[.244,.126,.153],"throat",3,10);
+  for(const [side,sign] of [["L",1],["R",-1]]){
+    bead([sign*.277,.540,-.245],[.148,.154,.126],"body",0,12);
+    bead([0,0,-.119],[.121,.096,.039],"eye"+side,4,12);
+    bead([-.002,.004,-.155],[.087,.030,.012],"eye"+side,5,12);
+    bead([-.038,.014,-.165],[.012,.008,.003],"eye"+side,6,6);
+    // Limbs are ellipsoidal along their length; the pose supplies endpoint
+    // transforms. Larger rear thighs carry the iconic frog silhouette.
+    bead([0,0,0],[.086,.082,.5],"front"+side,0,7);
+    bead([0,0,0],[.063,.063,.5],"frontLower"+side,0,7);
+    bead([0,0,0],[.193,.182,.5],"thigh"+side,0,10,(i,u,a)=>[[u*.984+.008,(.40+i*.09)*94/128],.94+.06*Math.sin(a)]);
+    bead([0,0,0],[.094,.085,.5],"shin"+side,0,7);
+    for(const [bone,width,length] of [["frontFoot"+side,.074,.12],["foot"+side,.109,.19]]){
+      // Three broad linked lobes create one unmistakably webbed silhouette.
+      const outline=[[-.80,.28],[-1,-.17],[-.77,-.53],[-.38,-.50],[-.29,-.37],[0,-.62],[.29,-.37],[.38,-.50],[.77,-.53],[1,-.17],[.80,.28],[.43,.55],[-.43,.55]];
+      const base=positions.length/3,n=outline.length;
+      for(const [y,taper] of [[-.025,.89],[.022,1]])for(const [x,z] of outline)
+        vert(x*width*taper,y,z*length*taper,swatch(0),bone,.91+(y+.025)*1.7);
+      for(let j=0;j<n;j++){const a=base+j,b=base+(j+1)%n,c=b+n,d=a+n;indices.push(a,b,c,a,c,d);}
+      for(const [offset,y,reverse] of [[0,-.025,true],[n,.022,false]]){
+        const center=positions.length/3;vert(0,y,0,swatch(0),bone,1);
+        for(let j=0;j<n;j++){const a=base+offset+j,b=base+offset+(j+1)%n;indices.push(center,reverse?b:a,reverse?a:b);}
+      }
+    }
+  }
+  const normals=[];
+  B.VertexData.ComputeNormals(positions,indices,normals);
+  for(const [a,b] of seams){
+    const x=normals[a*3]+normals[b*3],y=normals[a*3+1]+normals[b*3+1],z=normals[a*3+2]+normals[b*3+2],d=Math.hypot(x,y,z)||1;
+    for(const i of [a,b]){normals[i*3]=x/d;normals[i*3+1]=y/d;normals[i*3+2]=z/d;}
+  }
+  template={positions,indices,uvs,normals,colors,matricesIndices:boneIndices,matricesWeights:weights};
+  return template;
+}
+const rest={front:[.27,.33,-.22],elbow:[.35,.16,-.30],frontFoot:[.31,.032,-.42],hip:[.27,.30,.22],knee:[.47,.24,.025],ankle:[.42,.065,.34],rearFoot:[.45,.035,.20]};
+const extended={front:[.26,.31,-.24],elbow:[.28,.19,-.45],frontFoot:[.29,.13,-.59],hip:[.24,.31,.20],knee:[.30,.22,.49],ankle:[.26,.15,.81],rearFoot:[.29,.135,.92]};
+const stretched={...extended,front:[.23,.28,-.26],elbow:[.25,.22,-.41],frontFoot:[.25,.19,-.52],knee:[.27,.24,.50],ankle:[.24,.22,.86],rearFoot:[.24,.205,.98]};
+export function frogPose(kind,t,motion=0,seconds=0){
+  const p=clamp(t,0,1);let extension=0,squash=0,croak=0,swimming=false;
+  if(kind==="hop"){
+    // Strong takeoff, tucked arc and feet-first settle. The brief anticipation
+    // is read as physical spring loading, not a delay before movement.
+    if(p<.16)squash=Math.sin(p/.16*Math.PI)*.14;
+    else if(p<.42)extension=smooth((p-.16)/.18)*(1-.23*smooth((p-.34)/.08));
+    else if(p<.82)extension=.77*(1-smooth((p-.42)/.36))+.20*Math.sin((p-.42)/.40*Math.PI);
+    else squash=Math.sin((p-.82)/.18*Math.PI)*.15;
+  }else if(kind==="swim"){
+    swimming=true;extension=.28+.72*(.5+.5*Math.cos(motion*Math.PI*2));
+  }else if(kind==="croak")croak=Math.pow(Math.max(0,Math.sin(p*Math.PI*3)),1.5)*Math.sin(p*Math.PI);
+  else squash=Math.sin(seconds*2.5)*.017;
+  const blend=swimming?stretched:extended,parts={};
+  for(const key of Object.keys(rest))parts[key]=rest[key].map((v,i)=>lerp(v,blend[key][i],extension)-(i===1&&key!=="rearFoot"&&key!=="frontFoot"?squash*.28:0));
+  return {parts,extension,squash,croak,swimming};
+}
+export function createFrog(scene,variant="green",label="frog"){
+  const B=BABYLON,skeleton=new B.Skeleton(label+" rig",label+" rig",scene),bones={};
+  for(const name of names)bones[name]=new B.Bone(name,skeleton,null,B.Matrix.Identity());
+  const m=new B.Mesh(label,scene),data=new B.VertexData();Object.assign(data,modelData());data.applyToMesh(m);
+  m.skeleton=skeleton;m.numBoneInfluencers=1;m.material=getMaterial(scene,variant);m.isPickable=false;
+  m.metadata={wildlife:true};m.setBoundingInfo(new B.BoundingInfo(new B.Vector3(-.65,-.06,-.72),new B.Vector3(.65,.88,1.13)));
+  const v=new B.Vector3(),scale=new B.Vector3(),q=new B.Quaternion(),local=B.Space.LOCAL;
+  function set(name,x,y,z,sx=1,sy=1,sz=1,yaw=0,pitch=0){
+    const b=bones[name];v.set(x,y,z);b.setPosition(v,local);scale.set(sx,sy,sz);b.setScale(scale);
+    B.Quaternion.RotationYawPitchRollToRef(yaw,pitch,0,q);b.setRotationQuaternion(q,local);
+  }
+  function segment(name,a,b,sign,width=1){
+    const dx=(b[0]-a[0])*sign,dy=b[1]-a[1],dz=b[2]-a[2],d=Math.hypot(dx,dy,dz)||1;
+    const bone=bones[name];v.set((a[0]+b[0])*sign*.5,(a[1]+b[1])*.5,(a[2]+b[2])*.5);bone.setPosition(v,local);
+    scale.set(width,width,d*1.36);bone.setScale(scale);
+    if(dz/d<-.9999)q.set(0,1,0,0);else q.set(-dy/d,dx/d,0,1+dz/d).normalize();
+    bone.setRotationQuaternion(q,local);
+  }
+  function pose(kind,t,motion,seconds,phase=0){
+    const p=frogPose(kind,t,motion,seconds+phase),{parts,extension,squash,croak}=p;
+    const sy=1-squash-.09*extension,sz=1+.17*extension;
+    set("body",0,0,0,1+.09*squash,sy,sz);
+    set("throat",0,.193*sy,-.385*sz-.058*croak,1+.33*croak,1+.51*croak,1+.42*croak);
+    // A blink is brief and asymmetric across individuals, not an
+    // extra texture or a permanent cartoon squint.
+    const clock=(seconds+phase*1.7)%5.2,blink=clock>4.98?Math.abs(clock-5.09)/.11:1;
+    for(const [side,sign] of [["L",1],["R",-1]]){
+      set("eye"+side,sign*.277*(1+.09*squash),.580*sy,-.245*sz,1,Math.max(.055,blink)*sy,sz,-sign*.38,.30);
+      segment("front"+side,parts.front,parts.elbow,sign);
+      segment("frontLower"+side,parts.elbow,parts.frontFoot,sign);
+      segment("thigh"+side,parts.hip,parts.knee,sign);
+      segment("shin"+side,parts.knee,parts.ankle,sign);
+      set("frontFoot"+side,sign*parts.frontFoot[0],parts.frontFoot[1],parts.frontFoot[2],1,1,1,-sign*.15);
+      set("foot"+side,sign*parts.rearFoot[0],parts.rearFoot[1],parts.rearFoot[2],1,1,1,-sign*.22);
+    }
+  }
+  function palette(name){m.material=getMaterial(scene,name);}
+  pose("rest",0,0,0);
+  return {mesh:m,pose,palette,skeleton,dispose(){m.dispose();skeleton.dispose();}};
+}

@@ -1,0 +1,55 @@
+// Tiny cached one-shot wildlife sounds. Only after a user gesture; one
+// audio context and a few short PCM buffers, no continuous ambient loop.
+export function createWildlifeAudio(){
+  let context=null,master=null,ready=false;
+  const buffers=new Map(),active=new Set();
+  function unlock(){
+    const Audio=globalThis.AudioContext??globalThis.webkitAudioContext;
+    if(!Audio)return;
+    try{
+      if(!context){context=new Audio();master=context.createGain();master.gain.value=.24;master.connect(context.destination);}
+      if(context.state!=="running")context.resume().then(()=>{ready=true;}).catch(()=>{});
+      else ready=true;
+    }catch{}
+  }
+  if(typeof document!=="undefined"){
+    document.addEventListener("pointerdown",unlock,{passive:true});
+    document.addEventListener("keydown",unlock,{passive:true});
+  }
+  function sample(kind,variant=0){
+    const key=kind+variant;if(buffers.has(key))return buffers.get(key);
+    const rate=context.sampleRate,duration=kind==="croak"?.38:kind==="splash"?.14:.09;
+    const buffer=context.createBuffer(1,Math.round(rate*duration),rate),data=buffer.getChannelData(0);
+    let seed=19853+variant*381,noise=0,phase=0;
+    for(let i=0;i<data.length;i++){
+      const t=i/rate;seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+      const white=seed/2147483648-1;
+      noise=noise*.91+white*.09;
+      const env=Math.min(1,t/.018)*Math.pow(Math.max(0,1-t/duration),1.6);
+      if(kind==="croak"){
+        // A rounded, raspy two-pulse throat call (not a pitched melody).
+        const pitch=157+variant*21+55*Math.exp(-t*16);
+        phase+=Math.PI*2*pitch/rate;
+        const pulse=.30+.70*Math.pow(.5+.5*Math.sin(t*Math.PI*10),2);
+        data[i]=env*pulse*(.43*Math.sin(phase)+.23*Math.sin(phase*2)+.12*Math.sin(phase*3)+.36*noise)*.68;
+      }else if(kind==="splash"){
+        phase+=Math.PI*2*(580-380*t/duration)/rate;
+        data[i]=env*(noise*.85+white*.10+Math.sin(phase)*.14)*.5;
+      }else data[i]=env*noise*.45;
+    }
+    buffers.set(key,buffer);return buffer;
+  }
+  function play(kind,distance,pan=0,variant=0){
+    if(!ready||context?.state!=="running"||distance>11||active.size>=5)return;
+    const attenuation=Math.max(0,1-distance/11)**2;
+    if(attenuation<.015)return;
+    const source=context.createBufferSource(),volume=context.createGain();
+    source.buffer=sample(kind,variant%3);volume.gain.value=attenuation*(kind==="croak"?.70:kind==="splash"?.30:.12);
+    source.connect(volume);
+    const panner=context.createStereoPanner?.();
+    if(panner){panner.pan.value=Math.max(-.8,Math.min(.8,pan));volume.connect(panner);panner.connect(master);}
+    else volume.connect(master);
+    active.add(source);source.onended=()=>{active.delete(source);source.disconnect();volume.disconnect();panner?.disconnect();};source.start();
+  }
+  return {play};
+}

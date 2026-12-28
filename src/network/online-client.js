@@ -9,6 +9,10 @@ import { berrySource } from "../game/forage-growth.js";
 export function mirrorState(world,state,localId){
   if(state.tick<world.tick)return;
   world.tick=state.tick;
+  for(const [id,row] of state.wildlife??[]){
+    const f=world.wildlife?.[id];if(!f||row.serial<f.serial)continue;
+    if(row.serial!==f.serial)Object.assign(f,{serial:row.serial,node:row.node,yaw:row.yaw,calmUntil:row.calmUntil,action:{kind:row.kind,yawFrom:row.yawFrom,from:row.from,to:row.to,startTick:row.startTick,endTick:row.endTick}});
+  }
   for(const [id,row] of state.players){
     let p=world.players[id];if(!p)p=world.players[id]={id,slots:Array(slotCount).fill(null)};
     Object.assign(p,{selected:row.selected,equipped:row.equipped,connected:row.connected,lastSequence:row.sequence});

@@ -16,6 +16,9 @@
     const imports = {};
     for (const path of [
       // BEGIN GENERATED MODULE MAP
+      "./src/animals/audio.js",
+      "./src/animals/frog.js",
+      "./src/animals/wildlife-view.js",
       "./src/character/dowsing-view.js",
       "./src/character/eating.js",
       "./src/character/fishing-view.js",
@@ -103,6 +106,8 @@
       "./src/game/stance.js",
       "./src/game/traversal-preview.js",
       "./src/game/vitality.js",
+      "./src/game/wildlife/frog.js",
+      "./src/game/wildlife/index.js",
       "./src/game/world-checkpoint.js",
       "./src/game/world.js",
       "./src/geometry.js",
@@ -223,12 +228,17 @@
         <option value="perch">Perch</option>
         <option value="trout">Trout</option>
         <option value="carp">Carp</option>
+        <option value="frog">Frog</option>
         <option value="thread">Thread spool</option>
         <option value="rope">Rope coil</option>
         <option value="campfire">Campfire</option>
         <option value="pot">Cooking pot</option>
         <option value="character" selected>Character</option>
       </select>
+    </div>
+    <div class="control" id="frog-controls" hidden>
+      <label for="frog-color">Frog color</label><select id="frog-color"><option value="green">Leaf green</option><option value="ochre">Ochre</option><option value="jade">Jade</option></select>
+      <label for="frog-pose">Frog behavior</label><select id="frog-pose"><option value="rest">Rest</option><option value="hop">Hop</option><option value="swim">Swim</option><option value="croak">Croak</option><option value="escape">Escape</option></select>
     </div>
     <div class="control" id="fish-size-control" hidden><label for="fish-size">Fish size</label><select id="fish-size"><option value="small">Small</option><option value="medium" selected>Medium</option><option value="large">Large</option></select></div>
     <div class="control">

@@ -1,0 +1,27 @@
+// Shared wildlife authority. Add a species only when it has a concrete
+// habitat and behavior; presentation never owns its simulation.
+import {generateFrogs,advanceFrogs,frogSample,frogRules} from "./frog.js";
+export const wildlifeSpecies=Object.freeze({
+  frog:Object.freeze({generate:generateFrogs,advance:advanceFrogs,sample:frogSample,decisionTicks:frogRules.decisionTicks})
+});
+export function createWildlife(layout){
+  return Object.assign({},...Object.values(wildlifeSpecies).map(s=>s.generate(layout)));
+}
+export function advanceWildlife(state){
+  if(!state.wildlife)return;
+  for(const s of Object.values(wildlifeSpecies))if(state.tick%s.decisionTicks===0)s.advance(state);
+}
+export function sampleWildlife(entity,tick,out={}){
+  return wildlifeSpecies[entity.species]?.sample(entity,tick,out);
+}
+// The graph, home and appearance regenerate from the same seed and
+// versioned layout. Checkpoints/patches keep only mutable decisions.
+export function wildlifeCheckpoint(wildlife){
+  return Object.fromEntries(Object.entries(wildlife??{}).map(([id,f])=>[id,{node:f.node,serial:f.serial,yaw:f.yaw,action:f.action,calmUntil:f.calmUntil}]));
+}
+export function restoreWildlife(wildlife,changes){
+  for(const [id,change] of Object.entries(changes??{})){
+    const f=wildlife[id];if(f)Object.assign(f,{node:change.node,serial:change.serial,yaw:change.yaw,action:change.action,calmUntil:change.calmUntil});
+  }
+  return wildlife;
+}

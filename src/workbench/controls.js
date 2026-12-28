@@ -8,7 +8,7 @@ import { bindFirepit } from "./firepit.js";
 
 export function bindControls(viewport, models) {
   const { engine, camera } = viewport;
-  const { stick, branch, stone, mushroom, pot, berry, campfire, camps, fire, water, heat, character, surfaceEffects, foodEffects,client } = models;
+  const { stick, branch, stone, mushroom, pot, berry, campfire, camps, fire, water, heat, character, surfaceEffects, foodEffects,client,wildlife } = models;
   const cooking = campfire.cooking;
   const tray = document.getElementById("model-controls");
   const trayToggle = document.getElementById("controls-toggle");
@@ -183,6 +183,8 @@ export function bindControls(viewport, models) {
     waterParent = model.value === "pot" ? pot.mesh : cooking.mesh;
     waterControl.hidden = !waterVisible||liveCooking();
   }
+  const frogColor=document.getElementById("frog-color"),frogPose=document.getElementById("frog-pose");
+  function updateWildlifeStudy(dt=0){if(model.value==="frog")wildlife.study(true,frogColor.value,frogPose.value,dt);}
   function selectModel() {
     const showStick = model.value === "stick";
     const showMushroom = model.value === "mushroom";
@@ -192,7 +194,9 @@ export function bindControls(viewport, models) {
     character.root.setEnabled(showCharacter);
     poseWorkbench.setVisible(showCharacter);
     document.getElementById("character-pose-control").hidden = !showCharacter;
-    document.getElementById("shading-control").hidden = showCharacter;
+    document.getElementById("shading-control").hidden = showCharacter||model.value==="frog";
+    document.getElementById("frog-controls").hidden=model.value!=="frog";
+    if(model.value==="frog")updateWildlifeStudy();else wildlife.study(false);
     document.getElementById("character-outfit-control").hidden = !showCharacter;
     stick.mesh.setEnabled(showStick);
     branch.mesh.setEnabled(model.value==="branch");models.forkedStick.mesh.setEnabled(model.value==="forkedStick");
@@ -210,6 +214,7 @@ export function bindControls(viewport, models) {
     }
     camera.radius = showCampfire ? 5.4 : showStick ? 5 : model.value==="branch"?5: showPot ? 4.1 : model.value==="rope" ? 5.2 : model.value==="thread" ? 3.7 : 3.2;
     updateEnvironment(true);
+    if(model.value==="frog"){camera.alpha=-Math.PI/2+.40;camera.beta=1.12;camera.radius=4.2;camera.target.y=.11;}
     if(model.value==="forkedStick"){camera.alpha=-Math.PI/2;camera.beta=.30;camera.radius=3.0;}
     if(model.value==="thread"||model.value==="rope")camera.target.y=.32;
     if(fishKinds.includes(model.value)||model.value==="rod"){
@@ -242,5 +247,5 @@ export function bindControls(viewport, models) {
     }
     heat.update({dt,target:liveCooking()?(liquidCamp?.lit?1.8:0):heatTarget,visible});
   }
-  return { updateTime, updateWater, updateHeat, updateMovement:movement.update,presentMovement:movement.present,presentRopes:movement.presentRopes, updateFireState,gameVisible:()=>model.value==="character"&&environment.value==="outdoors"&&pose.value==="walk" };
+  return { updateWildlifeStudy,updateTime, updateWater, updateHeat, updateMovement:movement.update,presentMovement:movement.present,presentRopes:movement.presentRopes, updateFireState,gameVisible:()=>model.value==="character"&&environment.value==="outdoors"&&pose.value==="walk" };
 }
