@@ -332,6 +332,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(slots[leftSlot]){hotbar.blockHands();flash("Free your other hand");return true;}
     const stand=fishingStand(client.motion().position,point,hulls);
     if(!stand){flash("Find an open bank");return true;}
+    viewport.waterEntryRipple?.(point.x,point.z,1,true);
     pending={fishingCast:{x:point.x,z:point.z},stand,bestDistance:Infinity,stalled:0};release();setCandidate(null);return true;
   }
   function advanceCast(dt,manual){

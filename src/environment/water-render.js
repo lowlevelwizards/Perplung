@@ -42,7 +42,12 @@ float wake(vec4 event,vec2 flow,vec2 direction){
  // separate from the tapered locomotion wakes.
 float entryRipple(vec4 event,vec2 flow){
   float age=time-event.z;
-  if(event.w<=0.||age<0.||age>2.2)return 0.;
+  if(event.w==0.||age<0.||age>2.2)return 0.;
+  // Physical aiming confirmation: one crisp short pulse, no splash particles.
+  if(event.w<0.){
+    float d=length(vWorld.xz-event.xy),rad=.11+age*1.55;
+    return (1.-smoothstep(.028,.048,abs(d-rad)))*(1.-smoothstep(.25,.55,age))*smoothstep(0.,.025,age);
+  }
   float r=length(vWorld.xz-event.xy-flow*age*.018);
   if(r>2.4)return 0.;
   float crest=0.;
@@ -163,7 +168,7 @@ export function createWaterRenderer(scene,lighting,layout){
     mesh.material=material;mesh.isPickable=false;mesh.freezeWorldMatrix();mesh.setEnabled(false);meshes.push(mesh);
   }
   let elapsed=0,last=null,travel=0,nextWake=0,nextEntry=0,lastEmission=-10;
-  function entry(x,z,strength){const i=(nextEntry++%3)*4;entryData[i]=x;entryData[i+1]=z;entryData[i+2]=elapsed;entryData[i+3]=Math.min(1,.60+strength*.12);}
+  function entry(x,z,strength,confirmation=false){const i=(nextEntry++%3)*4;entryData[i]=x;entryData[i+1]=z;entryData[i+2]=elapsed;entryData[i+3]=confirmation?-1:Math.min(1,.60+strength*.12);}
   function update(dt,actor,active){
     if(!active)return;
     elapsed+=dt;

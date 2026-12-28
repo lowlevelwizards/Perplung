@@ -4,7 +4,7 @@ import {createWorld,createSession,joinPlayer,execute,restoreWorld,persistentChec
 import {createMotion} from "../src/game/motor.js";
 import {surfaceAt,waterAt} from "../src/environment/terrain.js";
 import {itemsChanged} from "../src/game/item-index.js";
-import {fishingStand,validFishingStand,fishingPhase,bobberAt,fishCatchSpec,fishPopulation,fishingHabitat,fishingRules} from "../src/game/fishing.js";
+import {fishingStand,validFishingStand,fishingPhase,bobberAt,fishCatchSpec,fishPopulation,fishingHabitat,fishingRules,castTiming} from "../src/game/fishing.js";
 import {fishKinds,fishUnits,bulkyFish} from "../src/game/catalog.js";
 import {leftSlot,rightSlot,heldSlots,sameItem,carryProfile} from "../src/game/items.js";
 import {foodKind,nourish,createVitality} from "../src/game/vitality.js";
@@ -41,8 +41,8 @@ test("crafted fishing rod casts at actual water, catches one fish in its bite wi
   const cast=cmd({type:"fishCast",id:rod.id,point:spot.point});assert(cast.ok,cast.reason);assert.equal(p.fishing.rodId,rod.id);assert.equal(fishingPhase(p.fishing,w.tick),"cast");
   assert(!cmd({type:"fishReel"}).ok);
   const a=p.fishing;w.tick=a.biteStart+3;assert.equal(fishingPhase(a,w.tick),"bite");assert(waterAt(bobberAt(a,w.tick).x,bobberAt(a,w.tick).z));
-  const before=w.fishStocks[a.zone].count;const reel=cmd({type:"fishReel"});assert(reel.ok,reel.reason);assert(a.catch,"catch requires safe dry landing");
-  assert.equal(w.fishStocks[a.zone].count,before-1);assert(!cmd({type:"fishReel"}).ok);
+  const before=w.fishStocks[a.zone].count;assert.equal(before,a.capacity-1);assert(a.reserved);const reel=cmd({type:"fishReel"});assert(reel.ok,reel.reason);assert(a.catch,"catch requires safe dry landing");
+  assert.equal(w.fishStocks[a.zone].count,before);assert(!cmd({type:"fishReel"}).ok);
   const copy=restoreWorld(persistentCheckpoint(w));assert.deepEqual(copy.players[p.id].fishing,a);
   w.tick=a.finishTick-1;advanceWorld(w);
   const fish=w.items[a.catch.id];assert(fish&&fishKinds.includes(fish.kind));assert.equal(fish.location.type,"ground");assert(!waterAt(fish.x,fish.z));assert.equal(p.fishing,null);
@@ -54,7 +54,7 @@ test("crafted fishing rod casts at actual water, catches one fish in its bite wi
 test("early reel, ignored bite and cancellation never create or consume a fish",()=>{
   const {w,p,cmd,rod}=fixture();
   const cast=()=>{const r=cmd({type:"fishCast",id:rod.id,point:spot.point});assert(r.ok,r.reason);return p.fishing;};
-  let a=cast(),stock=w.fishStocks[a.zone],count=stock.count;
+  let a=cast(),stock=w.fishStocks[a.zone],count=stock.count+1;
   w.tick=a.castEnd+1;assert(cmd({type:"fishReel"}).ok);assert(!a.catch);w.tick=a.finishTick-1;advanceWorld(w);assert.equal(stock.count,count);
   a=cast();w.tick=a.biteEnd+13;advanceWorld(w);assert(a.reelStart!=null&&!a.catch);w.tick=a.finishTick-1;advanceWorld(w);assert.equal(stock.count,count);
   a=cast();w.tick=a.biteStart+1;assert(cmd({type:"fishReel"}).ok);assert(a.catch);assert(cmd({type:"fishCancel"}).ok);assert.equal(stock.count,count);
@@ -93,4 +93,55 @@ test("world authority roasts a real-sized fish and permits consumption once",()=
   Object.assign(p.motion,createMotion(fish.x,fish.z));assert(cmd({type:"pickup",id:fish.id}).ok);
   p.vitality.cap=75;p.vitality.current=45;const eat=cmd({type:"eatMushroom",id:fish.id});assert(eat.ok,eat.reason);assert.equal(fish.location.type,"consumed");
   assert(!cmd({type:"eatMushroom",id:fish.id}).ok);
+});
+
+test("the last fish is reserved once; six empty casts never signal a bite or consume stock",()=>{
+  const {w,p,cmd,rod}=fixture(),zone=fishingHabitat(spot.point),stock=fishPopulation(w,zone);
+  stock.count=1;
+  assert(cmd({type:"fishCast",id:rod.id,point:spot.point}).ok);
+  const a=p.fishing;assert(a.reserved);assert.equal(stock.count,0);
+  // Another angler targets the same section before the first bites.
+  const other=joinPlayer(w,"second"),otherRod={...rod,id:"rod-second",location:{type:"inventory",playerId:other.id,slot:rightSlot}};
+  w.items[otherRod.id]=otherRod;other.slots[rightSlot]=otherRod.id;Object.assign(other.motion,createMotion(spot.stand.x,spot.stand.z));itemsChanged(w,[otherRod.id]);
+  const otherCmd=c=>execute(w,other.id,other.lastSequence+1,c);
+  assert(otherCmd({type:"fishCast",id:otherRod.id,point:spot.point}).ok);
+  assert.equal(other.fishing.biteStart,-1);
+  for(let t=other.fishing.castEnd;t<=other.fishing.biteEnd+12;t++)assert.equal(fishingPhase(other.fishing,t),"wait");
+  assert(otherCmd({type:"fishCancel"}).ok);
+  w.tick=a.biteStart+20;assert(cmd({type:"fishReel"}).ok);assert(a.catch);assert.equal(stock.count,0);
+  w.tick=a.finishTick-1;advanceWorld(w);
+  for(let i=0;i<6;i++){
+    assert(cmd({type:"fishCast",id:rod.id,point:spot.point}).ok);
+    const empty=p.fishing;assert.equal(empty.biteStart,-1);assert(!empty.reserved);
+    assert.equal(fishingPhase(empty,empty.castEnd),"wait");assert.equal(fishingPhase(empty,empty.biteEnd),"wait");
+    w.tick=empty.castEnd+5;assert(cmd({type:"fishReel"}).ok);assert(!empty.catch);
+    w.tick=empty.finishTick-1;advanceWorld(w);
+  }
+  assert.equal(Object.values(w.items).filter(i=>fishKinds.includes(i.kind)).length,1);assert.equal(stock.count,0);
+});
+test("cast strength scales from short to long and actual selected water remains the target",()=>{
+  const near=castTiming(.6),far=castTiming(6.2);assert(far.power>near.power);assert(far.windupTicks>near.windupTicks);assert(far.flightTicks>near.flightTicks);
+  const {w,p,cmd,rod}=fixture(),valid=[];
+  for(let z=spot.stand.z-6;z<spot.stand.z+6;z+=.4)for(let x=spot.stand.x-6;x<spot.stand.x+6;x+=.4){
+    const q={x,z},distance=Math.hypot(x-spot.stand.x,z-spot.stand.z);
+    if(validFishingStand(p.motion.position,q,hulls))valid.push({q,distance});
+  }
+  valid.sort((a,b)=>a.distance-b.distance);assert(valid.length>2);assert(valid.at(-1).distance>4.2);
+  const lengths=[];
+  for(const {q} of [valid[0],valid.at(-1)]){
+    const r=cmd({type:"fishCast",id:rod.id,point:q});assert(r.ok,r.reason);const a=p.fishing;
+    assert.equal(a.cast.x,q.x);assert.equal(a.cast.z,q.z);lengths.push(a.castEnd-a.startTick);
+    if(a.reserved){
+      const before=bobberAt(a,a.biteStart-1),after=bobberAt(a,a.biteStart+1);assert(Math.abs(after.y-before.y)<.03);
+      assert.equal(fishingPhase(a,a.biteEnd+1),"wait");
+    }
+    assert(cmd({type:"fishCancel"}).ok);
+  }
+  assert(lengths[1]>lengths[0]);
+});
+test("version 58 saves safely cancel an old in-flight cast without losing a hooked fish",()=>{
+  const {w,p,cmd,rod}=fixture();assert(cmd({type:"fishCast",id:rod.id,point:spot.point}).ok);
+  const a=p.fishing;w.tick=a.biteStart+1;assert(cmd({type:"fishReel"}).ok);
+  const save=persistentCheckpoint(w);save.version=58;delete save.players[p.id].fishing.reserved;const before=w.fishStocks[a.zone].count;
+  const restored=restoreWorld(save);assert.equal(restored.players[p.id].fishing,null);assert.equal(restored.fishStocks[a.zone].count,before+1);
 });

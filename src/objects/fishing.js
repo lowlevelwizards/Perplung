@@ -1,7 +1,8 @@
 import {createShadedMesh} from "../geometry.js";
 import {setGloss} from "../materials.js";
 import {fishKinds} from "../game/catalog.js";
-export const rodGrip=[-.58,-.01,0],rodTip=[.94,.10,0];
+// Axial shortening leaves the shaft and wrapping pleasantly chunky.
+export const rodLength=.72,rodGrip=[-.58*rodLength,-.01,0],rodTip=[.94*rodLength,.10,0];
 const palettes={
   minnow:{top:"#647D91",side:"#A4B9C0",belly:"#E4D5AB",fin:"#718997",shape:[.165,.115],tail:.23},
   perch:{top:"#65723F",side:"#A4B65A",belly:"#D9C27A",fin:"#E98E4D",shape:[.28,.16],tail:.27},
@@ -34,6 +35,7 @@ function builder(scene,name){
     rings([[-1,.10],[-.55,.77],[0,1],[.55,.77],[1,.10]].map(([u,r])=>[x+u*rx,y,z,r*ry,r*rz]),8,()=>color);
   }
   function finish(){
+    if(name==="fishing rod")for(let i=0;i<p.length;i+=3)p[i]*=rodLength;
     const {mesh,shade}=createShadedMesh(scene,name,p,idx);
     const baked=new Float32Array(idx.length*4);
     for(let i=0;i<idx.length;i++)baked.set(colors.slice(idx[i]*4,idx[i]*4+4),i*4);

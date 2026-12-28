@@ -21,7 +21,7 @@ import { tickRate } from "./day-clock.js";
 import { forgetWaterDrift,advanceFloatingItems } from "./floating-items.js";
 import { scheduleBerryGrowth,advanceBerryGrowth } from "./forage-growth.js";
 export { tickRate };
-export const tickSeconds=1/tickRate,protocolVersion=58;
+export const tickSeconds=1/tickRate,protocolVersion=59;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=terrainExtent&&Math.abs(p.z)<=terrainExtent;
@@ -441,7 +441,7 @@ export function snapshot(state){return clone(state);}
 export function persistentCheckpoint(state){layoutForWorld(state);return compactWorld(state);}
 export function persistentItemChanges(state){layoutForWorld(state);return changedSeededItems(state);}
 export function restoreWorld(data){
-  if(![56,57,protocolVersion].includes(data?.version)||data.layoutVersion!==layoutVersion)throw Error("Incompatible world version");
+  if(![56,57,58,protocolVersion].includes(data?.version)||data.layoutVersion!==layoutVersion)throw Error("Incompatible world version");
   if(data.format==="seed+changes"){
     const state=createWorld(data.seed);
     applyWorldChanges(state,data.changes);
@@ -453,6 +453,7 @@ export function restoreWorld(data){
 function upgradeWorld(state,version){
   if(version===protocolVersion)return state;
   state.fishStocks??={};for(const p of Object.values(state.players))p.fishing??=null;
+  if(version===58){for(const p of Object.values(state.players))if(p.fishing)cancelFishing(state,p);state.version=protocolVersion;return state;}
   if(version===57){state.version=protocolVersion;return state;}
   state.version=protocolVersion;
   for(const p of Object.values(state.players)){
