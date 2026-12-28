@@ -9,7 +9,7 @@ import {reliefDetails,createReliefBatch,continuousReliefPaint} from "../environm
 import { createTerrainRenderer } from "../environment/terrain-render.js";
 import { indexHulls,chunkAt } from "../game/spatial.js";
 import { generateLayout,spawn,cells } from "../game/layout.js";
-import { groundY,surfaceAt as baseSurfaceAt,dirtMaskForLayout,terrainNormal,terrainOrbitLimit,reliefAt } from "../environment/terrain.js";
+import { groundY,surfaceAt as baseSurfaceAt,dirtMaskForLayout,dirtCoverage,terrainNormal,terrainOrbitLimit,reliefAt } from "../environment/terrain.js";
 import { groundSupport } from "../game/item-surfaces.js";
 import { supportBelow,climbContact } from "../game/collision.js";
 import { createOutlines } from "./outline.js";
@@ -73,7 +73,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     const base = BABYLON.Color3.FromHexString(baseline);
     return new BABYLON.Color3(color.r / base.r, color.g / base.g, color.b / base.b);
   }
-  const painted=continuousReliefPaint(dirtMask),lods=createDetailManager(scene,camera,start,quality.profile),terrain=createTerrainRenderer(scene,lods,painted.dirt,painted.rock),waterways=createWaterRenderer(scene,lighting,layout);
+  const painted=continuousReliefPaint(layout),lods=createDetailManager(scene,camera,start,quality.profile),terrain=createTerrainRenderer(scene,lods,painted.dirt,painted.rock),waterways=createWaterRenderer(scene,lighting,layout);
   const contacts = [];
   const items=createWorldItemView(scene,terrain);
   const picking=createScenePicking({canvas,scene,engine,camera,terrain,layout,cutaway,items});
@@ -104,7 +104,10 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
       lods.registerDescriptor(descriptorBounds(rows,r=>({x:r.x,z:r.z,y:surfaceAt(r.x,r.z).y,rx:2.2,rz:2.2,ry:3.6})),level=>
         level?null:regionMesh(createReliefBatch(scene,rows,reliefMaterial),key),{size:.06,protect:7,max:1,key});
     }
-    batches([...layout.grass.tufts,...outdoor.mossTufts,...relief.grass],(rows,detail)=>{
+    // Cosmetic blades should agree with freshly painted bare faces,
+    // while retaining plants on true tops, banks and elevated props.
+    const groundTufts=layout.grass.tufts.filter(t=>t.rootY!=null||dirtCoverage(t.x,t.z,painted.dirt)<.84||dirtCoverage(t.x,t.z,dirtMask)>=.5);
+    batches([...groundTufts,...outdoor.mossTufts,...relief.grass],(rows,detail)=>{
       const mesh=createGrassPatches(scene,groundY,rows,wind,resources,plants,detail);
       if(mesh){grassMaterial=mesh.material;tuftColor??=grassMaterial.diffuseColor.clone();grassMaterial.diffuseColor=tuftColor.multiply(desiredGrassTint);}return mesh;
     },.055,t=>({x:t.x,z:t.z,y:t.rootY??surfaceAt(t.x,t.z).y,rx:t.width+t.height,rz:t.width+t.height,ry:t.height+.2}),true);

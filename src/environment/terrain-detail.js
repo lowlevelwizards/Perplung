@@ -1,5 +1,6 @@
 import { randomStream,footprintIndex } from "./generation.js";
-import { terrainExtent,dirtMaskSize,rockMask,terrainHeight,terrainNormal,terrainSlope,reliefAt,dirtCoverage,clearOfWater,clearOfTrails,tiltVector } from "./terrain.js";
+import { terrainExtent,dirtMaskSize,dirtMaskForLayout,rockMask,terrainHeight,terrainNormal,terrainSlope,reliefAt,dirtCoverage,clearOfWater,clearOfTrails,tiltVector } from "./terrain.js";
+import {landforms,bermPaintProfile,regionalRelief} from "./terrain-relief.js";
 import { rockGeometry } from "./rock-geometry.js";
 import { woodFamilies } from "./wood-geometry.js";
 import { rgb } from "./surface-pigment.js";
@@ -97,7 +98,8 @@ export function paintCliff(ctx,size=512){
 // original footprint and gameplay surface remain untouched. Directional
 // run filling reads immutable input (no recursive expansion); it cannot
 // paint across broad meadow, water, or a flat valley bottom.
-export function continuousReliefPaint(coverage,stone=rockMask){
+export function continuousReliefPaint(layout){
+  const coverage=dirtMaskForLayout(layout),base=dirtMaskForLayout(layout,false),stone=rockMask;
   const size=dirtMaskSize,n=size/2,step=terrainExtent*2/n,maxSpan=Math.floor(1.85/step),strong=150;
   // The bridge mask is intentionally coarse; its low-frequency transitions
   // avoid angular scanline artifacts and reduce one-time work fourfold.
@@ -120,7 +122,7 @@ export function continuousReliefPaint(coverage,stone=rockMask){
             const ha=terrainHeight(...a),hb=terrainHeight(...b),hm=terrainHeight(...m);
             // Both lips must be true eroded slope, not a trail painted
             // beside a meadow. Protect the low points of actual gullies.
-            if(hm>=Math.min(ha,hb)-.10&&
+            if(hm>=Math.min(ha,hb)-.10&&hm<=Math.max(ha,hb)+.045&&
                (mineral[pk]>18||Math.hypot(...terrainSlope(...a))>.31)&&
                (mineral[k]>18||Math.hypot(...terrainSlope(...b))>.31)){
               const tone=Math.min(245,Math.max(225,Math.min(soil[k],soil[pk]))),rockTone=Math.round(Math.min(mineral[k],mineral[pk])*.76);
@@ -170,6 +172,30 @@ export function continuousReliefPaint(coverage,stone=rockMask){
       dirt[k]=Math.min(255,Math.round(coverage[k]+value*1.9*influence));
       const rv=(addedStone[a]*(1-fx)+addedStone[b]*fx)*(1-fz)+(addedStone[c]*(1-fx)+addedStone[d]*fx)*fz;
       rock[k]=Math.min(dirt[k],Math.round(stone[k]+rv*1.5*influence));
+    }
+  }
+  // Explicit authored berm cross-section owns both positive and negative
+  // relief, including the saddle where the signed height is zero. The
+  // generic gap correction must not fill turf on crests or leave grass in
+  // the cut. Paint only within the feature's existing bounding rectangle.
+  const fineStep=step*.5,toIndex=x=>Math.max(0,Math.min(size-1,Math.floor((x+terrainExtent)/fineStep)));
+  for(const f of landforms.filter(f=>f.kind==="berm")){
+    for(let z=toIndex(f.z-f.radius);z<=toIndex(f.z+f.radius);z++)for(let x=toIndex(f.x-f.radius);x<=toIndex(f.x+f.radius);x++){
+      const wx=(x+.5)*fineStep-terrainExtent,wz=(z+.5)*fineStep-terrainExtent,profile=bermPaintProfile(f,wx,wz);
+      if(!profile||profile.weight<.001)continue;
+      // A small berm can run into the base of the tall regional shelf.
+      // Never stamp its turf cap vertically up that unrelated cliff.
+      const independent=Math.max(0,Math.min(1,(.65-Math.abs(regionalRelief(wx,wz)))/.47));
+      if(!independent)continue;
+      // Local landforms yield to paths. Do not paint a hypothetical berm
+      // if the height field removed it completely under a trail.
+      const h=Math.max(Math.abs(reliefAt(wx,wz)),Math.abs(reliefAt(wx+.45,wz)),Math.abs(reliefAt(wx-.45,wz)),Math.abs(reliefAt(wx,wz+.45)),Math.abs(reliefAt(wx,wz-.45)));
+      const weight=profile.weight*independent*Math.min(1,Math.max(0,(h-.04)/.12));
+      if(!weight)continue;
+      const k=z*size+x,[sx,sz]=terrainSlope(wx,wz),grade=Math.hypot(sx,sz),
+        soil=Math.round(profile.soil*255),mineral=Math.round(soil*Math.min(.92,Math.max(.08,(grade-.22)*1.38)));
+      dirt[k]=Math.max(base[k],Math.round(dirt[k]+(soil-dirt[k])*weight));
+      rock[k]=Math.min(dirt[k],Math.round(rock[k]+(mineral-rock[k])*weight));
     }
   }
   return {dirt,rock};

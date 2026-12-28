@@ -27,6 +27,25 @@ export function reliefLocal(feature,x,z){
 export function reliefWorld(feature,u,v){
   return {x:feature.x+u*feature.c+v*feature.s,z:feature.z-u*feature.s+v*feature.c};
 }
+const bermRidgeCenter=-.95,bermRidgeRadius=1.55,bermDitchCenter=1.15,bermDitchRadius=1.40;
+function bermSection(u,v){
+  const cross=u-.32*Math.sin(v*.8);
+  return {cross,ridgeDistance:Math.abs(cross-bermRidgeCenter)/bermRidgeRadius,
+    ditchDistance:Math.abs(cross-bermDitchCenter)/bermDitchRadius};
+}
+// The sculpted ridge crest is turf; the connected cut below it is soil.
+// Use the actual berm cross-section instead of inferring color from the
+// signed height (which passes through zero in the middle of the bank).
+export function bermPaintProfile(f,x,z){
+  const {u,v}=reliefLocal(f,x,z);
+  if(Math.abs(v)>=f.length||Math.abs(u)>f.width)return null;
+  const {cross,ridgeDistance}=bermSection(u,v),taper=smooth((1-Math.abs(v)/f.length)/.45),
+    left=bermRidgeCenter-bermRidgeRadius,right=bermDitchCenter+bermDitchRadius;
+  // Full turf over the raised crown, then a feather into the exposed face.
+  const cap=1-smooth((ridgeDistance-.21)/.14),bank=smooth((cross-left+.14)/.52)*smooth((right+.14-cross)/.52),
+    weight=smooth(taper/.60)*smooth((cross-left+.30)/.32)*smooth((right+.30-cross)/.32);
+  return {soil:bank*(1-cap),weight};
+}
 export function reliefProfile(f,x,z){
   if(Math.abs(x-f.x)>f.radius||Math.abs(z-f.z)>f.radius)return 0;
   let {u,v}=reliefLocal(f,x,z);
@@ -55,8 +74,7 @@ export function reliefProfile(f,x,z){
     return f.height*(1-smooth((Math.abs(u)-f.top)/edge))*taper;
   }
   if(f.kind==="berm"){
-    u-=.32*Math.sin(v*.8);
-    const ridge=1-smooth(Math.abs(u+.95)/1.55),ditch=1-smooth(Math.abs(u-1.15)/1.40);
+    const {ridgeDistance,ditchDistance}=bermSection(u,v),ridge=1-smooth(ridgeDistance),ditch=1-smooth(ditchDistance);
     return (f.height*ridge-f.depth*ditch)*taper;
   }
   return -f.depth*(1-smooth(Math.abs(u)/f.width))*taper;

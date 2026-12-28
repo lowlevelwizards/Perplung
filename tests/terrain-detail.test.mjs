@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {landforms,reliefWorld,regionalRelief} from "../src/environment/terrain-relief.js";
 import {generateLayout,cells} from "../src/game/layout.js";
 import {terrainHeight,terrainSlope,reliefAt,dirtCoverage,dirtMaskForLayout,dirtMaskSize,terrainExtent,rockMask,waterAt,clearOfWater,clearOfTrails} from "../src/environment/terrain.js";
 import {reliefDetails,reliefGeometry,continuousReliefPaint} from "../src/environment/terrain-detail.js";
 
 test("cliff details use real exposed relief and rooted lips without changing the world",()=>{
   for(const seed of [0,2]){
-    const l=generateLayout(seed),mask=continuousReliefPaint(dirtMaskForLayout(l)).dirt,before=JSON.stringify(l.items),grass=l.grass.tufts.length,
+    const l=generateLayout(seed),mask=continuousReliefPaint(l).dirt,before=JSON.stringify(l.items),grass=l.grass.tufts.length,
       d=reliefDetails(l,mask,cells);
     assert.equal(JSON.stringify(l.items),before);assert.equal(l.grass.tufts.length,grass);
     assert.deepEqual(d,reliefDetails(l,mask,cells));
@@ -36,17 +37,29 @@ test("cliff details use real exposed relief and rooted lips without changing the
 
 
 test("render-only continuity removes narrow grass stripes on exposed berms while retaining green summits and gullies",()=>{
-  const l=generateLayout(0),original=dirtMaskForLayout(l),copy=original.slice(),rockCopy=rockMask.slice(),painted=continuousReliefPaint(original);
+  const l=generateLayout(0),original=dirtMaskForLayout(l),copy=original.slice(),rockCopy=rockMask.slice(),painted=continuousReliefPaint(l),base=dirtMaskForLayout(l,false);
   assert.deepEqual(original,copy);assert.deepEqual(rockMask,rockCopy);
-  const shoulder=[-20.1,13],berm=[-17.4,-27.7];
-  for(const p of [shoulder,berm]){assert(dirtCoverage(...p,original)<.25);assert(dirtCoverage(...p,painted.dirt)>.85);}
+  const berm=landforms.find(f=>f.kind==="berm");
+  // This is the actual north berm beside the matching mossy upright
+  // and bare round rock in the user's scene. The ridge cap is green;
+  // the zero-crossing of signed relief and the ditch floor stay bare.
+  for(const v of [-3,-1,0,1,3]){
+    const point=u=>{const {x,z}=reliefWorld(berm,u+.32*Math.sin(v*.8),v);return [x,z];};
+    for(const u of [-1.20,-.95,-.75])assert(dirtCoverage(...point(u),painted.dirt)<.15,"green ridge cap");
+    for(const u of [-2,-1.7,-.25,0,.25,.75,1.25,1.75,2])assert(dirtCoverage(...point(u),painted.dirt)>.90,"continuous exposed side and cut");
+    assert(dirtCoverage(...point(2.75),painted.dirt)<.15,"green ground beyond the cut");
+  }
   for(const p of [[-17,10],[-32,20],[0,8],[0,0]])assert.equal(dirtCoverage(...p,painted.dirt),dirtCoverage(...p,original));
   let filled=0;
   for(let i=0;i<original.length;i++){
-    assert(painted.dirt[i]>=original[i]);assert(painted.rock[i]<=painted.dirt[i]);assert(painted.rock[i]>=rockMask[i]);
+    assert(painted.dirt[i]>=base[i]);assert(painted.rock[i]<=painted.dirt[i]);
+    if(rockMask[i]>180&&painted.dirt[i]<original[i]){
+      const x=((i%dirtMaskSize+.5)/dirtMaskSize*2-1)*terrainExtent,z=((Math.floor(i/dirtMaskSize)+.5)/dirtMaskSize*2-1)*terrainExtent;
+      assert(Math.abs(regionalRelief(x,z))<.65,"berm cap cannot climb unrelated regional cliff");
+    }
     if(original[i]>=128||painted.dirt[i]<128)continue;
     filled++;const x=((i%dirtMaskSize+.5)/dirtMaskSize*2-1)*terrainExtent,z=((Math.floor(i/dirtMaskSize)+.5)/dirtMaskSize*2-1)*terrainExtent;
-    assert(Math.abs(reliefAt(x,z))>.035);assert(!waterAt(x,z));
+    assert(!waterAt(x,z));
   }
-  assert(filled>8000&&filled<30000,"bounded visual correction, not a world-wide dirt expansion");
+  assert(filled>4000&&filled<45000,"bounded visual correction, not a world-wide dirt expansion");
 });

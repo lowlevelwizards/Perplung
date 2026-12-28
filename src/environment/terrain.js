@@ -242,6 +242,9 @@ for(const s of trailSegments){
   paint(Math.min(s.a[0],s.b[0])-r,Math.max(s.a[0],s.b[0])+r,Math.min(s.a[1],s.b[1])-r,Math.max(s.a[1],s.b[1])+r,
     (x,z)=>smooth((s.width+.14-segmentDistance(x,z,s))/.29));
 }
+// Keep the non-relief paint separate for the renderer so it can restore
+// turf on genuine crests without erasing authored trails, shores or camps.
+const baseDirtMask=dirtMask.slice();
 // Bare earth and exposed stone follow the actual sculpted slopes. The
 // old dirt coverage still owns ecology/footsteps; stone is a pigment
 // channel in the same terrain material, not extra rock-wall meshes.
@@ -280,19 +283,20 @@ function accessCoverage(x,z,site){
 }
 export const campsiteCoverage=(x,z,site)=>Math.max(siteClearingCoverage(x,z,site),accessCoverage(x,z,site));
 export const campsitePathCoverage=(x,z,site)=>accessCoverage(x,z,site)*(1-siteClearingCoverage(x,z,site));
-const layoutMasks=new WeakMap();
-export function dirtMaskForLayout(layout){
-  if(!layout.campsites?.length)return dirtMask;
-  let mask=layoutMasks.get(layout);
+const layoutMasks=new WeakMap(),baseLayoutMasks=new WeakMap();
+export function dirtMaskForLayout(layout,includeRelief=true){
+  const source=includeRelief?dirtMask:baseDirtMask,cache=includeRelief?layoutMasks:baseLayoutMasks;
+  if(!layout.campsites?.length)return source;
+  let mask=cache.get(layout);
   if(mask)return mask;
-  mask=dirtMask.slice();
+  mask=source.slice();
   for(const site of layout.campsites){
     const r=Math.max(site.clearing.rx,site.clearing.rz);
     const pts=site.access?.points??[],w=(site.access?.width??0)+.2;
     paint(Math.min(site.x-r,...pts.map(p=>p.x-w)),Math.max(site.x+r,...pts.map(p=>p.x+w)),
       Math.min(site.z-r,...pts.map(p=>p.z-w)),Math.max(site.z+r,...pts.map(p=>p.z+w)),(x,z)=>campsiteCoverage(x,z,site),mask);
   }
-  layoutMasks.set(layout,mask);return mask;
+  cache.set(layout,mask);return mask;
 }
 export function dirtCoverage(x,z,mask=dirtMask){
   if(Math.abs(x)>=terrainExtent||Math.abs(z)>=terrainExtent)return 0;
