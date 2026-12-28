@@ -7,9 +7,9 @@ import {createWorld} from "../src/game/world.js";
 import {clearOfWater,surfaceAt} from "../src/environment/terrain.js";
 test("fallen leaves have shallow relief and upward-wound faces, not intersecting stone blobs",()=>{
   const {positions,indices,colors}=leafLitterGeometry(),heights=positions.filter((_,i)=>i%3===1);
-  assert(Math.max(...heights)-Math.min(...heights)<.13);
+  assert(Math.max(...heights)-Math.min(...heights)<.04);
   assert.equal(colors.length,positions.length/3*4);
-  assert(indices.length/3<=150);
+  assert(indices.length/3<=160);
   // Measurable oversized silhouettes, not realistic flecks. Projected area
   // is the sum of cards before overlap; no small particle-style details.
   let area=0;
@@ -18,7 +18,9 @@ test("fallen leaves have shallow relief and upward-wound faces, not intersecting
     const up=(b[0]-a[0])*(c[2]-a[2])-(b[2]-a[2])*(c[0]-a[0]);
     assert(up>1e-7,"left-handed upward winding");area+=up/2;
   }
-  assert(area>1.75);
+  assert(area>1.25);
+  // A living-forest palette: no homogeneous orange-brown piles.
+  assert(colors.filter((_,i)=>i%4===1).every((g,i)=>g>colors[i*4]-.03));
   assert(profiles.leafCache.surfaceClearance>0&&profiles.leafLitter.surfaceClearance===profiles.leafCache.surfaceClearance);
 });
 test("ordinary leaf litter covers woodland anchors but is never a collectible",()=>{

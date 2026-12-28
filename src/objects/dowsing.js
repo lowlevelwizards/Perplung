@@ -1,6 +1,6 @@
 import {createShadedMesh} from "../geometry.js";
 import {setGloss} from "../materials.js";
-import {woodFamilies} from "../environment/wood-geometry.js";
+import {woodFamilies,treeSpecies} from "../environment/wood-geometry.js";
 
 // A more compact natural twig, with grip coordinates authored in the
 // same scaled local space as its actual branches.
@@ -75,36 +75,48 @@ function coloredParts(scene,name,specs){
   const material=setGloss(new B.StandardMaterial(name,scene),.025);mesh.material=material;mesh.setEnabled(false);
   return {mesh,material,shade(){}};
 }
-// Scattered fallen leaves, not a mound. Each leaf has a short silhouette,
-// a broad raised midrib and two broad color planes. Everything shares one
-// low-poly mesh and material; caches and ordinary litter look identical.
+// Broad, flat fallen leaves echo the actual canopy and particle silhouettes:
+// lobed oak, a heart-shaped hazel and a pointed elder leaflet. Use the same
+// tree palettes, gently yellowed, instead of an unrelated brown material.
+const oakHalf=[[-.52,0],[-.47,-.16],[-.36,-.31],[-.24,-.23],[-.20,-.43],[-.05,-.47],[.07,-.30],[.19,-.46],[.32,-.37],[.34,-.23],[.49,-.25],[.57,-.12],[.60,0]];
+const hazelHalf=[[-.38,0],[-.50,-.14],[-.49,-.30],[-.31,-.46],[-.06,-.50],[.20,-.39],[.42,-.18],[.58,0]];
+const elderHalf=[[-.51,0],[-.39,-.23],[-.17,-.44],[.08,-.43],[.30,-.31],[.51,-.11],[.58,0]];
+const fullOutline=half=>[...half,...half.slice(1,-1).reverse().map(([u,v])=>[u,-v])];
+const leafOutlines={oak:fullOutline(oakHalf),hazel:fullOutline(hazelHalf),elder:fullOutline(elderHalf)};
+const pigment=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255);
+const fadedLeaf=(species,index,fade)=>{
+  const rgb=pigment(treeSpecies[species].leafColors[index]),dry=pigment("#CAD47E");
+  return rgb.map((v,i)=>v+(dry[i]-v)*fade);
+};
 export function leafLitterGeometry(){
   const positions=[],indices=[],colors=[];
-  // x, z, length, width, angle, curl, warm pigment, shape (lobed/oval)
+  // Leave visible ground between leaves. No upright lumps or central
+  // pile, and no perfectly circular wreath of uniformly autumnal blobs.
+  // x, z, length, width, yaw, species, pigment index, age tint, curl
   const leaves=[
-    [-.43,-.18,.76,.51,.42,.066,[.73,.43,.24],0],
-    [-.06,-.47,.65,.48,-.9,.052,[.82,.60,.32],1],
-    [.46,-.36,.78,.55,1.1,.060,[.63,.38,.22],0],
-    [.63,.13,.60,.42,-.6,.043,[.77,.51,.25],1],
-    [.06,.05,.81,.56,2.4,.091,[.77,.49,.25],0],
-    [-.34,.37,.72,.48,-1.6,.057,[.68,.49,.29],1],
-    [.35,.53,.67,.49,1.6,.051,[.83,.57,.29],0],
-    [-.10,.64,.56,.42,-.4,.048,[.65,.44,.25],1]
+    [-.56,-.38,.73,.46,.16,"oak",2,.36,.019],
+    [.16,-.60,.71,.46,-.81,"hazel",3,.47,.013],
+    [.67,-.11,.72,.38,1.14,"elder",2,.22,.018],
+    [.24,.52,.71,.45,2.69,"oak",3,.29,.021],
+    [-.52,.39,.67,.43,-1.31,"hazel",2,.34,.016],
+    [.09,.015,.57,.35,-2.12,"elder",3,.38,.010]
   ];
-  for(const [x,z,l,w,yaw,curl,tone,lobed] of leaves){
-    const base=positions.length/3,cs=Math.cos(yaw),sn=Math.sin(yaw),
-      // Broad, rounded leaf paddles like the woodland foliage. Blunt tips,
-      // full cheeks, and an occasional shallow lobe rather than needles.
-      outline=[[-.51,-.08],[-.43,-.27],[-.25,-.44],[.02,lobed?-.41:-.52],[.29,-.44],[.47,-.25],[.54,-.06],[.50,.14],[.35,.35],[.09,.50],[-.21,.46],[-.40,.29],[-.51,.11]];
-    const add=(u,v,h,color)=>{positions.push(x+u*l*cs-v*w*sn,h,z+u*l*sn+v*w*cs);colors.push(color[0],color[1],color[2],1);};
-    // A plump central ridge, soft folded edge and chunky stems. The cards
-    // stay low, but readable from normal game zoom and from the side.
-    add(0,0,.027+curl,tone.map(n=>n*1.08));
-    for(const [u,v] of outline)add(u,v,.012+curl*(.16+Math.abs(u)*.50),tone.map(n=>n*(v>0?.87:1.04)));
+  for(const [x,z,l,w,yaw,kind,index,fade,curl] of leaves){
+    const base=positions.length/3,cs=Math.cos(yaw),sn=Math.sin(yaw),outline=leafOutlines[kind],tone=fadedLeaf(kind,index,fade);
+    const height=(u,v)=>.012+curl*(u+.55)+.004*Math.abs(v);
+    const add=(u,v,h,color)=>{positions.push(x+u*l*cs-v*w*sn,h,z+u*l*sn+v*w*cs);colors.push(...color,1);};
+    // Flat sheet with a light/dark painted side, not a convex pillow.
+    add(0,0,height(0,0),tone);
+    for(const [u,v] of outline)add(u,v,height(u,v),tone.map(n=>n*(v>0?.96:1.025)));
     for(let i=0;i<outline.length;i++)indices.push(base,base+1+i,base+1+(i+1)%outline.length);
-    const k=positions.length/3;
-    for(const [u,v] of [[-.48,-.060],[-.70,-.031],[-.72,.029],[-.48,.060]])add(u,v,.022,tone.map(n=>n*.76));
+    // A broad little stem and pale painted midrib make the leaf read at
+    // game zoom. Both lie on the same shallow card, no inflated surface.
+    const k=positions.length/3,stem=tone.map(n=>n*.78);
+    for(const [u,v] of [[-.38,-.044],[-.66,-.031],[-.69,.030],[-.38,.044]])add(u,v,height(u,v)+.002,stem);
     indices.push(k,k+2,k+1,k,k+3,k+2);
+    const m=positions.length/3,vein=tone.map((n,i)=>Math.min(1,n+(i===2?.035:.12)));
+    for(const [u,v] of [[-.39,-.021],[.40,-.009],[.53,0],[.40,.009],[-.39,.021]])add(u,v,height(u,v)+.0025,vein);
+    indices.push(m,m+1,m+4,m+1,m+3,m+4,m+1,m+2,m+3);
   }
   return {positions,indices,colors};
 }
