@@ -2,35 +2,57 @@ import {createShadedMesh} from "../geometry.js";
 import {setGloss} from "../materials.js";
 import {woodFamilies} from "../environment/wood-geometry.js";
 
-export const forkGrips=Object.freeze([[-.37,.31,.01],[-.37,-.29,-.015]]);
+// A more compact natural twig, with grip coordinates authored in the
+// same scaled local space as its actual branches.
+const lengthScale=.80,radiusScale=.70;
+export const forkGrips=Object.freeze([[-.37,.31,.01],[-.37,-.29,-.015]].map(p=>p.map(n=>n*lengthScale)));
 export const forkCarryGrip=forkGrips[1];
-// Full-bodied asymmetrical Y. Six sides per ring, soft planes and blunt
-// cut ends; the three short tubes overlap only within the chunky junction.
-export function createForkedStick(scene){
-  const B=BABYLON,positions=[],indices=[],capFaces=new Set(),n=6;
-  function tube(rows,capStart=true){
-    const base=positions.length/3;
-    for(let i=0;i<rows.length;i++){
-      const [x,y,z,r]=rows[i],a=rows[Math.max(0,i-1)],b=rows[Math.min(rows.length-1,i+1)],dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1;
-      for(let j=0;j<n;j++){
-        const t=j*2*Math.PI/n;positions.push(x-dy/l*Math.cos(t)*r,y+dx/l*Math.cos(t)*r,z+Math.sin(t)*r*.87);
-      }
-    }
-    const start=indices.length;
-    for(let i=0;i<rows.length-1;i++)for(let j=0;j<n;j++){
-      const a=base+i*n+j,b=base+i*n+(j+1)%n,c=a+n,d=b+n;indices.push(a,b,d,a,d,c);
-    }
-    for(const end of [0,rows.length-1]){
-      if(end===0&&!capStart)continue;
-      const k=base+end*n;for(let j=1;j<n-1;j++){const f=indices.length;indices.push(k,k+(end===0?j+1:j),k+(end===0?j:j+1));capFaces.add(f);capFaces.add(f+1);capFaces.add(f+2);}
+
+// One closed, outward-wound fork. The junction is a shared saddle:
+// each prong uses half the trunk ring and the same crotch vertex.
+// Nothing intersects inside the Y, so smoothing cannot expose hidden faces.
+export function forkGeometry(){
+  const positions=[],indices=[],ends=[];
+  const vertex=(x,y,z)=>{const i=positions.length/3;positions.push(x,y,z);return i;};
+  function ring(row,prev,next,n){
+    const [x,y,z,r]=row,dx=next[0]-prev[0],dy=next[1]-prev[1],l=Math.hypot(dx,dy)||1;
+    return Array.from({length:n},(_,j)=>{
+      const t=j*2*Math.PI/n,w=Math.cos(t)*r*radiusScale;
+      return vertex(x*lengthScale-dy/l*w,y*lengthScale+dx/l*w,z*lengthScale+Math.sin(t)*r*radiusScale*.87);
+    });
+  }
+  function join(a,b){
+    for(let j=0;j<a.length;j++){
+      const k=(j+1)%a.length;
+      // Babylon uses left-handed outward winding.
+      indices.push(a[j],b[k],a[k],a[j],b[j],b[k]);
     }
   }
-  tube([[-.13,.015,.015,.13],[.035,.012,0,.134],[.23,.025,-.025,.117],[.44,-.025,-.02,.091],[.58,-.045,-.012,.063],[.61,-.045,-.012,.041]]);
-  tube([[.01,.012,0,.13],[-.16,.14,.005,.115],[-.29,.255,.015,.096],[-.43,.355,.018,.078],[-.47,.368,.016,.048]],false);
-  tube([[.015,-.008,0,.13],[-.17,-.125,-.018,.116],[-.30,-.25,-.024,.095],[-.44,-.326,-.012,.075],[-.47,-.333,-.012,.048]],false);
-  const {mesh,shade}=createShadedMesh(scene,"forked stick",positions,indices);
+  function limb(base,rows,n){
+    let previous=base;
+    for(let i=1;i<rows.length;i++){
+      const next=ring(rows[i],rows[i-1],rows[Math.min(i+1,rows.length-1)],n);
+      join(previous,next);previous=next;
+    }
+    ends.push(previous);
+  }
+  const trunk=[[.045,.002,.002,.124],[.23,.025,-.025,.111],[.44,-.025,-.02,.085],[.58,-.045,-.012,.060],[.61,-.045,-.012,.043]];
+  // Axis +X at the junction keeps the shared arcs aligned to the branches.
+  const base=ring(trunk[0],[0,0,0],[1,0,0],8),crotch=vertex(-.145*lengthScale,0,0);
+  limb(base,trunk,8);
+  limb([crotch,base[2],base[1],base[0],base[7],base[6]],
+    [[.015,.012,0,.117],[-.16,.14,.005,.106],[-.29,.255,.015,.089],[-.43,.355,.018,.074],[-.47,.368,.016,.047]],6);
+  limb([base[4],base[3],base[2],crotch,base[6],base[5]],
+    [[.015,-.008,0,.117],[-.17,-.125,-.018,.109],[-.30,-.25,-.024,.089],[-.44,-.326,-.012,.072],[-.47,-.333,-.012,.046]],6);
+  const capStart=indices.length;
+  for(const end of ends)for(let j=1;j<end.length-1;j++)indices.push(end[0],end[j+1],end[j]);
+  return {positions,indices,capStart};
+}
+export function createForkedStick(scene){
+  const B=BABYLON,{positions,indices,capStart}=forkGeometry();
+  const {mesh,shade}=createShadedMesh(scene,"forked stick",positions,indices,null,[capStart,indices.length]);
   const vs=mesh.getVerticesData(B.VertexBuffer.PositionKind),colors=new Float32Array(vs.length/3*4),faces=mesh.getIndices();
-  for(let i=0;i<faces.length;i++){const k=faces[i],x=vs[k*3],y=vs[k*3+1],z=vs[k*3+2],grain=.90+.10*Math.sin((y+z)*21+x*2);colors.set(capFaces.has(i)?[1.24,1.17,1.08,1]:[grain,grain*.97,grain*.91,1],k*4);}
+  for(let i=0;i<faces.length;i++){const k=faces[i],x=vs[k*3],y=vs[k*3+1],z=vs[k*3+2],grain=.90+.10*Math.sin((y+z)*21+x*2);colors.set(i>=capStart?[1.24,1.17,1.08,1]:[grain,grain*.97,grain*.91,1],k*4);}
   mesh.setVerticesData(B.VertexBuffer.ColorKind,colors);shade("smooth");
   const material=setGloss(new B.StandardMaterial("fork wood",scene));material.diffuseColor=B.Color3.White();mesh.material=material;
   const gatheredMesh=mesh.clone("forked stick source",null,true);gatheredMesh.setEnabled(false);
