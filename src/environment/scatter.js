@@ -117,7 +117,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
         const matrices=new Float32Array(rows.length*16),colors=new Float32Array(rows.length*4);
         const prepared=rows.map((index,i)=>{
           const item=placements[kind][index],placement=buildPlacement(item,vertices,profile),base=BABYLON.Color3.FromHexString(item.color);
-          placement.matrix.copyToArray(matrices,i*16);contacts.push(placement.contact);
+          placement.matrix.copyToArray(matrices,i*16);if(profile.shadow[2])contacts.push(placement.contact);
           const pigment=kind==="pebble"?BABYLON.Color3.Lerp(base,dust,.65):base;colors.set([pigment.r,pigment.g,pigment.b,1],i*4);return placement;
         });
         const bounds=descriptorBounds(prepared,p=>({x:p.x,y:p.y,z:p.z,rx:kind==="brambles"?1.1:.3,ry:kind==="brambles"?.7:.3,rz:kind==="brambles"?1.1:.3}));
@@ -308,6 +308,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
   family(assets.berry.unripe.clone("unripe blackberries",null,true),"unripeBerry",all("unripeBerry"));
   if(assets.brambles&&all("brambles").length)family(clone(assets.brambles,"bramble patches"),"brambles",all("brambles"));
   family(clone(assets.pot,"scattered pot"),"pot",all("pot"));
+  family(clone(assets.leafCache,"woodland leaf litter"),"leafLitter",all("leafLitter"));
   for(const kind of craftedMeshKinds)if(assets[kind])family(clone(assets[kind],"scattered "+kind),kind,all(kind));
   flushUpdates();
   return {contacts,collectibles,mossTufts,flushUpdates,meshes,

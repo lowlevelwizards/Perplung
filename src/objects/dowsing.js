@@ -75,13 +75,50 @@ function coloredParts(scene,name,specs){
   const material=setGloss(new B.StandardMaterial(name,scene),.025);mesh.material=material;mesh.setEnabled(false);
   return {mesh,material,shade(){}};
 }
+// Scattered fallen leaves, not a mound. Each leaf has a short silhouette,
+// a tiny raised midrib and two broad color planes. Everything shares one
+// low-poly mesh and material; caches and ordinary litter look identical.
+export function leafLitterGeometry(){
+  const positions=[],indices=[],colors=[];
+  // x, z, length, width, angle, curl, warm pigment, shape (lobed/oval)
+  const leaves=[
+    [-.37,-.14,.37,.20,.42,.024,[.66,.40,.22],0],
+    [-.10,-.31,.33,.19,-.9,.018,[.77,.55,.29],1],
+    [.26,-.28,.39,.22,1.1,.023,[.59,.37,.21],0],
+    [.44,.08,.29,.16,-.6,.012,[.70,.49,.27],1],
+    [.09,.06,.38,.21,2.4,.034,[.73,.48,.25],0],
+    [-.22,.15,.34,.18,-1.6,.020,[.62,.45,.27],1],
+    [-.50,.23,.23,.13,.7,.012,[.55,.39,.25],0],
+    [.34,.35,.31,.18,1.6,.018,[.79,.56,.33],0],
+    [-.04,.40,.30,.17,-.4,.022,[.62,.43,.26],1],
+    [.02,-.02,.24,.13,.4,.042,[.57,.50,.28],1],
+    [-.27,-.38,.22,.12,2.3,.014,[.68,.46,.26],1]
+  ];
+  for(const [x,z,l,w,yaw,curl,tone,lobed] of leaves){
+    const base=positions.length/3,cs=Math.cos(yaw),sn=Math.sin(yaw),
+      outline=[[-.51,0],[-.31,-.31],[-.09,-.48],[.18,lobed?-.30:-.48],[.38,-.26],[.51,0],[.32,.30],[.08,.48],[-.18,.45],[-.36,.25]];
+    const add=(u,v,h,color)=>{positions.push(x+u*l*cs-v*w*sn,h,z+u*l*sn+v*w*cs);colors.push(color[0],color[1],color[2],1);};
+    // A slightly curled perimeter and a raised spine make the leaves
+    // readable from low angles without looking like little stones.
+    add(0,0,.018+curl,tone.map(n=>n*1.08));
+    for(const [u,v] of outline)add(u,v,.006+curl*(.12+Math.abs(u)*.55),tone.map(n=>n*(v>0?.88:1.03)));
+    for(let i=0;i<outline.length;i++)indices.push(base,base+1+i,base+1+(i+1)%outline.length);
+    // Tiny tapered stem, integrated into the same vertex-color mesh.
+    const k=positions.length/3;
+    for(const [u,v] of [[-.51,-.036],[-.67,-.02],[-.70,.018],[-.51,.036]])add(u,v,.013,tone.map(n=>n*.83));
+    indices.push(k,k+2,k+1,k,k+3,k+2);
+  }
+  return {positions,indices,colors};
+}
+function createLeafLitter(scene){
+  const B=BABYLON,{positions,indices,colors}=leafLitterGeometry();
+  const mesh=new B.Mesh("fallen woodland leaves",scene),data=new B.VertexData();
+  Object.assign(data,{positions,indices,colors,normals:[]});B.VertexData.ComputeNormals(positions,indices,data.normals);data.applyToMesh(mesh);
+  const material=setGloss(new B.StandardMaterial("dry leaf litter",scene),.035);material.backFaceCulling=false;material.twoSidedLighting=true;
+  mesh.material=material;mesh.setEnabled(false);return {mesh,material,shade(){}};
+}
 export function createDiscoveryAssets(scene){
-  const leafCache=coloredParts(scene,"leaf litter",[
-    [0,.04,0,1,.20,.78,.2,"#96764E"],
-    [-.25,.12,.09,.60,.14,.32,-.6,"#BC985C"],[.21,.12,-.10,.56,.11,.31,.8,"#A87A46"],
-    [.04,.15,.20,.45,.10,.27,-.9,"#B58C58"],[-.05,.17,-.20,.52,.11,.28,.4,"#C1A16A"],
-    [.28,.09,.23,.37,.075,.23,-.3,"#8D8352"]
-  ]),relicCache=coloredParts(scene,"loose ruin stones",[
+  const leafCache=createLeafLitter(scene),relicCache=coloredParts(scene,"loose ruin stones",[
     [0,.075,0,1.0,.27,.78,.24,"#96918A"],[-.23,.18,-.08,.52,.14,.44,.9,"#ABA69D"],[.24,.08,.14,.48,.16,.38,-.3,"#8D9188"]
   ]);
   // Ancient keepsake: a thick turquoise stone token with an inset gold

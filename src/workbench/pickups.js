@@ -1,5 +1,5 @@
 import {createDowsingPresenter} from "../character/dowsing-view.js";
-import {isDiscovery} from "../game/dowsing.js";
+import {isDiscovery,dowsingItem} from "../game/dowsing.js";
 import {createFishingPresenter} from "../character/fishing-view.js";
 import {fishingStand,validFishingStand,bobberAt,fishingPhase} from "../game/fishing.js";
 import {isFish} from "../game/catalog.js";
@@ -293,16 +293,16 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     outline(!pair&&item&&item.active&&enabled?item:null);updateCandidateOptions();
   }
   function refresh(force=false){
-    const motion=client.motion(),position=motion.position,revision=client.world().itemRevision;
+    const motion=client.motion(),position=motion.position,revision=client.world().itemRevision,searching=!!dowsingItem(client.world(),client.player());
     if(client.player().fishing||isTraversing(motion)){if(candidate)setCandidate(null);probe.valid=false;return;}
     // A stationary avatar and unchanged item table cannot gain a new
     // reachable item. A drop, moving float, crop, pickup or actual movement
     // invalidates the check; explicit taps can still force an exact query.
     if(!force&&probe.valid&&probe.revision===revision&&probe.rx===root.position.x&&probe.rz===root.position.z&&
-       probe.x===position.x&&probe.y===position.y&&probe.z===position.z)return;
+       probe.x===position.x&&probe.y===position.y&&probe.z===position.z&&probe.searching===searching)return;
     let nearest=null,best=Infinity,nearestCraft=null,bestCraft=range;
     for(const item of viewport.nearbyCollectibles(root.position.x,root.position.z,basketUse.reach)){
-      if(!item.active||item.kind==="openBasket"&&!canStoreBasket(stateItem(item),stateItem(storeHand())))continue;
+      if(!item.active||isDiscovery(item.kind)&&!searching||item.kind==="openBasket"&&!canStoreBasket(stateItem(item),stateItem(storeHand())))continue;
       const d=distance(item);if(d>=(isBasket(item.kind)?basketUse.reach:range)||!reachable(item,position))continue;
       if(d<best){best=d;nearest=item;}
       if(!craftBusy&&d<bestCraft){const match=recipeFor(item);if(match){bestCraft=d;nearestCraft=match;}}
@@ -311,7 +311,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(basketCue!==basket){if(basketCue&&basketCue!==outlined)outlineFor(basketCue).hide();basketCue=basket;}
     if(nearest!==candidate||!craftBusy&&revision!==probe.revision)setCandidate(nearest,nearestCraft);
     else if(!craftBusy&&!pending&&!toss){setPair(nearestCraft);if(!pair)outline(nearest);}
-    Object.assign(probe,{valid:probe.revision===revision,revision,rx:root.position.x,rz:root.position.z,x:position.x,y:position.y,z:position.z});
+    Object.assign(probe,{valid:probe.revision===revision,revision,searching,rx:root.position.x,rz:root.position.z,x:position.x,y:position.y,z:position.z});
   }
   function begin(item=null,all=false){
     if(isTraversing(client.motion()))return;
@@ -323,6 +323,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     const slot=item.kind==="basket"||isDiscovery(item.kind)?0:pickupSlot(client.world(),client.player(),stateItem(item),inventory);
     if(slot<0){if(usesHandSlot(stateItem(item),client.world().tick))hotbar.blockHands();flash(usesHandSlot(stateItem(item),client.world().tick)?"Hands occupied":"Hotbar full");return;}
     const d=distance(item);
+    if(isDiscovery(item.kind)&&d>.85)return;
     if(d>approachRange){flash("Move closer");return;}
     const hand=item.kind==="basket"||isDiscovery(item.kind)?freeHand():sideFor(slot,item);
     pending={item,slot,hand,all,grabbed:false};

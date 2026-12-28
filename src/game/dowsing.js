@@ -1,4 +1,4 @@
-import {randomStream} from "../environment/generation.js";
+import {randomStream,footprintIndex} from "../environment/generation.js";
 import {ecologyAnchors,anchorPoint} from "../environment/ecology.js";
 import {woodFamilies} from "../environment/wood-geometry.js";
 import {surfaceAt,clearOfWater,clearOfTrails,clearOfSteepTerrain,playableExtent} from "../environment/terrain.js";
@@ -88,6 +88,30 @@ export function addDiscoveries(layout){
   }
   return layout;
 }
+// Pure cosmetic scatter: ordinary leaf litter shares the exact concealment
+// model without creating items, loot, colliders, or a second interaction index.
+export function addWoodlandLitter(layout){
+  const rng=randomStream((layout.seed^0x6ea9c1)>>>0),
+    anchors=ecologyAnchors(layout.placements.boulder,layout.bushes,layout.rockHulls,layout.woodHulls,layout.treeHulls,layout.ruinHulls),
+    rows=[],occupied=footprintIndex(layout.items.filter(i=>i.supportId===groundSupport).map(i=>[i.x,i.z,.15]));
+  for(let i=0;i<layout.treeHulls.length;i++){
+    const h=layout.treeHulls[i],tree=layout.trees[i],mature=tree.age==="adult"||tree.age==="elder";
+    const count=mature?1+(rng()<.65?1:0):rng()<.65?1:0;
+    const phase=rng()*Math.PI*2;
+    for(let n=0;n<count;n++)for(let attempt=0;attempt<6;attempt++){
+      const scale=.36+rng()*.18,r=.72*scale,angle=phase+n*2.65+attempt*1.17,
+        [x,z]=anchorPoint(h,angle,r,.025+rng()*.16);
+      if(!clear(anchors,x,z,r)||!clearOfTrails(x,z,r*.65)||surfaceAt(x,z).kind!=="grass"||
+         occupied.near(x,z,r).some(([px,pz,pr])=>(px-x)**2+(pz-z)**2<(r+pr)**2)||
+         layout.campsites?.some(p=>dist(p,{x,z})<1.7))continue;
+      occupied.reserve([x,z,scale*.38]);
+      rows.push({x,z,scale:[scale,scale,scale],rotation:[0,rng()*Math.PI*2,0],burial:.20,color:"#FFFFFF",habitat:"tree",anchorId:h.id,supportId:groundSupport});
+      break;
+    }
+  }
+  layout.placements.leafLitter=rows;return layout;
+}
+
 // Derived from confirmed world state, with no timers or networked pose data.
 export function dowsingItem(state,p){
   if(!p?.equipped||p.selected>=4||p.slots[4]||p.slots[5]||p.transfer||p.fishing||p.resting||p.motion?.traversal)return null;
