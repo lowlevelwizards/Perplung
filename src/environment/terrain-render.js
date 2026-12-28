@@ -1,6 +1,7 @@
 import { groundY,campExtent,terrainExtent,dirtMask,rockMask,dirtMaskSize,terrainTileDescriptors,terrainTileData,terrainBackdropData,waterTileHasWater,terrainTileHasRelief } from "./terrain.js";
 import { sceneMeshBounds } from "./streaming/mesh-bounds.js";
 import { createGrassGroundTexture } from "./grass.js";
+import {createCliffTexture} from "./terrain-detail.js";
 
 // One opaque StandardMaterial and one mask. World-space UVs preserve the
 // existing textures/painted trails across tiles and future LOD swaps.
@@ -16,7 +17,7 @@ export function createTerrainRenderer(scene,lods,coverageMask=dirtMask){
   grass.uScale=grass.vScale=12.5;grass.anisotropicFilteringLevel=4;
   const dirt=new B.Texture(asset("dirt"),scene,false,true,B.Texture.TRILINEAR_SAMPLINGMODE);
   dirt.wrapU=dirt.wrapV=B.Texture.WRAP_ADDRESSMODE;dirt.anisotropicFilteringLevel=4;
-  const engine=scene.getEngine();
+  const cliff=createCliffTexture(scene),engine=scene.getEngine();
   // Green stores rock exposure beside the existing dirt coverage.
   // WebGL2 uses two bytes/texel, WebGL1 falls back to the existing RGBA path.
   const rg=engine.webGLVersion>=2&&B.Constants.TEXTUREFORMAT_RG!==undefined,channels=rg?2:4;
@@ -35,16 +36,17 @@ export function createTerrainRenderer(scene,lods,coverageMask=dirtMask){
   class TerrainSurface extends B.MaterialPluginBase{
     constructor(){super(material,"terrain surface",220,{},true,true);}
     getClassName(){return "TerrainSurface";}
-    isReadyForSubMesh(){return dirt.isReady()&&mask.isReady();}
-    getSamplers(names){names.push("terrainDirt","terrainMask");}
+    isReadyForSubMesh(){return dirt.isReady()&&mask.isReady()&&cliff.isReady();}
+    getSamplers(names){names.push("terrainDirt","terrainMask","terrainCliff");}
     getUniforms(){return {externalUniforms:["terrainGrassTint","terrainDirtTint"]};}
-    getActiveTextures(textures){textures.push(dirt,mask);}
-    hasTexture(texture){return texture===dirt||texture===mask;}
+    getActiveTextures(textures){textures.push(dirt,mask,cliff);}
+    hasTexture(texture){return texture===dirt||texture===mask||texture===cliff;}
     getCustomCode(stage){
       if(stage!=="fragment")return null;
       return {CUSTOM_FRAGMENT_DEFINITIONS:`
         uniform sampler2D terrainDirt;
         uniform sampler2D terrainMask;
+        uniform sampler2D terrainCliff;
         uniform vec3 terrainGrassTint;
         uniform vec3 terrainDirtTint;
       `,CUSTOM_FRAGMENT_UPDATE_DIFFUSE:`
@@ -56,32 +58,29 @@ export function createTerrainRenderer(scene,lods,coverageMask=dirtMask){
         // The same continuous coverage rendered and sampled by gameplay.
         if(exposure.r>0.0){
           vec2 earthUV=(vPositionW.xz+vec2(${campExtent.toFixed(1)}))*(0.25/4.4);
-          // On a cliff, project the existing texture up the face rather
-          // than stretching its flat xz projection over six vertical metres.
-          // One sample, no extra texture or material/pass.
           float face=clamp(exposure.g/max(exposure.r,.001),0.0,1.0);
+          vec3 earth=TEXRD(terrainDirt,earthUV).rgb*terrainDirtTint;
           if(face>.001){
-            float along=abs(normalW.x)>abs(normalW.z)?vPositionW.z:vPositionW.x;
-            vec2 cliffUV=vec2(along+sin(vPositionW.y*.78)*.48,vPositionW.y)*.13;
-            earthUV=mix(earthUV,cliffUV,face*smoothstep(.18,.64,1.0-abs(normalW.y)));
-          }
-          vec3 earth=TEXRD(terrainDirt,earthUV).rgb;
-          // Broad mineral patches, chipped discontinuous strata and
-          // subtle scuffs derived from the same illustrated dirt texture.
-          if(face>.001){
+            // Rock art is projected vertically, not stretched out of a
+            // horizontal dirt tile. Blend projections only near diagonal
+            // slopes, avoiding a visible axis-switch seam.
             vec3 p=vPositionW;
-            float pigment=dot(earth,vec3(.30,.56,.14));
-            float warp=sin(p.x*.63+p.z*.74)*1.1+sin(p.x*1.65-p.z*1.31)*.46;
-            float phase=p.y*7.8+warp;
-            float fracture=sin(p.x*1.8+p.z*1.45+p.y*.82);
-            float strata=smoothstep(.75,.97,sin(phase))*smoothstep(-.25,.65,fracture);
-            float seam=smoothstep(.87,.99,sin(phase-.8))*smoothstep(-.5,.6,fracture);
-            float mineralPatch=smoothstep(-.50,.57,sin(p.x*1.14+p.z*.76+p.y*.59)+sin(p.z*.89-p.y*1.50)*.63);
-            float scuff=smoothstep(.48,.79,pigment);
-            vec3 rock=mix(vec3(.48,.51,.54),vec3(.69,.60,.48),mineralPatch);
-            rock*=.73+pigment*.48+strata*.12-seam*.09+scuff*.045;
-            earth=mix(earth*terrainDirtTint,rock,face);
-          }else earth*=terrainDirtTint;
+            float blend=smoothstep(.38,.62,abs(normalW.x)/max(.001,abs(normalW.x)+abs(normalW.z)));
+            vec2 uvX=vec2(p.z,p.y)*vec2(.155,.18),uvZ=vec2(p.x,p.y)*vec2(.155,.18)+vec2(.29,.13);
+            vec3 rock;
+            if(blend<.001)rock=TEXRD(terrainCliff,uvZ).rgb;
+            else if(blend>.999)rock=TEXRD(terrainCliff,uvX).rgb;
+            else rock=mix(TEXRD(terrainCliff,uvZ).rgb,TEXRD(terrainCliff,uvX).rgb,blend);
+            // A subtle large-scale mineral hue variation breaks repetition.
+            float pigment=.5+.5*sin(p.x*.39+p.z*.28+p.y*.57);
+            rock*=mix(vec3(.90,.94,1.01),vec3(1.09,1.035,.91),pigment);
+            earth=mix(earth,rock,face);
+            // Interrupt the airbrushed green/dirt boundary with little
+            // irregular scallops. The original coverage still owns gameplay.
+            float edge=4.0*exposure.r*(1.0-exposure.r);
+            float fringe=sin(p.x*12.0+p.z*7.0)+.45*sin(p.z*20.0-p.x*13.0);
+            exposure.r=clamp(exposure.r+fringe*.11*edge*smoothstep(.001,.25,face),0.0,1.0);
+          }
           baseColor.rgb=mix(baseColor.rgb*terrainGrassTint,earth,exposure.r);
         }else{
           baseColor.rgb*=terrainGrassTint;
@@ -90,7 +89,7 @@ export function createTerrainRenderer(scene,lods,coverageMask=dirtMask){
     }
     bindForSubMesh(ubo,scene,engine,subMesh){
       const effect=subMesh.effect;
-      effect?.setTexture("terrainDirt",dirt);effect?.setTexture("terrainMask",mask);
+      effect?.setTexture("terrainDirt",dirt);effect?.setTexture("terrainMask",mask);effect?.setTexture("terrainCliff",cliff);
       effect?.setColor3("terrainGrassTint",grassTint);effect?.setColor3("terrainDirtTint",dirtTint);
     }
   }

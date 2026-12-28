@@ -5,9 +5,10 @@ import { createDetailManager,descriptorBounds } from "../environment/streaming/l
 import { partitionRegions,sceneResources,regionMesh } from "../environment/streaming/regions.js";
 import { createPlantMotionSystem,plantBatchLimit,grassBatchLimit } from "../environment/plant-render.js";
 import { createWaterRenderer } from "../environment/water-render.js";
+import {reliefDetails,createReliefBatch} from "../environment/terrain-detail.js";
 import { createTerrainRenderer } from "../environment/terrain-render.js";
 import { indexHulls,chunkAt } from "../game/spatial.js";
-import { generateLayout,spawn } from "../game/layout.js";
+import { generateLayout,spawn,cells } from "../game/layout.js";
 import { groundY,surfaceAt as baseSurfaceAt,dirtMaskForLayout,terrainNormal,terrainOrbitLimit,reliefAt } from "../environment/terrain.js";
 import { groundSupport } from "../game/item-surfaces.js";
 import { supportBelow,climbContact } from "../game/collision.js";
@@ -97,7 +98,13 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     batches([...layout.bushes,...layout.treeCrowns],(rows,detail)=>createBushPatches(scene,groundY,rows,wind,resources,plants,detail,lighting),.10,
       b=>({x:b.x,z:b.z,y:b.y??surfaceAt(b.x,b.z).y,rx:Math.max(b.width,b.depth)*.85+.5,rz:Math.max(b.width,b.depth)*.85+.5,ry:b.height+1}));
     contacts.push(...layout.grass.contacts);
-    batches([...layout.grass.tufts,...outdoor.mossTufts],(rows,detail)=>{
+    const relief=reliefDetails(layout,dirtMask,cells),reliefMaterial=new BABYLON.StandardMaterial("shared exposed roots and stone chips",scene);
+    reliefMaterial.diffuseColor=BABYLON.Color3.White();reliefMaterial.specularColor=BABYLON.Color3.Black();reliefMaterial.backFaceCulling=false;
+    for(const [key,rows] of partitionRegions([...relief.roots,...relief.rocks])){
+      lods.registerDescriptor(descriptorBounds(rows,r=>({x:r.x,z:r.z,y:surfaceAt(r.x,r.z).y,rx:2.2,rz:2.2,ry:3.6})),level=>
+        level?null:regionMesh(createReliefBatch(scene,rows,reliefMaterial),key),{size:.06,protect:7,max:1,key});
+    }
+    batches([...layout.grass.tufts,...outdoor.mossTufts,...relief.grass],(rows,detail)=>{
       const mesh=createGrassPatches(scene,groundY,rows,wind,resources,plants,detail);
       if(mesh){grassMaterial=mesh.material;tuftColor??=grassMaterial.diffuseColor.clone();grassMaterial.diffuseColor=tuftColor.multiply(desiredGrassTint);}return mesh;
     },.055,t=>({x:t.x,z:t.z,y:t.rootY??surfaceAt(t.x,t.z).y,rx:t.width+t.height,rz:t.width+t.height,ry:t.height+.2}),true);
