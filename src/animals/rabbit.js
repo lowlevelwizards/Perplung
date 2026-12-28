@@ -17,7 +17,7 @@ const materials=new WeakMap();
 export function rabbitEyeFrame(seconds,phase=0,kind="rest"){
   const t=((seconds+phase*1.8)%4.8+4.8)%4.8;
   const row=t>4.54?Math.round((1-clamp(Math.abs(t-4.67)/.13,0,1))*3):0;
-  const gaze=["bound","hop","return","alert"].includes(kind)?1:[1,0,1,2,1][Math.floor((seconds+phase*2.7)/2.4)%5];
+  const gaze=["bound","hop","return","alert","curious"].includes(kind)?1:[1,0,1,2,1][Math.floor((seconds+phase*2.7)/2.4)%5];
   return row*3+(gaze??1);
 }
 function texture(scene,variant){
@@ -130,8 +130,13 @@ export function rabbitPose(kind,t,motion=0,seconds=0){
     // Positive pitch raises the front of the local -Z facing body.
     alert=kind==="alert"?1:envelope(t)*(kind==="survey"?1:.88);
     parts=blend(rest,upright,alert);bodyPitch=1.13*alert;headPitch=.10*alert;
-    groom=kind==="groom"?alert:0;headYaw=curiosity*.18*alert*(1-groom);
-    headRoll=.045*Math.sin(seconds*2.8)*alert;
+    groom=kind==="groom"?alert:0;
+    const looking=kind==="alert",tilt=Math.tanh(Math.sin(seconds*.83)*3);
+    headYaw=curiosity*(looking?.035:.18)*alert*(1-groom);
+    headRoll=(looking?.29*tilt:.085*Math.sin(seconds*2.2))*alert;
+  }else if(kind==="curious"){
+    parts=blend(rest,sniff,.24);headPitch=.09+.035*Math.sin(seconds*3.7);
+    headYaw=.045*curiosity;headRoll=.32*Math.tanh(Math.sin(seconds*.83)*3);ears=-.10;
   }else if(kind==="graze"||kind==="sniff"){
     const g=kind==="graze"?(.93+.07*Math.sin(seconds*1.9)):envelope(t);
     parts=blend(rest,kind==="graze"?graze:sniff,g);headPitch=-(kind==="graze"?.47:.24)*g;
@@ -191,8 +196,9 @@ export function createRabbit(scene,variant="chestnut",label="rabbit"){
       // Ears inherit the head transform, with independent small turns and
       // springy lag rather than floating at fixed world-space coordinates.
       const twitch=Math.pow(Math.max(0,Math.sin(seconds*1.65+sign*1.9+phase)),10)*.19;
-      const lx=sign*.137,ly=.196,lz=.03,ey=ly*Math.cos(pitch)-lz*Math.sin(pitch),ez=ly*Math.sin(pitch)+lz*Math.cos(pitch);
-      const ex=lx*Math.cos(headYaw)+ez*Math.sin(headYaw),z=-lx*Math.sin(headYaw)+ez*Math.cos(headYaw);
+      const lx=sign*.137,ly=.196,lz=.03,xr=lx*Math.cos(headRoll)-ly*Math.sin(headRoll),yr=lx*Math.sin(headRoll)+ly*Math.cos(headRoll);
+      const ey=yr*Math.cos(pitch)-lz*Math.sin(pitch),ez=yr*Math.sin(pitch)+lz*Math.cos(pitch);
+      const ex=xr*Math.cos(headYaw)+ez*Math.sin(headYaw),z=-xr*Math.sin(headYaw)+ez*Math.cos(headYaw);
       set("ear"+side,head[0]+ex,head[1]+ey,head[2]+z,1,1,earSize+(sign===1?.02:-.015),headYaw+sign*.28+twitch+.075*Math.sin(seconds*2+sign*2),-1.27+ears*.98+.10*Math.sin(seconds*4+sign)*stretch+pitch,sign*(.20+alert*.06)+headRoll);
       const w=[...g.wrist],e=[...g.elbow];if(groom){w[1]+=(.18+.035*Math.sin(seconds*7+sign*1.1))*groom;w[2]-=.12*groom;e[1]+=.09*groom;}
       segment("front"+side,g.shoulder,e,sign);segment("forearm"+side,e,w,sign);

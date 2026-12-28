@@ -95,7 +95,7 @@ test("upright is held through alert action boundaries and the tail stays attache
   assert.equal(r.parts.rear[1],s.parts.rear[1]);
 });
 test("a stationary visitor can observe rabbits resume foraging, with frequent idle hops",()=>{
-  const f=structuredClone(layouts[0].rabbits[0]),p=f.nodes[f.node],pos={x:p.x+3.5,y:p.y,z:p.z};
+  const f=structuredClone(layouts[0].rabbits[0]),p=f.nodes[f.node],pos={x:p.x+2.8,y:p.y,z:p.z};
   const visitor={connected:true,motion:{position:pos,step:{average:.8}}};
   const state={tick:6,seed:0,players:{p:visitor},wildlife:{[f.id]:f}};
   advanceRabbits(state);assert.equal(f.action.kind,"alert");
@@ -105,4 +105,41 @@ test("a stationary visitor can observe rabbits resume foraging, with frequent id
   const kinds=new Set();let hops=0,serial=-1;
   for(let t=12;t<60*45;t+=6){state.tick=t;advanceRabbits(state);kinds.add(f.action.kind);if(f.action.kind==="hop"&&f.serial!==serial){hops++;serial=f.serial;}}
   assert(hops>=3);assert(kinds.has("sniff")||kinds.has("survey")||kinds.has("graze"));
+});
+
+test("wildlife reacts continuously to movement speeds and occasionally approaches a patient visitor",async()=>{
+  const {alarmRange,senseVisitors,curiosityStep,distance}=await import("../src/game/wildlife/common.js");
+  const {frogRules,advanceFrogs}=await import("../src/game/wildlife/frog.js");
+  for(const [rules,gen,advance,valid] of [
+    [frogRules,generateFrogs,advanceFrogs,(f,p,l)=>!p.wet&&f.waterSteps[l.to]>=0],
+    [rabbitRules,generateRabbits,advanceRabbits,(f,p,l)=>!p.covered&&p.grass&&f.coverSteps[l.to]>=0]
+  ]){
+    const ranges=[0,.3,.7,1.15,1.9,2.6].map(speed=>alarmRange(speed,rules));
+    assert(ranges.every((n,i)=>!i||n>ranges[i-1]));
+    assert(ranges[5]>4.0&&ranges[0]<.9);
+    let possible=0,approached=0;
+    for(const {layout} of layouts)for(const original of Object.values(gen(layout)))for(let dir=0;dir<8;dir++){
+      const f=structuredClone(original),here=f.nodes[f.node],pos={x:here.x+2.7*Math.cos(dir*Math.PI/4),z:here.z+2.7*Math.sin(dir*Math.PI/4),y:here.y};
+      const motion={position:pos,step:{average:2.6},idleTime:0},visitor={connected:true,motion};
+      assert(senseVisitors(f,[visitor],rules).threat);
+      motion.step.average=.35;assert(!senseVisitors(f,[visitor],rules).threat);
+      motion.step=null;motion.idleTime=3;
+      const sense=senseVisitors(f,[visitor],rules);
+      assert(!sense.threat&&sense.curious);
+      if(!curiosityStep(f,[],pos,rules,(p,l)=>valid(f,p,l)))continue;
+      possible++;
+      const state={tick:0,seed:layout.seed,wildlife:{[f.id]:f},players:{visitor}};
+      const start=distance(here,pos);let moved=false;
+      for(let t=0;t<=900;t+=6){
+        state.tick=t;advance(state);
+        assert(!["bound","diveSwim","hidden","submerged"].includes(f.action.kind),"a still visitor is not a threat");
+        if(distance(f.nodes[f.action.to],pos)<start-.18){moved=true;break;}
+      }
+      if(moved)approached++;
+    }
+    assert(possible>50&&approached/possible>.75,JSON.stringify({possible,approached}));
+    console.log("curiosity approaches",possible,approached);
+  }
+  assert(Math.abs(rabbitPose("curious",.5,0,1).headRoll)>.24);
+  assert(Math.abs(rabbitPose("alert",.5,0,1).headRoll)>.20);
 });

@@ -7,9 +7,9 @@ import {hullContains,climbContact} from "../collision.js";
 import {clamp,smooth,lerp,angleDelta} from "../../math.js";
 import {tickRate,worldHour} from "../day-clock.js";
 
-import {distance,point,rngFor,solidAt,begin,stepsTo,closestPlayer} from "./common.js";
+import {distance,point,rngFor,solidAt,begin,stepsTo,closestPlayer,senseVisitors,curiosityStep,quietLinkClear} from "./common.js";
 
-export const frogRules=Object.freeze({size:.43,awakeRange:13,walkAlarm:2.0,runAlarm:3.0,jumpAlarm:3.4,refugeRange:4.2,hideSeconds:6,escapeSwimSeconds:1.24,minSpacing:1.15,hopHeight:.27,swimDepth:.11,decisionTicks:6});
+export const frogRules=Object.freeze({size:.43,awakeRange:13,stillAlarm:.62,walkAlarm:1.65,runAlarm:4.4,curiosityRange:3.7,curiosityStop:.90,hideSeconds:6,escapeSwimSeconds:1.24,minSpacing:1.15,hopHeight:.27,swimDepth:.11,decisionTicks:6});
 export const frogVariants=["green","ochre","jade"];
 
 export function frogGround(hulls,x,z){
@@ -219,24 +219,12 @@ export function frogSample(f,tick,out={}){
   const yaw=a.yawFrom==null?f.yaw:a.yawFrom+angleDelta(a.yawFrom,f.yaw)*smooth(clamp(t/(a.kind==="hop"?.16:.24),0,1));
   return Object.assign(out,{x,y,z,wet,t,motion,arc,opacity,pitch,yaw,kind:a.kind==="diveSwim"?"swim":a.kind,serial:f.serial});
 }
-function threatAt(f,players){
-  const p=f.nodes[f.node];let nearest=null,score=0;
-  for(const actor of players){
-    if(!actor.connected)continue;
-    const pos=actor.motion.position,d=distance(p,pos),vertical=Math.abs(pos.y-p.y);
-    const speed=actor.motion.step?.average??0,jump=!!actor.motion.traversal;
-    const range=jump?frogRules.jumpAlarm:speed>2.1?frogRules.runAlarm:frogRules.walkAlarm;
-    if(vertical>1.4||d>=range)continue;
-    const v=(range-d)/range;if(v>score){score=v;nearest=pos;}
-  }
-  return nearest;
-}
-function choice(f,others,random){
+function choice(f,others,random,players){
   const here=f.nodes[f.node],steps=f.waterSteps??=waterSteps(f);
   let best=null,score=-Infinity;
   for(const link of f.links[f.node]){
     const p=f.nodes[link.to],crowd=others.some(o=>o.id!==f.id&&o.action.kind!=="submerged"&&distance(p,o.nodes[o.action.to])<.46);
-    if(crowd||steps[link.to]<0||(p.wet&&!f.links[link.to].some(l=>l.kind==="swim")))continue;
+    if(crowd||!quietLinkClear(f,link,players,frogRules)||steps[link.to]<0||(p.wet&&!f.links[link.to].some(l=>l.kind==="swim")))continue;
     let value=random()*.75;
     if(here.wet)value+=!p.wet?1.3:0;
     else value+=(!p.wet?.55:0)+(p.supportId!=="ground"&&!p.wet?.6:0);
@@ -288,9 +276,6 @@ function startTravel(f,link,tick,fast=false){
   const d=distance(f.nodes[f.node],f.nodes[link.to]);
   begin(f,link.kind,link.to,tick,link.kind==="hop"?(fast?.38+d*.18:.54+d*.27):fast?.48+d*.42:.65+d*.63);
 }
-function refugeDisturbed(f,players){
-  const p=f.nodes[f.node];return players.some(actor=>actor.connected&&Math.abs(actor.motion.position.y-p.y)<1.8&&distance(actor.motion.position,p)<frogRules.refugeRange);
-}
 export function advanceFrogs(state){
   const frogs=Object.values(state.wildlife??{}).filter(f=>f.species==="frog"),players=Object.values(state.players);
   if(!frogs.length||!players.length)return;
@@ -299,17 +284,18 @@ export function advanceFrogs(state){
     const a=f.action,moving=a.kind==="hop"||a.kind==="swim"||a.kind==="diveSwim",complete=tick>=a.endTick;
     if((moving||a.kind==="dive"||a.kind==="surface")&&!complete)continue;
     if(moving)f.node=a.to;
+    const sense=senseVisitors(f,players,frogRules);
     const near=players.some(p=>p.connected&&distance(p.motion.position,f.nodes[f.node])<frogRules.awakeRange);
     if(a.kind==="dive"||a.kind==="diveSwim"){
       f.calmUntil=Math.max(f.calmUntil,tick+tickRate*frogRules.hideSeconds);
       begin(f,"submerged",f.node,tick,frogRules.hideSeconds);continue;
     }
     if(a.kind==="submerged"){
-      if(refugeDisturbed(f,players)){f.calmUntil=tick+tickRate*frogRules.hideSeconds;continue;}
+      if(sense.refugeBusy){f.calmUntil=tick+tickRate*frogRules.hideSeconds;continue;}
       if(near&&complete&&tick>=f.calmUntil){f.calmUntil=0;begin(f,"surface",f.node,tick,.52);}
       continue;
     }
-    const threat=near?threatAt(f,players):null;
+    const threat=near?sense.threat:null;
     if(threat)f.calmUntil=tick+tickRate*frogRules.hideSeconds;
     if(threat||f.calmUntil>tick){
       if(f.nodes[f.node].wet){
@@ -328,19 +314,28 @@ export function advanceFrogs(state){
       if(alternate){startTravel(f,alternate,tick,true);continue;}
     }
     if(moving||a.kind==="surface"){
+      if(sense.curious&&!f.nodes[f.node].wet){begin(f,"rest",f.node,tick,1.1+rngFor(state.seed,f)()*.9,sense.curious);continue;}
       const random=rngFor(state.seed,f);
       begin(f,"rest",f.node,tick,f.nodes[f.node].wet?.8+random()*1.1:2+random()*5);
       continue;
     }
     if(!near||!complete)continue;
     const random=rngFor(state.seed,f);
+    if(sense.watch&&!f.nodes[f.node].wet){
+      begin(f,"rest",f.node,tick,.65+random()*.45,sense.watch);continue;
+    }
+    if(sense.curious&&random()<.58){
+      const link=curiosityStep(f,frogs,sense.curious,frogRules,(p,l)=>!p.wet&&quietLinkClear(f,l,players,frogRules)&&(f.waterSteps??=waterSteps(f))[l.to]>=0);
+      if(link){startTravel(f,link,tick);continue;}
+      if(!f.nodes[f.node].wet){begin(f,"rest",f.node,tick,1.1+random()*1.1,sense.curious);continue;}
+    }
     // A second frog sometimes answers another nearby call, but most
     // pairs are now spread out rather than croaking in a dense group.
     const answering=frogs.some(o=>o!==f&&o.action.kind==="croak"&&tick-o.action.startTick>18&&tick-o.action.startTick<65&&distance(f.nodes[f.node],o.nodes[o.node])<4.2);
     if(!threat&&!f.nodes[f.node].wet&&a.kind!=="croak"&&random()<(answering?.64:night?.56:.31)){
       begin(f,"croak",f.node,tick,1.65);continue;
     }
-    const link=choice(f,frogs,random);
+    const link=choice(f,frogs,random,players);
     if(link&&!threat&&(f.nodes[f.node].wet||random()<.43))startTravel(f,link,tick);
     else begin(f,"rest",f.node,tick,3+random()*7);
   }

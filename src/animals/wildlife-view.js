@@ -10,7 +10,7 @@ import {terrainHeight} from "../environment/terrain.js";
 import {clamp} from "../math.js";
 
 const speciesView={
-  frog:{create:createFrog,variants:frogVariants,shadow:[.30,.35,.62],studyScale:1.15},
+  frog:{create:createFrog,variants:frogVariants,shadow:[.30,.35,.62],studyScale:1.15*.70,scale:.70},
   rabbit:{create:createRabbit,variants:rabbitVariants,shadow:[.27,.48,.58],studyScale:.92*.82,scale:.82}
 };
 export function createWildlifeView(viewport,surfaceEffects){

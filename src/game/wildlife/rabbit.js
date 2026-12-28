@@ -5,10 +5,10 @@ import {nearbyHulls,sweptBounds,indexHulls,chunkAt} from "../spatial.js";
 import {hullContains} from "../collision.js";
 import {tickRate,worldHour} from "../day-clock.js";
 import {clamp,lerp,smooth,angleDelta} from "../../math.js";
-import {distance,point,rngFor,solidAt,begin,stepsTo,closestPlayer} from "./common.js";
+import {distance,point,rngFor,solidAt,begin,stepsTo,closestPlayer,senseVisitors,curiosityStep,quietLinkClear} from "./common.js";
 
 export const rabbitVariants=["chestnut","gray","sandy"];
-export const rabbitRules=Object.freeze({size:.51,count:10,awakeRange:15,walkAlarm:1.8,runAlarm:3.4,alertRange:4.3,hideSeconds:9,decisionTicks:6,bodyRadius:.23,bodyHeight:.52});
+export const rabbitRules=Object.freeze({size:.51,count:10,awakeRange:15,stillAlarm:.78,walkAlarm:1.95,runAlarm:5.2,curiosityRange:4.8,curiosityStop:1.12,hideSeconds:9,decisionTicks:6,bodyRadius:.23,bodyHeight:.52});
 const isMoving=kind=>["hop","bound","return"].includes(kind);
 const grounded=(hulls,x,z,margin=rabbitRules.bodyRadius)=>{
   if(Math.max(Math.abs(x),Math.abs(z))>playableExtent-.7||waterAt(x,z)?.depth>.015||Math.hypot(...terrainSlope(x,z))>.49)return null;
@@ -103,20 +103,6 @@ export function rabbitSample(f,tick,out={}){
     roll=Math.atan(sx*Math.cos(yaw)-sz*Math.sin(yaw))*groundWeight;
   return Object.assign(out,{x,y,z,yaw,t,motion,arc,wet:false,opacity,pitch,roll,kind:a.kind,serial:f.serial});
 }
-function alarm(f,players){
-  const here=f.nodes[f.node];let alert=null,panic=null,nearest=Infinity,urgent=-Infinity,watch=false;
-  for(const p of players){
-    if(!p.connected)continue;
-    const pos=p.motion.position,d=distance(pos,here);
-    if(Math.abs(pos.y-here.y)>1.35||d>rabbitRules.alertRange)continue;
-    const speed=p.motion.step?.average??0;
-    if(d<nearest){alert=pos;nearest=d;}
-    if(d<2.3||speed>.14||p.motion.traversal)watch=true;
-    const range=p.motion.traversal?3.7:(p.motion.step?.average??0)>2.1?rabbitRules.runAlarm:rabbitRules.walkAlarm;
-    if(d<range&&range-d>urgent){panic=pos;urgent=range-d;}
-  }
-  return {alert,panic,watch};
-}
 function startMove(f,link,tick,kind){
   const d=distance(f.nodes[f.node],f.nodes[link.to]);
   begin(f,kind,link.to,tick,kind==="bound"?.22+d*.19:.48+d*.27);
@@ -165,10 +151,10 @@ export function advanceRabbits(state){
     const a=f.action,complete=tick>=a.endTick,moving=isMoving(a.kind);
     if((moving||a.kind==="hide"||a.kind==="emerge")&&!complete)continue;
     if(moving)f.node=a.to;
-    const here=f.nodes[f.node],nearest=closestPlayer(f,players,1.8),d=nearest?distance(here,nearest):Infinity;
+    const here=f.nodes[f.node],nearest=closestPlayer(f,players,1.8),d=nearest?distance(here,nearest):Infinity,sense=senseVisitors(f,players,rabbitRules);
     if(a.kind==="hide"){f.calmUntil=tick+rabbitRules.hideSeconds*tickRate;begin(f,"hidden",f.node,tick,rabbitRules.hideSeconds);continue;}
     if(a.kind==="hidden"){
-      if(d<4.3){f.calmUntil=tick+rabbitRules.hideSeconds*tickRate;continue;}
+      if(sense.refugeBusy){f.calmUntil=tick+rabbitRules.hideSeconds*tickRate;continue;}
       if(complete&&tick>=f.calmUntil&&d<rabbitRules.awakeRange){f.calmUntil=0;begin(f,"emerge",f.node,tick,.55);}
       continue;
     }
@@ -176,7 +162,7 @@ export function advanceRabbits(state){
       if(moving||a.kind==="emerge"){f.calmUntil=0;begin(f,"rest",f.node,tick,5);}
       continue;
     }
-    const {alert,panic,watch}=alarm(f,players),random=rngFor(state.seed,f);
+    const {threat:panic,watch,curious}=sense,random=rngFor(state.seed,f);
     if(panic)f.calmUntil=tick+rabbitRules.hideSeconds*tickRate;
     if(panic||f.calmUntil>tick||a.kind==="bound"){
       if(here.refuge){begin(f,"hide",f.node,tick,.35);continue;}
@@ -187,13 +173,18 @@ export function advanceRabbits(state){
     if(a.kind==="emerge"||a.kind==="return"&&distance(here,f.home)>.35){
       const l=route(f,null,rabbits,"home");if(l){startMove(f,l,tick,"return");continue;}
     }
-    if(alert&&watch){
-      if(a.kind!=="alert"||complete)begin(f,"alert",f.node,tick,1.8+random()*.7,alert);
+    if(watch){
+      if(a.kind!=="alert"||complete)begin(f,"alert",f.node,tick,1.8+random()*.7,watch);
       continue;
     }
     if(!complete)continue;
+    if(curious){
+      const canApproach=curiosityStep(f,rabbits,curious,rabbitRules,(p,l)=>!p.covered&&p.grass&&quietLinkClear(f,l,players,rabbitRules)&&f.coverSteps[l.to]>=0);
+      if(canApproach&&random()<.64){startMove(f,canApproach,tick,"hop");continue;}
+      if(random()<.66){begin(f,"curious",f.node,tick,1.4+random()*1.6,curious);continue;}
+    }
     if(!moving&&random()<(active?.72:.45)){
-      const options=f.links[f.node].filter(l=>f.coverSteps[l.to]>=0&&!f.nodes[l.to].covered&&f.nodes[l.to].grass&&distance(f.nodes[l.to],f.home)<2.7&&!rabbits.some(o=>o!==f&&distance(f.nodes[l.to],o.nodes[o.action.to])<.55));
+      const options=f.links[f.node].filter(l=>quietLinkClear(f,l,players,rabbitRules)&&f.coverSteps[l.to]>=0&&!f.nodes[l.to].covered&&f.nodes[l.to].grass&&distance(f.nodes[l.to],f.home)<2.7&&!rabbits.some(o=>o!==f&&distance(f.nodes[l.to],o.nodes[o.action.to])<.55));
       if(options.length){startMove(f,options[Math.floor(random()*options.length)],tick,"hop");continue;}
     }
     const roll=random(),kind=roll<(active?.37:.25)?"graze":roll<.65?"sniff":roll<.77?"survey":roll<.88?"groom":"rest";

@@ -56,7 +56,7 @@ test("nearby running startles a frog into a committed valid move; distant frogs 
 test("all nearby approaches swim away while submerging, then wait for a clear bank",()=>{
   for(const seed of [0,7,42])for(const original of seed===0?frogs:Object.values(generateFrogs(generateLayout(seed))))for(let direction=0;direction<8;direction++){
     const f=structuredClone(original),node=f.nodes[f.node],a=direction*Math.PI/4;
-    const s={tick:0,seed,wildlife:{[f.id]:f},players:{visitor:{connected:true,motion:{position:{x:node.x+Math.cos(a)*1.25,y:node.y,z:node.z+Math.sin(a)*1.25},step:{average:0}}}}};
+    const s={tick:0,seed,wildlife:{[f.id]:f},players:{visitor:{connected:true,motion:{position:{x:node.x+Math.cos(a)*1.25,y:node.y,z:node.z+Math.sin(a)*1.25},step:{average:1.15}}}}};
     // Approach from any side, including between the frog and water.
     f.action.kind="croak";
     s.tick=6;advanceFrogs(s);assert.equal(f.action.kind,"hop");
@@ -84,10 +84,10 @@ test("all nearby approaches swim away while submerging, then wait for a clear ba
     assert.equal(f.action.kind,"submerged",f.id+" "+direction);
     assert(f.nodes[f.node].wet);assert.equal(frogSample(f,s.tick).opacity,0);
     const at=f.nodes[f.node];
-    s.players.visitor.motion.position={x:at.x+.6,y:at.y,z:at.z};
+    s.players.visitor.motion.position={x:at.x+.6,y:at.y,z:at.z};s.players.visitor.motion.step.average=0;
     for(let i=0;i<90;i++){s.tick+=6;advanceFrogs(s);}
     assert.equal(f.action.kind,"submerged","a nearby player keeps the frog underwater");
-    s.players.visitor.motion.position={x:at.x+frogRules.refugeRange+2,y:at.y,z:at.z};
+    s.players.visitor.motion.position={x:at.x+frogRules.runAlarm+2.45,y:at.y,z:at.z};
     for(let i=0;i<90&&f.action.kind!=="surface";i++){s.tick+=6;advanceFrogs(s);}
     assert.equal(f.action.kind,"surface");
     const first=frogSample(f,f.action.startTick),last=frogSample(f,f.action.endTick);
