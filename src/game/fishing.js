@@ -8,7 +8,7 @@ import {tickRate} from "./day-clock.js";
 import {clamp,smooth,lerp} from "../math.js";
 import {fishSizeScale,fishScale} from "./catalog.js";
 
-export const fishingRules=Object.freeze({range:6.3,minDepth:.095,minRange:.48,biteTicks:180,reelTicks:94,replenishTicks:90*tickRate});
+export const fishingRules=Object.freeze({range:6.3,minDepth:.095,minRange:.48,biteTicks:78,biteGraceTicks:6,reelTicks:94,replenishTicks:90*tickRate});
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const hash=(seed,key)=>{let h=seed^2166136261;for(const c of key)h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0;};
 const choose=(rng,rows)=>{let r=rng()*rows.reduce((n,x)=>n+x[1],0);return rows.find(x=>(r-=x[1])<0)?.[0]??rows.at(-1)[0];};
@@ -97,7 +97,7 @@ export function fishingPhase(a,tick){
   return "wait";
 }
 export function biteStrength(a,tick){
-  return a.reserved?smooth((tick-a.biteStart)/9)*smooth((a.biteEnd-tick+12)/12):0;
+  return a.reserved?smooth((tick-a.biteStart)/6)*smooth((a.biteEnd-tick+fishingRules.biteGraceTicks)/fishingRules.biteGraceTicks):0;
 }
 // Continuous across splash, bite onset and timeout: no fake nibble animation.
 export function bobberAt(a,tick){
@@ -116,7 +116,7 @@ function returnReservation(state,a){
 export function reelFishing(state,p,hulls,forceEmpty=false){
   const a=p.fishing;if(!a||a.reelStart!=null||state.tick<a.castEnd)return false;
   // A small edge allowance covers the presenter's tick interpolation.
-  const bite=!forceEmpty&&a.reserved&&state.tick>=a.biteStart-12&&state.tick<=a.biteEnd+12;
+  const bite=!forceEmpty&&a.reserved&&state.tick>=a.biteStart-fishingRules.biteGraceTicks&&state.tick<=a.biteEnd+fishingRules.biteGraceTicks;
   a.reelFrom=bobberAt(a,state.tick);a.reelStart=state.tick;a.finishTick=state.tick+fishingRules.reelTicks;
   if(bite){a.catch=a.reserved;a.reserved=null;}
   else returnReservation(state,a);
@@ -129,7 +129,7 @@ export function cancelFishing(state,p){
 export function advanceFishing(state,p,hulls){
   const a=p.fishing;if(!a)return;
   if(!p.connected||dist(p.motion.position,a.origin)>.60||p.motion.traversal||!p.slots.includes(a.rodId)){cancelFishing(state,p);return;}
-  if(a.reelStart==null&&state.tick>a.biteEnd+12)reelFishing(state,p,hulls,true);
+  if(a.reelStart==null&&state.tick>a.biteEnd+fishingRules.biteGraceTicks)reelFishing(state,p,hulls,true);
   if(a.finishTick!=null&&state.tick>=a.finishTick){
     if(a.catch){const {id,kind,sizeClass,scale,yaw,landing}=a.catch;
       if(!state.items[id]){

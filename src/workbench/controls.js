@@ -213,7 +213,7 @@ export function bindControls(viewport, models) {
     if(model.value==="thread"||model.value==="rope")camera.target.y=.32;
     if(fishKinds.includes(model.value)||model.value==="rod"){
       camera.alpha=-Math.PI/2+.27;camera.beta=Math.PI/2-.18;
-      camera.radius=model.value==="rod"?4.0:Math.max(2.0,6.4*fishScale[model.value]);
+      camera.radius=model.value==="rod"?4.0:Math.max(2.6,16.5*fishScale[model.value]);
     }
   }
   fireToggle.addEventListener("click",()=>{if(model.value==="campfire")campfire.togglePreview();else client.command({type:"toggleFire",pitId:firepit.campfire.id});updateFireState();});

@@ -1,7 +1,7 @@
 import { cookedMushroomTint,cookedFishTint,itemMeshKind,isTorchKind,isFish } from "../game/catalog.js";
 import { traversalStow } from "../game/mantle.js";
 import { installTorchCharMaterial } from "../objects/crafting.js";
-import {rodGrip} from "../objects/fishing.js";
+import {rodGrip,fishGrip} from "../objects/fishing.js";
 import {staffGrip} from "./staff.js";
 import { stickSize } from "../objects/stick.js";
 
@@ -29,7 +29,7 @@ export const heldPoses={
   rope:{pitch:.34,shoulder:.97,elbow:1.02,wrist:.06,grip:[0,.25,0]},
   cloth:{pitch:.20,shoulder:1.16,elbow:.50,wrist:0,grip:[0,.10,0]},
   rod:{pitch:.30,shoulder:1.04,elbow:.64,wrist:.04,grip:rodGrip},
-  ...Object.fromEntries(["minnow","perch","trout","carp"].map(kind=>[kind,{pitch:.20,shoulder:1.10,elbow:.55,wrist:0,grip:[.53,0,0]}])),
+  ...Object.fromEntries(["minnow","perch","trout","carp"].map(kind=>[kind,{pitch:.20,shoulder:1.10,elbow:.55,wrist:0,grip:fishGrip}])),
   branch:{pitch:.24,shoulder:.98,elbow:.75,wrist:.03,grip:staffGrip},
   stick:{pitch:.29,shoulder:1.06,elbow:.92,wrist:.08,grip:[-.57,-.025,0]},
   berry:{pitch:.24,shoulder:1.10,elbow:.78,wrist:0,grip:[0,.51,.05]},

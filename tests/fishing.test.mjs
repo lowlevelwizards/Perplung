@@ -145,3 +145,12 @@ test("version 58 saves safely cancel an old in-flight cast without losing a hook
   const save=persistentCheckpoint(w);save.version=58;delete save.players[p.id].fishing.reserved;const before=w.fishStocks[a.zone].count;
   const restored=restoreWorld(save);assert.equal(restored.players[p.id].fishing,null);assert.equal(restored.fishStocks[a.zone].count,before+1);
 });
+test("real bite has a short timing window with limited edge forgiveness",()=>{
+  const {w,p,cmd,rod}=fixture();
+  const cast=()=>{assert(cmd({type:"fishCast",id:rod.id,point:spot.point}).ok);return p.fishing;};
+  const a=cast();assert.equal(a.biteEnd-a.biteStart,78);
+  w.tick=a.biteEnd+fishingRules.biteGraceTicks;assert(cmd({type:"fishReel"}).ok);assert(a.catch);
+  assert(cmd({type:"fishCancel"}).ok);
+  const missed=cast();w.tick=missed.biteEnd+fishingRules.biteGraceTicks+1;
+  assert(cmd({type:"fishReel"}).ok);assert(!missed.catch);assert(!missed.reserved);
+});
