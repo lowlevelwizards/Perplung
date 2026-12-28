@@ -68,7 +68,7 @@ test("roasting returns the same mushroom, cooked after three seconds, then can b
   ticks(s,240);ticks(copy,240);assert.deepEqual(s.snapshot(),copy.snapshot());
   assert.equal(item.location.type,"ground");assert.equal(item.cooked,true);
   a.vitality.cap=88;a.vitality.current=70;assert(take(w,a,item).ok);assert(cmd(w,a,{type:"eatMushroom",id:item.id}).ok);
-  assert.deepEqual(a.foodAction,{kind:"mushroom",id:item.id,startTick:w.tick});
+  assert.deepEqual(a.foodAction,{kind:"mushroom",id:item.id,hand:"R",startTick:w.tick});
   assert(!cmd(w,a,{type:"eatMushroom",id:item.id}).ok);assert.equal(item.location.type,"consumed");
 });
 test("soup reserves the third ingredient, protects the pot, and yields exactly four servings",()=>{
@@ -96,7 +96,7 @@ test("soup reserves the third ingredient, protects the pot, and yields exactly f
   assert(cmd(w,b,{type:"select",slot:0}).ok); // deselect held mushroom
   for(let i=0;i<4;i++){
     const diner=i%2?a:b;diner.vitality.current=60;assert(cmd(w,diner,{type:"serveSoup",pitId:firepitId}).ok);
-    assert.deepEqual(diner.foodAction,{kind:"soup",id:null,startTick:w.tick});
+    assert.deepEqual(diner.foodAction,{kind:"soup",id:null,hand:"R",startTick:w.tick});
     assert(!cmd(w,diner,{type:"serveSoup",pitId:firepitId}).ok);ticks(s,consumeTicks);
   }
   assert(!cmd(w,a,{type:"serveSoup",pitId:firepitId}).ok);assert.equal(w.campfire.servings,0);

@@ -1,3 +1,4 @@
+import {slotCount} from "../game/items.js";
 import { advancePlayerMotion, movementMode } from "../game/world.js";
 import { walkDefaults } from "../game/motor.js";
 import { dynamicCraftItem } from "../game/catalog.js";
@@ -9,12 +10,12 @@ export function mirrorState(world,state,localId){
   if(state.tick<world.tick)return;
   world.tick=state.tick;
   for(const [id,row] of state.players){
-    let p=world.players[id];if(!p)p=world.players[id]={id,slots:Array(5).fill(null)};
+    let p=world.players[id];if(!p)p=world.players[id]={id,slots:Array(slotCount).fill(null)};
     Object.assign(p,{selected:row.selected,equipped:row.equipped,connected:row.connected,lastSequence:row.sequence});
     Object.assign(p.vitality??={}, {current:row.vitalCurrent,cap:row.vitalCap,reserve:row.vitalReserve,exhausted:row.vitalExhausted,resting:row.resting});
     p.resting=row.resting;if(id!==localId)p.motion={position:{x:row.x,y:row.y,z:row.z},yaw:row.yaw};
-    for(let i=0;i<5;i++)p.slots[i]=row.slots[i]||null;
-    if(row.foodKind&&p.foodAction?.startTick!==row.foodTick)p.foodAction={kind:row.foodKind,id:row.foodId||null,startTick:row.foodTick};
+    for(let i=0;i<slotCount;i++)p.slots[i]=row.slots[i]||null;
+    if(row.foodKind&&p.foodAction?.startTick!==row.foodTick)p.foodAction={kind:row.foodKind,id:row.foodId||null,hand:row.foodHand||"R",startTick:row.foodTick};
     if(!row.transferId)p.transfer=null;
     else if(p.transfer?.id!==row.transferId||p.transfer?.startTick!==row.transferStartTick||!!p.transfer?.impacted!==row.transferImpacted){const plan=JSON.parse(row.transferPlan||"{}");p.transfer={...plan,id:row.transferId,style:row.transferStyle,yaw:row.transferYaw,reach:row.transferReach,flight:row.transferFlight,
       point:plan.point??{x:row.transferX,z:row.transferZ},startTick:row.transferStartTick,releaseTick:row.releaseTick,finishTick:row.finishTick,pitId:row.pitId||null,destination:row.destination||null};}

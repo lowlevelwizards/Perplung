@@ -1,3 +1,4 @@
+import {slotCount} from "../src/game/items.js";
 import { dynamicCraftItem } from "../src/game/catalog.js";
 import { changedItemIdsSince } from "../src/game/item-index.js";
 import { Room } from "@colyseus/core";
@@ -14,7 +15,7 @@ const PlayerView=schema({x:t.float32(),y:t.float32(),z:t.float32(),yaw:t.float32
   plan:t.string(),elapsed:t.float32(),idleTime:t.float32(),lookYaw:t.float32(),motorState:t.string().view(),
   vitalCurrent:t.float32(),vitalCap:t.float32(),vitalReserve:t.float32(),vitalExhausted:t.boolean(),resting:t.boolean(),
   selected:t.uint8(),equipped:t.boolean(),connected:t.boolean(),sequence:t.number(),slots:t.array("string"),
-  transferId:t.string(),transferPlan:t.string(),transferImpacted:t.boolean(),transferYaw:t.float32(),transferReach:t.float32(),transferFlight:t.float32(),transferStartTick:t.number(),transferStyle:t.string(),transferX:t.float32(),transferZ:t.float32(),releaseTick:t.number(),finishTick:t.number(),pitId:t.string(),destination:t.string(),foodKind:t.string(),foodId:t.string(),foodTick:t.number()});
+  transferId:t.string(),transferPlan:t.string(),transferImpacted:t.boolean(),transferYaw:t.float32(),transferReach:t.float32(),transferFlight:t.float32(),transferStartTick:t.number(),transferStyle:t.string(),transferX:t.float32(),transferZ:t.float32(),releaseTick:t.number(),finishTick:t.number(),pitId:t.string(),destination:t.string(),foodKind:t.string(),foodId:t.string(),foodHand:t.string(),foodTick:t.number()});
 const ItemView=schema({kind:t.string(),location:t.string(),playerId:t.string(),containerId:t.string(),slot:t.int8(),x:t.float32(),z:t.float32(),supportId:t.string(),surfaceY:t.float32(),yaw:t.float32(),burial:t.float32(),cooked:t.boolean(),fuelTicks:t.number(),burnUntil:t.number(),spec:t.string(),rope:t.string()});
 const FuelView=schema({id:t.string(),remaining:t.float32(),exposure:t.float32()});
 const RoastView=schema({id:t.string(),slot:t.uint8(),startTick:t.number(),ejectTick:t.number(),landTick:t.number(),x:t.float32(),z:t.float32(),cooked:t.boolean()});
@@ -94,7 +95,7 @@ export class PerplungRoom extends Room {
     view.version=s.version;view.layoutVersion=s.layoutVersion;view.seed=s.seed;view.tick=s.tick;
     for(const id of Array.from(view.players.keys()))if(!Object.hasOwn(s.players,id)){view.players.delete(id);this.plans.delete(id);}
     for(const p of Object.values(s.players)){
-      let row=view.players.get(p.id);if(!row){row=new PlayerView();row.slots.push("","","","","");view.players.set(p.id,row);}
+      let row=view.players.get(p.id);if(!row){row=new PlayerView();row.slots.push(...Array(slotCount).fill(""));view.players.set(p.id,row);}
       const m=p.motion,t=p.transfer,motorState=JSON.stringify(m);
       // Public plans change only at step boundaries; phase is a compact sample.
       // The owning client alone receives the exact motor checkpoint for rollback.
@@ -105,13 +106,13 @@ export class PerplungRoom extends Room {
       row.elapsed=m.traversal?.elapsed??m.step?.elapsed??0;row.idleTime=m.idleTime;
       row.lookYaw=Math.hypot(p.input.x,p.input.z)>.06?Math.atan2(-p.input.x,-p.input.z):m.yaw;
       row.motorState=motorState;
-      if(row.transferId!==(t?.id??"")||row.transferStartTick!==(t?.startTick??0)||row.transferImpacted!==!!t?.impacted)row.transferPlan=t?JSON.stringify({ids:t.ids,landings:t.landings,point:t.point,groundBounce:t.groundBounce,pitItems:t.pitItems,impactTick:t.impactTick,impacted:t.impacted,bounceFlight:t.bounceFlight,ropeDrop:t.ropeDrop,ropeFlight:t.ropeFlight}):"";
+      if(row.transferId!==(t?.id??"")||row.transferStartTick!==(t?.startTick??0)||row.transferImpacted!==!!t?.impacted)row.transferPlan=t?JSON.stringify({ids:t.ids,slot:t.slot,hand:t.hand,landings:t.landings,point:t.point,groundBounce:t.groundBounce,pitItems:t.pitItems,impactTick:t.impactTick,impacted:t.impacted,bounceFlight:t.bounceFlight,ropeDrop:t.ropeDrop,ropeFlight:t.ropeFlight}):"";
       Object.assign(row,{x:m.position.x,y:m.position.y,z:m.position.z,yaw:m.yaw,speed:m.traversal?.launchSpeed??m.step?.average??0,phase:m.step?m.step.elapsed/m.step.duration:0,swing:m.step?.swing??"",
         vitalCurrent:p.vitality.current,vitalCap:p.vitality.cap,vitalReserve:p.vitality.reserve,vitalExhausted:p.vitality.exhausted,resting:p.vitality.resting,
         selected:p.selected,equipped:p.equipped,connected:p.connected,sequence:p.lastSequence,
         transferId:t?.id??"",transferImpacted:!!t?.impacted,transferYaw:t?.yaw??0,transferReach:t?.reach??0,transferFlight:t?.flight??0,transferStartTick:t?.startTick??0,transferStyle:t?.style??"",transferX:t?.point.x??0,transferZ:t?.point.z??0,releaseTick:t?.releaseTick??0,finishTick:t?.finishTick??0,pitId:t?.pitId??"",destination:t?.destination??"",
-        foodKind:p.foodAction?.kind??"",foodId:p.foodAction?.id??"",foodTick:p.foodAction?.startTick??0});
-      for(let i=0;i<5;i++)if(row.slots[i]!== (p.slots[i]??""))row.slots[i]=p.slots[i]??"";
+        foodKind:p.foodAction?.kind??"",foodId:p.foodAction?.id??"",foodHand:p.foodAction?.hand??"",foodTick:p.foodAction?.startTick??0});
+      for(let i=0;i<slotCount;i++)if(row.slots[i]!== (p.slots[i]??""))row.slots[i]=p.slots[i]??"";
     }
     if(this.projectedItemRevision!==s.itemRevision){
       const ids=changedItemIdsSince(s,this.projectedItemRevision)??[...new Set([...view.items.keys(),...Object.keys(persistentItemChanges(s))])];

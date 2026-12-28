@@ -27,19 +27,64 @@ function availablePocket(slots,selected,item){
 export function pocketSlot(state,player,item,slots=inventorySlots(state,player)){
   return availablePocket(slots,player.selected,item);
 }
-export const handSlot=4;
-export const handItem=(state,p)=>state.items[p.slots[handSlot]];
+// Pocket ownership is independent of which hand is showing an item.
+// Two-handed items are stored once (in the left slot) and reserve both hands.
+export const leftSlot=4,rightSlot=5,slotCount=6;
+export const handItem=(state,p)=>state.items[p.slots[leftSlot]];
+export const rightHandItem=(state,p)=>state.items[p.slots[rightSlot]];
 export const potInHands=(state,p)=>handItem(state,p)?.kind==="pot";
-export const branchInHands=(state,p)=>handItem(state,p)?.kind==="branch";
-export const bulkyRightInHands=(state,p)=>potInHands(state,p)||branchInHands(state,p);
-export const usesHandSlot=(item,tick)=>item?.kind==="pot"||item?.kind==="branch"||!!item?.rope||item?.kind==="torch"&&item.burnUntil>tick;
+export const branchInHands=(state,p)=>rightHandItem(state,p)?.kind==="branch";
+export const bulkyRightInHands=(state,p)=>potInHands(state,p)||!!rightHandItem(state,p);
+export function carryProfile(item,tick){
+  if(item?.kind==="pot")return "both";
+  if(item?.kind==="branch")return "R";
+  if(item?.rope||item?.kind==="torch"&&item.burnUntil>tick)return "L";
+  return "pocket";
+}
+export const usesHandSlot=(item,tick)=>carryProfile(item,tick)!=="pocket";
+export function freeHands(state,p){
+  return {L:!handItem(state,p),R:!bulkyRightInHands(state,p)};
+}
+const chooseHand=(free,preferred)=>free[preferred]?preferred:free[preferred==="R"?"L":"R"]?(preferred==="R"?"L":"R"):null;
+export function availableHand(state,p,preferred="R"){return chooseHand(freeHands(state,p),preferred);}
+export const canUseHands=(state,p,count=1)=>Object.values(freeHands(state,p)).filter(Boolean).length>=count;
+export const preferredHand=item=>isTorchKind(item?.kind)||item?.rope?"L":"R";
+export function handForSlot(state,p,slot,item=state.items[p.slots[slot]]){
+  if(!item)return null;
+  if(slot===leftSlot)return item.kind==="pot"?"R":"L";
+  if(slot===rightSlot)return "R";
+  return availableHand(state,p,preferredHand(item));
+}
+export function heldSlots(state,p){
+  const L=handItem(state,p),R=rightHandItem(state,p);
+  const held={L:L&&L.kind!=="pot"?leftSlot:-1,R:R?rightSlot:L?.kind==="pot"?leftSlot:-1};
+  if(p.equipped&&p.selected<leftSlot&&p.slots[p.selected]){
+    const free=freeHands(state,p),transfer=p.transfer;
+    if(transfer&&state.tick<transfer.releaseTick){
+      if(transfer.slot===p.selected)return held; // the next stack member waits for release
+      if(state.items[transfer.id]?.kind==="pot")free.L=free.R=false;
+      else if(transfer.hand)free[transfer.hand]=false;
+    }
+    const side=chooseHand(free,preferredHand(state.items[p.slots[p.selected]]));if(side)held[side]=p.selected;
+  }
+  return held;
+}
+export function activeSlot(state,p){
+  const held=heldSlots(state,p);
+  return Object.values(held).includes(p.selected)&&p.slots[p.selected]?p.selected:held.R>=leftSlot?held.R:held.L>=leftSlot?held.L:-1;
+}
+export function pickupSlot(state,p,item,slots=inventorySlots(state,p)){
+  const profile=carryProfile(item,state.tick),left=slots[leftSlot]?.[0],right=slots[rightSlot]?.[0];
+  if(profile==="both")return !left&&!right?leftSlot:-1;
+  if(profile==="L")return !left?leftSlot:-1;
+  if(profile==="R")return !right&&left?.kind!=="pot"?rightSlot:-1;
+  return left&&(right||left.kind==="pot")?-1:availablePocket(slots,p.selected,item);
+}
 export function planPickup(state,player,members){
   const slots=inventorySlots(state,player),assignments=[];
   let selected=player.selected;
   for(const item of members){
-    const bulky=usesHandSlot(item,state.tick);
-    if(bulky&&slots[4].length)break;
-    const slot=bulky?4:availablePocket(slots,selected,item);
+    const slot=pickupSlot(state,{...player,selected},item,slots);
     if(slot<0)break;
     slots[slot].push(item);assignments.push({item,slot});selected=slot;
   }

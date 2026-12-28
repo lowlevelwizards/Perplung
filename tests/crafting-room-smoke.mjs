@@ -2,7 +2,7 @@ import {basketFind} from "../src/game/crafting.js";
 import assert from "node:assert/strict";
 import {matchMaker} from "@colyseus/core";
 import {startServer} from "../server/index.js";
-import {connectRoom} from "../src/network/room-client.js";
+import {connectRoom,reconnectRoom} from "../src/network/room-client.js";
 import {mirrorState} from "../src/network/online-client.js";
 import {createMotion} from "../src/game/motor.js";
 import {itemsChanged} from "../src/game/item-index.js";
@@ -22,7 +22,7 @@ try{
   move(a,basket.x,basket.z);move(b,basket.x,basket.z);
   const results=await Promise.all([a.command({type:"pickup",id:basket.id}),b.command({type:"pickup",id:basket.id})]);
   assert.equal(results.filter(r=>r.ok).length,1);
-  const winner=results[0].ok?a:b,cloth=w.items[basket.id+":cloth"];
+  let winner=results[0].ok?a:b;const cloth=w.items[basket.id+":cloth"];
   await wait(()=>b.state().items.get(cloth.id)?.spec);
   mirrorState(mirror,b.state(),b.id);
   assert.equal(mirror.items[cloth.id].kind,"cloth");assert.equal(mirror.items[basket.id+":open"].kind,"openBasket");
@@ -57,6 +57,7 @@ try{
   assert((await winner.command({type:"lightTorch",id:torch.id,pitId:w.campfire.id})).ok);
   await wait(()=>b.state().items.get(torch.id)?.burnUntil>0);
   mirrorState(mirror,b.state(),b.id);assert.equal(mirror.items[torch.id].burnUntil,torch.burnUntil);
+  const collected=[];
   for(const kind of ["thread","rope"]){
     const cache=Object.values(first.items).find(i=>i.kind==="basket"&&basketFind(w.seed,i.id).kind===kind);
     move(winner,cache.x,cache.z);
@@ -65,12 +66,29 @@ try{
     await wait(()=>b.state().items.get(find.id)?.spec);mirrorState(mirror,b.state(),b.id);
     assert.equal(mirror.items[find.id].kind,kind);
     assert.deepEqual(mirror.items[find.id].scale,find.scale);
-    move(winner,find.x,find.z);assert((await winner.command({type:"pickup",id:find.id})).ok);
+    move(winner,find.x,find.z);assert((await winner.command({type:"pickup",id:find.id})).ok);collected.push({id:find.id,kind});
   }
+  const branch=Object.values(w.items).find(i=>i.kind==="branch");
+  move(winner,branch.x,branch.z);
+  assert.equal((await winner.command({type:"pickup",id:branch.id})).slot,5);
+  await wait(()=>b.state().players.get(winner.id)?.slots[5]===branch.id);
+  mirrorState(mirror,b.state(),b.id);
+  assert.equal(mirror.players[winner.id].slots[4],torch.id);
+  assert.equal(mirror.players[winner.id].slots[5],branch.id);
+  assert.equal(mirror.items[branch.id].location.slot,5);
+  const pocket=w.players[winner.id].slots.findIndex((id,i)=>i<4&&id);
+  assert(pocket>=0);assert(!(await winner.command({type:"select",slot:pocket})).ok);
+  const token=winner.room.reconnectionToken,wasA=winner===a,id=winner.id;
+  await winner.room.leave(false);await sleep(100);
+  winner=await reconnectRoom("http://127.0.0.1:25679",token);
+  if(wasA)a=winner;else b=winner;
+  const rejoined=await winner.checkpoint();
+  assert.equal(winner.id,id);assert.equal(rejoined.players[id].slots[4],torch.id);assert.equal(rejoined.players[id].slots[5],branch.id);
   c=await connectRoom("http://127.0.0.1:25679",{roomId:a.room.roomId});const late=await c.checkpoint();
-  for(const kind of ["thread","rope"]){const find=Object.values(w.items).find(i=>i.kind===kind);assert.equal(late.items[find.id].location.playerId,winner.id);assert.equal(late.items[find.id].kind,kind);}
+  assert.equal(late.players[id].slots[5],branch.id);assert.equal(late.items[branch.id].location.playerId,id);
+  for(const find of collected){assert.equal(late.items[find.id].location.playerId,winner.id);assert.equal(late.items[find.id].kind,find.kind);}
   assert.equal(late.items[torch.id].burnUntil,torch.burnUntil);assert.equal(late.items[torch.id].location.playerId,winner.id);assert.equal(late.players[winner.id].slots[4],torch.id);
   w.tick=torch.burnUntil-1;await wait(()=>b.state().items.get(torch.id)?.fuelTicks===0);
   mirrorState(mirror,b.state(),b.id);assert.equal(mirror.items[torch.id].burnUntil,0);assert.equal(mirror.items[torch.id].fuelTicks,0);assert.equal(mirror.items[torch.id].kind,"burntTorch");
-  console.log("Crafting room smoke: contested basket, new item replication, craft, ignition, late join, burnout passed");
+  console.log("Crafting room smoke: contested basket, new item replication, craft, ignition, dual hands, reconnect, late join, burnout passed");
 }finally{for(const cl of [a,b,c])if(cl)try{await cl.leave()}catch{};if(server)await server.gracefullyShutdown(false);}

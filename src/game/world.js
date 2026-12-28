@@ -12,19 +12,18 @@ import { angleDelta } from "../math.js";
 import { resolveItemSurface,pickupReachable,groundSupport } from "./item-surfaces.js";
 import { rockColliders } from "./collision.js";
 import * as fire from "./campfire-state.js";
-import { isTorchKind } from "./catalog.js";
-import { handItem,potInHands,branchInHands,bulkyRightInHands,usesHandSlot,inventorySlots, slotItems, pocketSlot, planPickup, pileMembers, planItemDrop, planGroundDrop, commitGroundDrop } from "./items.js";
+import { handItem,potInHands,branchInHands,bulkyRightInHands,usesHandSlot,leftSlot,rightSlot,slotCount,canUseHands,availableHand,handForSlot,inventorySlots, slotItems, pocketSlot, planPickup, pileMembers, planItemDrop, planGroundDrop, commitGroundDrop } from "./items.js";
 
 import { createVitality,foodKind,canNourish,nourish,updateVitality } from "./vitality.js";
 import { tickRate } from "./day-clock.js";
 import { forgetWaterDrift,advanceFloatingItems } from "./floating-items.js";
 import { scheduleBerryGrowth,advanceBerryGrowth } from "./forage-growth.js";
 export { tickRate };
-export const tickSeconds=1/tickRate,protocolVersion=56;
+export const tickSeconds=1/tickRate,protocolVersion=57;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=terrainExtent&&Math.abs(p.z)<=terrainExtent;
-const slotNumber=i=>Number.isInteger(i)&&i>=0&&i<5;
+const slotNumber=i=>Number.isInteger(i)&&i>=0&&i<slotCount;
 const reject=reason=>({ok:false,reason});
 const accept=(extra={})=>({ok:true,...extra});
 const ground=item=>item?.location.type==="ground";
@@ -47,21 +46,24 @@ export function joinPlayer(state,id){
   if(typeof id!=="string"||!id||id.length>128||["__proto__","constructor","prototype"].includes(id))throw Error("Invalid player identifier");
   if(Object.hasOwn(state.players,id))return state.players[id];
   const n=Object.keys(state.players).length;
-  return state.players[id]={id,motion:createMotion(spawn.x,spawn.z+n*.55,spawn.yaw),slots:Array(5).fill(null),settings:{...walkDefaults},selected:0,equipped:false,lastPocket:0,
+  return state.players[id]={id,motion:createMotion(spawn.x,spawn.z+n*.55,spawn.yaw),slots:Array(slotCount).fill(null),settings:{...walkDefaults},selected:0,equipped:false,lastPocket:0,
     vitality:createVitality(),resting:false,transfer:null,foodAction:null,lastSequence:0,input:{x:0,z:0,faceOnly:false,jumpId:0,tick:state.tick},connected:true};
 }
 function receive(state,p,item,slot){
   scheduleBerryGrowth(state,item);forgetWaterDrift(state,item.id);
-  p.slots[slot]??=item.id;if(slot===4&&p.selected<4)p.lastPocket=p.selected;
-  if(slot!==4||item.kind==="pot"||item.kind==="branch"){p.selected=slot;p.equipped=!(slot<4&&isTorchKind(item.kind)&&handItem(state,p));}
-  else if(isTorchKind(state.items[p.slots[p.selected]]?.kind)||item.rope)p.equipped=false;
+  p.slots[slot]??=item.id;
+  if(slot<leftSlot){p.selected=slot;p.lastPocket=slot;p.equipped=!!handForSlot(state,p,slot,item);}
+  else if(slot===rightSlot||item.kind==="pot"){
+    if(p.selected<leftSlot)p.lastPocket=p.selected;
+    p.selected=slot;p.equipped=true;
+  }else if(p.selected<leftSlot&&p.equipped&&!handForSlot(state,p,p.selected))p.equipped=false;
   item.location={type:"inventory",playerId:p.id,slot};itemsChanged(state,[item.id]);
-  return accept({id:item.id,slot});
+  return accept({id:item.id,slot,hand:handForSlot(state,p,slot,item)});
 }
 function setSelection(state,p,i){
-  if(i===4||bulkyRightInHands(state,p)||p.transfer)return reject("Set the carried item down first");
   if(!slotNumber(i))return reject("Invalid slot");
-  if(handItem(state,p)&&isTorchKind(state.items[p.slots[i]]?.kind))return reject("Set the carried torch down first");
+  if(i>=leftSlot||p.transfer)return reject("Set down hand items directly");
+  if(p.slots[i]&&!handForSlot(state,p,i))return reject("Free a hand first");
   p.equipped=i===p.selected&&p.equipped?false:!!p.slots[i];p.selected=i;p.lastPocket=i;
   return accept();
 }
@@ -95,16 +97,17 @@ const inUse=(state,id)=>Object.values(state.players).some(p=>p.motion.traversal?
 function attachRope(state,p,cmd){
   const item=state.items[p.slots[cmd.slot]],hulls=obstacles(state),a=ropeAnchor(hulls,cmd.anchorId,cmd.side);
   if(!item||item.id!==cmd.id||item.kind!=="rope"||item.location.playerId!==p.id||!anchorReachable(p.motion.position,a,hulls))return reject("Move closer to an anchor");
+  if(bulkyRightInHands(state,p))return reject("Free your right hand to tie the rope");
   if(occupiedAnchor(state,a.id,item.id)||inUse(state,item.id))return reject("Anchor occupied");
   if(item.rope){
-    if(cmd.slot!==4||item.rope.b||item.rope.a.id===a.id)return reject("Choose another anchor");
+    if(cmd.slot!==leftSlot||item.rope.b||item.rope.a.id===a.id)return reject("Choose another anchor");
     const curve=ropeCurve(item.rope.a,a.point,hulls,a,p.motion.tether?.guide??item.rope.guide);
     if(!curve||curve.length>ropeLength)return reject("Not enough rope");
-    removeSlot(state,p,4,item.id);item.rope={...item.rope,b:a,end:a.point,guide:curve.guide,path:null,grounded:false};item.location={type:"rope"};
+    removeSlot(state,p,leftSlot,item.id);item.rope={...item.rope,b:a,end:a.point,guide:curve.guide,path:null,grounded:false};item.location={type:"rope"};
   }else{
-    if(cmd.slot!==p.selected||!p.equipped||p.slots[4])return reject("Free your other hand");
-    removeSlot(state,p,cmd.slot,item.id);p.lastPocket=cmd.slot;p.equipped=false;p.slots[4]=item.id;
-    item.location={type:"inventory",playerId:p.id,slot:4};item.rope={a,b:null,end:null,grounded:false};delete p.motion.tether;
+    if(cmd.slot!==p.selected||!p.equipped||p.slots[leftSlot])return reject("Free your other hand");
+    removeSlot(state,p,cmd.slot,item.id);p.lastPocket=cmd.slot;p.equipped=false;p.slots[leftSlot]=item.id;
+    item.location={type:"inventory",playerId:p.id,slot:leftSlot};item.rope={a,b:null,end:null,grounded:false};delete p.motion.tether;
   }
   itemsChanged(state,[item.id]);return accept({id:item.id});
 }
@@ -112,37 +115,37 @@ function untieRope(state,p,cmd){
   const item=state.items[cmd.id],r=item?.rope,hulls=obstacles(state);
   if(!r||item.location.type==="transfer"||inUse(state,item.id)||item.location.type==="inventory"&&item.location.playerId!==p.id)return reject("Rope in use");
   const anchor=cmd.anchorId===r.a.id?r.a:cmd.anchorId===r.b?.id?r.b:null;
-  if(!anchorReachable(p.motion.position,anchor,hulls)||p.slots[4]&&p.slots[4]!==item.id)return reject("Free your hands and approach the anchor");
+  if(bulkyRightInHands(state,p)||!anchorReachable(p.motion.position,anchor,hulls)||p.slots[leftSlot]&&p.slots[leftSlot]!==item.id)return reject("Free your hands and approach the anchor");
   if(r.b){
     item.rope={a:anchor===r.a?r.b:r.a,b:null,end:null,grounded:false,guide:(r.guide??[]).slice().reverse()};delete p.motion.tether;
-    p.slots[4]=item.id;item.location={type:"inventory",playerId:p.id,slot:4};
+    p.slots[leftSlot]=item.id;item.location={type:"inventory",playerId:p.id,slot:leftSlot};
   }else{
     const slot=pocketSlot(state,p,{...item,rope:null});
     if(slot<0)return reject("Make space for the coil");
-    if(p.slots[4]===item.id)p.slots[4]=null;
+    if(p.slots[leftSlot]===item.id)p.slots[leftSlot]=null;
     delete item.rope;delete p.motion.tether;p.slots[slot]??=item.id;p.selected=slot;p.equipped=true;
     item.location={type:"inventory",playerId:p.id,slot};
   }
   itemsChanged(state,[item.id]);return accept({id:item.id});
 }
 function beginTetherDrop(state,p,cmd,item){
-  if(cmd.slot!==4||cmd.pitId||!finitePoint(cmd.point))return reject("Aim in a direction");
+  if(cmd.slot!==leftSlot||cmd.pitId||!finitePoint(cmd.point))return reject("Aim in a direction");
   const drop=ropeDropPlan({...item.rope,guide:p.motion.tether?.guide??item.rope.guide},p.motion.position,cmd.point,obstacles(state));
   if(!drop)return reject("The rope is obstructed");
   const q=drop.point,profile=dropProfile("rope",p.motion.position,p.motion.yaw,{...cmd.point,surfaceY:p.motion.position.y});
   profile.flight=drop.duration;profile.duration=profile.release+profile.flight;
   const landing={id:item.id,x:q.x,z:q.z,supportId:q.supportId,surfaceY:q.surfaceY,yaw:profile.yaw,burial:.025};
-  const transfer={id:item.id,ids:[item.id],slot:4,point:q,landings:[landing],ropeDrop:true,ropeFlight:drop.frames,...profile,startTick:state.tick,
+  const transfer={id:item.id,ids:[item.id],slot:leftSlot,hand:"L",point:q,landings:[landing],ropeDrop:true,ropeFlight:drop.frames,...profile,startTick:state.tick,
     releaseTick:state.tick+ticks(profile.release),finishTick:state.tick+ticks(profile.duration)+1};
   item.rope={...item.rope,end:drop.end,paid:drop.curve.length,guide:drop.curve.guide,path:drop.curve.points,grounded:drop.grounded,fall:{from:ropeEndFor(p.motion.position),frames:drop.frames,releaseTick:transfer.releaseTick,finishTick:transfer.finishTick}};
-  item.location={type:"transfer",playerId:p.id};p.slots[4]=null;p.transfer=transfer;itemsChanged(state,[item.id]);return accept({transfer:clone(transfer)});
+  item.location={type:"transfer",playerId:p.id};p.slots[leftSlot]=null;p.transfer=transfer;itemsChanged(state,[item.id]);return accept({transfer:clone(transfer)});
 }
 const pitBounceSeconds=.43;
 function beginDrop(state,p,cmd){
   if(!slotNumber(cmd.slot)||p.transfer)return reject("Item transfer in progress");
   const item=state.items[p.slots[cmd.slot]],camp=fire.campfireById(state,cmd.pitId),requested=camp??cmd.point;
   if(!item||item.id!==cmd.id||item.location.type!=="inventory"||item.location.playerId!==p.id||item.location.slot!==cmd.slot)return reject("Item no longer available");
-  if(bulkyRightInHands(state,p)&&cmd.slot!==4)return reject("Set the carried item down first");
+  const hand=handForSlot(state,p,cmd.slot,item);if(!hand)return reject("Free a hand first");
   if(ropeAttached(item))return beginTetherDrop(state,p,cmd,item);
   if(cmd.pitId!=null&&!camp)return reject("Unknown firepit");
   if(!finitePoint(requested))return reject("Aim at the ground");
@@ -173,11 +176,11 @@ function beginDrop(state,p,cmd){
     return q?{...l,x:q.x,z:q.z,surfaceY:q.surfaceY}:l;
   }):bounceLandings??[];
   const impactTick=state.tick+ticks(profile.duration)+1,willBounce=!!drop?.groundBounce||pitItems?.some(e=>e.destination==="bounce");
-  const transfer={id:item.id,ids,landings,requested:drop?.requested??{x:requested.x,z:requested.z},fallback:plan?{point,pileId:plan.pileId,landings:plan.landings.filter(l=>ids.includes(l.id))}:null,slot:cmd.slot,pitId:pit?camp.id:null,destination,point:drop?.groundBounce??{x:point.x,z:point.z,...(!pit?{supportId:point.supportId,surfaceY:point.surfaceY}:{})},...profile,startTick:state.tick,
+  const transfer={id:item.id,ids,landings,requested:drop?.requested??{x:requested.x,z:requested.z},fallback:plan?{point,pileId:plan.pileId,landings:plan.landings.filter(l=>ids.includes(l.id))}:null,slot:cmd.slot,hand,pitId:pit?camp.id:null,destination,point:drop?.groundBounce??{x:point.x,z:point.z,...(!pit?{supportId:point.supportId,surfaceY:point.surfaceY}:{})},...profile,startTick:state.tick,
     releaseTick:state.tick+ticks(profile.release),finishTick:impactTick+(willBounce?ticks(pitBounceSeconds):0),...(drop?.groundBounce?{groundBounce:drop.groundBounce,impactTick,bounceFlight:pitBounceSeconds}:{}),...(pit?{pitItems,impactTick,impacted:false,bounceFlight:pitBounceSeconds}:{})};
   p.transfer=transfer;p.slots[cmd.slot]=members.find(i=>!ids.includes(i.id))?.id??null;
   if(p.selected===cmd.slot)p.equipped=!!p.slots[cmd.slot];
-  if(pot||item.kind==="branch"){p.selected=Number.isInteger(cmd.nextSlot)&&cmd.nextSlot>=0&&cmd.nextSlot<4?cmd.nextSlot:p.lastPocket;p.equipped=cmd.nextSlot===p.selected&&!!p.slots[p.selected];}
+  if(cmd.slot>=leftSlot&&p.selected===cmd.slot){p.selected=p.lastPocket;p.equipped=false;}
   for(const id of ids)state.items[id].location={type:"transfer",playerId:p.id};itemsChanged(state,ids);
   return accept({transfer:clone(transfer)});
 }
@@ -238,28 +241,28 @@ export function execute(state,id,sequence,cmd){
   if(cmd.type!=="rest")p.resting=false;
   switch(cmd.type){
     case "rest":{
-      if(p.equipped||p.slots[4])return reject("Free your hands first");
+      if(p.equipped||!canUseHands(state,p,2))return reject("Free your hands first");
       p.resting=!p.resting;return accept({resting:p.resting});
     }
     case "select":return setSelection(state,p,cmd.slot);
     case "pickup":{
       const item=typeof cmd.id==="string"&&Object.hasOwn(state.items,cmd.id)?state.items[cmd.id]:null;
       if(!ground(item)||item.kind==="openBasket")return reject("Item no longer available");
-      if(bulkyRightInHands(state,p)||usesHandSlot(item,state.tick)&&handItem(state,p))return reject("Hands occupied");
+      if(!canUseHands(state,p))return reject("Hands occupied");
       if(!pickupReachable(pos,item,obstacles(state)))return reject("Move a little closer");
       if(item.kind==="basket"){const found=openBasket(state,item,pos,obstacles(state));return found?accept({opened:true,id:found.id}):reject("No clear spot");}
       const picked=planPickup(state,p,cmd.all===true?pileMembers(state,item).filter(i=>pickupReachable(pos,i,obstacles(state))):[item]);
-      if(!picked.length)return reject("Hotbar full");
+      if(!picked.length)return reject(usesHandSlot(item,state.tick)?"Hands occupied":"Hotbar full");
       for(const {item:member,slot} of picked)receive(state,p,member,slot);
-      return accept({id:item.id,slot:picked.at(-1).slot,ids:picked.map(a=>a.item.id)});
+      const last=picked.at(-1);return accept({id:item.id,slot:last.slot,hand:handForSlot(state,p,last.slot,last.item),ids:picked.map(a=>a.item.id)});
     }
     case "craft":{
-      if(bulkyRightInHands(state,p))return reject("Set the carried item down first");
+      if(!canUseHands(state,p,2))return reject("Free both hands to craft");
       const result=craftGround(state,cmd.ids,obstacles(state),pos);
-      return result?accept({id:result.id}):reject("Ingredients no longer within reach");
+      if(result){p.equipped=false;return accept({id:result.id});}return reject("Ingredients no longer within reach");
     }
     case "storeBasket":{
-      if(potInHands(state,p)||!slotNumber(cmd.slot))return reject("Hands occupied");
+      if(!slotNumber(cmd.slot)||!handForSlot(state,p,cmd.slot))return reject("Hands occupied");
       const basket=state.items[cmd.basketId],item=state.items[p.slots[cmd.slot]];
       if(item?.id!==cmd.id||item.location.type!=="inventory"||item.location.playerId!==p.id||!canStoreBasket(basket,item)||!pickupReachable(pos,basket,obstacles(state)))return reject("Basket or item unavailable");
       const remaining=slotItems(state,p,cmd.slot).filter(i=>i.id!==item.id);
@@ -270,7 +273,7 @@ export function execute(state,id,sequence,cmd){
     case "ropeAttach":return attachRope(state,p,cmd);
     case "ropeUntie":return untieRope(state,p,cmd);
     case "ropeMount":{
-      if(p.slots[4]||inUse(state,cmd.id))return reject("Free your hands or wait for the rope");
+      if(!canUseHands(state,p,2)||inUse(state,cmd.id))return reject("Free your hands or wait for the rope");
       const item=state.items[cmd.id],plan=ropeTravelPlan(item,obstacles(state));
       if(!plan||!beginRopeTraversal(p.motion,item.id,plan,Number.isFinite(cmd.progress)?cmd.progress:cmd.end,obstacles(state)))return reject("Get closer to the rope");
       p.equipped=false;return accept({id:item.id});
@@ -278,7 +281,7 @@ export function execute(state,id,sequence,cmd){
     case "takeFuel":{
       if(!camp)return reject("Unknown firepit");
       if(distance(pos,camp)>pitReach)return reject("Move closer to the firepit");
-      if(bulkyRightInHands(state,p))return reject("Set the carried item down first");
+      if(!canUseHands(state,p))return reject("Free a hand first");
       const next=state.items[camp.fuel.at(-1)?.id];if(!next)return reject("No retrievable fuel");
       const slot=pocketSlot(state,p,next);if(slot<0)return reject("Hotbar full");
       const itemId=fire.takeFuel(camp);if(itemId===null)return reject("No retrievable fuel");
@@ -287,42 +290,42 @@ export function execute(state,id,sequence,cmd){
     case "takePot":{
       if(!camp)return reject("Unknown firepit");
       if(distance(pos,camp)>.98)return reject("Move closer to the pot");
-      if(p.slots[4])return reject("Hands occupied");
+      if(!canUseHands(state,p,2))return reject("Hands occupied");
       if(!camp.potId)return reject("Pot no longer available");
       if(!fire.canTakePot(camp,fire.pendingDrops(state,camp.id)))return reject("Finish the soup first");
       const itemId=fire.takePot(camp);if(itemId===null)return reject("Pot no longer available");
-      return receive(state,p,state.items[itemId],4);
+      return receive(state,p,state.items[itemId],leftSlot);
     }
     case "stirSoup":case "serveSoup":{
       if(!camp||distance(pos,camp)>pitReach)return reject("Move closer to the pot");
-      if(potInHands(state,p)||p.equipped)return reject("Keep your right hand free");
+      const hand=availableHand(state,p);if(!hand||p.equipped&&p.selected<leftSlot)return reject("Free a hand first");
       if(!camp.potId)return reject("No pot");
       if(cmd.type==="stirSoup")return fire.beginStir(camp,state.tick)?accept():reject(camp.lit?"Add three mushrooms":"Light the fire first");
       if(!canNourish(p.vitality,"soup"))return reject("Already nourished");
       if(!fire.serve(camp))return reject("Soup not ready");
-      p.resting=false;nourish(p.vitality,"soup",state.tick);p.foodAction={kind:"soup",id:null,startTick:state.tick};return accept({servings:camp.servings});
+      p.resting=false;nourish(p.vitality,"soup",state.tick);p.foodAction={kind:"soup",id:null,hand,startTick:state.tick};return accept({servings:camp.servings});
     }
     case "eatFood":case "eatMushroom":{
       const item=state.items[p.slots[p.selected]];
-      const food=foodKind(item);
-      if(!p.equipped||!item||item.id!==cmd.id||!food)return reject("Equip food");
+      const food=foodKind(item),hand=handForSlot(state,p,p.selected,item);
+      if(!p.equipped||!item||item.id!==cmd.id||!food||!hand)return reject("Equip food");
       if(!canNourish(p.vitality,food))return reject("Already nourished");
       p.resting=false;nourish(p.vitality,food,state.tick);
-      const remaining=slotItems(state,p,p.selected).filter(i=>i.id!==item.id);item.location={type:"consumed"};p.slots[p.selected]=remaining[0]?.id??null;p.equipped=!!p.slots[p.selected];p.foodAction={kind:item.kind,id:item.id,startTick:state.tick};itemsChanged(state,[item.id]);return accept();
+      const remaining=slotItems(state,p,p.selected).filter(i=>i.id!==item.id);item.location={type:"consumed"};p.slots[p.selected]=remaining[0]?.id??null;p.equipped=!!p.slots[p.selected];p.foodAction={kind:item.kind,id:item.id,hand,startTick:state.tick};itemsChanged(state,[item.id]);return accept();
     }
     case "lightTorch":{
       if(!camp||distance(pos,camp)>pitReach)return reject("Move closer to the firepit");
       const left=handItem(state,p),item=left?.id===cmd.id?left:state.items[p.slots[p.selected]];
-      if((left&&left!==item)||item?.id!==cmd.id||(!p.equipped&&left!==item)||!igniteTorch(state,item,camp))return reject("Equip an unlit torch beside a flame");
+      if((left&&left!==item)||item?.id!==cmd.id||(!p.equipped&&left!==item)||handForSlot(state,p,left===item?leftSlot:p.selected,item)!=="L"||!igniteTorch(state,item,camp))return reject("Equip an unlit torch beside a flame");
       if(left!==item){
-        p.slots[p.selected]=null;p.equipped=false;p.slots[4]=item.id;item.location={type:"inventory",playerId:p.id,slot:4};itemsChanged(state,[item.id]);
+        p.slots[p.selected]=null;p.equipped=false;p.slots[leftSlot]=item.id;item.location={type:"inventory",playerId:p.id,slot:leftSlot};itemsChanged(state,[item.id]);
       }
-      return accept({slot:4});
+      return accept({slot:leftSlot});
     }
     case "light":case "toggleFire":{
       if(!camp)return reject("Unknown firepit");
       if(distance(pos,camp)>pitReach)return reject("Move closer to the firepit");
-      if(bulkyRightInHands(state,p))return reject("Set the carried item down first");
+      if(!canUseHands(state,p))return reject("Free a hand first");
       return (cmd.type==="light"?fire.light(camp):fire.toggle(camp))?accept():reject("Three sticks required");
     }
     default:return reject("Unknown command");
@@ -363,7 +366,7 @@ function catchRopes(state,position,releasedId){
 export function movementMode(state,p,tick=state.tick){
   const kind=potInHands(state,p)?"pot":p.transfer&&tick<p.transfer.releaseTick?state.items[p.transfer.id].kind:null;
   const rope=handItem(state,p)?.rope;
-  return {kind,rope,catchRopes:!p.slots[4]&&!p.transfer&&!consuming(p.foodAction,tick)?(position,released)=>catchRopes(state,position,released):null,obstacles:obstacles(state),vegetation:vegetationForLayout(layoutForWorld(state)),exhausted:!!p.vitality?.exhausted,locked:!!p.transfer?.pitId&&kind==="pot",jumpAllowed:!branchInHands(state,p)&&!rope&&!p.transfer&&!consuming(p.foodAction,tick)&&kind!=="pot",lowStepAllowed:!rope&&!p.transfer&&!consuming(p.foodAction,tick)};
+  return {kind,rope,catchRopes:canUseHands(state,p,2)&&!p.transfer&&!consuming(p.foodAction,tick)?(position,released)=>catchRopes(state,position,released):null,obstacles:obstacles(state),vegetation:vegetationForLayout(layoutForWorld(state)),exhausted:!!p.vitality?.exhausted,locked:!!p.transfer?.pitId&&kind==="pot",jumpAllowed:!branchInHands(state,p)&&!rope&&!p.transfer&&!consuming(p.foodAction,tick)&&kind!=="pot",lowStepAllowed:!rope&&!p.transfer&&!consuming(p.foodAction,tick)};
 }
 export function advancePlayerMotion(motion,dt,input,mode,settings=walkDefaults,view=null){
   const strength=Math.hypot(input.x,input.z),
@@ -426,14 +429,28 @@ export function snapshot(state){return clone(state);}
 export function persistentCheckpoint(state){layoutForWorld(state);return compactWorld(state);}
 export function persistentItemChanges(state){layoutForWorld(state);return changedSeededItems(state);}
 export function restoreWorld(data){
-  if(data?.version!==protocolVersion||data.layoutVersion!==layoutVersion)throw Error("Incompatible world version");
+  if(![56,protocolVersion].includes(data?.version)||data.layoutVersion!==layoutVersion)throw Error("Incompatible world version");
   if(data.format==="seed+changes"){
     const state=createWorld(data.seed);
     applyWorldChanges(state,data.changes);
     Object.assign(state,{tick:data.tick,itemRevision:data.itemRevision,berryGrowth:clone(data.berryGrowth??{}),floatingItems:clone(data.floatingItems??{}),players:clone(data.players),campfire:clone(data.campfire),campfires:clone(data.campfires??{})});
-    return state;
+    return data.version===56?migrateHands(state):state;
   }
-  return clone(data);
+  const state=clone(data);return data.version===56?migrateHands(state):state;
+}
+function migrateHands(state){
+  state.version=protocolVersion;
+  for(const p of Object.values(state.players)){
+    p.slots.length=slotCount;p.slots[rightSlot]=null;
+    const old=state.items[p.slots[leftSlot]];
+    if(old?.kind==="branch"){
+      p.slots[leftSlot]=null;p.slots[rightSlot]=old.id;old.location.slot=rightSlot;
+      if(p.selected===leftSlot)p.selected=rightSlot;
+      itemsChanged(state,[old.id]);
+    }
+    if(p.transfer?.slot===leftSlot&&state.items[p.transfer.id]?.kind==="branch")p.transfer.slot=rightSlot;
+  }
+  return state;
 }
 // A local session is the same authority a Colyseus room will own. The browser
 // may supply presentation callbacks; a server never needs them.

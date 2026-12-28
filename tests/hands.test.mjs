@@ -1,0 +1,60 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createWorld,createSession,joinPlayer,execute,restoreWorld,persistentCheckpoint,protocolVersion} from "../src/game/world.js";
+import {leftSlot,rightSlot,handForSlot,heldSlots,freeHands,slotCount} from "../src/game/items.js";
+import {createMotion} from "../src/game/motor.js";
+import {itemsChanged} from "../src/game/item-index.js";
+import {surfaceAt} from "../src/environment/terrain.js";
+import {torchFuelTicks} from "../src/game/crafting.js";
+const put=(p,x=-2.1,z=-1.1)=>Object.assign(p.motion,createMotion(x,z));
+function fixture(){
+  const w=createWorld(),s=createSession(w),p=joinPlayer(w,"test"),cmd=c=>execute(w,p.id,p.lastSequence+1,c);
+  const tick=(n=100)=>{for(let i=0;i<n;i++)s.tick();};
+  const item=kind=>Object.values(w.items).find(i=>i.kind===kind);
+  const near=i=>{put(p);Object.assign(i,{x:p.motion.position.x+.15,z:p.motion.position.z,surfaceY:surfaceAt(p.motion.position.x+.15,p.motion.position.z).y,supportId:"ground",location:{type:"ground"}});itemsChanged(w,[i.id]);};
+  const take=i=>{near(i);return cmd({type:"pickup",id:i.id});};
+  const torch={id:"test-torch",kind:"torch",scale:[.56,.56,.56],rotation:[0,0,0],x:0,z:0,surfaceY:0,supportId:"ground",burial:0,location:{type:"ground"},fuelTicks:torchFuelTicks,burnUntil:torchFuelTicks};
+  w.items[torch.id]=torch;itemsChanged(w,[torch.id]);
+  return {w,p,cmd,tick,item,torch,take,near};
+}
+test("staff and lit torch occupy separate visible hands; no pocket selection silently drops either",()=>{
+  const {w,p,cmd,tick,item,torch,take}=fixture(),branch=item("branch"),berry=item("berry"),pot=item("pot");
+  assert.equal(take(branch).slot,rightSlot);
+  assert.equal(take(berry).hand,"L");
+  assert.deepEqual(heldSlots(w,p),{L:p.selected,R:rightSlot});
+  p.vitality.current=20;
+  assert(cmd({type:"eatFood",id:berry.id}).ok);assert.equal(p.foodAction.hand,"L");assert.equal(p.slots[rightSlot],branch.id);
+  tick();
+  const stone=item("stone"),pocket=take(stone).slot;
+  assert.equal(take(torch).slot,leftSlot);
+  assert(!cmd({type:"select",slot:pocket}).ok);
+  assert.deepEqual(heldSlots(w,p),{L:leftSlot,R:rightSlot});assert.deepEqual(freeHands(w,p),{L:false,R:false});
+  const before=[...p.slots];assert(!take(pot).ok);
+  const food=item("mushroom");assert(!take(food).ok);assert.deepEqual(p.slots,before);
+  assert.deepEqual(restoreWorld(persistentCheckpoint(w)).players[p.id].slots,before);
+  put(p);const d=cmd({type:"drop",slot:leftSlot,id:torch.id,point:{x:-2.65,z:-1.1,supportId:"ground"}});
+  assert(d.ok,d.reason);assert.equal(d.transfer.hand,"L");assert.equal(p.slots[rightSlot],branch.id);
+  tick();assert.equal(torch.location.type,"ground");assert(torch.burnUntil>w.tick);
+  assert.equal(take(food).hand,"L");assert.equal(p.slots[rightSlot],branch.id);
+  const dropped=cmd({type:"drop",slot:p.selected,id:food.id,point:{x:-2.65,z:-1.1,supportId:"ground"}});assert(dropped.ok,dropped.reason);assert.equal(dropped.transfer.hand,"L");
+});
+test("pot occupies both hands but has one inventory identity; right-hand food works with torch",()=>{
+  const {w,p,cmd,tick,item,torch,take}=fixture(),pot=item("pot"),branch=item("branch"),berry=item("berry");
+  assert.equal(take(pot).slot,leftSlot);assert.deepEqual(heldSlots(w,p),{L:-1,R:leftSlot});
+  assert.deepEqual(freeHands(w,p),{L:false,R:false});assert.equal(p.slots.filter(id=>id===pot.id).length,1);
+  assert(!take(branch).ok);put(p);
+  const drop=cmd({type:"drop",slot:leftSlot,id:pot.id,point:{x:-2.7,z:-1.1,supportId:"ground"}});assert(drop.ok,drop.reason);tick();
+  assert.equal(take(torch).slot,leftSlot);assert.equal(take(berry).hand,"R");
+  p.vitality.current=20;assert(cmd({type:"eatFood",id:berry.id}).ok);assert.equal(p.foodAction.hand,"R");assert.equal(p.slots[leftSlot],torch.id);
+});
+test("version 56 branch inventory migrates to the right slot without changing identity",()=>{
+  const {w,p,item,take}=fixture(),branch=item("branch");assert(take(branch).ok);
+  const old=persistentCheckpoint(w);old.version=56;const saved=old.players[p.id];
+  saved.slots[leftSlot]=branch.id;saved.slots.length=5;saved.selected=leftSlot;
+  old.changes[branch.id].location.slot=leftSlot;
+  const restored=restoreWorld(old),player=restored.players[p.id];
+  assert.equal(restored.version,protocolVersion);assert.equal(player.slots.length,slotCount);
+  assert.equal(player.slots[leftSlot],null);assert.equal(player.slots[rightSlot],branch.id);assert.equal(player.selected,rightSlot);
+  assert.equal(restored.items[branch.id].location.slot,rightSlot);
+  assert.deepEqual(restoreWorld(persistentCheckpoint(restored)).players[p.id].slots,player.slots);
+});

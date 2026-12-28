@@ -1,3 +1,4 @@
+import {heldSlots,leftSlot} from "../game/items.js";
 import { isTraversing } from "../game/motor.js";
 import { createEatingPresenter } from "../character/eating.js";
 import { createCharacter } from "../character/model.js";
@@ -69,8 +70,17 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
     return actor;
   }
   function clearHeld(a){disposeHeldModel(a.held);a.held=null;a.heldId=null;a.pickup=null;}
-  function clearLeft(a){disposeHeldModel(a.leftHeld);a.leftHeld=null;a.leftId=null;a.walk.setLeftCarrying(null);}
-  function setLeft(a,id){if(a.leftId===id)return;clearLeft(a);const item=itemView(id);if(item){a.leftId=id;a.leftHeld=createHeldModel(a.character,assets,item,"L","remote-left:"+id);a.walk.setLeftCarrying(item.kind);}}
+  function clearLeft(a){disposeHeldModel(a.leftHeld);a.leftHeld=null;a.leftId=null;a.leftPickup=null;a.walk.setLeftCarrying(null);}
+  function setLeft(a,id,newPickup=false){
+    if(a.leftId===id)return;clearLeft(a);const item=itemView(id);if(!item)return;
+    a.leftId=id;
+    const acquire=()=>{if(a.leftId===id&&!a.leftHeld){a.leftHeld=createHeldModel(a.character,assets,item,"L","remote-left:"+id);a.walk.setLeftCarrying(item.kind);}};
+    const r=item.record;
+    if(newPickup&&r&&Math.hypot(a.character.root.position.x-r.x,a.character.root.position.z-r.z)<.95){
+      a.leftPickup=createPickupAction(a.character,r,acquire,"L");return;
+    }
+    acquire();
+  }
   function clearTransfer(a){if(a.transfer){disposeTransferGroup(a.transfer);a.transfer=null;}}
   function dispose(a){
     viewport.ropeActors.delete(a.id);
@@ -111,10 +121,10 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
   function beginTransfer(a,t){
     const item=itemView(t.id);if(!item)return null;
     const s=createTransferView(a.character,assets,item,t,campfire,itemView,()=>{
-      const left=handSide(item)==="L";
+      const left=(t.hand??handSide(item))==="L";
       let mesh=left?(a.leftId===t.id?a.leftHeld:null):(a.heldId===t.id?a.held:null);
-      if(mesh){if(left){a.leftHeld=null;a.leftId=null;}else{a.held=null;a.heldId=null;a.pickup=null;}}
-      else {if(left)clearLeft(a);else clearHeld(a);mesh=createHeldModel(a.character,assets,item,handSide(item),"remote-transfer:"+t.id);}
+      if(mesh){if(left){a.leftHeld=null;a.leftId=null;a.leftPickup=null;}else{a.held=null;a.heldId=null;a.pickup=null;}}
+      else {if(left)clearLeft(a);else clearHeld(a);mesh=createHeldModel(a.character,assets,item,t.hand??handSide(item),"remote-transfer:"+t.id);}
       mesh.name="remote-transfer:"+item.id;return mesh;
     });
     if(!s)return null;
@@ -130,17 +140,18 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
       }
       if(!visible){viewport.ropeActors.delete(id);continue;}
       const frame=a.track.sample(now);if(!frame)continue;
-      const transfer=p.transfer,selectedItem=itemView(p.slots[p.selected]),extra=itemView(p.slots[4]);
-      const leftId=extra?.kind==="torch"||extra?.rope?extra.id:p.equipped&&selectedItem?.kind==="torch"?selectedItem.id:null;
-      const heldId=p.equipped&&selectedItem?.kind!=="torch"&&!consuming(p.foodAction,frame.tick)?p.slots[p.selected]:null;
+      const transfer=p.transfer,h=heldSlots(client.world(),p);
+      if(consuming(p.foodAction,frame.tick)&&h[p.foodAction?.hand??"R"]<leftSlot)h[p.foodAction?.hand??"R"]=-1;
+      const leftId=p.slots[h.L]??null,heldId=p.slots[h.R]??null,
+        transferSide=transfer?(transfer.hand??handSide(itemView(transfer.id))):null;
       if(!sameTransferView(a.transfer,transfer))clearTransfer(a);
       if(transfer&&!a.transfer)beginTransfer(a,transfer);
-      if(!transfer||handSide(itemView(transfer.id))==="L")setHeld(a,heldId,a.initialized&&heldId&&!a.slots.includes(heldId));
-      if(!transfer||handSide(itemView(transfer.id))==="R")setLeft(a,leftId);
+      if(!transfer||transferSide==="L"||a.transfer?.released)setHeld(a,heldId,a.initialized&&heldId&&!a.slots.includes(heldId));
+      if(!transfer||transferSide==="R"||a.transfer?.released)setLeft(a,leftId,a.initialized&&leftId&&!a.slots.includes(leftId));
       if(!a.initialized||p.slots.some((id,i)=>id!==a.slots[i]))a.slots=[...p.slots];a.initialized=true;
       const s=a.transfer,heldItem=itemView(a.heldId),traversing=isTraversing(frame.motion);
-      a.walk.setCarrying(s&&!s.released&&handSide(s.item)==="R"?s.item.kind:a.held?heldItem?.kind:null);
-      a.walk.setLeftCarrying(s&&!s.released&&handSide(s.item)==="L"?s.item.kind:a.leftHeld?itemView(a.leftId)?.kind:null);
+      a.walk.setCarrying(s&&!s.released&&(s.transfer.hand??handSide(s.item))==="R"?s.item.kind:a.held?heldItem?.kind:null);
+      a.walk.setLeftCarrying(s&&!s.released&&(s.transfer.hand??handSide(s.item))==="L"?s.item.kind:a.leftHeld?itemView(a.leftId)?.kind:null);
       if(a.plan!==frame.plan&&a.plan?.step){
         const old=a.plan.step;
         if(old.lowStep?.kind==="down")surfaceEffects?.footfall(frame.motion.position,old.heading,1.5,frame.plan.supportId);
@@ -154,11 +165,13 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
       a.walk.setVitality(p.vitality);a.eating.restore();a.plan=frame.plan;a.walk.present(frame.motion,dt,frame.lookYaw);
       if(a.pickup&&traversing){a.heldId=null;a.pickup=null;setHeld(a,heldId,false);}
       if(a.pickup&&a.pickup.update(dt,a.walk))a.pickup=null;
+      if(a.leftPickup&&traversing){a.leftId=null;a.leftPickup=null;setLeft(a,leftId,false);}
+      if(a.leftPickup&&a.leftPickup.update(dt,a.walk))a.leftPickup=null;
       if(s)updateTransferView(s,a.character,a.walk,campfire,transfer,frame.tick,dt,traversing,true);
       const currentHeld=a.heldId===heldItem?.id?heldItem:itemView(a.heldId);
       if(!s&&a.held&&currentHeld?.kind==="pot")posePotCarry(a.character,a.held,a.walk);
       poseHeldTraversal(a.held,currentHeld,frame.motion);
-      if(!s&&!a.pickup&&currentHeld?.kind==="branch")poseStaffCarry(a.character,a.held,currentHeld,frame.motion,viewport.colliders,dt);
+      if((!s||(s.transfer.hand??handSide(s.item))==="L")&&!a.pickup&&currentHeld?.kind==="branch")poseStaffCarry(a.character,a.held,currentHeld,frame.motion,viewport.colliders,dt);
       if(a.leftHeld)poseHeldTraversal(a.leftHeld,itemView(a.leftId),frame.motion);
       a.eating.update(p.foodAction,frame.tick,dt,visible&&!traversing);
       viewport.movePlayerShadow(a.shadow,a.character.root.position);

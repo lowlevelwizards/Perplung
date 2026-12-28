@@ -28,14 +28,14 @@ test("branch is nonstacking, bulky, stays the same item through pickup, save and
   Object.assign(p.motion,createMotion(item.x,item.z));
   const cmd=c=>execute(w,p.id,p.lastSequence+1,c);
   assert(cmd({type:"pickup",id:item.id}).ok);
-  assert.equal(p.slots[4],item.id);assert.equal(p.selected,4);assert(p.equipped);
-  assert(!p.slots.slice(0,4).includes(item.id));assert(!sameItem(item,item));
+  assert.equal(p.slots[5],item.id);assert.equal(p.selected,5);assert(p.equipped);
+  assert(!p.slots.slice(0,5).includes(item.id));assert(!sameItem(item,item));
   assert(!canStoreBasket({kind:"openBasket",location:{type:"ground"}},item));
-  assert.equal(restoreWorld(persistentCheckpoint(w)).items[item.id].location.slot,4);
+  assert.equal(restoreWorld(persistentCheckpoint(w)).items[item.id].location.slot,5);
   Object.assign(p.motion,createMotion(-1.55,-2.3));
-  assert(cmd({type:"drop",slot:4,id:item.id,point:{x:-1.55,z:-2.8,supportId:"ground"}}).ok);
+  assert(cmd({type:"drop",slot:5,id:item.id,point:{x:-1.55,z:-2.8,supportId:"ground"}}).ok);
   for(let i=0;i<100;i++)s.tick();
-  assert.equal(item.location.type,"ground");assert.equal(p.slots[4],null);assert.equal(item.color,l.placements.branch[0].color);
+  assert.equal(item.location.type,"ground");assert.equal(p.slots[5],null);assert.equal(item.color,l.placements.branch[0].color);
 });
 
 test("staff stays close to the body in a short continuous walking stroke and clears terrain",async()=>{

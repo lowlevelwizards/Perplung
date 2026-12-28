@@ -1,4 +1,5 @@
 import { holdGestureMs } from "../game/actions.js";
+import {leftSlot,rightSlot} from "../game/items.js";
 import { foodKind } from "../game/vitality.js";
 const icons={
   basket:'<svg viewBox="0 0 40 40"><ellipse cx="20" cy="21" rx="15" ry="9" fill="#CB985E"/><path d="M6 20l3 12h22l3-12" fill="#B88349"/><ellipse cx="20" cy="19" rx="15" ry="6" fill="#DEB67C"/><path d="M16 16q4-9 8 0" fill="none" stroke="#A86C3D" stroke-width="3"/></svg>',
@@ -25,12 +26,12 @@ export function bindHotbar({state,onSelect,onDrop,onHover,onPickup,onEat}){
   function render(){
     const model=state(),{slots,counts,selected,equipWanted}=model;
     buttons.forEach((slot,i)=>{
-      const item=slots[i],equipped=(i===selected&&equipWanted||i===4)&&!!item,current=displayed[i],look=appearance(item),count=counts[i]??0,pressed=i===selected||i===4&&!!item;
+      const item=slots[i],equipped=(i===selected&&equipWanted||i>=leftSlot)&&!!item,current=displayed[i],look=appearance(item),count=counts[i]??0,pressed=i===selected||i>=leftSlot&&!!item;
       if(current.appearance!==look){
         current.appearance=look;
         iconsBySlot[i].innerHTML=item?itemIcon(item):"";iconsBySlot[i].style.color=item?.color||"#99948b";
         slot.classList.toggle("occupied",!!item);
-        if(i===4)slot.hidden=!item;
+        if(i>=leftSlot){slot.hidden=!item;slot.classList.toggle("two-handed",item?.kind==="pot");}
       }
       if(current.selected!==pressed){current.selected=pressed;slot.setAttribute("aria-pressed",String(pressed));}
       if(current.equipped!==equipped){current.equipped=equipped;slot.classList.toggle("equipped",equipped);}
@@ -38,7 +39,7 @@ export function bindHotbar({state,onSelect,onDrop,onHover,onPickup,onEat}){
         current.count=count;slot.dataset.count=count;
         const pips=pipsBySlot[i];if(pips){for(let j=0;j<4;j++)pips.children[j].classList.toggle("filled",j<count);pips.hidden=count<2;}
       }
-      const label=`${i===4?(item?.kind==="torch"?"Left hand":item?.kind==="branch"?"Right hand":"Hands"):"Slot "+(i+1)}: ${item?(item.burnUntil?"Lit torch":itemTitle(item.type??item.kind,item.cooked)):"Empty"}${count>1?", "+count+" items":""}${equipped?", equipped":""}`;
+      const label=`${i>=leftSlot?(item?.kind==="pot"?"Both hands":i===leftSlot?"Left hand":"Right hand"):"Slot "+(i+1)}: ${item?(item.burnUntil?"Lit torch":itemTitle(item.type??item.kind,item.cooked)):"Empty"}${count>1?", "+count+" items":""}${equipped?", equipped":""}`;
       if(current.label!==label){current.label=label;slot.setAttribute("aria-label",label);}
     });
     updateButton(model);
@@ -111,6 +112,7 @@ export function bindHotbar({state,onSelect,onDrop,onHover,onPickup,onEat}){
   });
   return {
     render,clearDrag,
+    blockHands(){for(const i of [leftSlot,rightSlot])if(!buttons[i].hidden){buttons[i].classList.remove("hand-blocked");void buttons[i].offsetWidth;buttons[i].classList.add("hand-blocked");}},
     setActive(on){bar.hidden=!on;if(!on){clearDrag();button.hidden=true;feedback.hidden=true;}},
     candidate(item,options){currentCandidate=item;candidateOptions=options;updateButton();},
     flash(message){feedback.textContent=message;feedback.hidden=false;feedbackTime=1.6;},

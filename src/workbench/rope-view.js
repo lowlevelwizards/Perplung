@@ -1,3 +1,4 @@
+import {bulkyRightInHands,canUseHands,leftSlot} from "../game/items.js";
 import {hullById} from "../game/spatial.js";
 import {ropeRadius,ropeLength,ropeCurve,ropeEndFor,pointOnRope,nearbyRopeAnchors,ropeItems,occupiedAnchor,ropeTravelPlan,ropeFlightPoint,ropeGrip,relaxRope,deployedRopeCurve,liftRopePath,ropeContactAt,swingRopePoint} from "../game/rope.js";
 import {ropeBalanceFoot,ropeSpanHand,sampleRopeMotion} from "../game/motor.js";
@@ -159,17 +160,17 @@ export function createRopeView(viewport,character,client,assets){
   }
   function candidates(){
     const p=client.motion().position,world=client.world(),out=[];
-    if(held)for(const a of near)if(available(a,held))out.push({action:"attach",anchor:a,point:a.point,id:held.id,stand:a.stand,ready:true});
+    if(held&&!bulkyRightInHands(world,client.player()))for(const a of near)if(available(a,held))out.push({action:"attach",anchor:a,point:a.point,id:held.id,stand:a.stand,ready:true});
     for(const item of list){
       if(item.location.type==="transfer"||Object.values(world.players).some(p=>p.motion?.traversal?.ropeId===item.id))continue;
       const r=item.rope,row=rows.get(item.id);
-      for(const a of [r.a,r.b].filter(Boolean))if((!client.player().slots[4]||client.player().slots[4]===item.id)&&(item.location.type!=="inventory"||item.location.playerId===client.id)&&dist(p,a.stand)<4.3&&Math.abs(p.y-a.stand.y)<1.4)
+      for(const a of [r.a,r.b].filter(Boolean))if(!bulkyRightInHands(world,client.player())&&(!client.player().slots[leftSlot]||client.player().slots[leftSlot]===item.id)&&(item.location.type!=="inventory"||item.location.playerId===client.id)&&dist(p,a.stand)<4.3&&Math.abs(p.y-a.stand.y)<1.4)
         out.push({action:"untie",anchor:a,point:a.point,id:item.id,stand:a.stand,ready:true});
-      if(!held&&!client.player().slots[4]&&row?.travel){
+      if(!held&&canUseHands(world,client.player(),2)&&row?.travel){
         const grip=ropeGrip(row.travel,p,viewport.colliders);
         if(grip)out.push({action:"mount",id:item.id,progress:grip.progress,point:grip.stand,stand:grip.stand,ready:false,line:true});
       }
-      if(!held&&!client.player().slots[4]&&row?.travel)for(const end of ["a","b"]){
+      if(!held&&canUseHands(world,client.player(),2)&&row?.travel)for(const end of ["a","b"]){
         const stand=row.travel[end];if(dist(p,stand)>4.0||Math.abs(p.y-stand.y)>1.3)continue;
         const marker={x:stand.x,y:stand.y+.38,z:stand.z};
         // Keep the climb cue distinct from the dropped coil and the knot.
@@ -221,7 +222,7 @@ export function createRopeView(viewport,character,client,assets){
       const actor=client.motion().position;
       for(const item of list){
         const row=rows.get(item.id),plan=row?.travel;
-        if(!plan||client.player().slots[4]||!row.mesh?.isEnabled())continue;
+        if(!plan||!canUseHands(client.world(),client.player(),2)||!row.mesh?.isEnabled())continue;
         // Touch the rope itself: evaluate projected cable segments, then
         // let the authority choose the nearest physically reachable grip.
         let along=0;
@@ -279,7 +280,7 @@ export function createRopeView(viewport,character,client,assets){
       for(const item of list){
         const row=rows.get(item.id);if(!row?.mesh)continue;
         const nearGrip=optionsCache.some(c=>c.action==="mount"&&c.id===item.id&&dist(p,c.stand)<1.55);
-        row.mesh.renderOutline=nearGrip&&!client.player().slots[4];
+        row.mesh.renderOutline=nearGrip&&canUseHands(client.world(),client.player(),2);
         if(row.mesh.renderOutline){row.mesh.outlineColor=B.Color3.White();row.mesh.outlineWidth=.009;}
       }
       const options=optionsCache.filter(c=>dist(p,c.stand)<1.45).sort((a,b)=>Number(b.action==="attach")-Number(a.action==="attach")||dist(p,a.stand)-dist(p,b.stand));

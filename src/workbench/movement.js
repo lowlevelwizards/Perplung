@@ -1,3 +1,4 @@
+import {canUseHands} from "../game/items.js";
 import { thumbstickStrength,thumbstickTravel,thumbstickDeadZone } from "./thumbstick.js";
 import { bindVitality } from "./vitality.js";
 import { createWalkController, walkDefaults } from "../character/walk.js";
@@ -99,7 +100,7 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
   }
   function release(){pointer=null;setStick(0,0);keys.clear();shift=false;client.stop();}
   const pickups=bindPickups(viewport,character,walk,release,assets,firepit,surfaceEffects,client,foodEffects,requestJump);
-  const restBlocked=()=>{const p=client.player();return !!p.equipped||!!p.slots[4]||pickups.busy()||isTraversing(client.motion());};
+  const restBlocked=()=>{const p=client.player();return !!p.equipped||!canUseHands(client.world(),p,2)||pickups.busy()||isTraversing(client.motion());};
   function requestRest(){if(!active||!outdoors||restBlocked())return;release();client.command({type:"rest"});}
   restButton.addEventListener("click",requestRest);
   const jumpBlocked=()=>!movementMode(client.world(),client.player()).jumpAllowed||pickups.jumpBlocked()||!canQueueTraversalJump(client.motion().traversal);

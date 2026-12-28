@@ -8,10 +8,10 @@ import { createHeldModel, disposeHeldModel, setGripScale } from "./held.js";
 export function createEatingPresenter(character,assets,itemFor,effects){
   const B=BABYLON,V=B.Vector3,{root,rig}=character,{bones,ik}=rig;
   const total=consumeTicks/tickRate,contact=.26;
-  const elbowPole=new V(-.68,-.93,-.16).normalize();
+  let side="R",sign=-1;
   const handRotation=new B.Quaternion(),upright=new B.Quaternion();
   let start=-1,age=0,mesh=null,item=null,splashed=false,base=null;
-  const overlayBones=["chest","head","shoulderR","elbowR","wristR"];
+  let overlayBones=["chest","head","shoulderR","elbowR","wristR"];
   function restore(){
     if(!base)return;
     for(let i=0;i<overlayBones.length;i++)bones[overlayBones[i]].setRotationQuaternion(base[i],B.Space.LOCAL);
@@ -23,11 +23,11 @@ export function createEatingPresenter(character,assets,itemFor,effects){
     if(!visible||!consuming(action,tick)){clear();return;}
     if(tick<action.startTick)return;
     if(start!==action.startTick){
-      clearMesh();start=action.startTick;age=Math.max(0,(tick-start)/tickRate);
+      clearMesh();side=action.hand==="L"?"L":"R";sign=side==="L"?1:-1;overlayBones=["chest","head","shoulder"+side,"elbow"+side,"wrist"+side];start=action.startTick;age=Math.max(0,(tick-start)/tickRate);
       splashed=age>contact+.12;
       if(action.id&&age<contact+.11){
         item=itemFor(action.id);
-        if(item)mesh=createHeldModel(character,assets,item,"R","eating mushroom");
+        if(item)mesh=createHeldModel(character,assets,item,side,"eating food");
       }
     }else age=Math.max(age+dt,(tick-start)/tickRate);
     if(age>=total){clearMesh();return;}
@@ -40,27 +40,27 @@ export function createEatingPresenter(character,assets,itemFor,effects){
     const lift=smooth(age/.24),release=1-smooth((age-.36)/(total-.36)),reach=lift*release;
     const nod=Math.sin(Math.PI*clamp((age-.16)/.26,0,1));
     const head=bones.head.getRotation(B.Space.LOCAL),chest=bones.chest.getRotation(B.Space.LOCAL);
-    bones.chest.setRotation(new V(chest.x-.028*reach,chest.y-.035*reach,chest.z),B.Space.LOCAL);
-    bones.head.setRotation(new V(head.x-.10*reach-.055*nod,head.y-.05*reach,head.z+.023*reach),B.Space.LOCAL);
+    bones.chest.setRotation(new V(chest.x-.028*reach,chest.y+sign*.035*reach,chest.z),B.Space.LOCAL);
+    bones.head.setRotation(new V(head.x-.10*reach-.055*nod,head.y+sign*.05*reach,head.z-sign*.023*reach),B.Space.LOCAL);
     rig.skeleton.computeAbsoluteMatrices();
-    const mouth=V.TransformCoordinates(new V(-.075,.112,-.298),bones.head.getAbsoluteTransform());
-    const shoulder=ik.position("shoulderR"),startWrist=ik.position("wristR");
+    const mouth=V.TransformCoordinates(new V(sign*.075,.112,-.298),bones.head.getAbsoluteTransform());
+    const shoulder=ik.position("shoulder"+side),startWrist=ik.position("wrist"+side);
     // The mushroom has height above its stem grip: keep the actual hand
     // lower so the cap, not the fist, reaches the lower face.
-    const palm=mouth.add(new V(-.025,action.kind==="mushroom"?-.115:-.035,-.042));
+    const palm=mouth.add(new V(sign*.025,action.kind==="mushroom"?-.115:-.035,-.042));
     const wrist=palm.add(shoulder.subtract(palm).normalize().scale(.080));
     const target=V.Lerp(startWrist,wrist,reach),arc=Math.sin(Math.PI*reach);
-    target.x-=.055*arc;target.z-=.075*arc;
+    target.x+=sign*.055*arc;target.z-=.075*arc;
     // Fade into the stable elbow plane only at the ends, so mid-motion
     // follows the physical wrist arc without a second slerp easing.
-    ik.blendHand("R",target,smooth(Math.min(1,reach*4)),elbowPole);
+    ik.blendHand(side,target,smooth(Math.min(1,reach*4)),new V(sign*.68,-.93,-.16).normalize());
     if(mesh){
       const size=1-smooth((age-contact)/.13);
       if(size<=.001)clearMesh();else{
         // Keep the cap mostly upright during the bite rather than letting
         // the forearm's changing axial roll turn the mushroom sideways.
-        character.sockets.handR.computeWorldMatrix(true).decompose(undefined,handRotation);
-        B.Quaternion.RotationYawPitchRollToRef(root.rotation.y,-.13*reach,.08*reach,upright);
+        character.sockets["hand"+side].computeWorldMatrix(true).decompose(undefined,handRotation);
+        B.Quaternion.RotationYawPitchRollToRef(root.rotation.y,-.13*reach,-sign*.08*reach,upright);
         mesh.rotationQuaternion=handRotation.conjugate().multiply(upright);
         setGripScale(B,mesh,item,size);
       }

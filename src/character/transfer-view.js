@@ -67,7 +67,7 @@ function createTransferExtras(character,assets,transfer,itemView,campfire){
   return (transfer.ids??[]).slice(1).flatMap((id,i)=>{
     const item=itemView(id);if(!item?.record)return [];
     const placement=transferPlacement(item,transfer,campfire);if(!placement)return [];
-    const mesh=createHeldModel(character,assets,item,"R","bunch transfer:"+id);
+    const mesh=createHeldModel(character,assets,item,transfer.hand??"R","bunch transfer:"+id);
     mesh.position.x+=(i%2?-.055:.055)*(1+Math.floor(i/2));mesh.position.y+=(i+1)*.035;
     return [descriptor(item,mesh,placement,transfer)];
   });
@@ -83,8 +83,8 @@ export function createTransferView(character,assets,item,transfer,campfire,itemV
 }
 export function createTransferAction(character,s,release){
   const end=s.placement.matrix.getTranslation();
-  return s.style==="place"?createPickupAction(character,{kind:s.item.kind,x:s.point.x,y:end.y+.04,z:s.point.z},release,handSide(s.item)):
-    createThrowAction(character,s.style,release,s.point,handSide(s.item));
+  return s.style==="place"?createPickupAction(character,{kind:s.item.kind,x:s.point.x,y:end.y+.04,z:s.point.z},release,(s.transfer.hand??handSide(s.item))):
+    createThrowAction(character,s.style,release,s.point,(s.transfer.hand??handSide(s.item)));
 }
 function releaseOne(s){
   Object.assign(s,captureTransferFlight(s.mesh,s.placement));
@@ -136,7 +136,7 @@ export function updateTransferView(s,character,walk,campfire,current,tick,dt,tra
   if(!s.release)s.release=(preparePot=!timeline)=>{
     if(s.released)return;
     if(preparePot&&s.pot)posePotCarry(character,s.mesh,walk);
-    releaseTransferGroup(s,character,campfire);if(handSide(s.item)==="L")walk.setLeftCarrying(null);else walk.setCarrying(false);
+    releaseTransferGroup(s,character,campfire);if((s.transfer.hand??handSide(s.item))==="L")walk.setLeftCarrying(null);else walk.setCarrying(false);
   };
   if(!timeline&&traversing&&!s.released){
     if(tick<s.transfer.releaseTick)return;
