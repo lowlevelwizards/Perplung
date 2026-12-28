@@ -23,12 +23,13 @@ try{
     await sleep(75);
   }
   assert(seen,"both room members receive the same action");
-  let hidden=false;
+  let hidden=false,sawSwim=false;
   for(let i=0;i<55;i++){
     const x=a.state().wildlife.get(f.id),y=b.state().wildlife.get(f.id);
+    if(x.kind==="swim"&&y.kind==="swim"&&x.serial===y.serial){sawSwim=true;assert.notEqual(x.from,x.to);}
     if(x.kind==="submerged"&&y.kind==="submerged"&&x.serial===y.serial){hidden=true;break;}
     await sleep(75);
   }
-  assert(hidden,"both clients receive the same submerged refuge");
+  assert(sawSwim&&hidden,"both clients receive the same swim and submerged refuge");
   assert.equal((await b.checkpoint()).wildlife[f.id].action.kind,"submerged");
 }finally{for(const c of [a,b])if(c)await c.leave();if(server)await server.gracefullyShutdown(false);}

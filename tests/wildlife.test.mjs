@@ -50,7 +50,7 @@ test("nearby running startles a frog into a committed valid move; distant frogs 
   assert.equal(far.serial,remote);
   p.motion.position={x:-2,y:0,z:0};
   while(s.tick<action.endTick+6)advanceWorld(s);
-  assert.equal(f.node,action.to);assert.equal(f.action.kind,"dive");
+  assert.equal(f.node,action.to);assert.equal(f.action.kind,"swim");
   assert(f.nodes[f.node].wet);
 });
 test("all nearby approaches commit to the water, dive out of sight, and wait for a clear bank",()=>{
@@ -60,7 +60,15 @@ test("all nearby approaches commit to the water, dive out of sight, and wait for
     // Approach from any side, including between the frog and water.
     f.action.kind="croak";
     s.tick=6;advanceFrogs(s);assert.equal(f.action.kind,"hop");
-    for(let i=0;i<35&&f.action.kind!=="submerged";i++){s.tick+=6;advanceFrogs(s);}
+    let swim=null;
+    for(let i=0;i<55&&f.action.kind!=="submerged";i++){
+      s.tick+=6;advanceFrogs(s);if(f.action.kind==="swim")swim={...f.action};
+    }
+    assert(swim,"frog swims before diving");
+    assert.notEqual(swim.from,swim.to,"actual surface travel");
+    const sampleFrog={...f,action:swim},firstSwim=frogSample(sampleFrog,swim.startTick),lastSwim=frogSample(sampleFrog,swim.endTick);
+    assert.equal(lastSwim.motion,2,"two complete kicks");
+    assert(dist(firstSwim,lastSwim)>.15);
     assert.equal(f.action.kind,"submerged",f.id+" "+direction);
     assert(f.nodes[f.node].wet);assert.equal(frogSample(f,s.tick).opacity,0);
     const at=f.nodes[f.node];
@@ -111,7 +119,7 @@ test("rest, hop, swim, croak produce deliberate bounded poses",()=>{
   const rest=frogPose("rest",0,0,0),takeoff=frogPose("hop",.08,0,0),air=frogPose("hop",.36,.3,0),land=frogPose("hop",.91,1,0);
   assert(takeoff.squash>.1);assert(air.extension>.5);assert(land.squash>.1);
   assert(air.parts.ankle[2]>rest.parts.ankle[2]+.20);
-  assert(frogPose("swim",.3,0,0).extension>frogPose("swim",.3,.5,0).extension);
+  assert(frogPose("swim",.3,.5,0).extension>frogPose("swim",.3,0,0).extension);
   assert(frogPose("croak",.20,0,0).croak>.4);
 });
 

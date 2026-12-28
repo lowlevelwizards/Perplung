@@ -193,7 +193,7 @@ export function frogPose(kind,t,motion=0,seconds=0){
     else if(p<.82)extension=.77*(1-smooth((p-.42)/.36))+.20*Math.sin((p-.42)/.40*Math.PI);
     else squash=Math.sin((p-.82)/.18*Math.PI)*.15;
   }else if(kind==="swim"){
-    swimming=true;extension=.28+.72*(.5+.5*Math.cos(motion*Math.PI*2));
+    swimming=true;extension=.10+.90*(.5-.5*Math.cos(motion*Math.PI*2));
   }else if(kind==="dive"||kind==="surface"){
     swimming=true;extension=(kind==="dive"?.82:.40)*Math.sin(p*Math.PI);
   }else if(kind==="croak"){

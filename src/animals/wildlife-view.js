@@ -72,7 +72,7 @@ export function createWildlifeView(viewport,surfaceEffects){
       }
       // Swim creates intermittent small rings rather than a player-sized
       // wake or a never-ending particle stream.
-      if(sample.kind==="swim"&&!newAction&&Math.floor(sample.motion)>Math.floor(r.motion??0)&&d<8)viewport.waterEntryRipple(sample.x,sample.z,.12);
+      if(sample.kind==="swim"&&!newAction&&Math.floor(sample.motion+.55)>Math.floor((r.motion??0)+.55)&&d<8)viewport.waterEntryRipple(sample.x,sample.z,.12);
       r.serial=f.serial;r.kind=sample.kind;r.t=sample.t;r.motion=sample.motion;
       if(!visibleFrog){r.shadow.setEnabled(false);continue;}
       r.mesh.position.set(sample.x,sample.y,sample.z);

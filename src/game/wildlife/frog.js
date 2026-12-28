@@ -7,7 +7,7 @@ import {hullContains,climbContact} from "../collision.js";
 import {clamp,smooth,lerp,angleDelta} from "../../math.js";
 import {tickRate,worldHour} from "../day-clock.js";
 
-export const frogRules=Object.freeze({size:.43,awakeRange:13,walkAlarm:2.0,runAlarm:3.0,jumpAlarm:3.4,refugeRange:4.2,hideSeconds:6,minSpacing:1.15,hopHeight:.27,swimDepth:.11,decisionTicks:6});
+export const frogRules=Object.freeze({size:.43,awakeRange:13,walkAlarm:2.0,runAlarm:3.0,jumpAlarm:3.4,refugeRange:4.2,hideSeconds:6,escapeSwimSeconds:1.10,minSpacing:1.15,hopHeight:.27,swimDepth:.11,decisionTicks:6});
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const point=(x,y,z,wet=false,supportId="ground")=>({x,y,z,wet,supportId});
 const hash=(seed,id)=>{let n=seed>>>0;for(let i=0;i<id.length;i++)n=Math.imul(n^id.charCodeAt(i),16777619);return n>>>0;};
@@ -205,7 +205,7 @@ function choice(f,others,random){
   let best=null,score=-Infinity;
   for(const link of f.links[f.node]){
     const p=f.nodes[link.to],crowd=others.some(o=>o.id!==f.id&&o.action.kind!=="submerged"&&distance(p,o.nodes[o.action.to])<.46);
-    if(crowd||steps[link.to]<0)continue;
+    if(crowd||steps[link.to]<0||(p.wet&&!f.links[link.to].some(l=>l.kind==="swim")))continue;
     let value=random()*.75;
     if(here.wet)value+=!p.wet?1.3:0;
     else value+=(!p.wet?.55:0)+(p.supportId!=="ground"&&!p.wet?.6:0);
@@ -224,10 +224,29 @@ function escapeRoute(f,threat){
     if(path<0||path>=steps[f.node])continue;
     const clearance=threat?distance(p,threat)-distance(here,threat):0;
     const depth=p.wet?(waterAt(p.x,p.z)?.depth??0):0;
-    const value=-path*5+clearance*1.7+depth*5-distance(here,p)*.25;
+    // Favor an entry that has actual swim room, not a tiny isolated
+    // shallow contact. All normal movement uses the prechecked graph.
+    const swimRoom=p.wet&&f.links[link.to].some(l=>l.kind==="swim")?4:0;
+    const value=-path*5+clearance*1.7+depth*5+swimRoom-distance(here,p)*.25;
     if(value>score){score=value;best=link;}
   }
   return best;
+}
+function escapeSwim(f,tick,awayFrom){
+  const here=f.nodes[f.node];let to=f.node,score=-Infinity;
+  for(const link of f.links[f.node]){
+    if(link.kind!=="swim")continue;
+    const p=f.nodes[link.to],d=distance(here,p);
+    // A short two-kick glide, preferably deeper and farther from the
+    // commotion. The existing links guarantee continuous swimmable water.
+    const depth=waterAt(p.x,p.z)?.depth??0;
+    const clearance=distance(p,awayFrom)-distance(here,awayFrom);
+    const value=2.8*clearance+depth*3-Math.abs(d-1.15)*1.7;
+    if(value>score){score=value;to=link.to;}
+  }
+  // Even a legacy isolated wet contact can paddle twice before sinking;
+  // the usual route glides between actual wet contacts.
+  begin(f,"swim",to,tick,frogRules.escapeSwimSeconds);
 }
 function startTravel(f,link,tick,fast=false){
   const d=distance(f.nodes[f.node],f.nodes[link.to]);
@@ -257,7 +276,13 @@ export function advanceFrogs(state){
     const threat=near?threatAt(f,players):null;
     if(threat)f.calmUntil=tick+tickRate*frogRules.hideSeconds;
     if(threat||f.calmUntil>tick){
-      if(f.nodes[f.node].wet){begin(f,"dive",f.node,tick,.42);continue;}
+      if(f.nodes[f.node].wet){
+        // The escape owns a single committed swim, then the dive. A
+        // new nearby player cannot keep restarting the stroke cycle.
+        if(a.kind==="swim"&&complete)begin(f,"dive",f.node,tick,.42);
+        else escapeSwim(f,tick,threat??(a.kind==="hop"?f.nodes[a.from]:f.home));
+        continue;
+      }
       const link=escapeRoute(f,threat);
       if(link){startTravel(f,link,tick,true);continue;}
       // The generator normally guarantees an underwater route from
