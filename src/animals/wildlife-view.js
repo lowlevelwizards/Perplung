@@ -54,7 +54,7 @@ export function createWildlifeView(viewport,surfaceEffects){
       // animated skeleton, even if its authoritative record exists.
       let r=models.get(f.id),p=f.nodes[f.action.to],bird=f.species==="bird";
       const origin=f.nodes[f.action.from],d=Math.min(distance(p,target),listener?distance(p,listener):Infinity,bird?distance(origin,target):Infinity,bird&&listener?distance(origin,listener):Infinity);
-      const range=r?.mesh.isEnabled()?15:13;
+      const range=bird?(r?.mesh.isEnabled()?20:18):(r?.mesh.isEnabled()?15:13);
       if(d>range){
         if(r){hide(r);r.hiddenTime+=dt;if(r.hiddenTime>8){r.dispose();r.shadow.dispose();models.delete(f.id);}}
         continue;

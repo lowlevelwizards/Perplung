@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {generateLayout} from "../src/game/layout.js";
+import {generateLayout,spawn} from "../src/game/layout.js";
 import {createWorld,persistentCheckpoint,restoreWorld,protocolVersion} from "../src/game/world.js";
 import {birdHabitat,generateBirds,birdPathClear,birdSample,advanceBirds,birdVariants,birdRules} from "../src/game/wildlife/bird.js";
 import {birdPose} from "../src/animals/bird.js";
@@ -13,6 +13,8 @@ test("sparse species and perches on real authored contact surfaces across seeds"
     assert(rows.length>=5&&rows.length<=birdRules.count);
     assert(birdVariants.every(v=>rows.some(f=>f.variant===v)));
     assert(rows.some(f=>Math.hypot(f.home.x,f.home.z)<14));
+    assert(distance(rows[0].nodes[rows[0].node],spawn)<=6.5);
+    assert(rows.slice(0,3).every(f=>distance(f.nodes[f.node],spawn)<15));
     assert.deepEqual(Object.values(generateBirds(layout)),rows);
     const h=birdHabitat(layout);
     for(const f of rows){
@@ -71,4 +73,17 @@ test("compact bird decisions and legacy worlds restore the same seeded birds wit
   const legacy=structuredClone(s);legacy.version=65;legacy.wildlife=Object.fromEntries(Object.entries(legacy.wildlife).filter(([,f])=>f.species!=="bird"));
   const restored=restoreWorld(legacy);assert.equal(restored.version,protocolVersion);assert.deepEqual(restored.wildlife,s.wildlife);assert.deepEqual(restored.items,s.items);
   assert.deepEqual(restoreWorld(cp).wildlife,s.wildlife);
+});
+
+test("old bird routes migrate without applying obsolete contact indexes",()=>{
+  const {layout}=layouts[0],s=createWorld(layout.seed,layout),old=structuredClone(s);
+  const bird=Object.values(old.wildlife).find(f=>f.species==="bird"),frog=Object.values(old.wildlife).find(f=>f.species==="frog");
+  old.version=66;bird.serial=40;bird.node=250;bird.action={...bird.action,from:250,to:250};
+  frog.serial=11;
+  const restored=restoreWorld(old);
+  assert.equal(restored.wildlife[bird.id].serial,0);
+  assert.equal(restored.wildlife[frog.id].serial,11);
+  assert.deepEqual(restored.items,s.items);
+  const compact=persistentCheckpoint(s);compact.version=66;compact.wildlife[bird.id].node=250;
+  assert.deepEqual(restoreWorld(compact).wildlife,s.wildlife);
 });

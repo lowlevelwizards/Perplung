@@ -51,11 +51,12 @@ export function createWildlifeAudio(){
     buffers.set(key,buffer);return buffer;
   }
   function play(kind,distance,pan=0,variant=0){
-    if(!ready||context?.state!=="running"||distance>11||active.size>=5)return;
-    const attenuation=Math.max(0,1-distance/11)**2;
+    const range=kind==="birdCall"?16:11;
+    if(!ready||context?.state!=="running"||distance>range||active.size>=5)return;
+    const attenuation=Math.max(0,1-distance/range)**2;
     if(attenuation<.015)return;
     const source=context.createBufferSource(),volume=context.createGain();
-    source.buffer=sample(kind,variant%3);volume.gain.value=attenuation*(kind==="croak"?.70:kind==="splash"?.30:kind==="rustle"?.15:kind==="rabbitLand"?.075:kind==="birdCall"?.22:kind==="wingFlutter"?.12:.12);
+    source.buffer=sample(kind,variant%3);volume.gain.value=attenuation*(kind==="croak"?.70:kind==="splash"?.30:kind==="rustle"?.15:kind==="rabbitLand"?.075:kind==="birdCall"?.34:kind==="wingFlutter"?.12:.12);
     source.connect(volume);
     const panner=context.createStereoPanner?.();
     if(panner){panner.pan.value=Math.max(-.8,Math.min(.8,pan));volume.connect(panner);panner.connect(master);}
