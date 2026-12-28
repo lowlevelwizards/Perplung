@@ -88,20 +88,20 @@ const fadedLeaf=(species,index,fade)=>{
   const rgb=pigment(treeSpecies[species].leafColors[index]),dry=pigment("#B2A083");
   return rgb.map((v,i)=>v+(dry[i]-v)*fade);
 };
-// x, z, length, width, yaw, species, pigment index, age tint, curl
+// x, z, length, width, yaw, pigment index, age tint, curl
 const canonicalLeaves=[
-  [-.56,-.38,.73,.46,.16,"oak",2,.67,.019],
-  [.16,-.60,.71,.46,-.81,"hazel",3,.79,.013],
-  [.67,-.11,.72,.38,1.14,"elder",2,.46,.018],
-  [.24,.52,.71,.45,2.69,"oak",3,.60,.021],
-  [-.52,.39,.67,.43,-1.31,"hazel",2,.68,.016],
-  [.09,.015,.57,.35,-2.12,"elder",3,.59,.010]
+  [-.56,-.38,.73,.46,.16,2,.67,.019],
+  [.16,-.60,.71,.46,-.81,3,.79,.013],
+  [.67,-.11,.72,.38,1.14,2,.46,.018],
+  [.24,.52,.71,.45,2.69,3,.60,.021],
+  [-.52,.39,.67,.43,-1.31,2,.68,.016],
+  [.09,.015,.57,.35,-2.12,3,.59,.010]
 ];
 // Same leaf models, different natural arrangements: singles, pairs,
 // loose clusters and occasional fuller clumps. The original six-leaf
 // group also occurs among ordinary litter, so caches remain ambiguous.
 const rearrange=(i,x,z,s,yaw,wide=1)=>{
-  const [, ,l,w,,kind,index,fade,curl]=canonicalLeaves[i];return [x,z,l*s,w*s*wide,yaw,kind,index,fade,curl];
+  const [, ,l,w,,index,fade,curl]=canonicalLeaves[i];return [x,z,l*s,w*s*wide,yaw,index,fade,curl];
 };
 const leafArrangements=[
   canonicalLeaves,
@@ -115,14 +115,21 @@ const leafArrangements=[
   [rearrange(0,-.55,-.41,.94,.4),rearrange(1,.10,-.51,.86,-.7),rearrange(2,.57,-.18,.93,1.4),rearrange(3,.39,.42,.92,2.2),rearrange(4,-.22,.57,.91,-.9),rearrange(5,-.56,.22,1.04,1.8),rearrange(2,.04,.04,.76,-.30)]
 ];
 export const leafLitterVariantCount=leafArrangements.length;
-export function leafLitterVariant(x,z){
+export function leafLitterVariant(x,z,species="oak"){
   let h=(Math.imul(Math.round(x*1000),0x45d9f3b)^Math.imul(Math.round(z*1000),0x27d4eb2d))>>>0;
   h=(h^(h>>>16))>>>0;const roll=h%100,choice=(h>>>12);
-  return roll<18?1+choice%3:roll<44?4+choice%2:roll<75?6+choice%2:roll<95?0:8;
+  // Oaks accumulate more durable leaves; hazel and especially elder
+  // are more often represented by singles and pairs, with occasional clumps.
+  const [single,pair,clump,full]=species==="hazel"?[30,65,82,97]:species==="elder"?[43,76,88,99]:[22,47,76,96];
+  return roll<single?1+choice%3:roll<pair?4+choice%2:roll<clump?6+choice%2:roll<full?0:8;
 }
-export function leafLitterGeometry(variant=0){
+export function leafLitterGeometry(variant=0,species="oak",neighbor=null){
   const positions=[],indices=[],colors=[],leaves=leafArrangements[variant]??canonicalLeaves;
-  for(const [x,z,l,w,yaw,kind,index,fade,curl] of leaves){
+  for(const [i,[x,z,length,width,yaw,index,fade,curl]] of leaves.entries()){
+    // Most of the clump belongs to its own tree. Reserve full six-leaf
+    // arrangements for single-species cache decoys, just like actual caches.
+    const kind=variant!==0&&neighbor&&leaves.length>1&&i%3===1?neighbor:species;
+    const size=kind==="oak"?1:kind==="hazel"?.87:.74,l=length*size,w=width*size;
     const base=positions.length/3,cs=Math.cos(yaw),sn=Math.sin(yaw),outline=leafOutlines[kind],tone=fadedLeaf(kind,index,fade);
     const height=(u,v)=>.012+curl*(u+.55)+.004*Math.abs(v);
     const add=(u,v,h,color)=>{positions.push(x+u*l*cs-v*w*sn,h,z+u*l*sn+v*w*cs);colors.push(...color,1);};
@@ -141,11 +148,11 @@ export function leafLitterGeometry(variant=0){
   }
   return {positions,indices,colors,count:leaves.length};
 }
-function createLeafLitter(scene){
-  const B=BABYLON,{positions,indices,colors}=leafLitterGeometry();
+function createLeafLitter(scene,species="oak",sharedMaterial=null){
+  const B=BABYLON,{positions,indices,colors}=leafLitterGeometry(0,species);
   const mesh=new B.Mesh("fallen woodland leaves",scene),data=new B.VertexData();
   Object.assign(data,{positions,indices,colors,normals:[]});B.VertexData.ComputeNormals(positions,indices,data.normals);data.applyToMesh(mesh);
-  const material=setGloss(new B.StandardMaterial("dry leaf litter",scene),.035);material.backFaceCulling=false;material.twoSidedLighting=true;
+  const material=sharedMaterial??setGloss(new B.StandardMaterial("dry leaf litter",scene),.035);material.backFaceCulling=false;material.twoSidedLighting=true;
   mesh.material=material;mesh.setEnabled(false);return {mesh,material,shade(){}};
 }
 export function createDiscoveryAssets(scene){
@@ -158,5 +165,6 @@ export function createDiscoveryAssets(scene){
     [0,.07,0,.88,.25,.78,.18,"#486C71"],[0,.18,0,.72,.17,.64,.18,"#72A8A0"],
     [0,.265,0,.33,.064,.33,Math.PI/4,"#D9BA79"],[0,.305,0,.13,.05,.13,Math.PI/4,"#5B827F"]
   ]);
+  leafCache.variants={oak:{...leafCache},hazel:createLeafLitter(scene,"hazel",leafCache.material),elder:createLeafLitter(scene,"elder",leafCache.material)};
   return {leafCache,relicCache,relic};
 }

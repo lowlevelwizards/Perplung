@@ -1,4 +1,4 @@
-import {leafLitterGeometry,leafLitterVariant,leafLitterVariantCount} from "../objects/dowsing.js";
+import {leafLitterGeometry,leafLitterVariant} from "../objects/dowsing.js";
 import { descriptorBounds } from "./streaming/lod.js";
 import { partitionRegions,renderRegionAt,regionMesh,residencySeconds,residencyGrace,residentActors,regionWanted,showRegion } from "./streaming/regions.js";
 import { countBufferUpload } from "../performance-metrics.js";
@@ -271,14 +271,20 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
   // resident region. Bake only when the LOD manager requests the region;
   // no per-leaf meshes, separate variant pools, or per-frame simulation.
   function woodlandLitter(){
-    const variants=Array.from({length:leafLitterVariantCount},(_,i)=>leafLitterGeometry(i)),profile=profiles.leafLitter,B=BABYLON;
+    const variants=new Map(),profile=profiles.leafLitter,B=BABYLON;
+    function sourceFor(item){
+      const species=item.leafSpecies??"oak",variant=leafLitterVariant(item.x,item.z,species),neighbor=item.leafNeighbor??null,
+        key=[variant,species,neighbor].join(":");
+      if(!variants.has(key))variants.set(key,leafLitterGeometry(variant,species,neighbor));
+      return variants.get(key);
+    }
     for(const [key,rows] of partitionRegions(placements.leafLitter??[])){
       const bounds=descriptorBounds(rows,p=>({x:p.x,y:surfaceAt(p.x,p.z).y,z:p.z,rx:.65,ry:.18,rz:.65}));
       lods.registerDescriptor(bounds,level=>{
         if(level)return null;
         const positions=[],colors=[],indices=[];
         for(const item of rows){
-          const source=variants[leafLitterVariant(item.x,item.z)],pose=buildPlacement(item,source.positions,profile),base=positions.length/3;
+          const source=sourceFor(item),pose=buildPlacement(item,source.positions,profile),base=positions.length/3;
           for(let i=0;i<source.positions.length;i+=3){
             B.Vector3.TransformCoordinatesFromFloatsToRef(source.positions[i],source.positions[i+1],source.positions[i+2],pose.matrix,vertex);
             positions.push(vertex.x,vertex.y,vertex.z);
@@ -337,7 +343,11 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
   if(assets.brambles&&all("brambles").length)family(clone(assets.brambles,"bramble patches"),"brambles",all("brambles"));
   family(clone(assets.pot,"scattered pot"),"pot",all("pot"));
   woodlandLitter();
-  for(const kind of craftedMeshKinds)if(assets[kind])family(clone(assets[kind],"scattered "+kind),kind,all(kind));
+  for(const kind of craftedMeshKinds)if(assets[kind]&&kind!=="leafCache")family(clone(assets[kind],"scattered "+kind),kind,all(kind));
+  // Pickable cache geometry matches its parent tree. No new materials or
+  // decorative draw calls; caches themselves are rare, persistent items.
+  for(const species of ["hazel","elder","oak"])family(clone(assets.leafCache.variants[species],"leaf cache "+species),"leafCache",
+    all("leafCache").filter(i=>(placements.leafCache[i].leafSpecies??"oak")===species));
   flushUpdates();
   return {contacts,collectibles,mossTufts,flushUpdates,meshes,
     addItem(item){return dynamicFamilies.get(itemMeshKind(item.kind))?.(item,item.id)??null;},

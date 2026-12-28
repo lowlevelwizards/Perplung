@@ -1,5 +1,7 @@
 import {randomStream,footprintIndex} from "../environment/generation.js";
 import {ecologyAnchors,anchorPoint} from "../environment/ecology.js";
+import {createSpatialIndex,around} from "./spatial.js";
+import {foliageLayers} from "../environment/foliage-shape.js";
 import {woodFamilies} from "../environment/wood-geometry.js";
 import {surfaceAt,clearOfWater,clearOfTrails,clearOfSteepTerrain,playableExtent} from "../environment/terrain.js";
 import {resolveItemSurface,pickupReachable,groundSupport} from "./item-surfaces.js";
@@ -88,15 +90,30 @@ export function addDiscoveries(layout){
   }
   return layout;
 }
+// Project the actual seeded foliage layers once, not the trunk footprint or
+// a guess based on the closest tree. Only allow mixed patches in overlapping
+// species' crowns (using a conservative inner ellipse of each leaf card).
+export function litterCanopies(crowns){
+  const index=createSpatialIndex(4);
+  for(const crown of crowns)for(const layer of foliageLayers(crown)){
+    const r=Math.max(layer.rx,layer.rz),row={...layer,species:crown.foliage};
+    index.set(row,row,around(layer.cx,layer.cz,r));
+  }
+  return (x,z)=>new Set(index.query(around(x,z)).filter(l=>{
+    const dx=x-l.cx,dz=z-l.cz,u=(dx*l.c-dz*l.s)/l.rx,v=(dx*l.s+dz*l.c)/l.rz;
+    return u*u+v*v<.85**2;
+  }).map(l=>l.species));
+}
 // Pure cosmetic scatter: ordinary leaf litter shares the exact concealment
 // model without creating items, loot, colliders, or a second interaction index.
 export function addWoodlandLitter(layout){
   const rng=randomStream((layout.seed^0x6ea9c1)>>>0),
     anchors=ecologyAnchors(layout.placements.boulder,layout.bushes,layout.rockHulls,layout.woodHulls,layout.treeHulls,layout.ruinHulls),
-    rows=[],occupied=footprintIndex(layout.items.filter(i=>i.supportId===groundSupport).map(i=>[i.x,i.z,.15]));
+    rows=[],canopies=litterCanopies(layout.treeCrowns),trees=new Map(layout.treeHulls.map((h,i)=>[h.id,layout.trees[i]])),occupied=footprintIndex(layout.items.filter(i=>i.supportId===groundSupport).map(i=>[i.x,i.z,.15]));
   for(let i=0;i<layout.treeHulls.length;i++){
     const h=layout.treeHulls[i],tree=layout.trees[i],mature=tree.age==="adult"||tree.age==="elder";
-    const count=mature?1+(rng()<.65?1:0):rng()<.65?1:0;
+    const species=tree.species??"oak",density=species==="oak"?1:species==="hazel"?.76:.56;
+    const count=mature?1+(rng()<.65*density?1:0):rng()<.65*density?1:0;
     const phase=rng()*Math.PI*2;
     for(let n=0;n<count;n++)for(let attempt=0;attempt<6;attempt++){
       const scale=.38+rng()*.16,r=1.03*scale,angle=phase+n*2.65+attempt*1.17,
@@ -105,10 +122,15 @@ export function addWoodlandLitter(layout){
          occupied.near(x,z,r).some(([px,pz,pr])=>(px-x)**2+(pz-z)**2<(r+pr)**2)||
          layout.campsites?.some(p=>dist(p,{x,z})<1.7))continue;
       occupied.reserve([x,z,scale*.62]);
-      rows.push({x,z,scale:[scale,scale,scale],rotation:[0,rng()*Math.PI*2,0],burial:.20,color:"#FFFFFF",habitat:"tree",anchorId:h.id,supportId:groundSupport});
+      const over=canopies(x,z),neighbor=over.has(species)?[...over].find(s=>s!==species):null;
+      rows.push({leafSpecies:species,...(neighbor?{leafNeighbor:neighbor}:{}),x,z,scale:[scale,scale,scale],rotation:[0,rng()*Math.PI*2,0],burial:.20,color:"#FFFFFF",habitat:"tree",anchorId:h.id,supportId:groundSupport});
       break;
     }
   }
+  // A real cache has the same parent-species clump as its ordinary
+  // decoys. This is renderer-only metadata; don't alter persisted item data.
+  layout.placements.leafCache=layout.placements.leafCache.map(p=>({...p,
+    leafSpecies:trees.get(p.id.slice("leaf-cache:".length))?.species??"oak"}));
   layout.placements.leafLitter=rows;return layout;
 }
 
