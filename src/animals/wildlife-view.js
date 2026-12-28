@@ -11,7 +11,7 @@ import {clamp} from "../math.js";
 
 const speciesView={
   frog:{create:createFrog,variants:frogVariants,shadow:[.30,.35,.62],studyScale:1.15},
-  rabbit:{create:createRabbit,variants:rabbitVariants,shadow:[.27,.48,.58],studyScale:.92}
+  rabbit:{create:createRabbit,variants:rabbitVariants,shadow:[.27,.48,.58],studyScale:.92*.82,scale:.82}
 };
 export function createWildlifeView(viewport,surfaceEffects){
   const B=BABYLON,{scene,lighting,camera}=viewport;
@@ -20,10 +20,10 @@ export function createWildlifeView(viewport,surfaceEffects){
   let lastTick=0,clock=null;
   function spawn(f){
     const spec=speciesView[f.species],model=spec.create(scene,f.variant,f.id);
-    model.mesh.scaling.setAll(f.size);lighting.registerShadowMesh(model.mesh,true);
+    const scale=f.size*(spec.scale??1);model.mesh.scaling.setAll(scale);lighting.registerShadowMesh(model.mesh,true);
     const shadow=createContactShadows(scene,0,[[0,0,...spec.shadow]],shadowMaterial);
-    shadow.unfreezeWorldMatrix();shadow.name=f.id+" contact";shadow.scaling.setAll(f.size*1.38);
-    const r={...model,shadow,serial:-1,t:0,wet:false,lastPose:-Infinity,hiddenTime:0,contact:{x:0,y:0,z:0,strength:.35,radiusScale:.56}};
+    shadow.unfreezeWorldMatrix();shadow.name=f.id+" contact";shadow.scaling.setAll(scale*1.38);
+    const r={...model,shadow,serial:-1,t:0,wet:false,lastPose:-Infinity,hiddenTime:0,contact:{x:0,y:0,z:0,strength:.29,radiusScale:.46}};
     models.set(f.id,r);return r;
   }
   function hide(r){

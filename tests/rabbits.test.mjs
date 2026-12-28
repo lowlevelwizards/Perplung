@@ -4,7 +4,7 @@ import {generateLayout} from "../src/game/layout.js";
 import {createWorld,persistentCheckpoint,restoreWorld,protocolVersion} from "../src/game/world.js";
 import {generateRabbits,rabbitHopClear,rabbitSample,advanceRabbits,rabbitRules} from "../src/game/wildlife/rabbit.js";
 import {generateFrogs} from "../src/game/wildlife/frog.js";
-import {rabbitPose,rabbitEyeFrame} from "../src/animals/rabbit.js";
+import {rabbitPose,rabbitEyeFrame,rabbitTailAnchor} from "../src/animals/rabbit.js";
 import {terrainHeight,waterAt} from "../src/environment/terrain.js";
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const layouts=[0,7,42].map(seed=>{const layout=generateLayout(seed);return {layout,rabbits:Object.values(generateRabbits(layout))};});
@@ -77,4 +77,32 @@ test("pose curves have squash, stretch, planted rest, independent head and paint
   assert(graze.parts.head[1]<rest.parts.head[1]-.2&&alert.parts.head[1]>rest.parts.head[1]+.1);
   assert.equal(rest.parts.wrist[1],.070);assert.equal(rest.parts.rear[1],.069);
   assert(rabbitEyeFrame(4.67)>=9);assert(rabbitEyeFrame(.4)<3);
+});
+
+test("upright is held through alert action boundaries and the tail stays attached to the rear",()=>{
+  for(const t of [0,.15,.5,.99,1]){
+    const p=rabbitPose("alert",t,0,1.1),tail=rabbitTailAnchor(p);
+    assert(p.bodyPitch>1&&p.parts.head[1]>.92);
+    assert(Math.abs(p.parts.wrist[1]-.60)<.02);
+    assert(tail[1]>=.139&&tail[1]<p.parts.body[1]-.30);
+    assert(Math.hypot(tail[1]-p.parts.body[1],tail[2]-p.parts.body[2])<.49);
+  }
+  const down=rabbitPose("survey",0),up=rabbitPose("survey",.5);
+  assert(down.bodyPitch<.05&&up.bodyPitch>1);
+  const r=rabbitPose("rest",.4,0,0),s=rabbitPose("rest",.4,0,1.2);
+  assert(Math.abs(r.headYaw-s.headYaw)>.1);
+  assert.notEqual(r.parts.head[1],s.parts.head[1]);
+  assert.equal(r.parts.rear[1],s.parts.rear[1]);
+});
+test("a stationary visitor can observe rabbits resume foraging, with frequent idle hops",()=>{
+  const f=structuredClone(layouts[0].rabbits[0]),p=f.nodes[f.node],pos={x:p.x+3.5,y:p.y,z:p.z};
+  const visitor={connected:true,motion:{position:pos,step:{average:.8}}};
+  const state={tick:6,seed:0,players:{p:visitor},wildlife:{[f.id]:f}};
+  advanceRabbits(state);assert.equal(f.action.kind,"alert");
+  visitor.motion.step.average=0;
+  // Keep an observation distance that cannot become a new threat as it moves.
+  pos.x=p.x+6;
+  const kinds=new Set();let hops=0,serial=-1;
+  for(let t=12;t<60*45;t+=6){state.tick=t;advanceRabbits(state);kinds.add(f.action.kind);if(f.action.kind==="hop"&&f.serial!==serial){hops++;serial=f.serial;}}
+  assert(hops>=3);assert(kinds.has("sniff")||kinds.has("survey")||kinds.has("graze"));
 });

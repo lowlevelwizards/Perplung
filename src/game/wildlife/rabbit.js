@@ -104,16 +104,18 @@ export function rabbitSample(f,tick,out={}){
   return Object.assign(out,{x,y,z,yaw,t,motion,arc,wet:false,opacity,pitch,roll,kind:a.kind,serial:f.serial});
 }
 function alarm(f,players){
-  const here=f.nodes[f.node];let alert=null,panic=null,nearest=Infinity,urgent=-Infinity;
+  const here=f.nodes[f.node];let alert=null,panic=null,nearest=Infinity,urgent=-Infinity,watch=false;
   for(const p of players){
     if(!p.connected)continue;
     const pos=p.motion.position,d=distance(pos,here);
     if(Math.abs(pos.y-here.y)>1.35||d>rabbitRules.alertRange)continue;
+    const speed=p.motion.step?.average??0;
     if(d<nearest){alert=pos;nearest=d;}
+    if(d<2.3||speed>.14||p.motion.traversal)watch=true;
     const range=p.motion.traversal?3.7:(p.motion.step?.average??0)>2.1?rabbitRules.runAlarm:rabbitRules.walkAlarm;
     if(d<range&&range-d>urgent){panic=pos;urgent=range-d;}
   }
-  return {alert,panic};
+  return {alert,panic,watch};
 }
 function startMove(f,link,tick,kind){
   const d=distance(f.nodes[f.node],f.nodes[link.to]);
@@ -174,7 +176,7 @@ export function advanceRabbits(state){
       if(moving||a.kind==="emerge"){f.calmUntil=0;begin(f,"rest",f.node,tick,5);}
       continue;
     }
-    const {alert,panic}=alarm(f,players),random=rngFor(state.seed,f);
+    const {alert,panic,watch}=alarm(f,players),random=rngFor(state.seed,f);
     if(panic)f.calmUntil=tick+rabbitRules.hideSeconds*tickRate;
     if(panic||f.calmUntil>tick||a.kind==="bound"){
       if(here.refuge){begin(f,"hide",f.node,tick,.35);continue;}
@@ -185,16 +187,16 @@ export function advanceRabbits(state){
     if(a.kind==="emerge"||a.kind==="return"&&distance(here,f.home)>.35){
       const l=route(f,null,rabbits,"home");if(l){startMove(f,l,tick,"return");continue;}
     }
-    if(alert){
-      if(a.kind!=="alert"||complete)begin(f,"alert",f.node,tick,.85+random()*.7,alert);
+    if(alert&&watch){
+      if(a.kind!=="alert"||complete)begin(f,"alert",f.node,tick,1.8+random()*.7,alert);
       continue;
     }
     if(!complete)continue;
-    if(!moving&&active&&random()<.40){
+    if(!moving&&random()<(active?.72:.45)){
       const options=f.links[f.node].filter(l=>f.coverSteps[l.to]>=0&&!f.nodes[l.to].covered&&f.nodes[l.to].grass&&distance(f.nodes[l.to],f.home)<2.7&&!rabbits.some(o=>o!==f&&distance(f.nodes[l.to],o.nodes[o.action.to])<.55));
       if(options.length){startMove(f,options[Math.floor(random()*options.length)],tick,"hop");continue;}
     }
-    const roll=random(),kind=roll<(active?.48:.25)?"graze":roll<.61?"sniff":roll<.72?"groom":"rest";
-    begin(f,kind,f.node,tick,kind==="groom"?2.2:kind==="sniff"?1.8:3+random()*(active?4:8));
+    const roll=random(),kind=roll<(active?.37:.25)?"graze":roll<.65?"sniff":roll<.77?"survey":roll<.88?"groom":"rest";
+    begin(f,kind,f.node,tick,kind==="groom"?2.2:kind==="survey"?2.8:kind==="sniff"?1.2+random()*.9:1.6+random()*(active?1.8:3.0));
   }
 }

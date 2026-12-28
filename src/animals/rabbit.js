@@ -34,8 +34,8 @@ function texture(scene,variant){
       const eyeCenter=u<.25||u>.75?.077:.423,delta=Math.min(Math.abs(u-eyeCenter),1-Math.abs(u-eyeCenter));
       const xx=(v-(.42+(gaze-1)*.033))/.095,yy=delta/.041,opening=[1,.60,.28,.12][row];
       const ellipse=Math.hypot(xx,yy/opening),eye=1-smooth((ellipse-.83)/.16);
-      const sparkle=row===0?1-smooth((Math.hypot((xx+.28)/.23,(yy-.27)/.22)-.52)/.48):0;
-      c=mix(c,mix([48,36,33],[246,234,214],sparkle),eye);
+      // Flat painted dark pigment, never an eye glint or separate eyeball.
+      c=mix(c,[39,29,27],eye);
     }else if(cell===12){
       c=mix(c,cream,1-smooth((h+.18)/.22));
     }else if(cell===13){
@@ -52,7 +52,7 @@ function texture(scene,variant){
 function getMaterial(scene,variant){
   let cache=materials.get(scene);if(!cache){cache=new Map();materials.set(scene,cache);}
   if(!cache.has(variant)){
-    const B=BABYLON,m=setGloss(new B.StandardMaterial("rabbit coat "+variant,scene),.12);
+    const B=BABYLON,m=setGloss(new B.StandardMaterial("rabbit coat "+variant,scene),0);
     m.diffuseColor=B.Color3.White();m.diffuseTexture=texture(scene,variant);cache.set(variant,m);
   }
   return cache.get(variant);
@@ -106,15 +106,17 @@ function modelData(){
   }
   template={positions,indices,uvs,colors,normals,matricesIndices,matricesWeights,eyeVertices};return template;
 }
-const rest={body:[0,.318,.045],head:[0,.552,-.325],tail:[0,.365,.525],shoulder:[.17,.29,-.27],elbow:[.182,.127,-.31],wrist:[.18,.070,-.39],hip:[.205,.355,.23],knee:[.265,.205,.07],ankle:[.245,.077,.35],rear:[.25,.069,.23]};
-const extend={body:[0,.315,.045],head:[0,.485,-.456],tail:[0,.36,.63],shoulder:[.16,.32,-.31],elbow:[.16,.245,-.48],wrist:[.16,.15,-.64],hip:[.19,.33,.28],knee:[.20,.19,.54],ankle:[.18,.13,.77],rear:[.18,.12,.94]};
+const rest={body:[0,.318,.045],head:[0,.552,-.325],shoulder:[.17,.29,-.27],elbow:[.182,.127,-.31],wrist:[.18,.070,-.39],hip:[.205,.355,.23],knee:[.265,.205,.07],ankle:[.245,.077,.35],rear:[.25,.069,.23]};
+const extend={body:[0,.315,.045],head:[0,.485,-.456],shoulder:[.16,.32,-.31],elbow:[.16,.245,-.48],wrist:[.16,.15,-.64],hip:[.19,.33,.28],knee:[.20,.19,.54],ankle:[.18,.13,.77],rear:[.18,.12,.94]};
 const land={...rest,body:[0,.325,.06],head:[0,.50,-.39],shoulder:[.17,.33,-.29],elbow:[.18,.17,-.42],wrist:[.18,.066,-.52],hip:[.20,.36,.24],knee:[.23,.28,-.01],ankle:[.22,.16,.09],rear:[.22,.14,.02]};
-const upright={...rest,body:[0,.48,.115],head:[0,.825,-.14],tail:[0,.27,.43],shoulder:[.17,.58,-.10],elbow:[.17,.43,-.23],wrist:[.15,.40,-.33],hip:[.21,.40,.22],knee:[.25,.21,.12]};
+const upright={...rest,body:[0,.545,.205],head:[0,.975,-.055],shoulder:[.16,.742,.020],elbow:[.17,.64,-.055],wrist:[.16,.60,-.155],hip:[.20,.34,.29],knee:[.265,.21,.09],ankle:[.245,.077,.35],rear:[.25,.069,.23]};
 const graze={...rest,body:[0,.33,.065],head:[0,.31,-.45],shoulder:[.17,.29,-.29],elbow:[.18,.145,-.36],wrist:[.18,.066,-.44]};
+const sniff={...rest,body:[0,.33,.045],head:[0,.43,-.43],shoulder:[.17,.29,-.29],elbow:[.18,.145,-.36],wrist:[.18,.070,-.39]};
 const blend=(a,b,t)=>Object.fromEntries(Object.keys(rest).map(k=>[k,a[k].map((v,i)=>lerp(v,b[k][i],t))]));
 const envelope=t=>smooth(t/.19)*(1-smooth((t-.80)/.20));
 export function rabbitPose(kind,t,motion=0,seconds=0){
-  t=clamp(t,0,1);let parts=rest,squash=0,stretch=0,bodyPitch=0,headPitch=0,ears=0,alert=0,groom=0;
+  t=clamp(t,0,1);let parts=rest,squash=0,stretch=0,bodyPitch=0,headPitch=0,headYaw=0,headRoll=0,bodyRoll=0,ears=0,alert=0,groom=0;
+  const breathe=Math.sin(seconds*3.2),curiosity=Math.sin(seconds*1.54)+.28*Math.sin(seconds*3.1);
   if(["hop","bound","return"].includes(kind)){
     const fast=kind==="bound";
     if(t<.16){squash=Math.sin(t/.16*Math.PI)*.09;parts=blend(rest,extend,smooth((t-.07)/.09)*.25);}
@@ -123,13 +125,38 @@ export function rabbitPose(kind,t,motion=0,seconds=0){
     else{parts=blend(land,rest,smooth((t-.75)/.25));squash=Math.sin((t-.75)/.25*Math.PI)*.085;ears=(1-smooth((t-.75)/.25))*.5;}
     bodyPitch=.10*Math.sin(motion*Math.PI*2);headPitch=.10*stretch;
     if(fast)ears*=1.15;
-  }else if(kind==="alert"||kind==="sniff"||kind==="groom"){
-    alert=envelope(t)*(kind==="sniff"?.56:kind==="alert"?.84:1);
-    parts=blend(rest,upright,alert);bodyPitch=-.65*alert;headPitch=.08*alert;groom=kind==="groom"?alert:0;
-  }else if(kind==="graze"){
-    const g=envelope(t);parts=blend(rest,graze,g);headPitch=-.56*g+.035*Math.sin(seconds*16)*g;ears=.13*g;
-  }else {squash=.009*Math.sin(seconds*2.3);}
-  return {parts,squash,stretch,bodyPitch,headPitch,ears,alert,groom};
+  }else if(kind==="alert"||kind==="groom"||kind==="survey"){
+    // Alert is a held stance, not another up-down cycle on each clock reset.
+    // Positive pitch raises the front of the local -Z facing body.
+    alert=kind==="alert"?1:envelope(t)*(kind==="survey"?1:.88);
+    parts=blend(rest,upright,alert);bodyPitch=1.13*alert;headPitch=.10*alert;
+    groom=kind==="groom"?alert:0;headYaw=curiosity*.18*alert*(1-groom);
+    headRoll=.045*Math.sin(seconds*2.8)*alert;
+  }else if(kind==="graze"||kind==="sniff"){
+    const g=kind==="graze"?(.93+.07*Math.sin(seconds*1.9)):envelope(t);
+    parts=blend(rest,kind==="graze"?graze:sniff,g);headPitch=-(kind==="graze"?.47:.24)*g;
+    headYaw=curiosity*(kind==="sniff"?.32:.20)*g;headRoll=.05*Math.sin(seconds*3.7)*g;
+    headPitch+=.046*Math.sin(seconds*10.5)*g;ears=.12*g;
+  }else {
+    parts=blend(rest,sniff,.15+.15*Math.sin(seconds*1.7));
+    headYaw=curiosity*.24;headPitch=.045*Math.sin(seconds*3.7);headRoll=.045*Math.sin(seconds*2.3);
+  }
+  if(!["hop","bound","return"].includes(kind)){
+    // Small independent breathing and nose/weight shifts; paws stay planted.
+    if(parts===rest)parts=blend(rest,rest,0);
+    parts.body[1]+=.013*breathe;parts.head[1]+=.014*breathe+.012*Math.sin(seconds*6.8);
+    parts.head[0]+=.026*curiosity;parts.head[2]+=.016*Math.sin(seconds*5.4);
+    squash+=.018*breathe;bodyRoll=.034*Math.sin(seconds*1.9);
+  }
+  return {parts,squash,stretch,bodyPitch,headPitch,headYaw,headRoll,bodyRoll,ears,alert,groom};
+}
+export function rabbitTailAnchor(p){
+  // The tail follows the same body transform as the rump. Its local anchor
+  // is just behind the broad rear ring and slightly above the centerline.
+  const {parts:g,squash,stretch,bodyPitch,bodyRoll}=p;
+  const y=.025*(1-squash-.10*stretch),z=.452*(1+.15*stretch),c=Math.cos(bodyPitch),s=Math.sin(bodyPitch);
+  const py=y*c-z*s,pz=y*s+z*c;
+  return [g.body[0]-py*Math.sin(bodyRoll),Math.max(.139,g.body[1]+py*Math.cos(bodyRoll)),g.body[2]+pz];
 }
 export function createRabbit(scene,variant="chestnut",label="rabbit"){
   const B=BABYLON,{eyeVertices,...geometry}=modelData();
@@ -147,27 +174,30 @@ export function createRabbit(scene,variant="chestnut",label="rabbit"){
   function pose(kind,t,motion,seconds,phase=0){
     let p=rabbitPose(kind,t,motion,seconds+phase);
     if(lastKind!==kind||seconds<lastSeconds){transitionFrom=previous;transitionAt=seconds;lastKind=kind;}
-    if(transitionFrom&&seconds-transitionAt<.095){
-      const u=smooth((seconds-transitionAt)/.095),from=transitionFrom;
+    const duration=kind==="bound"||kind==="hop"||kind==="return"?.095:.24;
+    if(transitionFrom&&seconds-transitionAt<duration){
+      const u=smooth((seconds-transitionAt)/duration),from=transitionFrom;
       p={...p,parts:blend(from.parts,p.parts,u)};
-      for(const k of ["squash","stretch","bodyPitch","headPitch","ears","alert","groom"])p[k]=lerp(from[k],p[k],u);
+      for(const k of ["squash","stretch","bodyPitch","headPitch","headYaw","headRoll","bodyRoll","ears","alert","groom"])p[k]=lerp(from[k],p[k],u);
     }
     previous=p;lastSeconds=seconds;
-    const {parts:g,squash,stretch,bodyPitch,headPitch,ears,alert,groom}=p;
-    set("body",...g.body,1+squash*.5,1-squash-.10*stretch,1+.15*stretch,0,bodyPitch);
-    const head=[g.head[0],g.head[1]-.06*groom+.008*Math.sin(seconds*11)*alert,g.head[2]-.010*Math.sin(seconds*11)*alert];
-    set("head",...head,1,1+squash*.1,1,0,headPitch-.14*groom);
-    set("tail",...g.tail,1,1,1,0,.20*Math.sin(seconds*5+phase)*stretch);
+    const {parts:g,squash,stretch,bodyPitch,headPitch,headYaw,headRoll,bodyRoll,ears,alert,groom}=p;
+    set("body",...g.body,1+squash*.5,1-squash-.10*stretch,1+.15*stretch,0,bodyPitch,bodyRoll);
+    const head=[g.head[0],g.head[1]-.06*groom,g.head[2]-.010*Math.sin(seconds*11)*alert],pitch=headPitch-.14*groom;
+    set("head",...head,1,1+squash*.1,1,headYaw,pitch,headRoll);
+    set("tail",...rabbitTailAnchor(p),1,1,1,0,.16*Math.sin(seconds*5+phase)*stretch,bodyRoll);
     eyes(seconds,phase,kind);
     for(const [side,sign] of [["L",1],["R",-1]]){
-      // Attach ears to actual head position; independent lag/twitch.
-      const twitch=Math.pow(Math.max(0,Math.sin(seconds*1.65+sign*1.9+phase)),14)*.13;
-      const ey=.196*Math.cos(headPitch)-.03*Math.sin(headPitch),ez=.196*Math.sin(headPitch)+.03*Math.cos(headPitch);
-      set("ear"+side,sign*.137,head[1]+ey,head[2]+ez,1,1,earSize+(sign===1?.02:-.015),sign*.28+twitch,-1.27+ears*.98+.10*Math.sin(seconds*4+sign)*stretch+headPitch,sign*(.20+alert*.06));
-      const w=[...g.wrist],e=[...g.elbow];if(groom){w[1]+=(.26+.035*Math.sin(seconds*7+sign*1.1))*groom;w[2]-=.12*groom;e[1]+=.09*groom;}
+      // Ears inherit the head transform, with independent small turns and
+      // springy lag rather than floating at fixed world-space coordinates.
+      const twitch=Math.pow(Math.max(0,Math.sin(seconds*1.65+sign*1.9+phase)),10)*.19;
+      const lx=sign*.137,ly=.196,lz=.03,ey=ly*Math.cos(pitch)-lz*Math.sin(pitch),ez=ly*Math.sin(pitch)+lz*Math.cos(pitch);
+      const ex=lx*Math.cos(headYaw)+ez*Math.sin(headYaw),z=-lx*Math.sin(headYaw)+ez*Math.cos(headYaw);
+      set("ear"+side,head[0]+ex,head[1]+ey,head[2]+z,1,1,earSize+(sign===1?.02:-.015),headYaw+sign*.28+twitch+.075*Math.sin(seconds*2+sign*2),-1.27+ears*.98+.10*Math.sin(seconds*4+sign)*stretch+pitch,sign*(.20+alert*.06)+headRoll);
+      const w=[...g.wrist],e=[...g.elbow];if(groom){w[1]+=(.18+.035*Math.sin(seconds*7+sign*1.1))*groom;w[2]-=.12*groom;e[1]+=.09*groom;}
       segment("front"+side,g.shoulder,e,sign);segment("forearm"+side,e,w,sign);
       segment("thigh"+side,g.hip,g.knee,sign);segment("shin"+side,g.knee,g.ankle,sign);
-      set("frontFoot"+side,sign*w[0],w[1],w[2],1,1,1,-sign*.07,-.28*groom-.12*stretch);
+      set("frontFoot"+side,sign*w[0],w[1],w[2],1,1,1,-sign*.07,-.40*alert-.12*stretch);
       set("rearFoot"+side,sign*g.rear[0],g.rear[1],g.rear[2],1,1,1,-sign*.12,-.25*stretch);
     }
   }
