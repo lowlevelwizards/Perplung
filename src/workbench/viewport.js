@@ -196,11 +196,11 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
   const {initialize:_,...itemAPI}=items;
   return { engine, scene, camera, desktop, quality, wind, lighting,terrain,sceneryMetrics, colliders:layout.solidHulls, surfaceAt,outlines,setEnvironment, buildOutdoorDetails, referenceSpot,
     ...picking,...itemAPI,waterEntryRipple:waterways.entry,
-    reactVegetation(dt,actors,tick,traversal=null){
+    reactVegetation(dt,actors,tick,traversal=null,wildlifeContacts=[]){
       wind.update(dt,tick);lighting.update(dt,tick);waterways.update(dt,actors[0],terrain.isEnabled());
       cutaway.focus(actors[0]??null,dt);
       const active=terrain.isEnabled();
-      if(active){if(actors.length)protectTerrainView(actors[0],traversal);lods.update(dt,actors);outdoor?.updateVisibility(dt,camera.globalPosition,actors);shadow?.updateVisibility(dt,camera.globalPosition,actors);plants.react(dt,actors);outdoor?.swayFruit();}
+      if(active){if(actors.length)protectTerrainView(actors[0],traversal);lods.update(dt,actors);outdoor?.updateVisibility(dt,camera.globalPosition,actors);shadow?.updateVisibility(dt,camera.globalPosition,actors);plants.react(dt,wildlifeContacts.length?actors.concat(wildlifeContacts):actors);outdoor?.swayFruit();}
       // Snapshot shadow casters after regional LOD construction/disposal,
       // so the depth pass sees the same resident geometry as the main pass.
       lighting.updateShadow(dt);

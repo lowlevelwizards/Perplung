@@ -22,23 +22,24 @@ export function plantContacts(plants){
   add(plants);
   function update(dt,actors){
     dirty.clear();
-    let moved=previous.length!==actors.length*3;
-    for(let i=0;!moved&&i<actors.length;i++)moved=previous[i*3]!==actors[i].x||previous[i*3+1]!==actors[i].z||previous[i*3+2]!==actors[i].y;
+    let moved=previous.length!==actors.length*5;
+    for(let i=0;!moved&&i<actors.length;i++)moved=previous[i*5]!==actors[i].x||previous[i*5+1]!==actors[i].z||previous[i*5+2]!==actors[i].y||previous[i*5+3]!==actors[i].strength||previous[i*5+4]!==actors[i].radiusScale;
     if(moved){
-      previous.length=actors.length*3;
+      previous.length=actors.length*5;
       for(const p of contacted){p.targetX=p.targetZ=p.strength=0;active.add(p);}
       contacted.clear();
       for(let i=0;i<actors.length;i++){
-        const actor=actors[i];previous[i*3]=actor.x;previous[i*3+1]=actor.z;previous[i*3+2]=actor.y;
+        const actor=actors[i];previous[i*5]=actor.x;previous[i*5+1]=actor.z;previous[i*5+2]=actor.y;previous[i*5+3]=actor.strength;previous[i*5+4]=actor.radiusScale;
         for(const p of buckets.get(key(Math.floor(actor.x/cell),Math.floor(actor.z/cell)))??[]){
           const dx=p.x-actor.x,dz=p.z-actor.z,squared=dx*dx+dz*dz;
-          if(squared>=p.contactRadius*p.contactRadius)continue;
+          const radius=p.contactRadius*(actor.radiusScale??1);
+          if(squared>=radius*radius)continue;
           const dy=actor.y==null||p.displayY==null?0:actor.y-p.displayY;
           // Feet must intersect the foliage's vertical extent; a player
           // on a rock no longer bends unrelated grass several feet below.
           const vertical=1-smooth((dy-(p.height??.32)+.04)/.18);
           if(dy<-.65||vertical<=0)continue;
-          const d=Math.sqrt(squared),strength=smooth(1-d/p.contactRadius)*vertical;
+          const d=Math.sqrt(squared),strength=smooth(1-d/radius)*vertical*(actor.strength??1);
           if(strength<=p.strength)continue;
           contacted.add(p);active.add(p);p.strength=strength;
           // Keep a stable direction even at the exact center.

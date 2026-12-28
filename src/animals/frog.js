@@ -1,3 +1,4 @@
+import {createAnimalSkin} from "./skin.js";
 import {setGloss} from "../materials.js";
 import {clamp,lerp,smooth} from "../math.js";
 
@@ -208,9 +209,9 @@ export function frogPose(kind,t,motion=0,seconds=0){
   return {parts,extension,squash,croak,swimming};
 }
 export function createFrog(scene,variant="green",label="frog"){
-  const B=BABYLON,skeleton=new B.Skeleton(label+" rig",label+" rig",scene),bones={};
-  for(const name of names)bones[name]=new B.Bone(name,skeleton,null,B.Matrix.Identity());
-  const m=new B.Mesh(label,scene),data=new B.VertexData(),{eyeVertices,...geometry}=modelData();Object.assign(data,geometry);data.applyToMesh(m);
+  const B=BABYLON,{eyeVertices,...geometry}=modelData();
+  const rig=createAnimalSkin(scene,label,names,geometry,getMaterial(scene,variant),[-.65,-.06,-.72],[.65,.88,1.13]),
+    {mesh:m,skeleton,set,segment}=rig;
   // Only UVs are writable; blink/gaze select a baked frame on a few
   // vertices, not extra geometry/materials or a canvas updated each frame.
   const uvs=new Float32Array(geometry.uvs);m.setVerticesData(B.VertexBuffer.UVKind,uvs,true);
@@ -221,20 +222,6 @@ export function createFrog(scene,variant="green",label="frog"){
     eyeFrame=frame;
     for(const [i,u,v] of eyeVertices){const uv=eyeUV(u,v,row,gaze);uvs[i*2]=uv[0];uvs[i*2+1]=uv[1];}
     m.updateVerticesData(B.VertexBuffer.UVKind,uvs);
-  }
-  m.skeleton=skeleton;m.numBoneInfluencers=1;m.material=getMaterial(scene,variant);m.isPickable=false;
-  m.metadata={wildlife:true};m.setBoundingInfo(new B.BoundingInfo(new B.Vector3(-.65,-.06,-.72),new B.Vector3(.65,.88,1.13)));
-  const v=new B.Vector3(),scale=new B.Vector3(),q=new B.Quaternion(),local=B.Space.LOCAL;
-  function set(name,x,y,z,sx=1,sy=1,sz=1,yaw=0,pitch=0){
-    const b=bones[name];v.set(x,y,z);b.setPosition(v,local);scale.set(sx,sy,sz);b.setScale(scale);
-    B.Quaternion.RotationYawPitchRollToRef(yaw,pitch,0,q);b.setRotationQuaternion(q,local);
-  }
-  function segment(name,a,b,sign,width=1){
-    const dx=(b[0]-a[0])*sign,dy=b[1]-a[1],dz=b[2]-a[2],d=Math.hypot(dx,dy,dz)||1;
-    const bone=bones[name];v.set((a[0]+b[0])*sign*.5,(a[1]+b[1])*.5,(a[2]+b[2])*.5);bone.setPosition(v,local);
-    scale.set(width,width,d*1.36);bone.setScale(scale);
-    if(dz/d<-.9999)q.set(0,1,0,0);else q.set(-dy/d,dx/d,0,1+dz/d).normalize();
-    bone.setRotationQuaternion(q,local);
   }
   function pose(kind,t,motion,seconds,phase=0){
     const p=frogPose(kind,t,motion,seconds+phase),{parts,extension,squash,croak}=p;
@@ -254,5 +241,5 @@ export function createFrog(scene,variant="green",label="frog"){
   }
   function palette(name){m.material=getMaterial(scene,name);}
   pose("rest",0,0,0);
-  return {mesh:m,pose,palette,skeleton,dispose(){m.dispose();skeleton.dispose();}};
+  return {mesh:m,pose,palette,skeleton,dispose:rig.dispose};
 }

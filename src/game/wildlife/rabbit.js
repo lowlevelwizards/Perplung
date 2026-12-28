@@ -1,0 +1,200 @@
+import {waterAt,terrainHeight,terrainSlope,playableExtent,surfaceAt,dirtMaskForLayout} from "../../environment/terrain.js";
+import {bushRadius} from "../../environment/ecology.js";
+import {randomStream} from "../../environment/generation.js";
+import {nearbyHulls,sweptBounds,indexHulls,chunkAt} from "../spatial.js";
+import {hullContains} from "../collision.js";
+import {tickRate,worldHour} from "../day-clock.js";
+import {clamp,lerp,smooth,angleDelta} from "../../math.js";
+import {distance,point,rngFor,solidAt,begin,stepsTo,closestPlayer} from "./common.js";
+
+export const rabbitVariants=["chestnut","gray","sandy"];
+export const rabbitRules=Object.freeze({size:.51,count:10,awakeRange:15,walkAlarm:1.8,runAlarm:3.4,alertRange:4.3,hideSeconds:9,decisionTicks:6,bodyRadius:.23,bodyHeight:.52});
+const isMoving=kind=>["hop","bound","return"].includes(kind);
+const grounded=(hulls,x,z,margin=rabbitRules.bodyRadius)=>{
+  if(Math.max(Math.abs(x),Math.abs(z))>playableExtent-.7||waterAt(x,z)?.depth>.015||Math.hypot(...terrainSlope(x,z))>.49)return null;
+  const p=point(x,terrainHeight(x,z),z);
+  return solidAt(hulls,p,margin,rabbitRules.bodyHeight)?null:p;
+};
+const arcHeight=d=>.10+d*.12;
+export function rabbitHopClear(hulls,a,b){
+  const d=distance(a,b);
+  if(d<.20||d>1.17||Math.abs(a.y-b.y)>.34)return false;
+  const candidates=nearbyHulls(hulls,sweptBounds(a,b,.44));
+  const vx=(b.x-a.x)/d,vz=(b.z-a.z)/d;
+  for(let i=0,n=Math.max(7,Math.ceil(d/.10));i<=n;i++){
+    const t=i/n,x=lerp(a.x,b.x,t),z=lerp(a.z,b.z,t),y=terrainHeight(x,z)+4*arcHeight(d)*t*(1-t);
+    if(waterAt(x,z)?.depth>.025||Math.hypot(...terrainSlope(x,z))>.62)return false;
+    if(candidates.some(h=>y+ rabbitRules.bodyHeight>h.minY&&y<h.maxY+.015&&[-.22,0,.17].some(offset=>hullContains(h,x+vx*offset,z+vz*offset,.19))))return false;
+  }
+  return true;
+}
+function territory(hulls,bush,localBushes,mask){
+  const nodes=[],coverRadius=bushRadius(bush),stride=.72;
+  const add=(x,z)=>{
+    const p=grounded(hulls,x,z);if(!p||nodes.some(q=>distance(p,q)<.24))return;
+    const cover=localBushes.find(b=>distance(p,b)<Math.min(b.width,b.depth)*.28&&b.height>.37);
+    p.refuge=!!cover;
+    p.covered=localBushes.some(b=>distance(p,b)<bushRadius(b)*.79);
+    p.grass=surfaceAt(x,z,mask).kind==="grass";
+    nodes.push(p);
+  };
+  // Real cover centers plus a connected, slightly irregular local lattice.
+  // Never move the placement RNG or terrain to accommodate an animal.
+  for(const b of localBushes)if(distance(b,bush)<2.8&&b.height>.37)add(b.x,b.z);
+  for(let i=-4;i<=4;i++)for(let j=-4;j<=4;j++){
+    const x=bush.x+i*stride,z=bush.z+j*stride;
+    if(Math.hypot(i,j)*stride<=3.25)add(x,z);
+  }
+  const links=nodes.map((a,i)=>nodes.map((b,j)=>i!==j&&rabbitHopClear(hulls,a,b)?{to:j,kind:"hop"}:null).filter(Boolean));
+  const f={nodes,links},coverSteps=stepsTo(f,p=>p.refuge),homes=nodes.map((p,i)=>({p,i})).filter(({p,i})=>!p.covered&&p.grass&&coverSteps[i]>=2&&coverSteps[i]<=5&&distance(p,bush)>coverRadius+.35&&links[i].length>=2);
+  if(homes.length<4)return null;
+  // Every used contact must lead back to cover, with at least one route
+  // to another feeding spot. Keep node indices stable for checkpoints.
+  return {...f,coverSteps,homes};
+}
+export function generateRabbits(layout){
+  const hulls=indexHulls(layout.solidHulls??[]),random=randomStream((layout.seed^0x6c720d39)>>>0),rabbits={},selected=[];
+  const camps=[{x:0,z:0},...(layout.campsites??[])],mask=dirtMaskForLayout(layout);
+  const candidates=(layout.bushes??[]).filter(b=>b.height>.37&&camps.every(c=>distance(c,b)>3.3)&&Math.max(Math.abs(b.x),Math.abs(b.z))<playableExtent-4)
+    .map((b,i)=>({b,i,roll:random()}));
+  // Spread across the map, but guarantee an accessible first encounter
+  // if a suitable bush exists near the starting woodland.
+  const near=candidates.filter(({b})=>distance(b,{x:0,z:0})<14);
+  let attempts=0,pairs=0;
+  while(selected.length<rabbitRules.count&&candidates.length&&attempts++<50){
+    const score=c=>selected.length===0?-Math.abs(distance(c.b,{x:0,z:0})-8)+c.roll:
+      Math.min(18,Math.min(...selected.map(q=>distance(q,c.b))))+c.roll*10;
+    const core=candidates.filter(({b})=>distance(b,{x:0,z:0})<23);
+    const pool=selected.length===0&&near.some(c=>candidates.includes(c))?near.filter(c=>candidates.includes(c)):selected.length<4&&core.length?core:candidates;
+    const companions=selected.length>1&&pairs<2&&random()<.26?pool.filter(({b})=>selected.some(q=>distance(q,b)>=2.6&&distance(q,b)<4.7)&&selected.every(q=>distance(q,b)>=2.6)):[];
+    const paired=companions.length>0;
+    const chosen=(paired?companions:pool).reduce((a,b)=>score(a)>score(b)?a:b);
+    candidates.splice(candidates.indexOf(chosen),1);const bush=chosen.b;
+    if(selected.some(q=>distance(q,bush)<(paired?2.6:5.3)))continue;
+    const neighbors=layout.bushes.filter(b=>distance(b,bush)<4.8);
+    const t=territory(hulls,bush,neighbors,mask);if(!t)continue;
+    const possibleHomes=t.homes.filter(({p})=>Object.values(rabbits).every(r=>distance(r.home,p)>1.0));
+    if(!possibleHomes.length)continue;
+    const home=possibleHomes[Math.floor(random()*possibleHomes.length)],id="rabbit:"+chunkAt(bush.x,bush.z)+":"+chosen.i;
+    selected.push(bush);if(paired)pairs++;
+    const {nodes,links,coverSteps}=t;
+    const variant=rabbitVariants[Math.floor(random()*rabbitVariants.length)],size=rabbitRules.size*(.89+random()*.22);
+    rabbits[id]={id,species:"rabbit",variant,size,home:home.p,homeNode:home.i,nodes,links,coverSteps,
+      node:home.i,serial:0,yaw:random()*Math.PI*2,action:{kind:"graze",from:home.i,to:home.i,startTick:0,endTick:Math.round((2+random()*5)*60)},calmUntil:0};
+  }
+  return rabbits;
+}
+export function rabbitSample(f,tick,out={}){
+  const a=f.action,s=f.nodes[a.from],d=f.nodes[a.to],t=clamp((tick-a.startTick)/Math.max(1,a.endTick-a.startTick),0,1);
+  let x=s.x,y=s.y,z=s.z,motion=0,arc=0,opacity=1;
+  if(isMoving(a.kind)){
+    const fast=a.kind==="bound";
+    motion=clamp((t-(fast?.09:.17))/(fast?.81:.67),0,1);
+    const u=fast?motion:smooth(motion);
+    x=lerp(s.x,d.x,u);z=lerp(s.z,d.z,u);arc=4*arcHeight(distance(s,d))*motion*(1-motion);
+    y=terrainHeight(x,z)+arc;
+  }
+  if(a.kind==="hidden")opacity=0;
+  else if(a.kind==="hide")opacity=1-smooth(t);
+  else if(a.kind==="emerge")opacity=smooth(t);
+  const yaw=a.yawFrom==null?f.yaw:a.yawFrom+angleDelta(a.yawFrom,f.yaw)*smooth(t/(a.kind==="bound"?.28:.45));
+  const [sx,sz]=terrainSlope(x,z),groundWeight=1-clamp(arc/.16,0,1)*.8;
+  const pitch=Math.atan(-sx*Math.sin(yaw)-sz*Math.cos(yaw))*groundWeight,
+    roll=Math.atan(sx*Math.cos(yaw)-sz*Math.sin(yaw))*groundWeight;
+  return Object.assign(out,{x,y,z,yaw,t,motion,arc,wet:false,opacity,pitch,roll,kind:a.kind,serial:f.serial});
+}
+function alarm(f,players){
+  const here=f.nodes[f.node];let alert=null,panic=null,nearest=Infinity,urgent=-Infinity;
+  for(const p of players){
+    if(!p.connected)continue;
+    const pos=p.motion.position,d=distance(pos,here);
+    if(Math.abs(pos.y-here.y)>1.35||d>rabbitRules.alertRange)continue;
+    if(d<nearest){alert=pos;nearest=d;}
+    const range=p.motion.traversal?3.7:(p.motion.step?.average??0)>2.1?rabbitRules.runAlarm:rabbitRules.walkAlarm;
+    if(d<range&&range-d>urgent){panic=pos;urgent=range-d;}
+  }
+  return {alert,panic};
+}
+function startMove(f,link,tick,kind){
+  const d=distance(f.nodes[f.node],f.nodes[link.to]);
+  begin(f,kind,link.to,tick,kind==="bound"?.22+d*.19:.48+d*.27);
+}
+// An alarmed rabbit may detour around a visitor blocking the direct
+// path to its bush. Costs are solved only when committing the next bound;
+// the chosen foot contacts remain fixed until landing.
+function coverCosts(f,threat){
+  const distances=f.nodes.map(p=>distance(p,threat)),costs=f.nodes.map((p,i)=>p.refuge?Math.max(0,3.5-distances[i])*4:Infinity);
+  const edge=(i,j)=>1+Math.max(0,2.4-distances[j])*5+Math.max(0,distances[i]-distances[j])*Math.max(0,4-distances[j])*3;
+  for(let i=0;i<costs.length;i++){
+    let changed=false;
+    for(let j=0;j<costs.length;j++)for(const l of f.links[j]){
+      const cost=costs[l.to]+edge(j,l.to);
+      if(cost+1e-6<costs[j]){costs[j]=cost;changed=true;}
+    }
+    if(!changed)break;
+  }
+  return {costs,edge};
+}
+function route(f,threat,others,goal="cover",random=null){
+  const here=f.nodes[f.node],steps=goal==="cover"?f.coverSteps:stepsTo(f,p=>p===f.home||distance(p,f.home)<.30);
+  const alarmRoute=goal==="cover"&&threat?coverCosts(f,threat):null;
+  let best=null,value=-Infinity;
+  for(const l of f.links[f.node]){
+    const p=f.nodes[l.to];if(steps[l.to]<0)continue;
+    const crowded=others.some(o=>o!==f&&o.action.kind!=="hidden"&&distance(p,o.nodes[o.action.to])<.42);
+    let score;
+    if(alarmRoute){
+      if(alarmRoute.costs[l.to]>=alarmRoute.costs[f.node])continue;
+      score=-(alarmRoute.costs[l.to]+alarmRoute.edge(f.node,l.to))-(crowded?.2:0);
+    }else{
+      if(steps[l.to]>=steps[f.node])continue;
+      score=-steps[l.to]*4-(crowded?4:0);
+    }
+    if(random)score+=random()*.08;
+    if(score>value){best=l;value=score;}
+  }
+  return best;
+}
+export function advanceRabbits(state){
+  const rabbits=Object.values(state.wildlife??{}).filter(f=>f.species==="rabbit"),players=Object.values(state.players),tick=state.tick;
+  if(!players.length)return;
+  const hour=worldHour(tick),active=hour<10||hour>16&&hour<21;
+  for(const f of rabbits){
+    const a=f.action,complete=tick>=a.endTick,moving=isMoving(a.kind);
+    if((moving||a.kind==="hide"||a.kind==="emerge")&&!complete)continue;
+    if(moving)f.node=a.to;
+    const here=f.nodes[f.node],nearest=closestPlayer(f,players,1.8),d=nearest?distance(here,nearest):Infinity;
+    if(a.kind==="hide"){f.calmUntil=tick+rabbitRules.hideSeconds*tickRate;begin(f,"hidden",f.node,tick,rabbitRules.hideSeconds);continue;}
+    if(a.kind==="hidden"){
+      if(d<4.3){f.calmUntil=tick+rabbitRules.hideSeconds*tickRate;continue;}
+      if(complete&&tick>=f.calmUntil&&d<rabbitRules.awakeRange){f.calmUntil=0;begin(f,"emerge",f.node,tick,.55);}
+      continue;
+    }
+    if(d>rabbitRules.awakeRange){
+      if(moving||a.kind==="emerge"){f.calmUntil=0;begin(f,"rest",f.node,tick,5);}
+      continue;
+    }
+    const {alert,panic}=alarm(f,players),random=rngFor(state.seed,f);
+    if(panic)f.calmUntil=tick+rabbitRules.hideSeconds*tickRate;
+    if(panic||f.calmUntil>tick||a.kind==="bound"){
+      if(here.refuge){begin(f,"hide",f.node,tick,.35);continue;}
+      const l=route(f,panic??nearest,rabbits);
+      if(l){startMove(f,l,tick,"bound");continue;}
+      f.calmUntil=0;begin(f,"alert",f.node,tick,.7,panic??nearest);continue;
+    }
+    if(a.kind==="emerge"||a.kind==="return"&&distance(here,f.home)>.35){
+      const l=route(f,null,rabbits,"home");if(l){startMove(f,l,tick,"return");continue;}
+    }
+    if(alert){
+      if(a.kind!=="alert"||complete)begin(f,"alert",f.node,tick,.85+random()*.7,alert);
+      continue;
+    }
+    if(!complete)continue;
+    if(!moving&&active&&random()<.40){
+      const options=f.links[f.node].filter(l=>f.coverSteps[l.to]>=0&&!f.nodes[l.to].covered&&f.nodes[l.to].grass&&distance(f.nodes[l.to],f.home)<2.7&&!rabbits.some(o=>o!==f&&distance(f.nodes[l.to],o.nodes[o.action.to])<.55));
+      if(options.length){startMove(f,options[Math.floor(random()*options.length)],tick,"hop");continue;}
+    }
+    const roll=random(),kind=roll<(active?.48:.25)?"graze":roll<.61?"sniff":roll<.72?"groom":"rest";
+    begin(f,kind,f.node,tick,kind==="groom"?2.2:kind==="sniff"?1.8:3+random()*(active?4:8));
+  }
+}

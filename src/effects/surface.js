@@ -196,6 +196,9 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
   }
   return {
     update,waterImpact,
+    wildlifeLanding(point,heading){
+      if(active&&!waterAt(point.x,point.z))burst(point,heading,2,false,"ground");
+    },
     craftPoof(point,count=10){
       if(!active)return;
       if(!craftDust){

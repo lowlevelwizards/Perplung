@@ -66,3 +66,15 @@ test("height-only motion releases foliage below an airborne actor",()=>{
   for(let i=0;i<60;i++)update(1/60,[{x:-.15,y:0,z:0}]);
   assert(plant.pushX>.7);
 });
+
+test("small animal foliage contacts use the same bounded spring at gentler strength",()=>{
+  const p={x:0,z:0,displayY:0,height:.5,contactRadius:1},update=plantContacts([p]);
+  const animal={x:.2,z:0,y:0,strength:.35,radiusScale:.56};
+  for(let i=0;i<40;i++)update(.016,[animal]);
+  assert(p.strength>0&&p.strength<.35);
+  const weak=Math.abs(p.pushX);
+  for(let i=0;i<40;i++)update(.016,[animal,{x:.2,z:0,y:0}]);
+  assert(Math.abs(p.pushX)>weak*2);
+  for(let i=0;i<140;i++)update(.016,[]);
+  assert(Math.abs(p.pushX)<.01);
+});

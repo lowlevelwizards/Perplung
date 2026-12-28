@@ -184,7 +184,11 @@ export function bindControls(viewport, models) {
     waterControl.hidden = !waterVisible||liveCooking();
   }
   const frogColor=document.getElementById("frog-color"),frogPose=document.getElementById("frog-pose");
-  function updateWildlifeStudy(dt=0){if(model.value==="frog")wildlife.study(true,frogColor.value,frogPose.value,dt);}
+  const rabbitColor=document.getElementById("rabbit-color"),rabbitPose=document.getElementById("rabbit-pose");
+  const animalStudy=()=>model.value==="frog"||model.value==="rabbit";
+  function updateWildlifeStudy(dt=0){
+    if(animalStudy()){const rabbit=model.value==="rabbit";wildlife.study(true,(rabbit?rabbitColor:frogColor).value,(rabbit?rabbitPose:frogPose).value,dt,model.value);}
+  }
   function selectModel() {
     const showStick = model.value === "stick";
     const showMushroom = model.value === "mushroom";
@@ -194,9 +198,10 @@ export function bindControls(viewport, models) {
     character.root.setEnabled(showCharacter);
     poseWorkbench.setVisible(showCharacter);
     document.getElementById("character-pose-control").hidden = !showCharacter;
-    document.getElementById("shading-control").hidden = showCharacter||model.value==="frog";
+    document.getElementById("shading-control").hidden = showCharacter||animalStudy();
     document.getElementById("frog-controls").hidden=model.value!=="frog";
-    if(model.value==="frog")updateWildlifeStudy();else wildlife.study(false);
+    document.getElementById("rabbit-controls").hidden=model.value!=="rabbit";
+    if(animalStudy())updateWildlifeStudy();else wildlife.study(false);
     document.getElementById("character-outfit-control").hidden = !showCharacter;
     stick.mesh.setEnabled(showStick);
     branch.mesh.setEnabled(model.value==="branch");models.forkedStick.mesh.setEnabled(model.value==="forkedStick");
@@ -214,7 +219,7 @@ export function bindControls(viewport, models) {
     }
     camera.radius = showCampfire ? 5.4 : showStick ? 5 : model.value==="branch"?5: showPot ? 4.1 : model.value==="rope" ? 5.2 : model.value==="thread" ? 3.7 : 3.2;
     updateEnvironment(true);
-    if(model.value==="frog"){camera.alpha=-Math.PI/2+.40;camera.beta=1.12;camera.radius=4.2;camera.target.y=.11;}
+    if(animalStudy()){camera.alpha=model.value==="rabbit"?-.68:-Math.PI/2+.40;camera.beta=model.value==="rabbit"?1.30:1.12;camera.radius=model.value==="rabbit"?3.6:4.2;camera.target.y=model.value==="rabbit"?.32:.11;}
     if(model.value==="forkedStick"){camera.alpha=-Math.PI/2;camera.beta=.30;camera.radius=3.0;}
     if(model.value==="thread"||model.value==="rope")camera.target.y=.32;
     if(fishKinds.includes(model.value)||model.value==="rod"){

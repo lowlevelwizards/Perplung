@@ -7,16 +7,11 @@ import {hullContains,climbContact} from "../collision.js";
 import {clamp,smooth,lerp,angleDelta} from "../../math.js";
 import {tickRate,worldHour} from "../day-clock.js";
 
+import {distance,point,rngFor,solidAt,begin,stepsTo,closestPlayer} from "./common.js";
+
 export const frogRules=Object.freeze({size:.43,awakeRange:13,walkAlarm:2.0,runAlarm:3.0,jumpAlarm:3.4,refugeRange:4.2,hideSeconds:6,escapeSwimSeconds:1.24,minSpacing:1.15,hopHeight:.27,swimDepth:.11,decisionTicks:6});
-const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
-const point=(x,y,z,wet=false,supportId="ground")=>({x,y,z,wet,supportId});
-const hash=(seed,id)=>{let n=seed>>>0;for(let i=0;i<id.length;i++)n=Math.imul(n^id.charCodeAt(i),16777619);return n>>>0;};
-const rngFor=(seed,f)=>randomStream(hash(seed,f.id+":"+f.serial));
 export const frogVariants=["green","ochre","jade"];
 
-function solidAt(hulls,p,margin=.19){
-  return nearbyHulls(hulls,around(p.x,p.z,margin)).some(h=>h.id!==p.supportId&&p.y+.28>h.minY&&p.y<h.maxY-.025&&hullContains(h,p.x,p.z,margin));
-}
 export function frogGround(hulls,x,z){
   if(Math.abs(x)>playableExtent-.3||Math.abs(z)>playableExtent-.3||waterAt(x,z)?.depth>.025||Math.hypot(...terrainSlope(x,z))>.56)return null;
   const p=point(x,terrainHeight(x,z),z);
@@ -183,15 +178,7 @@ function extendSwimRoutes(f,hulls){
     }
   }
 }
-function waterSteps(f){
-  const steps=f.nodes.map(p=>p.wet?0:Infinity);
-  for(let i=0;i<steps.length;i++){
-    let changed=false;
-    for(let j=0;j<steps.length;j++)for(const l of f.links[j])if(steps[j]>steps[l.to]+1){steps[j]=steps[l.to]+1;changed=true;}
-    if(!changed)break;
-  }
-  return steps.map(v=>Number.isFinite(v)?v:-1);
-}
+const waterSteps=f=>stepsTo(f,p=>p.wet);
 function submergedY(f,x,z,swimY){
   return Math.min(swimY,Math.max(terrainHeight(x,z)+.004,swimY+.10-f.size*.86));
 }
@@ -231,11 +218,6 @@ export function frogSample(f,tick,out={}){
   }
   const yaw=a.yawFrom==null?f.yaw:a.yawFrom+angleDelta(a.yawFrom,f.yaw)*smooth(clamp(t/(a.kind==="hop"?.16:.24),0,1));
   return Object.assign(out,{x,y,z,wet,t,motion,arc,opacity,pitch,yaw,kind:a.kind==="diveSwim"?"swim":a.kind,serial:f.serial});
-}
-function begin(f,kind,to,tick,seconds){
-  const from=f.node,a=f.nodes[from],b=f.nodes[to],yawFrom=f.yaw;
-  if(to!==from)f.yaw=Math.atan2(a.x-b.x,a.z-b.z);
-  f.serial++;f.action={kind,from,to,yawFrom,startTick:tick,endTick:tick+Math.max(1,Math.round(seconds*tickRate))};
 }
 function threatAt(f,players){
   const p=f.nodes[f.node];let nearest=null,score=0;
@@ -301,15 +283,6 @@ function escapeSwim(f,tick,awayFrom){
   // At a completely boxed-in wet contact, sink with two paddles rather
   // than swim toward the threat. The normal route swims visibly away.
   begin(f,"diveSwim",swim?.to??f.node,tick,frogRules.escapeSwimSeconds);
-}
-function closestPlayer(f,players){
-  const here=f.nodes[f.node];let nearest=null,best=Infinity;
-  for(const p of players){
-    if(!p.connected)continue;
-    const pos=p.motion.position,d=distance(here,pos);
-    if(d<best){best=d;nearest=pos;}
-  }
-  return nearest;
 }
 function startTravel(f,link,tick,fast=false){
   const d=distance(f.nodes[f.node],f.nodes[link.to]);

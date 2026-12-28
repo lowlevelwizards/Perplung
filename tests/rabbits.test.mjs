@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {generateLayout} from "../src/game/layout.js";
+import {createWorld,persistentCheckpoint,restoreWorld,protocolVersion} from "../src/game/world.js";
+import {generateRabbits,rabbitHopClear,rabbitSample,advanceRabbits,rabbitRules} from "../src/game/wildlife/rabbit.js";
+import {generateFrogs} from "../src/game/wildlife/frog.js";
+import {rabbitPose,rabbitEyeFrame} from "../src/animals/rabbit.js";
+import {terrainHeight,waterAt} from "../src/environment/terrain.js";
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+const layouts=[0,7,42].map(seed=>{const layout=generateLayout(seed);return {layout,rabbits:Object.values(generateRabbits(layout))};});
+test("stable sparse rabbits use grass feeding contacts and connected real cover",()=>{
+  for(const {layout,rabbits} of layouts){
+    assert(rabbits.length>=8&&rabbits.length<=12);
+    assert.deepEqual(Object.values(generateRabbits(layout)),rabbits);
+    assert(rabbits.some(f=>dist(f.home,{x:0,z:0})<15));
+    for(const f of rabbits){
+      assert(f.home.grass&&!f.home.covered);
+      assert(f.nodes.length<256);
+      assert(f.nodes.some(p=>p.refuge&&layout.bushes.some(b=>dist(p,b)<Math.min(b.width,b.depth)*.28)));
+      assert(f.coverSteps[f.node]>=2&&f.coverSteps[f.node]<=5);
+      for(const [i,links] of f.links.entries())for(const l of links)assert(rabbitHopClear(layout.solidHulls,f.nodes[i],f.nodes[l.to]));
+    }
+  }
+});
+test("approaching from every direction produces committed valid bounds and real refuge, then return",()=>{
+  let approaches=0;
+  for(const {layout,rabbits} of layouts)for(const original of rabbits)for(let dir=0;dir<8;dir++){
+    const f=structuredClone(original),p=f.nodes[f.node],pos={x:p.x+1.25*Math.cos(dir*Math.PI/4),y:p.y,z:p.z+1.25*Math.sin(dir*Math.PI/4)};
+    const state={tick:0,seed:layout.seed,players:{p:{connected:true,motion:{position:pos,step:{average:3}}}},wildlife:{[f.id]:f}};
+    let bounds=0,seenSerial=-1,hidden=false;
+    for(let t=0;t<600;t+=6){
+      state.tick=t;advanceRabbits(state);
+      if(f.action.kind==="bound"&&f.serial!==seenSerial){
+        seenSerial=f.serial;bounds++;
+        assert(f.links[f.action.from].some(l=>l.to===f.action.to));
+        assert(f.coverSteps[f.action.to]>=0);
+        for(let k=0;k<=8;k++){
+          const sample=rabbitSample(f,f.action.startTick+(f.action.endTick-f.action.startTick)*k/8);
+          assert(sample.y>=terrainHeight(sample.x,sample.z)-.001);
+          assert((waterAt(sample.x,sample.z)?.depth??0)<=.025);
+          assert(Number.isFinite(sample.pitch)&&Number.isFinite(sample.roll));
+        }
+      }
+      if(f.action.kind==="hidden"){hidden=true;break;}
+    }
+    assert(bounds>=1&&hidden);assert(f.nodes[f.node].refuge);assert.equal(rabbitSample(f,state.tick).opacity,0);
+    pos.x=f.nodes[f.node].x;pos.z=f.nodes[f.node].z;pos.y=f.nodes[f.node].y;
+    for(let i=0;i<600;i+=6){state.tick+=6;advanceRabbits(state);}
+    assert.equal(f.action.kind,"hidden");
+    const refuge=f.nodes[f.node],awayX=refuge.x-f.home.x,awayZ=refuge.z-f.home.z,away=Math.hypot(awayX,awayZ)||1;
+    pos.x+=7*awayX/away;pos.z+=7*awayZ/away;
+    let emerged=false,returned=false;
+    for(let i=0;i<1800;i+=6){state.tick+=6;advanceRabbits(state);if(f.action.kind==="emerge")emerged=true;if(emerged&&dist(f.nodes[f.node],f.home)<.4){returned=true;break;}}
+    assert(emerged&&returned);
+    approaches++;
+  }
+  console.log("verified rabbit approaches",approaches);
+});
+test("walking can be observed from a respectful distance; running is more startling",()=>{
+  const f=structuredClone(layouts[0].rabbits[0]),p=f.nodes[f.node],pos={x:p.x+2.7,y:p.y,z:p.z};
+  const state={tick:6,seed:0,players:{p:{connected:true,motion:{position:pos,step:{average:1}}}},wildlife:{[f.id]:f}};
+  advanceRabbits(state);assert.equal(f.action.kind,"alert");
+  state.tick+=6;state.players.p.motion.step.average=3.2;advanceRabbits(state);assert.equal(f.action.kind,"bound");
+});
+test("compact checkpoints and legacy full saves preserve frogs and add rabbits without changing items",()=>{
+  const {layout}=layouts[0],s=createWorld(layout.seed,layout),cp=persistentCheckpoint(s);
+  assert.deepEqual(Object.values(s.wildlife).filter(f=>f.species==="frog"),Object.values(generateFrogs(layout)));
+  for(const row of Object.values(cp.wildlife))assert(!row.nodes&&!row.links);
+  assert.deepEqual(restoreWorld(cp).wildlife,s.wildlife);
+  const old=structuredClone(s);old.version=63;old.wildlife=Object.fromEntries(Object.entries(old.wildlife).filter(([,f])=>f.species==="frog"));
+  const upgraded=restoreWorld(old);assert.equal(upgraded.version,protocolVersion);
+  assert.deepEqual(upgraded.items,s.items);assert.deepEqual(upgraded.wildlife,s.wildlife);
+});
+test("pose curves have squash, stretch, planted rest, independent head and painted blink",()=>{
+  const rest=rabbitPose("rest",0),bound=rabbitPose("bound",.40,.4),graze=rabbitPose("graze",.5),alert=rabbitPose("alert",.5);
+  assert(bound.stretch>.9&&bound.parts.rear[2]>rest.parts.rear[2]+.4);
+  assert(graze.parts.head[1]<rest.parts.head[1]-.2&&alert.parts.head[1]>rest.parts.head[1]+.1);
+  assert.equal(rest.parts.wrist[1],.070);assert.equal(rest.parts.rear[1],.069);
+  assert(rabbitEyeFrame(4.67)>=9);assert(rabbitEyeFrame(.4)<3);
+});

@@ -7,7 +7,7 @@ import {frogPose,frogEyePixel,frogEyeFrame} from "../src/animals/frog.js";
 import {terrainHeight,waterAt} from "../src/environment/terrain.js";
 import {mirrorState} from "../src/network/online-client.js";
 const layout=generateLayout(0),world=createWorld(0,layout);
-const frogs=Object.values(world.wildlife);
+const frogs=Object.values(world.wildlife).filter(f=>f.species==="frog");
 const dist=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z);
 test("seeded frog territories are sparse, navigable, and share real surfaces",()=>{
   for(const seed of [0,7,42]){
@@ -39,7 +39,7 @@ test("seeded frog territories are sparse, navigable, and share real surfaces",()
   }
 });
 test("nearby running startles a frog into a committed valid move; distant frogs are dormant",()=>{
-  const s=createWorld(0,layout),p=joinPlayer(s,"visitor"),rows=Object.values(s.wildlife),f=rows[0],far=rows.at(-1);
+  const s=createWorld(0,layout),p=joinPlayer(s,"visitor"),rows=Object.values(s.wildlife).filter(f=>f.species==="frog"),f=rows[0],far=rows.at(-1);
   p.motion.position={...f.nodes[f.node]};p.motion.step={average:3};
   const initial=f.serial,remote=far.serial;
   for(let i=0;i<6;i++)advanceWorld(s);
@@ -114,7 +114,7 @@ test("checkpoint keeps compact decisions and migrates v60/61/62 without resurrec
   assert(!Object.values(cp.wildlife)[0].nodes);
   assert.deepEqual(restoreWorld(cp).wildlife,s.wildlife);
   const old={...cp,version:60};delete old.wildlife;
-  const restored=restoreWorld(old);assert.equal(restored.version,protocolVersion);assert.equal(Object.keys(restored.wildlife).length,frogs.length);
+  const restored=restoreWorld(old);assert.equal(restored.version,protocolVersion);assert.equal(Object.values(restored.wildlife).filter(f=>f.species==="frog").length,frogs.length);
   const old61={...cp,version:61,wildlife:{...cp.wildlife,"frog:removed":cp.wildlife[f.id]}};
   assert.deepEqual(restoreWorld(old61).wildlife,s.wildlife);
   assert.deepEqual(restoreWorld({...cp,version:62}).wildlife,s.wildlife);

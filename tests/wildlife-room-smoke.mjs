@@ -11,7 +11,9 @@ try{
   b=await connectRoom("http://127.0.0.1:25679",{roomId:a.room.roomId});await b.checkpoint();
   assert.equal(a.state().wildlife.size,Object.keys(cp.wildlife).length);
   assert.equal(a.state().wildlife.size,b.state().wildlife.size);
-  assert(a.state().wildlife.size>=4&&a.state().wildlife.size<=7);
+  const frogs=[...a.state().wildlife.values()].filter(f=>f.species==="frog");
+  assert(frogs.length>=4&&frogs.length<=7);
+  assert([...a.state().wildlife.values()].filter(f=>f.species==="rabbit").length>=8);
   // A test-only fixture places a room member on a bank. Both clients
   // must observe the exact same committed frog action, not run local AI.
   const room=matchMaker.getLocalRoomById(a.room.roomId),f=Object.values(room.sim.state.wildlife)[0],p=room.sim.state.players[a.id],node=f.nodes[f.node],serial=f.serial;
@@ -32,4 +34,18 @@ try{
   }
   assert(sawSwim&&hidden,"both clients receive the same swim and submerged refuge");
   assert.equal((await b.checkpoint()).wildlife[f.id].action.kind,"submerged");
+  const rabbit=Object.values(room.sim.state.wildlife).find(f=>f.species==="rabbit"),home=rabbit.nodes[rabbit.node];
+  p.motion=createMotion(home.x,home.z,0);p.input={x:0,z:0,faceOnly:false,jumpId:0,tick:room.sim.state.tick};
+  let bounded=false,concealed=false;
+  for(let i=0;i<130;i++){
+    const x=a.state().wildlife.get(rabbit.id),y=b.state().wildlife.get(rabbit.id);
+    if(x.serial===y.serial&&x.kind===y.kind&&x.startTick===y.startTick){
+      if(x.kind==="bound"){bounded=true;assert.notEqual(x.from,x.to);}
+      if(x.kind==="hidden"){concealed=true;break;}
+    }
+    await sleep(70);
+  }
+  assert(bounded&&concealed,"both clients observe rabbit bounds and refuge");
+  assert.equal((await b.checkpoint()).wildlife[rabbit.id].action.kind,"hidden");
+  console.log("shared rabbit bound and concealment");
 }finally{for(const c of [a,b])if(c)await c.leave();if(server)await server.gracefullyShutdown(false);}

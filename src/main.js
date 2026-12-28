@@ -114,7 +114,7 @@ try {
     vegetationActors.length=0;
     if(controls.gameVisible()){vegetationActors.push(character.root.position);remotes?.appendPositions(vegetationActors);}
     wildlife.update(dt,client.world(),vegetationActors,controls.gameVisible(),!!online,accumulator/tickSeconds);controls.updateWildlifeStudy(dt);
-    viewport.reactVegetation(dt,vegetationActors,client.world().tick,client.motion().traversal);leaves.update(dt,vegetationActors);surfaceEffects.update(dt,vegetationActors);
+    viewport.reactVegetation(dt,vegetationActors,client.world().tick,client.motion().traversal,wildlife.contacts);leaves.update(dt,vegetationActors);surfaceEffects.update(dt,vegetationActors);
     controls.updateTime(dt);particles.updateAmbient();
     updateCamps(dt,controls.gameVisible(),vegetationActors);controls.updateFireState(dt);
     fire.update(dt,vegetationActors);torches.update(dt,controls.gameVisible());

@@ -18,7 +18,7 @@ export function createWildlifeAudio(){
   }
   function sample(kind,variant=0){
     const key=kind+variant;if(buffers.has(key))return buffers.get(key);
-    const rate=context.sampleRate,duration=kind==="croak"?.38:kind==="splash"?.14:.09;
+    const rate=context.sampleRate,duration=kind==="croak"?.38:kind==="splash"?.14:kind==="rustle"?.22:.09;
     const buffer=context.createBuffer(1,Math.round(rate*duration),rate),data=buffer.getChannelData(0);
     let seed=19853+variant*381,noise=0,phase=0;
     for(let i=0;i<data.length;i++){
@@ -35,7 +35,8 @@ export function createWildlifeAudio(){
       }else if(kind==="splash"){
         phase+=Math.PI*2*(580-380*t/duration)/rate;
         data[i]=env*(noise*.85+white*.10+Math.sin(phase)*.14)*.5;
-      }else data[i]=env*noise*.45;
+      }else if(kind==="rustle")data[i]=env*(white*.50+noise*.50)*.35*(.55+.45*Math.sin(t*90)**2);
+      else data[i]=env*noise*.45;
     }
     buffers.set(key,buffer);return buffer;
   }
@@ -44,7 +45,7 @@ export function createWildlifeAudio(){
     const attenuation=Math.max(0,1-distance/11)**2;
     if(attenuation<.015)return;
     const source=context.createBufferSource(),volume=context.createGain();
-    source.buffer=sample(kind,variant%3);volume.gain.value=attenuation*(kind==="croak"?.70:kind==="splash"?.30:.12);
+    source.buffer=sample(kind,variant%3);volume.gain.value=attenuation*(kind==="croak"?.70:kind==="splash"?.30:kind==="rustle"?.15:kind==="rabbitLand"?.075:.12);
     source.connect(volume);
     const panner=context.createStereoPanner?.();
     if(panner){panner.pan.value=Math.max(-.8,Math.min(.8,pan));volume.connect(panner);panner.connect(master);}
