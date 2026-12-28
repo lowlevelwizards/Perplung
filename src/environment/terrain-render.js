@@ -5,7 +5,7 @@ import {createCliffTexture} from "./terrain-detail.js";
 
 // One opaque StandardMaterial and one mask. World-space UVs preserve the
 // existing textures/painted trails across tiles and future LOD swaps.
-export function createTerrainRenderer(scene,lods,coverageMask=dirtMask){
+export function createTerrainRenderer(scene,lods,coverageMask=dirtMask,mineralMask=rockMask){
   const B=BABYLON;
   function asset(name){
     const url=new URL("../../assets/textures/"+name+".webp",import.meta.url),fresh=new URL(import.meta.url).searchParams.get("_fresh");
@@ -23,7 +23,7 @@ export function createTerrainRenderer(scene,lods,coverageMask=dirtMask){
   const rg=engine.webGLVersion>=2&&B.Constants.TEXTUREFORMAT_RG!==undefined,channels=rg?2:4;
   const pixels=new Uint8Array(coverageMask.length*channels);
   for(let i=0;i<coverageMask.length;i++){
-    pixels[i*channels]=coverageMask[i];pixels[i*channels+1]=rockMask[i];
+    pixels[i*channels]=coverageMask[i];pixels[i*channels+1]=mineralMask[i];
     if(!rg)pixels[i*channels+3]=255;
   }
   const mask=rg?new B.RawTexture(pixels,dirtMaskSize,dirtMaskSize,B.Constants.TEXTUREFORMAT_RG,scene,true,false,B.Texture.BILINEAR_SAMPLINGMODE,B.Constants.TEXTURETYPE_UNSIGNED_BYTE):
@@ -55,7 +55,7 @@ export function createTerrainRenderer(scene,lods,coverageMask=dirtMask){
         if(all(greaterThanEqual(terrainUV,vec2(0.0))) && all(lessThan(terrainUV,vec2(1.0)))){
           exposure=TEXRD(terrainMask,terrainUV).rg;
         }
-        // The same continuous coverage rendered and sampled by gameplay.
+        // Render-only relief continuity, based on the original surface mask.
         if(exposure.r>0.0){
           vec2 earthUV=(vPositionW.xz+vec2(${campExtent.toFixed(1)}))*(0.25/4.4);
           float face=clamp(exposure.g/max(exposure.r,.001),0.0,1.0);
@@ -74,7 +74,7 @@ export function createTerrainRenderer(scene,lods,coverageMask=dirtMask){
             // A subtle large-scale mineral hue variation breaks repetition.
             float pigment=.5+.5*sin(p.x*.39+p.z*.28+p.y*.57);
             rock*=mix(vec3(.90,.94,1.01),vec3(1.09,1.035,.91),pigment);
-            earth=mix(earth,rock,face);
+            earth=mix(earth,rock,smoothstep(.04,.86,face));
             // Interrupt the airbrushed green/dirt boundary with little
             // irregular scallops. The original coverage still owns gameplay.
             float edge=4.0*exposure.r*(1.0-exposure.r);

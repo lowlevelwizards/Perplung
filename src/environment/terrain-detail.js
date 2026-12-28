@@ -1,63 +1,178 @@
 import { randomStream,footprintIndex } from "./generation.js";
-import { terrainExtent,terrainHeight,terrainNormal,terrainSlope,reliefAt,dirtCoverage,clearOfWater,clearOfTrails,tiltVector } from "./terrain.js";
+import { terrainExtent,dirtMaskSize,rockMask,terrainHeight,terrainNormal,terrainSlope,reliefAt,dirtCoverage,clearOfWater,clearOfTrails,tiltVector } from "./terrain.js";
 import { rockGeometry } from "./rock-geometry.js";
 import { woodFamilies } from "./wood-geometry.js";
 import { rgb } from "./surface-pigment.js";
 import { nearbyHulls,around } from "../game/spatial.js";
 
-// A single periodic painted rock surface: warm stone and cooler seams,
-// interrupted strata, blunt flecks and sparse kinked fractures. Bake once,
-// never evaluate dozens of marks in the fragment shader.
-export function paintCliff(ctx,size=512,seed=18276){
-  const rng=randomStream(seed),range=(a,b)=>a+(b-a)*rng(),s=size/512;
-  ctx.save();ctx.scale(s,s);ctx.fillStyle="#9A9589";ctx.fillRect(0,0,512,512);
-  function wrap(draw,x,y,r){
+// Hand-composed, periodic rock painting. Big planes read first, a few
+// fractured shelf edges and crevices read second. The same tile wraps
+// across the world; no scattered random line/speckle shader.
+export function paintCliff(ctx,size=512){
+  ctx.save();ctx.scale(size/512,size/512);
+  ctx.fillStyle="#99978A";ctx.fillRect(0,0,512,512);
+  function periodic(points,draw){
+    const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
     for(const dx of [-512,0,512])for(const dy of [-512,0,512])
-      if(x+dx+r>=0&&x+dx-r<=512&&y+dy+r>=0&&y+dy-r<=512)draw(x+dx,y+dy);
+      if(maxX+dx>=0&&minX+dx<=512&&maxY+dy>=0&&minY+dy<=512)draw(points.map(([x,y])=>[x+dx,y+dy]));
   }
-  const patchColors=["#999D9C","#ADA08A","#8E918F","#B0A18D","#94968C","#AAA396"];
-  for(let i=0;i<23;i++){
-    const x=range(0,512),y=range(0,512),rx=range(36,98),ry=range(20,65),angle=range(-.4,.4),c=Math.cos(angle),s=Math.sin(angle);
-    const points=Array.from({length:9},(_,j)=>{const a=j*Math.PI*2/9,r=range(.73,1.13),u=Math.cos(a)*rx*r,v=Math.sin(a)*ry*r;return [u*c-v*s,u*s+v*c];});
-    ctx.fillStyle=patchColors[i%patchColors.length];ctx.globalAlpha=.42;
-    wrap((x,y)=>{
-      ctx.beginPath();const last=points.at(-1),first=points[0];ctx.moveTo(x+(last[0]+first[0])*.5,y+(last[1]+first[1])*.5);
-      for(let j=0;j<points.length;j++){const a=points[j],b=points[(j+1)%points.length];ctx.quadraticCurveTo(x+a[0],y+a[1],x+(a[0]+b[0])*.5,y+(a[1]+b[1])*.5);}ctx.closePath();ctx.fill();
-    },x,y,Math.max(rx,ry)*1.2);
+  function plane(points,color,alpha=1,soft=0){
+    ctx.fillStyle=color;ctx.globalAlpha=alpha;
+    periodic(points,p=>{
+      ctx.beginPath();
+      if(!soft){ctx.moveTo(...p[0]);for(const q of p.slice(1))ctx.lineTo(...q);}
+      else{
+        const blend=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
+        ctx.moveTo(...blend(p.at(-1),p[0],1-soft));
+        for(let i=0;i<p.length;i++){const q=p[i],next=p[(i+1)%p.length];ctx.quadraticCurveTo(...q,...blend(q,next,soft));ctx.lineTo(...blend(q,next,1-soft));}
+      }
+      ctx.closePath();ctx.fill();
+    });
+    ctx.globalAlpha=1;
   }
-  ctx.globalAlpha=1;ctx.lineJoin="round";ctx.lineCap="round";
-  function stroke(points,color,width){
-    ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(...points[0]);for(const p of points.slice(1))ctx.lineTo(...p);ctx.stroke();
+  // Interlocking quiet planes: some warm, some slate, broad shapes rather
+  // than mottled circular blobs. Off-tile edges wrap before baking.
+  const planes=[
+    [[[-54,-15],[98,-28],[169,13],[154,65],[71,102],[-45,83]],"#ACA696"],
+    [[[115,-24],[260,-26],[344,36],[307,96],[219,110],[152,65]],"#8B908B"],
+    [[[302,-6],[485,-33],[551,35],[553,116],[440,146],[351,96]],"#A8A394"],
+    [[[-36,109],[88,83],[168,111],[154,182],[87,214],[-43,181]],"#91958B"],
+    [[[154,102],[288,86],[343,143],[310,216],[220,247],[135,181]],"#B0A696"],
+    [[[336,126],[438,127],[531,104],[548,202],[477,233],[363,204]],"#8E938F"],
+    [[[-56,207],[85,203],[162,248],[129,322],[10,353],[-57,299]],"#AAA392"],
+    [[[148,235],[262,225],[339,263],[301,330],[202,352],[131,314]],"#8C918D"],
+    [[[323,229],[433,217],[551,250],[540,330],[455,372],[364,331]],"#ABA392"],
+    [[[18,342],[145,323],[188,391],[155,469],[44,489],[-38,447]],"#8D938D"],
+    [[[173,355],[290,328],[375,378],[345,469],[240,512],[155,468]],"#ADA594"],
+    [[[376,360],[466,346],[551,384],[552,475],[466,515],[357,471]],"#91958B"]
+  ];
+  for(const [p,color] of planes)plane(p,color,.73,.15);
+  // Each outcrop has a light weathered upper lip, a broad coherent face
+  // and an interrupted cooler underside. Tapered ends avoid ruler stripes.
+  const shelves=[
+    [[[-66,60],[17,54],[66,59],[108,51],[183,55],[210,69]],[14,30,31,24,21,4]],
+    [[[258,109],[300,101],[348,104],[388,94],[456,90],[520,96],[564,112]],[2,15,26,25,20,14,1]],
+    [[[37,179],[84,169],[123,171],[164,158],[207,155],[253,161],[274,172]],[1,14,24,27,18,13,1]],
+    [[[-45,276],[13,265],[67,267],[103,259],[146,263],[188,278]],[5,23,28,26,16,1]],
+    [[[226,250],[271,244],[314,250],[350,236],[394,231],[450,239]],[1,12,20,29,19,1]],
+    [[[68,365],[108,351],[165,347],[205,354],[248,342],[288,345],[335,361]],[2,17,25,32,22,16,1]],
+    [[[362,418],[409,411],[448,400],[487,405],[538,399],[578,413]],[1,19,25,25,18,3]],
+    [[[-42,474],[31,468],[86,475],[133,461],[166,455],[205,467]],[4,14,22,18,12,1]]
+  ];
+  for(const [i,[ridge,depth]] of shelves.entries()){
+    const top=ridge.map(([x,y],j)=>[x,y-depth[j]*.22]),middle=ridge.map(([x,y],j)=>[x,y+depth[j]*.26]),
+      bottom=ridge.map(([x,y],j)=>[x+(j%2?3:-2),y+depth[j]]);
+    plane([...top,...bottom.slice().reverse()],i%3===0?"#A6A18F":"#A29E90",.95,.13);
+    plane([...top,...middle.slice().reverse()],"#BCB29D",.90,.13);
+    plane([...middle,...bottom.slice().reverse()],i%2?"#858A85":"#818683",.82,.13);
+    // A short warm brushstroke hugs some ledges, never outlining all.
+    const j=1+(i%2),p=top.slice(j,j+3);
+    plane([...p,...p.map(([x,y],k)=>[x,y+(k===1?6:1)]).reverse()],"#CBC0A8",.62,.2);
   }
-  for(let i=0;i<27;i++){
-    const x=range(0,512),y=range(0,512),w=range(32,155),tilt=range(-.15,.11),
-      points=[[0,0],[w*.28,range(-4,4)],[w*.59,w*tilt*.5+range(-3,3)],[w,w*tilt]],width=range(2.2,5.3);
-    wrap((x,y)=>{
-      const p=points.map(([u,v])=>[x+u,y+v]);
-      ctx.globalAlpha=.55;stroke(p.map(([u,v])=>[u,v-3]),"#B7B0A0",width*.76);
-      ctx.globalAlpha=.86;stroke(p,"#807F79",width);ctx.globalAlpha=1;
-    },x,y,w+12);
+  // A handful of joints actually meet shelf lips, with chipped wedges
+  // instead of unrelated little scribbles or uniform outlines.
+  const joints=[
+    [[183,55],[183,84],[171,107],[176,137],[162,158]],
+    [[388,94],[383,132],[398,155],[379,184]],
+    [[123,171],[136,198],[123,219],[146,263]],
+    [[314,250],[316,278],[299,303],[311,336]],
+    [[165,347],[158,383],[179,410],[176,439],[166,455]],
+    [[448,400],[443,431],[456,450],[446,482]]
+  ];
+  for(const [i,p] of joints.entries()){
+    const q=p.map(([x,y],j)=>[x+([1,5,3,4,0][j]??1),y+1]);
+    plane([...p,...q.reverse()],"#676F6C",.80,.12);
+    if(i%2===0){const [x,y]=p[2];plane([[x,y],[x-15,y+5],[x-23,y+23],[x-11,y+9]],"#747C75",.75,.12);}
   }
-  // Angular, branched cracks are deliberately short and varied; not a
-  // grid of straight repeating lines or a pattern of black outlines.
-  for(let i=0;i<8;i++){
-    const x=range(0,512),y=range(0,512),w=range(19,44),h=range(24,65),dir=rng()<.5?-1:1,
-      pts=[[0,0],[w*range(.12,.65)*dir,h*.28],[w*range(-.35,.1)*dir,h*range(.45,.65)],[w*range(.05,.6)*dir,h*.80],[w*range(-.12,.5)*dir,h]];
-    const a=range(-.95,.95),c=Math.cos(a),s=Math.sin(a);
-    for(const p of pts){const [u,v]=p;p[0]=u*c-v*s;p[1]=u*s+v*c;}
-    wrap((x,y)=>{
-      const p=pts.map(([u,v])=>[x+u,y+v]);
-      ctx.globalAlpha=.62;stroke(p.map(([u,v])=>[u+2,v]),"#B3ACA0",2.6);ctx.globalAlpha=.87;stroke(p,"#686B69",2.35);ctx.globalAlpha=1;
-      if(i%2===0)stroke([p[2],[p[2][0]+w*.60*dir,p[2][1]+h*.10],[p[2][0]+w*.84*dir,p[2][1]+h*.25]],"#777A76",1.7);
-    },x,y,h+w);
-  }
-  for(let i=0;i<112;i++){
-    const x=range(0,512),y=range(0,512),r=range(2.1,6.2),wide=i%5===0?range(1.8,3):range(.75,1.35),
-      color=["#878A82","#B9B2A1","#8B8A80","#A9A69A"][i%4],angle=range(-.45,.45);
-    ctx.fillStyle=color;
-    wrap((x,y)=>{ctx.beginPath();ctx.ellipse(x,y,r*wide,r,angle,0,Math.PI*2);ctx.fill();},x,y,r*wide);
+  // Sparse paired brush flecks are clusters, not evenly distributed noise.
+  const spots=[[35,29],[49,34],[87,129],[97,134],[240,40],[250,48],[284,191],[295,187],[455,162],[466,166],[18,233],[31,238],[112,296],[121,300],[198,293],[213,297],[384,288],[396,294],[466,339],[479,342],[51,405],[59,414],[257,422],[270,429],[339,464],[352,470]];
+  for(const [i,[x,y]] of spots.entries()){
+    const r=i%2?3:6,w=i%3?1.3:1.9;
+    plane([[x-r*w,y],[x-r*.4,y-r*.6],[x+r*w,y-r*.36],[x+r*.55,y+r*.5],[x-r*.45,y+r*.62]],i%4<2?"#C2B9A4":"#7E8983",.65,.24);
   }
   ctx.restore();
+}
+
+// Join only thin isolated grassy ribbons within exposed landforms. The
+// original footprint and gameplay surface remain untouched. Directional
+// run filling reads immutable input (no recursive expansion); it cannot
+// paint across broad meadow, water, or a flat valley bottom.
+export function continuousReliefPaint(coverage,stone=rockMask){
+  const size=dirtMaskSize,n=size/2,step=terrainExtent*2/n,maxSpan=Math.floor(1.85/step),strong=150;
+  // The bridge mask is intentionally coarse; its low-frequency transitions
+  // avoid angular scanline artifacts and reduce one-time work fourfold.
+  const soil=new Uint8Array(n*n),mineral=new Uint8Array(n*n),fill=new Uint8Array(n*n),stoneFill=new Uint8Array(n*n);
+  for(let z=0;z<n;z++)for(let x=0;x<n;x++){
+    const i=z*2*size+x*2,j=z*n+x;
+    soil[j]=(coverage[i]+coverage[i+1]+coverage[i+size]+coverage[i+size+1])*.25;
+    mineral[j]=(stone[i]+stone[i+1]+stone[i+size]+stone[i+size+1])*.25;
+  }
+  const world=(i,j)=>[(i+.5)*step-terrainExtent,(j+.5)*step-terrainExtent];
+  function scan(i,j,dx,dz){
+    let prev=-1,px=0,pz=0,kstep=0,axis=Math.hypot(dx,dz);
+    while(i>=0&&j>=0&&i<n&&j<n){
+      const k=j*n+i;
+      if(soil[k]>=strong){
+        const gap=kstep-prev-1,pk=pz*n+px;
+        if(prev>=0&&gap>=1&&gap*axis<=maxSpan){
+          const a=world(px,pz),b=world(i,j),m=world(px+dx*(gap+1)*.5,pz+dz*(gap+1)*.5);
+          if(Math.abs(reliefAt(...a))>.12&&Math.abs(reliefAt(...b))>.12&&Math.abs(reliefAt(...m))>.14){
+            const ha=terrainHeight(...a),hb=terrainHeight(...b),hm=terrainHeight(...m);
+            // Both lips must be true eroded slope, not a trail painted
+            // beside a meadow. Protect the low points of actual gullies.
+            if(hm>=Math.min(ha,hb)-.10&&
+               (mineral[pk]>18||Math.hypot(...terrainSlope(...a))>.31)&&
+               (mineral[k]>18||Math.hypot(...terrainSlope(...b))>.31)){
+              const tone=Math.min(245,Math.max(225,Math.min(soil[k],soil[pk]))),rockTone=Math.round(Math.min(mineral[k],mineral[pk])*.76);
+              for(let t=1;t<=gap;t++){
+                const idx=(pz+dz*t)*n+px+dx*t;
+                fill[idx]=Math.max(fill[idx],tone-soil[idx]);stoneFill[idx]=Math.max(stoneFill[idx],rockTone-mineral[idx]);
+              }
+            }
+          }
+        }
+        prev=kstep;px=i;pz=j;
+      }
+      i+=dx;j+=dz;kstep++;
+    }
+  }
+  for(let k=0;k<n;k++){
+    scan(0,k,1,0);scan(k,0,0,1);scan(k,0,1,1);scan(k,0,-1,1);
+    if(k){scan(0,k,1,1);scan(n-1,k,-1,1);}
+  }
+  // Apply a compact separable kernel to the bridge contribution only.
+  // The original texture's campsite/path borders are not blurred.
+  function soften(input){
+    const temp=new Float32Array(n*n),out=new Float32Array(n*n),weights=[1,2,3,2,1];
+    for(let z=0;z<n;z++)for(let x=0;x<n;x++){
+      let s=0;for(let d=-2;d<=2;d++)if(x+d>=0&&x+d<n)s+=input[z*n+x+d]*weights[d+2];temp[z*n+x]=s/9;
+    }
+    for(let z=0;z<n;z++)for(let x=0;x<n;x++){
+      let s=0;for(let d=-2;d<=2;d++)if(z+d>=0&&z+d<n)s+=temp[(z+d)*n+x]*weights[d+2];out[z*n+x]=s/9;
+    }
+    return out;
+  }
+  const added=soften(fill),addedStone=soften(stoneFill),dirt=coverage.slice(),rock=stone.slice();
+  // Iterate coarse interpolation quads. Empty quads skip four fine
+  // pixels at once, and each occupied quad checks terrain only once.
+  for(let j=-1;j<n;j++)for(let i=-1;i<n;i++){
+    const x0=Math.max(0,i),x1=Math.min(n-1,i+1),z0=Math.max(0,j),z1=Math.min(n-1,j+1),
+      a=z0*n+x0,b=z0*n+x1,c=z1*n+x0,d=z1*n+x1;
+    if(Math.max(added[a],added[b],added[c],added[d])<1)continue;
+    const p=[(i+1)*step-terrainExtent,(j+1)*step-terrainExtent],
+      influence=Math.min(1,Math.max(0,(Math.abs(reliefAt(...p))-.08)/.14));
+    if(influence<=0||!clearOfWater(...p,step*.68))continue;
+    for(let v=0;v<2;v++)for(let u=0;u<2;u++){
+      const x=i*2+1+u,z=j*2+1+v;if(x<0||x>=size||z<0||z>=size)continue;
+      const fx=.25+.5*u,fz=.25+.5*v,k=z*size+x;
+      const value=(added[a]*(1-fx)+added[b]*fx)*(1-fz)+(added[c]*(1-fx)+added[d]*fx)*fz;
+      if(value<1)continue;
+      dirt[k]=Math.min(255,Math.round(coverage[k]+value*1.9*influence));
+      const rv=(addedStone[a]*(1-fx)+addedStone[b]*fx)*(1-fz)+(addedStone[c]*(1-fx)+addedStone[d]*fx)*fz;
+      rock[k]=Math.min(dirt[k],Math.round(stone[k]+rv*1.5*influence));
+    }
+  }
+  return {dirt,rock};
 }
 export function createCliffTexture(scene){
   const B=BABYLON,texture=new B.DynamicTexture("painted exposed rock",512,scene,true,B.Texture.TRILINEAR_SAMPLINGMODE);

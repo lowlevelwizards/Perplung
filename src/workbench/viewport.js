@@ -5,7 +5,7 @@ import { createDetailManager,descriptorBounds } from "../environment/streaming/l
 import { partitionRegions,sceneResources,regionMesh } from "../environment/streaming/regions.js";
 import { createPlantMotionSystem,plantBatchLimit,grassBatchLimit } from "../environment/plant-render.js";
 import { createWaterRenderer } from "../environment/water-render.js";
-import {reliefDetails,createReliefBatch} from "../environment/terrain-detail.js";
+import {reliefDetails,createReliefBatch,continuousReliefPaint} from "../environment/terrain-detail.js";
 import { createTerrainRenderer } from "../environment/terrain-render.js";
 import { indexHulls,chunkAt } from "../game/spatial.js";
 import { generateLayout,spawn,cells } from "../game/layout.js";
@@ -73,7 +73,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     const base = BABYLON.Color3.FromHexString(baseline);
     return new BABYLON.Color3(color.r / base.r, color.g / base.g, color.b / base.b);
   }
-  const lods=createDetailManager(scene,camera,start,quality.profile),terrain=createTerrainRenderer(scene,lods,dirtMask),waterways=createWaterRenderer(scene,lighting,layout);
+  const painted=continuousReliefPaint(dirtMask),lods=createDetailManager(scene,camera,start,quality.profile),terrain=createTerrainRenderer(scene,lods,painted.dirt,painted.rock),waterways=createWaterRenderer(scene,lighting,layout);
   const contacts = [];
   const items=createWorldItemView(scene,terrain);
   const picking=createScenePicking({canvas,scene,engine,camera,terrain,layout,cutaway,items});
@@ -98,7 +98,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     batches([...layout.bushes,...layout.treeCrowns],(rows,detail)=>createBushPatches(scene,groundY,rows,wind,resources,plants,detail,lighting),.10,
       b=>({x:b.x,z:b.z,y:b.y??surfaceAt(b.x,b.z).y,rx:Math.max(b.width,b.depth)*.85+.5,rz:Math.max(b.width,b.depth)*.85+.5,ry:b.height+1}));
     contacts.push(...layout.grass.contacts);
-    const relief=reliefDetails(layout,dirtMask,cells),reliefMaterial=new BABYLON.StandardMaterial("shared exposed roots and stone chips",scene);
+    const relief=reliefDetails(layout,painted.dirt,cells),reliefMaterial=new BABYLON.StandardMaterial("shared exposed roots and stone chips",scene);
     reliefMaterial.diffuseColor=BABYLON.Color3.White();reliefMaterial.specularColor=BABYLON.Color3.Black();reliefMaterial.backFaceCulling=false;
     for(const [key,rows] of partitionRegions([...relief.roots,...relief.rocks])){
       lods.registerDescriptor(descriptorBounds(rows,r=>({x:r.x,z:r.z,y:surfaceAt(r.x,r.z).y,rx:2.2,rz:2.2,ry:3.6})),level=>
