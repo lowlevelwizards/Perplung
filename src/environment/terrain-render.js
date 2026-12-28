@@ -1,3 +1,4 @@
+import {generatedRGBA,generatedRG} from "./procedural-textures.js";
 import { groundY,campExtent,terrainExtent,dirtMask,rockMask,dirtMaskSize,terrainTileDescriptors,terrainTileData,terrainBackdropData,waterTileHasWater,terrainTileHasRelief } from "./terrain.js";
 import { sceneMeshBounds } from "./streaming/mesh-bounds.js";
 import { createGrassGroundTexture } from "./grass.js";
@@ -26,8 +27,8 @@ export function createTerrainRenderer(scene,lods,coverageMask=dirtMask,mineralMa
     pixels[i*channels]=coverageMask[i];pixels[i*channels+1]=mineralMask[i];
     if(!rg)pixels[i*channels+3]=255;
   }
-  const mask=rg?new B.RawTexture(pixels,dirtMaskSize,dirtMaskSize,B.Constants.TEXTUREFORMAT_RG,scene,true,false,B.Texture.BILINEAR_SAMPLINGMODE,B.Constants.TEXTURETYPE_UNSIGNED_BYTE):
-    B.RawTexture.CreateRGBATexture(pixels,dirtMaskSize,dirtMaskSize,scene,true,false,B.Texture.BILINEAR_SAMPLINGMODE);
+  const mask=rg?generatedRG(pixels,dirtMaskSize,dirtMaskSize,scene,true,false,B.Texture.BILINEAR_SAMPLINGMODE,true):
+    generatedRGBA(pixels,dirtMaskSize,dirtMaskSize,scene,true,false,B.Texture.BILINEAR_SAMPLINGMODE,true);
   mask.wrapU=mask.wrapV=B.Texture.CLAMP_ADDRESSMODE;
   const material=new B.StandardMaterial("shared terrain surface",scene);
   material.diffuseTexture=grass;material.specularColor=B.Color3.Black();material.backFaceCulling=false;

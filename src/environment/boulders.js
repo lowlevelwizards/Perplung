@@ -1,3 +1,4 @@
+import {generatedRGBA} from "./procedural-textures.js";
 import { rockGeometry,rockDetailGeometry } from "./rock-geometry.js";
 import { stonePalette } from "../game/catalog.js";
 import { setGloss } from "../materials.js";
@@ -102,7 +103,7 @@ function mineralAtlas(scene,used){
     };
     fill(side,false);fill(cap,true);
   }
-  const texture=BABYLON.RawTexture.CreateRGBATexture(data,atlasW,atlasH,scene,true,false,BABYLON.Texture.TRILINEAR_SAMPLINGMODE);
+  const texture=generatedRGBA(data,atlasW,atlasH,scene,true,false,BABYLON.Texture.TRILINEAR_SAMPLINGMODE,true);
   texture.wrapU=texture.wrapV=BABYLON.Texture.CLAMP_ADDRESSMODE;
   return texture;
 }

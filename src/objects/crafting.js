@@ -1,3 +1,4 @@
+import {generatedRGBA} from "../environment/procedural-textures.js";
 import { torchChar } from "../game/crafting.js";
 // Small shared, vertex-colored meshes. All ground props enter the same
 // regional thin-instance pools as stones and sticks.
@@ -118,7 +119,7 @@ export function createCraftingAssets(scene){
       const stripe=(x+y)%size<11,c=stripe?[177,132,94]:[211,166,119];
       pixels.set([...c,255],(y*size+x)*4);
     }
-    const braid=B.RawTexture.CreateRGBATexture(pixels,size,size,scene,true,false,B.Texture.TRILINEAR_SAMPLINGMODE);
+    const braid=generatedRGBA(pixels,size,size,scene,true,false,B.Texture.TRILINEAR_SAMPLINGMODE);
     braid.wrapU=braid.wrapV=B.Texture.WRAP_ADDRESSMODE;
     const finishMaterial=new B.StandardMaterial("muted braided rope",scene);finishMaterial.diffuseTexture=braid;setGloss(finishMaterial,.12);
     const parts=[],loop=(fn,n=24)=>Array.from({length:n+1},(_,i)=>new B.Vector3(...fn(i/n*Math.PI*2)));

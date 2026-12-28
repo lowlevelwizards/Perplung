@@ -1,3 +1,4 @@
+import {generatedRGBA} from "./procedural-textures.js";
 import { terrainHeight } from "./terrain.js";
 import { foliageLayers,foliagePoint,foliageSurface,berryFoliage,shrubFoliage,isBlackberryBush } from "./foliage-shape.js";
 import { plantRenderer } from "./plant-render.js";
@@ -88,7 +89,7 @@ function leafTexture(scene){
   ctx.fillStyle="#FFFFFF";ctx.fillRect(2*tile,0,tile,tile);
   const pixels=ctx.getImageData(0,0,atlasWidth,atlasHeight).data;
   for(let i=0;i<pixels.length;i+=4)if(!pixels[i+3]){pixels[i]=99;pixels[i+1]=159;pixels[i+2]=81;}
-  const tex=BABYLON.RawTexture.CreateRGBATexture(new Uint8Array(pixels),atlasWidth,atlasHeight,scene,true,false,BABYLON.Texture.TRILINEAR_SAMPLINGMODE);
+  const tex=generatedRGBA(new Uint8Array(pixels),atlasWidth,atlasHeight,scene,true,false,BABYLON.Texture.TRILINEAR_SAMPLINGMODE,true);
   tex.hasAlpha=true;tex.wrapU=tex.wrapV=BABYLON.Texture.CLAMP_ADDRESSMODE;
   return {texture:tex,alpha:{pixels,width:atlasWidth,height:atlasHeight}};
 }

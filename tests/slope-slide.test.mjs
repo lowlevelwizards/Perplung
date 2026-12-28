@@ -87,7 +87,7 @@ test("slide dust shares one bounded contact pool and rises above the incline",()
   const original=globalThis.BABYLON;
   globalThis.BABYLON={Color3:{FromHexString:()=>({r:1,g:1,b:1})},Color4:class{},RawTexture:{CreateRGBATexture:()=>({})},Texture:{BILINEAR_SAMPLINGMODE:1,CLAMP_ADDRESSMODE:0}};
   const observers=new Set(),systems=[];
-  const scene={onAfterRenderObservable:{add(fn){observers.add(fn);return fn;},remove(fn){observers.delete(fn);}}};
+  const scene={getEngine:()=>({}),onAfterRenderObservable:{add(fn){observers.add(fn);return fn;},remove(fn){observers.delete(fn);}}};
   const factory={fireParticles(name,capacity){const s={name,capacity,manualEmitCount:0,updateFunction(){},gravity:{set(){}},addSizeGradient(){},addColorGradient(){},getCapacity(){return capacity},getActiveCount(){return 0},start(){},stop(){},reset(){}};systems.push(s);return s;}};
   try{
     const effect=createSurfaceEffects(scene,factory,surfaceAt);

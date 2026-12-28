@@ -1,3 +1,4 @@
+import {generatedRGBA} from "../environment/procedural-textures.js";
 import { fireColor,createParticleQueue } from "./particles.js";
 import { clamp } from "../math.js";
 import { waterAt,terrainHeight,terrainSlope } from "../environment/terrain.js";
@@ -69,7 +70,7 @@ export function createSurfaceEffects(scene,{fireParticles,registerAmbient,flameC
         pixels.set([255,255,255,Math.round(alpha*255)],(y*w+x)*4);
       }
     }
-    const texture=B.RawTexture.CreateRGBATexture(pixels,w,h,scene,false,false,B.Texture.BILINEAR_SAMPLINGMODE);
+    const texture=generatedRGBA(pixels,w,h,scene,false,false,B.Texture.BILINEAR_SAMPLINGMODE);
     texture.name="kicked grass blade";texture.hasAlpha=true;
     texture.wrapU=texture.wrapV=B.Texture.CLAMP_ADDRESSMODE;
     return texture;

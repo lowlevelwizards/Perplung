@@ -1,3 +1,4 @@
+import {generatedRGBA} from "../environment/procedural-textures.js";
 import {createAnimalSkin} from "./skin.js";
 import {setGloss} from "../materials.js";
 import {clamp,lerp,smooth} from "../math.js";
@@ -83,7 +84,7 @@ function textureFor(scene,variant){
     }
     pixels.set([...c,255],(y*w+x)*4);
   }
-  const tex=B.RawTexture.CreateRGBATexture(pixels,w,h,scene,true,false,B.Texture.TRILINEAR_SAMPLINGMODE);
+  const tex=generatedRGBA(pixels,w,h,scene,true,false,B.Texture.TRILINEAR_SAMPLINGMODE);
   tex.wrapU=tex.wrapV=B.Texture.CLAMP_ADDRESSMODE;
   return tex;
 }

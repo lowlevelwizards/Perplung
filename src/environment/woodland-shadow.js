@@ -1,3 +1,4 @@
+import {generatedRGBA} from "./procedural-textures.js";
 import { randomStream } from "./generation.js";
 import { smooth } from "../math.js";
 import { ambientWindDefinitions,ambientWindPosition } from "./wind.js";
@@ -80,7 +81,7 @@ export function createWoodlandShadow(mapSize,key,scene,seed,frame,wind){
     }
   }
   const shadow=new WoodlandShadow(mapSize,key);
-  const texture=B.RawTexture.CreateRGBATexture(dapplePixels(seed),128,128,scene,false,false,B.Texture.BILINEAR_SAMPLINGMODE);
+  const texture=generatedRGBA(dapplePixels(seed),128,128,scene,false,false,B.Texture.BILINEAR_SAMPLINGMODE);
   texture.name="canopy light openings";texture.wrapU=texture.wrapV=B.Texture.WRAP_ADDRESSMODE;
   let mesh,hour=-1,time=-1,driftX=0,driftY=0;
   const right=new B.Vector3(),up=new B.Vector3(),sun=new B.Vector3();

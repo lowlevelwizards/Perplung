@@ -1,3 +1,4 @@
+import {generatedRGBA} from "../environment/procedural-textures.js";
 import {createAnimalSkin} from "./skin.js";
 import {setGloss} from "../materials.js";
 import {clamp,lerp,smooth} from "../math.js";
@@ -43,7 +44,7 @@ function coatTexture(scene,variant){
     else c=mix(p.feet,p.shade,Math.max(0,-h)*.20);
     const off=(y*256+x)*4;data[off]=c[0];data[off+1]=c[1];data[off+2]=c[2];data[off+3]=255;
   }
-  const t=B.RawTexture.CreateRGBATexture(data,256,512,scene,true,false,B.Texture.TRILINEAR_SAMPLINGMODE);t.wrapU=t.wrapV=B.Texture.CLAMP_ADDRESSMODE;return t;
+  const t=generatedRGBA(data,256,512,scene,true,false,B.Texture.TRILINEAR_SAMPLINGMODE);t.wrapU=t.wrapV=B.Texture.CLAMP_ADDRESSMODE;return t;
 }
 function material(scene,variant){
   let m=cache.get(scene);if(!m){m=new Map();cache.set(scene,m);}

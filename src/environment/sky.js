@@ -1,3 +1,4 @@
+import {generatedRGBA} from "./procedural-textures.js";
 import { randomStream } from "./generation.js";
 
 // Tiny, static, authored sky atlas. Red contains stars; green and blue
@@ -39,7 +40,7 @@ export function skyPixels(seed=0,width=skyAtlasWidth,height=skyAtlasHeight){
 export function createSky(scene,seed){
   const B=BABYLON,mesh=B.MeshBuilder.CreateSphere("world sky",{diameter:440,segments:18},scene);
   mesh.infiniteDistance=true;mesh.alwaysSelectAsActiveMesh=true;mesh.isPickable=false;mesh.fogEnabled=false;
-  const texture=B.RawTexture.CreateRGBATexture(skyPixels(seed),skyAtlasWidth,skyAtlasHeight,scene,false,false,B.Texture.BILINEAR_SAMPLINGMODE);
+  const texture=generatedRGBA(skyPixels(seed),skyAtlasWidth,skyAtlasHeight,scene,false,false,B.Texture.BILINEAR_SAMPLINGMODE);
   texture.name="shared sky motifs";texture.wrapU=B.Texture.WRAP_ADDRESSMODE;texture.wrapV=B.Texture.CLAMP_ADDRESSMODE;
   const material=new B.ShaderMaterial("world sky pigment",scene,{vertexSource:`
     precision highp float;

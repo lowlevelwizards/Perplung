@@ -1,3 +1,4 @@
+import {generatedRGBA} from "./procedural-textures.js";
 import { placedWood,woodGeometry,woodFamily,woodForms,treeAge,woodAtlasPanels,treePlacementFacts } from "./wood-geometry.js";
 import { attachWind,treeWindWeight } from "./wind.js";
 import { setGloss } from "../materials.js";
@@ -83,7 +84,7 @@ function woodAtlas(scene){
     const i=(y*w+x)*4;
     data[i]=Math.round(255*Math.min(1,red*tone));data[i+1]=Math.round(255*Math.min(1,green*tone));data[i+2]=Math.round(255*Math.min(1,blue*tone));data[i+3]=255;
   }
-  const tex=BABYLON.RawTexture.CreateRGBATexture(data,w,h,scene,true,false,BABYLON.Texture.TRILINEAR_SAMPLINGMODE);
+  const tex=generatedRGBA(data,w,h,scene,true,false,BABYLON.Texture.TRILINEAR_SAMPLINGMODE,true);
   tex.wrapU=tex.wrapV=BABYLON.Texture.CLAMP_ADDRESSMODE;return tex;
 }
 

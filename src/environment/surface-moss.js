@@ -1,3 +1,4 @@
+import {generatedRGBA} from "./procedural-textures.js";
 import { mossPattern, surfaceHeightTint, surfaceTintStops } from "./surface-pigment.js";
 import { randomStream } from "./generation.js";
 import { createCrownSampler } from "./ecology.js";
@@ -116,7 +117,7 @@ function pigmentAtlas(scene){
     data[offset]=pigment?.[0]??120;data[offset+1]=pigment?.[1]??176;
     data[offset+2]=pigment?.[2]??83;data[offset+3]=pigment?255:0;
   }
-  const texture=B.RawTexture.CreateRGBATexture(data,width,tile,scene,true,false,B.Texture.TRILINEAR_SAMPLINGMODE);
+  const texture=generatedRGBA(data,width,tile,scene,true,false,B.Texture.TRILINEAR_SAMPLINGMODE);
   texture.wrapU=texture.wrapV=B.Texture.CLAMP_ADDRESSMODE;return texture;
 }
 

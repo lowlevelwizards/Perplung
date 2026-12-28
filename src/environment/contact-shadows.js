@@ -1,3 +1,4 @@
+import {generatedRGBA} from "./procedural-textures.js";
 import { partitionRegions,renderRegionAt,regionMesh,residencySeconds,residencyGrace,residentActors,regionWanted,showRegion } from "./streaming/regions.js";
 import { countBufferUpload } from "../performance-metrics.js";
 // A static batch of soft ground contacts, shared by vegetation and placed props.
@@ -74,7 +75,7 @@ export function createContactMaterial(scene){
     const r = Math.hypot((x + 0.5 - size/2)/(size/2), (y + 0.5 - size/2)/(size/2));
     pixels[(y*size+x)*4+3] = Math.round(255 * Math.pow(Math.max(0, 1-r*r), 2));
   }
-  const texture = BABYLON.RawTexture.CreateRGBATexture(pixels, size, size, scene, true, false,
+  const texture = generatedRGBA(pixels, size, size, scene, true, false,
     BABYLON.Texture.TRILINEAR_SAMPLINGMODE);
   texture.hasAlpha = true;
   texture.wrapU = texture.wrapV = BABYLON.Texture.CLAMP_ADDRESSMODE;

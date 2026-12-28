@@ -1,3 +1,4 @@
+import {generatedRGBA} from "../environment/procedural-textures.js";
 import { setGloss } from "../materials.js";
 import { createShadedMesh } from "../geometry.js";
 
@@ -88,7 +89,7 @@ export function createStick(scene) {
       pixels.set([gray, gray, gray, 255], (y * 32 + x) * 4);
     }
   }
-  const grain = BABYLON.RawTexture.CreateRGBATexture(
+  const grain = generatedRGBA(
     pixels, 32, 4, scene, true, false, BABYLON.Texture.NEAREST_SAMPLINGMODE
   );
   grain.name = "wood grain";

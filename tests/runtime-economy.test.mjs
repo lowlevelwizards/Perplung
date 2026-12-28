@@ -33,7 +33,7 @@ test("accepted tree grounding facts produce the exact original contact footprint
 test("rock pigment byte parity for all 24 color/band/moss swatches",()=>{
   let pixels;const original=globalThis.BABYLON;
   globalThis.BABYLON={Color3:class{},StandardMaterial:class{},RawTexture:{CreateRGBATexture(data){pixels=data;return {}}},Texture:{TRILINEAR_SAMPLINGMODE:3,CLAMP_ADDRESSMODE:0}};
-  try{createRockMaterial({},Object.values(stonePalette).flatMap(color=>[0,1,2,3].map(i=>({color,bands:!!(i&1),moss:!!(i&2)}))));}
+  try{createRockMaterial({getEngine:()=>({})},Object.values(stonePalette).flatMap(color=>[0,1,2,3].map(i=>({color,bands:!!(i&1),moss:!!(i&2)}))));}
   finally{globalThis.BABYLON=original;}
   assert.equal(sha(pixels),"4ec152ccdec43a1d4b7135b593b76fb3e9de3a538258fbc03599d1bfd9db634e");
 });

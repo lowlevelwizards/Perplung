@@ -1,3 +1,4 @@
+import {generatedRGBA} from "../environment/procedural-textures.js";
 export function fireColor(hex, alpha) {
   const color = BABYLON.Color3.FromHexString(hex);
   return new BABYLON.Color4(color.r, color.g, color.b, alpha);
@@ -13,7 +14,7 @@ export function createParticleFactory(scene, originY, lighting=null) {
       const alpha=Math.max(0,Math.min(1,(1-distance)/feather));
       pixels.set([255,255,255,Math.round(alpha*255)],(y*size+x)*4);
     }
-    const texture=BABYLON.RawTexture.CreateRGBATexture(pixels,size,size,scene,false,false,BABYLON.Texture.BILINEAR_SAMPLINGMODE);
+    const texture=generatedRGBA(pixels,size,size,scene,false,false,BABYLON.Texture.BILINEAR_SAMPLINGMODE);
     texture.name=name;texture.hasAlpha=true;texture.wrapU=texture.wrapV=BABYLON.Texture.CLAMP_ADDRESSMODE;
     return texture;
   }
