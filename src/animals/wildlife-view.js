@@ -50,9 +50,12 @@ export function createWildlifeView(viewport,surfaceEffects){
         if(r){hide(r);r.hiddenTime+=dt;if(r.hiddenTime>8){r.dispose();r.shadow.dispose();models.delete(f.id);}}
         continue;
       }
-      if(!r)r=spawn(f);r.hiddenTime=0;
       if(!sampleWildlife(f,clock,sample))continue;
-      if(!r.mesh.isEnabled())r.mesh.setEnabled(true);
+      const visibleFrog=(sample.opacity??1)>.005;
+      if(!r&&!visibleFrog)continue;
+      if(!r)r=spawn(f);r.hiddenTime=0;
+      if(r.mesh.isEnabled()!==visibleFrog)r.mesh.setEnabled(visibleFrog);
+      r.mesh.visibility=sample.opacity??1;
       const newAction=r.serial!==f.serial,from=f.nodes[f.action.from],to=f.nodes[f.action.to];
       if(!newAction&&r.kind==="hop"&&r.t<.82&&sample.t>=.82){
         if(to.wet){
@@ -61,12 +64,19 @@ export function createWildlifeView(viewport,surfaceEffects){
           effect("splash",to,listener,f);
         }else effect("land",to,listener,f);
       }else if(!newAction&&sample.kind==="croak"&&[.12,.60].some(phase=>r.t<phase&&sample.t>=phase))effect("croak",sample,listener,f);
+      if(newAction&&r.serial>=0&&(sample.kind==="dive"||sample.kind==="surface")&&sample.t<.5){
+        // Splash on the water itself, with a small concentric ring as
+        // the tiny body slips under it. No player-sized plume.
+        viewport.waterEntryRipple(sample.x,sample.z,.20);
+        if(sample.kind==="dive"){surfaceEffects.waterImpact(sample.x,sample.z,.17);effect("splash",sample,listener,f);}
+      }
       // Swim creates intermittent small rings rather than a player-sized
       // wake or a never-ending particle stream.
       if(sample.kind==="swim"&&!newAction&&Math.floor(sample.motion)>Math.floor(r.motion??0)&&d<8)viewport.waterEntryRipple(sample.x,sample.z,.12);
       r.serial=f.serial;r.kind=sample.kind;r.t=sample.t;r.motion=sample.motion;
+      if(!visibleFrog){r.shadow.setEnabled(false);continue;}
       r.mesh.position.set(sample.x,sample.y,sample.z);
-      r.mesh.rotation.y=sample.yaw;
+      r.mesh.rotation.y=sample.yaw;r.mesh.rotation.x=sample.pitch??0;
       // At distance the frog is only a handful of pixels: keep a cheap
       // animated silhouette and update the rig at a reduced frequency.
       const interval=d<7?0:d<11?4:8;

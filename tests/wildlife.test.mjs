@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {generateLayout} from "../src/game/layout.js";
 import {createWorld,joinPlayer,advanceWorld,persistentCheckpoint,restoreWorld,protocolVersion} from "../src/game/world.js";
-import {generateFrogs,frogGround,frogWater,frogHopClear,frogSample,frogRules} from "../src/game/wildlife/frog.js";
+import {generateFrogs,frogGround,frogWater,frogHopClear,frogSample,frogRules,advanceFrogs} from "../src/game/wildlife/frog.js";
 import {frogPose,frogEyePixel,frogEyeFrame} from "../src/animals/frog.js";
 import {terrainHeight,waterAt} from "../src/environment/terrain.js";
 import {mirrorState} from "../src/network/online-client.js";
@@ -12,11 +12,12 @@ const dist=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z);
 test("seeded frog territories are sparse, navigable, and share real surfaces",()=>{
   for(const seed of [0,7,42]){
     const l=seed===0?layout:generateLayout(seed),rows=Object.values(generateFrogs(l));
-    assert(rows.length>=8&&rows.length<=20,rows.length);
+    assert(rows.length>=4&&rows.length<=7,rows.length);
     assert.deepEqual(generateFrogs(l),Object.fromEntries(rows.map(f=>[f.id,f])));
     for(const [i,f] of rows.entries()){
       assert(frogGround(l.solidHulls,f.home.x,f.home.z));
       assert(rows.slice(0,i).every(q=>dist(f.home,q.home)>=frogRules.minSpacing));
+      assert.equal(f.waterSteps[0],1);
       assert(f.links[0].some(link=>f.nodes[link.to].wet));
       assert(f.links[1].some(link=>!f.nodes[link.to].wet));
       for(const p of f.nodes){
@@ -49,9 +50,44 @@ test("nearby running startles a frog into a committed valid move; distant frogs 
   assert.equal(far.serial,remote);
   p.motion.position={x:-2,y:0,z:0};
   while(s.tick<action.endTick+6)advanceWorld(s);
-  assert.equal(f.node,action.to);assert.equal(f.action.kind,"rest");
+  assert.equal(f.node,action.to);assert.equal(f.action.kind,"dive");
+  assert(f.nodes[f.node].wet);
 });
-test("checkpoint keeps compact decisions and regenerates territories, migrates v60",()=>{
+test("all nearby approaches commit to the water, dive out of sight, and wait for a clear bank",()=>{
+  for(const original of frogs)for(let direction=0;direction<8;direction++){
+    const f=structuredClone(original),node=f.nodes[f.node],a=direction*Math.PI/4;
+    const s={tick:0,seed:0,wildlife:{[f.id]:f},players:{visitor:{connected:true,motion:{position:{x:node.x+Math.cos(a)*1.25,y:node.y,z:node.z+Math.sin(a)*1.25},step:{average:0}}}}};
+    // Approach from any side, including between the frog and water.
+    f.action.kind="croak";
+    s.tick=6;advanceFrogs(s);assert.equal(f.action.kind,"hop");
+    for(let i=0;i<35&&f.action.kind!=="submerged";i++){s.tick+=6;advanceFrogs(s);}
+    assert.equal(f.action.kind,"submerged",f.id+" "+direction);
+    assert(f.nodes[f.node].wet);assert.equal(frogSample(f,s.tick).opacity,0);
+    const at=f.nodes[f.node];
+    s.players.visitor.motion.position={x:at.x+.6,y:at.y,z:at.z};
+    for(let i=0;i<90;i++){s.tick+=6;advanceFrogs(s);}
+    assert.equal(f.action.kind,"submerged","a nearby player keeps the frog underwater");
+    s.players.visitor.motion.position={x:at.x+frogRules.refugeRange+2,y:at.y,z:at.z};
+    for(let i=0;i<90&&f.action.kind!=="surface";i++){s.tick+=6;advanceFrogs(s);}
+    assert.equal(f.action.kind,"surface");
+    const first=frogSample(f,f.action.startTick),last=frogSample(f,f.action.endTick);
+    assert.equal(first.opacity,0);assert.equal(last.opacity,1);
+    assert(first.y<=last.y&&first.y>=terrainHeight(first.x,first.z)-.01);
+    assert.equal(first.x,last.x);assert.equal(first.z,last.z);
+  }
+});
+test("dive lowers and fades the frog at the actual water contact without crossing the bed",()=>{
+  const f=structuredClone(frogs[0]),n=f.nodes.findIndex(p=>p.wet);
+  f.action={kind:"dive",from:n,to:n,startTick:0,endTick:30};
+  let previous=1,lastY=Infinity;
+  for(let tick=0;tick<=30;tick++){
+    const p=frogSample(f,tick);
+    assert(p.opacity<=previous+1e-6);assert(p.y<=lastY+1e-6);assert(p.y>=terrainHeight(p.x,p.z)-.01);
+    previous=p.opacity;lastY=p.y;
+  }
+  assert.equal(previous,0);
+});
+test("checkpoint keeps compact decisions and migrates v60/61 without resurrecting removed frogs",()=>{
   const s=createWorld(0,layout),p=joinPlayer(s,"p"),f=Object.values(s.wildlife)[0];
   p.motion.position={...f.nodes[f.node]};for(let i=0;i<6;i++)advanceWorld(s);
   const cp=persistentCheckpoint(s);
@@ -59,6 +95,10 @@ test("checkpoint keeps compact decisions and regenerates territories, migrates v
   assert.deepEqual(restoreWorld(cp).wildlife,s.wildlife);
   const old={...cp,version:60};delete old.wildlife;
   const restored=restoreWorld(old);assert.equal(restored.version,protocolVersion);assert.equal(Object.keys(restored.wildlife).length,frogs.length);
+  const old61={...cp,version:61,wildlife:{...cp.wildlife,"frog:removed":cp.wildlife[f.id]}};
+  assert.deepEqual(restoreWorld(old61).wildlife,s.wildlife);
+  const full61=structuredClone(s);full61.version=61;full61.wildlife["frog:removed"]={...full61.wildlife[f.id],id:"frog:removed"};
+  assert.deepEqual(restoreWorld(full61).wildlife,s.wildlife);
 });
 test("room patches carry action decisions, not replicated geometry",()=>{
   const s=createWorld(0,layout),f=Object.values(s.wildlife)[0];

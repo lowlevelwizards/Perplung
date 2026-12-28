@@ -9,7 +9,7 @@ try{
  const first=await a.checkpoint();console.log('joined',a.id,first.tick,Object.keys(first.items).length);
  assert.equal(a.state().items.size,0);
  assert.equal(a.state().wildlife.size,Object.keys(first.wildlife).length);
- assert(a.state().wildlife.size>=8);
+ assert(a.state().wildlife.size>=4&&a.state().wildlife.size<=7);
  b=await connectRoom('http://127.0.0.1:25678',{roomId:a.room.roomId});
  await b.checkpoint();
  const state=await (async()=>{for(let i=0;i<50;i++){if(a.state()?.players?.get(b.id))return a.state();await sleep(50)}throw Error('no second player')})();

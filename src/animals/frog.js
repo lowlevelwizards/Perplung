@@ -21,7 +21,7 @@ export function frogEyeFrame(seconds,phase=0,kind="rest"){
   const blink=clock>4.94?clamp(Math.abs(clock-5.07)/.13,0,1):1;
   const row=Math.round((1-blink)*3);
   const scan=((Math.floor((seconds+phase*2.7)/2.7)%6)+6)%6;
-  const gaze=kind==="hop"||kind==="swim"?1:[1,0,1,2,1,1][scan];
+  const gaze=kind==="hop"||kind==="swim"||kind==="dive"||kind==="surface"?1:[1,0,1,2,1,1][scan];
   return {row,gaze};
 }
 function eyeUV(u,v,row=0,gaze=1){
@@ -194,6 +194,8 @@ export function frogPose(kind,t,motion=0,seconds=0){
     else squash=Math.sin((p-.82)/.18*Math.PI)*.15;
   }else if(kind==="swim"){
     swimming=true;extension=.28+.72*(.5+.5*Math.cos(motion*Math.PI*2));
+  }else if(kind==="dive"||kind==="surface"){
+    swimming=true;extension=(kind==="dive"?.82:.40)*Math.sin(p*Math.PI);
   }else if(kind==="croak"){
     // Two deliberate inflations with a perceptible held peak, then a
     // slower deflate. The sac never expands below the ground.
