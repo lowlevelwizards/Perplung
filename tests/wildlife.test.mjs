@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {generateLayout} from "../src/game/layout.js";
 import {createWorld,joinPlayer,advanceWorld,persistentCheckpoint,restoreWorld,protocolVersion} from "../src/game/world.js";
 import {generateFrogs,frogGround,frogWater,frogHopClear,frogSample,frogRules} from "../src/game/wildlife/frog.js";
-import {frogPose} from "../src/animals/frog.js";
+import {frogPose,frogEyePixel,frogEyeFrame} from "../src/animals/frog.js";
 import {terrainHeight,waterAt} from "../src/environment/terrain.js";
 import {mirrorState} from "../src/network/online-client.js";
 const layout=generateLayout(0),world=createWorld(0,layout);
@@ -73,4 +73,19 @@ test("rest, hop, swim, croak produce deliberate bounded poses",()=>{
   assert(air.parts.ankle[2]>rest.parts.ankle[2]+.20);
   assert(frogPose("swim",.3,0,0).extension>frogPose("swim",.3,.5,0).extension);
   assert(frogPose("croak",.20,0,0).croak>.4);
+});
+
+test("eyes switch painted gaze and lid frames without moving geometry; croaks hold two clear peaks",()=>{
+  const skin=[115,166,77],top=[164,197,91],sample=(u,v,row,gaze)=>frogEyePixel(skin,top,u,v,row,gaze);
+  assert.equal(frogEyeFrame(5.07).row,3);
+  assert.equal(frogEyeFrame(1).row,0);
+  assert.notEqual(frogEyeFrame(3).gaze,frogEyeFrame(1).gaze);
+  assert.deepEqual(sample(.29,.50,0,0),[34,40,31]);
+  assert.notDeepEqual(sample(.29,.50,0,2),[34,40,31]);
+  assert.notDeepEqual(sample(.50,.57,0,1),sample(.50,.57,3,1));
+  assert.equal(frogPose("croak",.18).croak,1);
+  assert.equal(frogPose("croak",.24).croak,1);
+  assert.equal(frogPose("croak",.48).croak,0);
+  assert(frogPose("croak",.68).croak>.9);
+  assert.equal(frogPose("croak",1).croak,0);
 });

@@ -60,7 +60,7 @@ export function createWildlifeView(viewport,surfaceEffects){
           viewport.waterEntryRipple(to.x,to.z,.18);
           effect("splash",to,listener,f);
         }else effect("land",to,listener,f);
-      }else if(newAction&&r.serial>=0&&sample.kind==="croak"&&sample.t<.38)effect("croak",sample,listener,f);
+      }else if(!newAction&&sample.kind==="croak"&&[.12,.60].some(phase=>r.t<phase&&sample.t>=phase))effect("croak",sample,listener,f);
       // Swim creates intermittent small rings rather than a player-sized
       // wake or a never-ending particle stream.
       if(sample.kind==="swim"&&!newAction&&Math.floor(sample.motion)>Math.floor(r.motion??0)&&d<8)viewport.waterEntryRipple(sample.x,sample.z,.12);
@@ -92,7 +92,7 @@ export function createWildlifeView(viewport,surfaceEffects){
     if(preview.variant!==variant){preview.variant=variant;preview.palette(variant);}
     if(preview.kind!==kind){preview.kind=kind;preview.elapsed=0;}
     preview.elapsed=(preview.elapsed??0)+dt;
-    const period=kind==="hop"?1.3:kind==="swim"?1.0:kind==="croak"?1.8:kind==="escape"?.92:3;
+    const period=kind==="hop"?1.3:kind==="swim"?1.0:kind==="croak"?2.3:kind==="escape"?.92:3;
     const cycle=(preview.elapsed%period)/period,pose=kind==="escape"?"hop":kind;
     preview.pose(pose,cycle,kind==="swim"?cycle*2:clamp((cycle-.16)/.66,0,1),preview.elapsed);
     preview.mesh.position.y=-.32+(pose==="hop"?Math.max(0,1-((cycle-.49)/.33)**2)*.45:0);

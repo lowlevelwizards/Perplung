@@ -13,14 +13,57 @@ const names=["body","throat","eyeL","eyeR","frontL","frontLowerL","frontFootL","
 const rgb=s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16));
 const mixColor=(a,b,t)=>a.map((v,i)=>Math.round(lerp(v,b[i],t)));
 const materialCache=new WeakMap();
+// The right half of the same atlas holds four eyelid frames by three gaze
+// positions. Eyes are painted onto the skin of a single mound.
+export const eyeTileSize=64,eyeAtlasWidth=256,eyeAtlasHeight=256;
+export function frogEyeFrame(seconds,phase=0,kind="rest"){
+  const clock=((seconds+phase*1.7)%5.2+5.2)%5.2;
+  const blink=clock>4.94?clamp(Math.abs(clock-5.07)/.13,0,1):1;
+  const row=Math.round((1-blink)*3);
+  const scan=((Math.floor((seconds+phase*2.7)/2.7)%6)+6)%6;
+  const gaze=kind==="hop"||kind==="swim"?1:[1,0,1,2,1,1][scan];
+  return {row,gaze};
+}
+function eyeUV(u,v,row=0,gaze=1){
+  // Original 128-square pigment occupies the upper-left four cells.
+  // All twelve animation frames pack into the remaining 64-square cells.
+  const i=row*3+gaze,col=i<4?2+i%2:(i-4)%4,gridRow=i<4?Math.floor(i/2):2+Math.floor((i-4)/4);
+  return [(col*eyeTileSize+1.5+u*61)/eyeAtlasWidth,(gridRow*eyeTileSize+1.5+v*61)/eyeAtlasHeight];
+}
+export function frogEyePixel(skin,top,u,v,row,gaze){
+  const X=u-.5,Y=v-.5,base=mixColor(skin,top,.25+.22*clamp(Y+.5,0,1));
+  const iris=Math.hypot(X/.31,Y/.28),opening=[.28,.165,.065,0][row];
+  const feather=.014;
+  if(row===3){
+    const line=(1-smooth(clamp((Math.abs(X)-.255)/feather,0,1)))*(1-smooth(clamp((Math.abs(Y+.005)-.012)/feather,0,1)));
+    return mixColor(base,[37,43,27],line*.85);
+  }
+  const aperture=opening*Math.sqrt(Math.max(0,1-(X/.31)**2));
+  const cover=(1-smooth(clamp((iris-.95)/.055,0,1)))*(1-smooth(clamp((Math.abs(Y)-aperture+feather)/feather,0,1)));
+  if(cover<=0)return base;
+  const gold=mixColor([213,157,53],[250,213,100],clamp(v,0,1));
+  const ring=smooth(clamp((iris-.84)/.08,0,1));
+  const px=[-.095,0,.095][gaze],py=0;
+  const pupil=Math.hypot((X-px)/.195,(Y-py)/.087);
+  const highlight=Math.hypot((X-px+.085)/.032,(Y-py-.044)/.025);
+  const dark=mixColor([34,40,31],[247,234,191],1-smooth(clamp((highlight-.70)/.30,0,1)));
+  const irisColor=mixColor(mixColor(gold,dark,1-smooth(clamp((pupil-.87)/.13,0,1))),mixColor(base,[78,77,38],.70),ring);
+  return mixColor(base,irisColor,cover);
+}
 function textureFor(scene,variant){
   const B=BABYLON,p=palettes[variant]??palettes.green,skin=rgb(p.skin),top=rgb(p.top),spot=rgb(p.spot),belly=rgb(p.belly);
-  const w=128,h=128,pixels=new Uint8Array(w*h*4);
+  const w=eyeAtlasWidth,h=eyeAtlasHeight,pixels=new Uint8Array(w*h*4);
   const spots=[[.12,.39,.070,.115],[.39,.52,.11,.11],[.25,.83,.075,.10],[.06,.75,.064,.12],[.47,.88,.052,.07],[.91,.58,.06,.07],[.01,.28,.055,.07],[.32,.25,.045,.072],[.23,.59,.04,.056]];
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-    const u=(x+.5)/w,v=(y+.5)/96;
+    const u=(x+.5)/128,v=(y+.5)/96;
     let c;
-    if(y>=96){
+    if(x>=128||y>=128){
+      const col=Math.floor(x/eyeTileSize),gridRow=Math.floor(y/eyeTileSize);
+      const i=gridRow<2?gridRow*2+col-2:4+(gridRow-2)*4+col;
+      const gaze=i%3,row=Math.floor(i/3);
+      const a=clamp((x%eyeTileSize-.5)/61,0,1),b=clamp((y%eyeTileSize-.5)/61,0,1);
+      c=frogEyePixel(skin,top,a,b,row,gaze);
+    }else if(y>=96){
       const swatch=Math.floor(x/16);
       c=[skin,top,spot,belly,rgb("#EAC457"),rgb("#292C22"),rgb("#F7E9C1"),rgb("#776F49")][swatch];
     }else{
@@ -51,11 +94,11 @@ function getMaterial(scene,variant){
   }
   return cache.get(variant);
 }
-const swatch=(n)=>[(n+.5)/8,112/128];
+const swatch=(n)=>[(n+.5)/16,112/256];
 let template=null;
 function modelData(){
   if(template)return template;
-  const B=BABYLON,positions=[],indices=[],uvs=[],colors=[],weights=[],boneIndices=[],seams=[];
+  const B=BABYLON,positions=[],indices=[],uvs=[],colors=[],weights=[],boneIndices=[],seams=[],eyeVertices=[];
   function vert(x,y,z,uv,bone,tint=1){
     positions.push(x,y,z);uvs.push(...uv);colors.push(tint,tint,tint,1);
     boneIndices.push(names.indexOf(bone),0,0,0);weights.push(1,0,0,0);
@@ -85,7 +128,7 @@ function modelData(){
   // Wide flattened snout, full cheeks, rounded rump. Not a sphere.
   const body=[[-.49,0,.295,.19,.076],[-.445,0,.31,.32,.13],[-.33,0,.345,.395,.22],
     [-.13,0,.365,.412,.265],[.12,0,.35,.386,.273],[.33,0,.285,.30,.216],[.445,0,.24,.125,.114],[.47,0,.24,.024,.028]];
-  loft(body,"body",14,(i,u,a,y)=>[[u*.984+.008,(i/(body.length-1)*94+.7)/128],.97+.045*Math.sin(a)]);
+  loft(body,"body",14,(i,u,a,y)=>[[u*.492+.004,(i/(body.length-1)*94+.7)/256],.97+.045*Math.sin(a)]);
   // Mouth across the blunt snout, with a small rise into cheeks. Painted
   // as one narrow dark curved lip, not a human smile or separate teeth.
   function lipAlong(points){
@@ -100,15 +143,20 @@ function modelData(){
   // a croak. It uses the same cream pigment as the underside.
   bead([0,0,0],[.244,.126,.153],"throat",3,10);
   for(const [side,sign] of [["L",1],["R",-1]]){
-    bead([sign*.277,.540,-.245],[.148,.154,.126],"body",0,12);
-    bead([0,0,-.119],[.121,.096,.039],"eye"+side,4,12);
-    bead([-.002,.004,-.155],[.087,.030,.012],"eye"+side,5,12);
-    bead([-.038,.014,-.165],[.012,.008,.003],"eye"+side,6,6);
+    // One rounded eye mound per side, not a gold disk/pupil sitting on
+    // top. Radial UVs follow the actual sphere and remain skin on the back.
+    const eyeRings=[[-1,.04],[-.86,.51],[-.57,.82],[0,1],[.57,.82],[.86,.51],[1,.04]];
+    const radial=[.01,.14,.235,.34,.42,.465,.49];
+    loft(eyeRings.map(([t,r])=>[t*.135,0,0,.154*r,.158*r]),"eye"+side,12,(i,_u,a)=>{
+      const u=.5+radial[i]*Math.cos(a),v=.5+radial[i]*Math.sin(a);
+      eyeVertices.push([positions.length/3,u,v]);
+      return [eyeUV(u,v),1];
+    });
     // Limbs are ellipsoidal along their length; the pose supplies endpoint
     // transforms. Larger rear thighs carry the iconic frog silhouette.
     bead([0,0,0],[.086,.082,.5],"front"+side,0,7);
     bead([0,0,0],[.063,.063,.5],"frontLower"+side,0,7);
-    bead([0,0,0],[.193,.182,.5],"thigh"+side,0,10,(i,u,a)=>[[u*.984+.008,(.40+i*.09)*94/128],.94+.06*Math.sin(a)]);
+    bead([0,0,0],[.193,.182,.5],"thigh"+side,0,10,(i,u,a)=>[[u*.492+.004,(.40+i*.09)*94/256],.94+.06*Math.sin(a)]);
     bead([0,0,0],[.094,.085,.5],"shin"+side,0,7);
     for(const [bone,width,length] of [["frontFoot"+side,.074,.12],["foot"+side,.109,.19]]){
       // Three broad linked lobes create one unmistakably webbed silhouette.
@@ -129,7 +177,7 @@ function modelData(){
     const x=normals[a*3]+normals[b*3],y=normals[a*3+1]+normals[b*3+1],z=normals[a*3+2]+normals[b*3+2],d=Math.hypot(x,y,z)||1;
     for(const i of [a,b]){normals[i*3]=x/d;normals[i*3+1]=y/d;normals[i*3+2]=z/d;}
   }
-  template={positions,indices,uvs,normals,colors,matricesIndices:boneIndices,matricesWeights:weights};
+  template={positions,indices,uvs,normals,colors,matricesIndices:boneIndices,matricesWeights:weights,eyeVertices};
   return template;
 }
 const rest={front:[.27,.33,-.22],elbow:[.35,.16,-.30],frontFoot:[.31,.032,-.42],hip:[.27,.30,.22],knee:[.47,.24,.025],ankle:[.42,.065,.34],rearFoot:[.45,.035,.20]};
@@ -146,7 +194,12 @@ export function frogPose(kind,t,motion=0,seconds=0){
     else squash=Math.sin((p-.82)/.18*Math.PI)*.15;
   }else if(kind==="swim"){
     swimming=true;extension=.28+.72*(.5+.5*Math.cos(motion*Math.PI*2));
-  }else if(kind==="croak")croak=Math.pow(Math.max(0,Math.sin(p*Math.PI*3)),1.5)*Math.sin(p*Math.PI);
+  }else if(kind==="croak"){
+    // Two deliberate inflations with a perceptible held peak, then a
+    // slower deflate. The sac never expands below the ground.
+    const puff=(start,peak,hold,end)=>p<start||p>end?0:p<peak?smooth((p-start)/(peak-start)):p<hold?1:1-smooth((p-hold)/(end-hold));
+    croak=Math.max(puff(.02,.16,.27,.47),.92*puff(.50,.64,.76,.98));
+  }
   else squash=Math.sin(seconds*2.5)*.017;
   const blend=swimming?stretched:extended,parts={};
   for(const key of Object.keys(rest))parts[key]=rest[key].map((v,i)=>lerp(v,blend[key][i],extension)-(i===1&&key!=="rearFoot"&&key!=="frontFoot"?squash*.28:0));
@@ -155,7 +208,18 @@ export function frogPose(kind,t,motion=0,seconds=0){
 export function createFrog(scene,variant="green",label="frog"){
   const B=BABYLON,skeleton=new B.Skeleton(label+" rig",label+" rig",scene),bones={};
   for(const name of names)bones[name]=new B.Bone(name,skeleton,null,B.Matrix.Identity());
-  const m=new B.Mesh(label,scene),data=new B.VertexData();Object.assign(data,modelData());data.applyToMesh(m);
+  const m=new B.Mesh(label,scene),data=new B.VertexData(),{eyeVertices,...geometry}=modelData();Object.assign(data,geometry);data.applyToMesh(m);
+  // Only UVs are writable; blink/gaze select a baked frame on a few
+  // vertices, not extra geometry/materials or a canvas updated each frame.
+  const uvs=new Float32Array(geometry.uvs);m.setVerticesData(B.VertexBuffer.UVKind,uvs,true);
+  let eyeFrame=-1;
+  function paintEyes(seconds,phase,kind){
+    const {row,gaze}=frogEyeFrame(seconds,phase,kind),frame=row*3+gaze;
+    if(frame===eyeFrame)return;
+    eyeFrame=frame;
+    for(const [i,u,v] of eyeVertices){const uv=eyeUV(u,v,row,gaze);uvs[i*2]=uv[0];uvs[i*2+1]=uv[1];}
+    m.updateVerticesData(B.VertexBuffer.UVKind,uvs);
+  }
   m.skeleton=skeleton;m.numBoneInfluencers=1;m.material=getMaterial(scene,variant);m.isPickable=false;
   m.metadata={wildlife:true};m.setBoundingInfo(new B.BoundingInfo(new B.Vector3(-.65,-.06,-.72),new B.Vector3(.65,.88,1.13)));
   const v=new B.Vector3(),scale=new B.Vector3(),q=new B.Quaternion(),local=B.Space.LOCAL;
@@ -172,15 +236,13 @@ export function createFrog(scene,variant="green",label="frog"){
   }
   function pose(kind,t,motion,seconds,phase=0){
     const p=frogPose(kind,t,motion,seconds+phase),{parts,extension,squash,croak}=p;
-    const sy=1-squash-.09*extension,sz=1+.17*extension;
-    set("body",0,0,0,1+.09*squash,sy,sz);
-    set("throat",0,.193*sy,-.385*sz-.058*croak,1+.33*croak,1+.51*croak,1+.42*croak);
-    // A blink is brief and asymmetric across individuals, not an
-    // extra texture or a permanent cartoon squint.
-    const clock=(seconds+phase*1.7)%5.2,blink=clock>4.98?Math.abs(clock-5.09)/.11:1;
+    const sy=1-squash-.09*extension,sz=1+.17*extension,lift=.035*croak;
+    set("body",0,lift,0,1+.09*squash,sy,sz);
+    set("throat",0,.193*sy-.036*croak,-.385*sz-.080*croak,1+.43*croak,1+.22*croak,1+.63*croak);
+    paintEyes(seconds,phase,kind);
     for(const [side,sign] of [["L",1],["R",-1]]){
-      set("eye"+side,sign*.277*(1+.09*squash),.580*sy,-.245*sz,1,Math.max(.055,blink)*sy,sz,-sign*.38,.30);
-      segment("front"+side,parts.front,parts.elbow,sign);
+      set("eye"+side,sign*.277*(1+.09*squash),.552*sy+lift,-.245*sz,1,sy,sz,-sign*.38,.30);
+      segment("front"+side,[parts.front[0],parts.front[1]+lift,parts.front[2]],parts.elbow,sign);
       segment("frontLower"+side,parts.elbow,parts.frontFoot,sign);
       segment("thigh"+side,parts.hip,parts.knee,sign);
       segment("shin"+side,parts.knee,parts.ankle,sign);

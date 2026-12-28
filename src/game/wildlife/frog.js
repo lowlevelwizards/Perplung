@@ -211,8 +211,8 @@ export function advanceFrogs(state){
     if(tick<a.endTick)continue;
     // A second frog sometimes answers a first within its little habitat.
     const answering=frogs.some(o=>o!==f&&o.action.kind==="croak"&&tick-o.action.startTick>18&&tick-o.action.startTick<65&&distance(f.nodes[f.node],o.nodes[o.node])<4.2);
-    if(!threat&&!f.nodes[f.node].wet&&a.kind!=="croak"&&random()<(answering?.58:night?.48:.16)){
-      begin(f,"croak",f.node,tick,1.1);continue;
+    if(!threat&&!f.nodes[f.node].wet&&a.kind!=="croak"&&random()<(answering?.64:night?.56:.31)){
+      begin(f,"croak",f.node,tick,1.65);continue;
     }
     const link=choice(f,frogs,threat,random);
     if(link&&!threat&&(f.nodes[f.node].wet||random()<.43)){
