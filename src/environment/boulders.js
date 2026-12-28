@@ -2,7 +2,7 @@ import { rockGeometry,rockDetailGeometry } from "./rock-geometry.js";
 import { stonePalette } from "../game/catalog.js";
 import { setGloss } from "../materials.js";
 import { randomStream } from "./generation.js";
-import { mineralPatches, mossPattern, rgb, surfaceHeightTint as rockTint } from "./surface-pigment.js";
+import { createStonePigment, stoneProjection, mossPattern, rgb, stoneHeightTint as rockTint, surfaceHeightTint } from "./surface-pigment.js";
 import { clamp as bound } from "../math.js";
 import { cells } from "../game/layout.js";
 
@@ -25,78 +25,30 @@ function atlasUV(index,rect,u,v){
   return [((index%columns)*tileW+rect.x+.5+u*(rect.w-1))/atlasW,
     (Math.floor(index/columns)*tileH+rect.y+.5+v*(rect.h-1))/atlasH];
 }
-// A few intentional, graphic marks: broad round flecks and blunt scrapes.
-// Keep their size independent of texture resolution; no fine-grain noise.
-function surfaceMarks(seed,top){
-  const random=randomStream(seed),aspect=top?1:2.7,marks=[];
-  const count=top?7:14;
-  for(let i=0;i<count;i++){
-    const scrape=i>=(top?5:10),r=(top?.032:.040)+random()*.025;
-    const angle=scrape?(random()-.5)*1.4:0,c=Math.cos(angle),s=Math.sin(angle);
-    const a=(i+random()*.55)*Math.PI*2/count,d=.16+random()*.21;
-    const x=top?.5+Math.cos(a)*d:(.08+random()*.84)*aspect;
-    const y=top?.5+Math.sin(a)*d:.12+random()*.76;
-    marks.push({x,y,r,stretch:scrape?4.4:1,c,s,
-      shade:i%3===0?.86:1.17});
-  }
-  return (u,v)=>{
-    for(const m of marks){
-      const dx=u*aspect-m.x,dy=v-m.y;
-      const a=(dx*m.c+dy*m.s)/m.stretch,b=-dx*m.s+dy*m.c;
-      if(a*a+b*b<m.r*m.r*(m.stretch===1?1:.28))return m.shade;
-    }
-    return 1;
-  };
-}
-
 const mossPatterns=new Map();
 function mossAtFor(i){
   if(!mossPatterns.has(i))mossPatterns.set(i,mossPattern(i*31+15));
   return mossPatterns.get(i);
 }
 
-// One purposeful kinked fracture, projected over cap and side together.
-// The fork stops naturally instead of turning into repeated random scratches.
-function fracturePattern(seed){
-  const random=randomStream(seed+237),a=random()*Math.PI*2,c=Math.cos(a),s=Math.sin(a);
-  const rotate=([x,y])=>[.5+x*c-y*s,.5+x*s+y*c];
-  const points=[[-.74,-.08],[-.43,-.035],[-.24,.065],[-.095,.045]].map(rotate);
-  const fork=[points[2],rotate([-.10,.20]),rotate([-.04,.28])];
-  const segments=[...points.slice(1).map((p,i)=>[points[i],p]),...fork.slice(1).map((p,i)=>[fork[i],p])];
-  return (u,v)=>{
-    for(let i=0;i<segments.length;i++){
-      const [[x,y],[xx,yy]]=segments[i],dx=xx-x,dy=yy-y,t=clamp(((u-x)*dx+(v-y)*dy)/(dx*dx+dy*dy));
-      const width=(i<3?.011:.006)*(1-.35*t);
-      if((u-x-dx*t)**2+(v-y-dy*t)**2<width*width)return .75;
-    }
-    return 1;
-  };
-}
 function mineralAtlas(scene,used){
   const data=new Uint8Array(atlasW*atlasH*4);
   for(const index of used){
     const mineral=rgb(minerals[Math.floor(index/4)]),bands=!!(index&1),moss=!!(index&2),seed=Math.floor(index/4)*31+15;
-    const mossAt=moss?mossAtFor(Math.floor(index/4)):null,patchAt=mineralPatches(seed);
-    const crackAt=!bands&&Math.floor(index/4)%3===2?fracturePattern(seed):null;
-    const fill=(rect,top)=>{
-      const surfaceSeed=seed+(top?24:0);
-      const markAt=surfaceMarks(surfaceSeed,top);
+    const mossAt=moss?mossAtFor(Math.floor(index/4)):null,paint=createStonePigment(seed,bands);
+    const sample=[0,0,0],fill=(rect,top)=>{
       // Pad the UV islands so texture filtering does not bleed between tiles.
       for(let y=-3;y<rect.h+3;y++)for(let x=-3;x<rect.w+3;x++){
         const u=clamp(x/(rect.w-1)),v=clamp(y/(rect.h-1));
-        const angle=u*Math.PI*2,rad=.49+(1-v)*.71;
-        const px=top?u:.5+Math.cos(angle)*rad,py=top?v:.5+Math.sin(angle)*rad;
+        const [px,py,h]=stoneProjection(u,v,top,sample);
         const green=mossAt?.(px,py);
         const p=(((Math.floor(index/columns)*tileH+rect.y+y)*atlasW)+(index%columns)*tileW+rect.x+x)*4;
         if(green){
           for(let c=0;c<3;c++)data[p+c]=green[c];
         }else{
-          let shade=markAt(u,v)*patchAt(px,py)*(crackAt?.(px,py)??1);
-          if(bands&&!top){
-            const h=v+.024*Math.sin(angle+seed)+.009*Math.sin(2*angle+seed);
-            if(Math.abs(h-.25)<.017||Math.abs(h-.44)<.022||Math.abs(h-.56)<.012||Math.abs(h-.79)<.014)shade=.84;
-          }
-          for(let c=0;c<3;c++)data[p+c]=Math.round(Math.min(255,mineral[c]*shade));
+          // Identical projected coordinates at the upper shoulder and cap
+          // keep the mineral strata continuous across the two UV islands.
+          paint(mineral,px,py,h,data,p);
         }
         data[p+3]=255;
       }
@@ -116,8 +68,8 @@ function mineralAtlas(scene,used){
 function stoneTint(rock,y,placement,visibleHeight){
   const h=clamp((y-placement.surface)/visibleHeight);
   if(!rock.ruinId)return rockTint(h);
-  const siteHeight=.20+.72*clamp((y-rock.ruinBase)/3.0),local=rockTint(.20+.72*h);
-  return rockTint(siteHeight).map((v,i)=>(.82*v+.18*local[i])*rock.pigment);
+  const siteHeight=.20+.72*clamp((y-rock.ruinBase)/3.0),local=surfaceHeightTint(.20+.72*h);
+  return surfaceHeightTint(siteHeight).map((v,i)=>(.82*v+.18*local[i])*rock.pigment);
 }
 function plantMossTufts(rock,geo,world,normals,placement,visibleHeight,mossAt,tufts){
   const {sides,rings}=geo,top=(rings.length-1)*sides;

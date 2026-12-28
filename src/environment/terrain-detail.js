@@ -3,15 +3,14 @@ import { terrainExtent,dirtMaskSize,dirtMaskForLayout,rockMask,terrainHeight,ter
 import {landforms,bermPaintProfile,regionalRelief} from "./terrain-relief.js";
 import { rockGeometry } from "./rock-geometry.js";
 import { woodFamilies } from "./wood-geometry.js";
-import { rgb } from "./surface-pigment.js";
+import { rgb, createStonePigment,stoneHeightTint } from "./surface-pigment.js";
 import { nearbyHulls,around } from "../game/spatial.js";
 
-// Hand-composed, periodic rock painting. Big planes read first, a few
-// fractured shelf edges and crevices read second. The same tile wraps
-// across the world; no scattered random line/speckle shader.
+// Broad hand-composed stone planes under the same curved mineral
+// pigment used by standalone rocks. One periodic baked texture.
 export function paintCliff(ctx,size=512){
   ctx.save();ctx.scale(size/512,size/512);
-  ctx.fillStyle="#99978A";ctx.fillRect(0,0,512,512);
+  ctx.fillStyle="#8A9792";ctx.fillRect(0,0,512,512);
   function periodic(points,draw){
     const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
     for(const dx of [-512,0,512])for(const dy of [-512,0,512])
@@ -34,62 +33,37 @@ export function paintCliff(ctx,size=512){
   // Interlocking quiet planes: some warm, some slate, broad shapes rather
   // than mottled circular blobs. Off-tile edges wrap before baking.
   const planes=[
-    [[[-54,-15],[98,-28],[169,13],[154,65],[71,102],[-45,83]],"#ACA696"],
-    [[[115,-24],[260,-26],[344,36],[307,96],[219,110],[152,65]],"#8B908B"],
-    [[[302,-6],[485,-33],[551,35],[553,116],[440,146],[351,96]],"#A8A394"],
-    [[[-36,109],[88,83],[168,111],[154,182],[87,214],[-43,181]],"#91958B"],
-    [[[154,102],[288,86],[343,143],[310,216],[220,247],[135,181]],"#B0A696"],
-    [[[336,126],[438,127],[531,104],[548,202],[477,233],[363,204]],"#8E938F"],
-    [[[-56,207],[85,203],[162,248],[129,322],[10,353],[-57,299]],"#AAA392"],
-    [[[148,235],[262,225],[339,263],[301,330],[202,352],[131,314]],"#8C918D"],
-    [[[323,229],[433,217],[551,250],[540,330],[455,372],[364,331]],"#ABA392"],
-    [[[18,342],[145,323],[188,391],[155,469],[44,489],[-38,447]],"#8D938D"],
-    [[[173,355],[290,328],[375,378],[345,469],[240,512],[155,468]],"#ADA594"],
-    [[[376,360],[466,346],[551,384],[552,475],[466,515],[357,471]],"#91958B"]
+    [[[-54,-15],[98,-28],[169,13],[154,65],[71,102],[-45,83]],"#A7AB9F"],
+    [[[115,-24],[260,-26],[344,36],[307,96],[219,110],[152,65]],"#78888A"],
+    [[[302,-6],[485,-33],[551,35],[553,116],[440,146],[351,96]],"#A2A69A"],
+    [[[-36,109],[88,83],[168,111],[154,182],[87,214],[-43,181]],"#84948D"],
+    [[[154,102],[288,86],[343,143],[310,216],[220,247],[135,181]],"#A8AA9B"],
+    [[[336,126],[438,127],[531,104],[548,202],[477,233],[363,204]],"#798D8D"],
+    [[[-56,207],[85,203],[162,248],[129,322],[10,353],[-57,299]],"#9DA79D"],
+    [[[148,235],[262,225],[339,263],[301,330],[202,352],[131,314]],"#788A8B"],
+    [[[323,229],[433,217],[551,250],[540,330],[455,372],[364,331]],"#9FA99F"],
+    [[[18,342],[145,323],[188,391],[155,469],[44,489],[-38,447]],"#798E8D"],
+    [[[173,355],[290,328],[375,378],[345,469],[240,512],[155,468]],"#A3AA9D"],
+    [[[376,360],[466,346],[551,384],[552,475],[466,515],[357,471]],"#84948D"]
   ];
   for(const [p,color] of planes)plane(p,color,.73,.15);
-  // Each outcrop has a light weathered upper lip, a broad coherent face
-  // and an interrupted cooler underside. Tapered ends avoid ruler stripes.
-  const shelves=[
-    [[[-66,60],[17,54],[66,59],[108,51],[183,55],[210,69]],[14,30,31,24,21,4]],
-    [[[258,109],[300,101],[348,104],[388,94],[456,90],[520,96],[564,112]],[2,15,26,25,20,14,1]],
-    [[[37,179],[84,169],[123,171],[164,158],[207,155],[253,161],[274,172]],[1,14,24,27,18,13,1]],
-    [[[-45,276],[13,265],[67,267],[103,259],[146,263],[188,278]],[5,23,28,26,16,1]],
-    [[[226,250],[271,244],[314,250],[350,236],[394,231],[450,239]],[1,12,20,29,19,1]],
-    [[[68,365],[108,351],[165,347],[205,354],[248,342],[288,345],[335,361]],[2,17,25,32,22,16,1]],
-    [[[362,418],[409,411],[448,400],[487,405],[538,399],[578,413]],[1,19,25,25,18,3]],
-    [[[-42,474],[31,468],[86,475],[133,461],[166,455],[205,467]],[4,14,22,18,12,1]]
-  ];
-  for(const [i,[ridge,depth]] of shelves.entries()){
-    const top=ridge.map(([x,y],j)=>[x,y-depth[j]*.22]),middle=ridge.map(([x,y],j)=>[x,y+depth[j]*.26]),
-      bottom=ridge.map(([x,y],j)=>[x+(j%2?3:-2),y+depth[j]]);
-    plane([...top,...bottom.slice().reverse()],i%3===0?"#A6A18F":"#A29E90",.95,.13);
-    plane([...top,...middle.slice().reverse()],"#BCB29D",.90,.13);
-    plane([...middle,...bottom.slice().reverse()],i%2?"#858A85":"#818683",.82,.13);
-    // A short warm brushstroke hugs some ledges, never outlining all.
-    const j=1+(i%2),p=top.slice(j,j+3);
-    plane([...p,...p.map(([x,y],k)=>[x,y+(k===1?6:1)]).reverse()],"#CBC0A8",.62,.2);
+  // The mineral ink is genuinely layered into the stone, rather than
+  // painted as faux 3D ledges. Smooth veins connect across the tile edges.
+  const image=ctx.getImageData(0,0,size,size),pixels=image.data,paint=createStonePigment(18276,true,true),base=[0,0,0];
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const k=(y*size+x)*4;base[0]=pixels[k];base[1]=pixels[k+1];base[2]=pixels[k+2];
+    paint(base,x/size,.5,1-(y+.5)/size,pixels,k);
   }
-  // A handful of joints actually meet shelf lips, with chipped wedges
-  // instead of unrelated little scribbles or uniform outlines.
-  const joints=[
-    [[183,55],[183,84],[171,107],[176,137],[162,158]],
+  ctx.putImageData(image,0,0);
+  // Very occasional small fault seams, subordinate to the broad veins.
+  const faults=[
+    [[183,55],[183,84],[171,107],[176,137]],
     [[388,94],[383,132],[398,155],[379,184]],
-    [[123,171],[136,198],[123,219],[146,263]],
-    [[314,250],[316,278],[299,303],[311,336]],
-    [[165,347],[158,383],[179,410],[176,439],[166,455]],
-    [[448,400],[443,431],[456,450],[446,482]]
+    [[165,347],[158,383],[179,410],[176,439]]
   ];
-  for(const [i,p] of joints.entries()){
-    const q=p.map(([x,y],j)=>[x+([1,5,3,4,0][j]??1),y+1]);
-    plane([...p,...q.reverse()],"#676F6C",.80,.12);
-    if(i%2===0){const [x,y]=p[2];plane([[x,y],[x-15,y+5],[x-23,y+23],[x-11,y+9]],"#747C75",.75,.12);}
-  }
-  // Sparse paired brush flecks are clusters, not evenly distributed noise.
-  const spots=[[35,29],[49,34],[87,129],[97,134],[240,40],[250,48],[284,191],[295,187],[455,162],[466,166],[18,233],[31,238],[112,296],[121,300],[198,293],[213,297],[384,288],[396,294],[466,339],[479,342],[51,405],[59,414],[257,422],[270,429],[339,464],[352,470]];
-  for(const [i,[x,y]] of spots.entries()){
-    const r=i%2?3:6,w=i%3?1.3:1.9;
-    plane([[x-r*w,y],[x-r*.4,y-r*.6],[x+r*w,y-r*.36],[x+r*.55,y+r*.5],[x-r*.45,y+r*.62]],i%4<2?"#C2B9A4":"#7E8983",.65,.24);
+  for(const p of faults){
+    const q=p.map(([x,y],j)=>[x+[.5,2.7,2,.5][j],y]);
+    plane([...p,...q.reverse()],"#526E70",.54,.15);
   }
   ctx.restore();
 }
@@ -227,7 +201,7 @@ export function reliefDetails(layout,mask,cells){
     // Rock chips emerge from exposed soil and stone, rather than floating
     // on a flat meadow. Keep these small and partly buried, not footholds.
     if(soil>.62&&grade>.55&&rng()<.25&&enoughSpace(x,z,.34)){
-      const size=range(.22,.52),color=["#92958E","#ABA08C","#818886","#B4A694"][Math.floor(rng()*4)];
+      const size=range(.22,.52),color=["#899791","#A8A391","#7E9093","#B1A798"][Math.floor(rng()*4)];
       rocks.push({x,z,size,depth:range(.70,1.25),height:range(.50,.80),yaw:range(0,Math.PI*2),color,shape:rng()<.56?"fractured":"irregular"});
       used.reserve([x,z,.25]);continue;
     }
@@ -303,8 +277,8 @@ export function reliefGeometry(rows){
       const geo=rockGeometry[row.shape],normal=terrainNormal(row.x,row.z),start=positions.length/3,c=Math.cos(row.yaw),s=Math.sin(row.yaw),y=terrainHeight(row.x,row.z)+row.size*.035;
       for(let i=0;i<geo.positions.length;i+=3){
         const [u,v,w]=geo.positions.slice(i,i+3),[x,h,z]=tiltVector((u*c+w*s)*row.size,v*row.size*row.height,(-u*s+w*c)*row.size*row.depth,normal);
-        const wx=row.x+x,wz=row.z+z,plane=y+h;
-        vertex(wx,plane+Math.max(-.06,Math.min(.06,terrainHeight(wx,wz)-terrainHeight(row.x,row.z)-(x*-normal[0]+z*-normal[2])/normal[1])),wz,tone.map((n,j)=>n*(.90+.22*(v+.25))*(j===2?1.025:1)));
+        const wx=row.x+x,wz=row.z+z,plane=y+h,tint=stoneHeightTint(Math.max(0,Math.min(1,(v+.32)/.64)));
+        vertex(wx,plane+Math.max(-.06,Math.min(.06,terrainHeight(wx,wz)-terrainHeight(row.x,row.z)-(x*-normal[0]+z*-normal[2])/normal[1])),wz,tone.map((n,j)=>n*tint[j]));
       }
       for(const i of geo.indices)indices.push(start+i);
     }

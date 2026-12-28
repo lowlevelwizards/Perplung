@@ -73,7 +73,10 @@ export function createTerrainRenderer(scene,lods,coverageMask=dirtMask,mineralMa
             else rock=mix(TEXRD(terrainCliff,uvZ).rgb,TEXRD(terrainCliff,uvX).rgb,blend);
             // A subtle large-scale mineral hue variation breaks repetition.
             float pigment=.5+.5*sin(p.x*.39+p.z*.28+p.y*.57);
-            rock*=mix(vec3(.90,.94,1.01),vec3(1.09,1.035,.91),pigment);
+            rock*=mix(vec3(.91,.98,1.025),vec3(1.07,1.035,.94),pigment);
+            // Upward-facing shoulders catch the warm stone pigment;
+            // steep faces remain cool slate, even in the same sunlight.
+            rock*=mix(vec3(.88,.96,1.035),vec3(1.12,1.075,.94),smoothstep(.22,.94,abs(normalW.y)));
             earth=mix(earth,rock,smoothstep(.04,.86,face));
             // Interrupt the airbrushed green/dirt boundary with little
             // irregular scallops. The original coverage still owns gameplay.
