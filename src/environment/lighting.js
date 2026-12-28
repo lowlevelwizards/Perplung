@@ -18,7 +18,7 @@ export function createLighting(scene,seed,camera=null,quality=null,desktop=true,
     key=new B.DirectionalLight("key",new B.Vector3(-1,-2,-1),scene),sky=createSky(scene,seed);
   const neutral=B.Color3.White(),dark=B.Color3.Black(),characterBounce=B.Color3.FromHexString("#A8A8A8");
   const studioColor=new B.Color4(.20,.20,.20,1),baseSky=B.Color3.FromHexString("#7FD4E9");
-  const contact=new Set(),characters=new Map(),frame=sampleDay(daySettings.startHour);
+  const contact=new Set(),characters=new Map(),dayBounce=new Map(),frame=sampleDay(daySettings.startHour);
   const effectTint=new B.Color3(1,1,1);
   let active=false,study=false,tick=0,override=null,elapsed=0,tint=B.Color3.White(),dirty=true;
   // High-only presentation. A single local directional shadow atlas and
@@ -109,6 +109,16 @@ export function createLighting(scene,seed,camera=null,quality=null,desktop=true,
       m.onDisposeObservable.addOnce(()=>characters.delete(m));
     }
   }
+  // A tiny material-local bounce retains pigment in deep daylight shade.
+  // It follows the existing clock and is zero at night or in the studio.
+  function styleDayBounce(material,tone){
+    const d=active?frame.daylight:0;
+    material.emissiveColor.set(tone[0]*d,tone[1]*d,tone[2]*d);
+  }
+  function registerDayBounce(material,tone){
+    dayBounce.set(material,tone);styleDayBounce(material,tone);
+    material.onDisposeObservable.addOnce(()=>dayBounce.delete(material));
+  }
   function styleContact(m){
     if(active){
       color(m.emissiveColor,frame.contact);
@@ -147,6 +157,7 @@ export function createLighting(scene,seed,camera=null,quality=null,desktop=true,
     scene.fogStart=frame.fogStart*(1-haze*.85);scene.fogEnd=frame.fogEnd*(1-haze*.48);
     scene.clearColor.set(...frame.horizon,1);
     for(const m of contact)styleContact(m);
+    for(const [m,tone] of dayBounce)styleDayBounce(m,tone);
     // Match the ambient pigment of the world on unlit leaves and particles.
     // Normalized to the original morning, so daytime effects keep their identity.
     const ambient=frame.fill,brightness=frame.effectBrightness;
@@ -167,10 +178,10 @@ export function createLighting(scene,seed,camera=null,quality=null,desktop=true,
       scene.clearColor.copyFrom(studioColor);fill.intensity=.65;fill.diffuse.copyFrom(neutral);fill.specular.copyFrom(neutral);
       fill.groundColor.copyFrom(study?characterBounce:dark);
       key.direction.set(-1,-2,study?1:-1);key.intensity=.70;key.diffuse.copyFrom(neutral);key.specular.copyFrom(neutral);
-      effectTint.set(1,1,1);for(const m of contact)styleContact(m);
+      effectTint.set(1,1,1);for(const m of contact)styleContact(m);for(const [m,tone] of dayBounce)styleDayBounce(m,tone);
     }
   }
-  return {frame,effectTint,registerCharacter,registerContact,registerShadowMesh,updateShadow,setEnvironment,isOutdoor:()=>active,
+  return {frame,effectTint,registerCharacter,registerContact,registerDayBounce,registerShadowMesh,updateShadow,setEnvironment,isOutdoor:()=>active,
     hour:()=>override??worldHour(tick),previewing:()=>override!==null,
     setPreview(hour){override=hour===null?null:wrapHour(hour);dirty=true;if(active)apply();},
     update(dt,worldTick){tick=worldTick;syncQuality();elapsed-=dt;if(active&&(dirty||elapsed<=0)){elapsed=.065;if(dirty||frame.hour!==(override??worldHour(tick)))apply();else sky.drift(tick/daySettings.tickRate);}}

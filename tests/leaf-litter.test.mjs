@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {generateLayout,profiles} from "../src/game/layout.js";
-import {leafLitterGeometry} from "../src/objects/dowsing.js";
+import {leafLitterGeometry,leafLitterVariant,leafLitterVariantCount} from "../src/objects/dowsing.js";
 import {ecologyAnchors} from "../src/environment/ecology.js";
 import {createWorld} from "../src/game/world.js";
 import {clearOfWater,surfaceAt} from "../src/environment/terrain.js";
@@ -37,4 +37,14 @@ test("ordinary leaf litter covers woodland anchors but is never a collectible",(
     for(const p of rows){assert(trees.has(p.anchorId));assert(clearOfWater(p.x,p.z,p.scale[0]*1.03));assert(a.clear(p.x,p.z,p.scale[0]*1.03));assert.equal(surfaceAt(p.x,p.z).kind,"grass");}
     assert.deepEqual(rows,generateLayout(seed).placements.leafLitter);
   }
+});
+
+test("varied litter includes singles, pairs and clumps within the previous triangle budget",()=>{
+  const l=generateLayout(0),rows=l.placements.leafLitter;
+  const variants=Array.from({length:leafLitterVariantCount},(_,i)=>leafLitterGeometry(i)),used=new Set(rows.map(p=>leafLitterVariant(p.x,p.z)));
+  const counts=new Set(variants.map(v=>v.count));assert.deepEqual([...counts].sort((a,b)=>a-b),[1,2,4,6,7]);
+  assert(used.size===leafLitterVariantCount);
+  assert(rows.filter(p=>leafLitterVariant(p.x,p.z)===0).length>20,"cache arrangement has ordinary decoys");
+  const triangles=rows.reduce((n,p)=>n+variants[leafLitterVariant(p.x,p.z)].indices.length/3,0),previous=rows.length*variants[0].indices.length/3;
+  assert(triangles<previous*.8);
 });

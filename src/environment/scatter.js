@@ -1,3 +1,4 @@
+import {leafLitterGeometry,leafLitterVariant,leafLitterVariantCount} from "../objects/dowsing.js";
 import { descriptorBounds } from "./streaming/lod.js";
 import { partitionRegions,renderRegionAt,regionMesh,residencySeconds,residencyGrace,residentActors,regionWanted,showRegion } from "./streaming/regions.js";
 import { countBufferUpload } from "../performance-metrics.js";
@@ -266,6 +267,31 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
     for(const i of itemIndices){const data=placements[kind][i];register(data,data.id??kind+"-"+i);}
     if((kind==="berry"||dynamicCraftKinds.includes(kind)))dynamicFamilies.set(kind,register);
   }
+  // Varied static ground cards share a single material and one draw per
+  // resident region. Bake only when the LOD manager requests the region;
+  // no per-leaf meshes, separate variant pools, or per-frame simulation.
+  function woodlandLitter(){
+    const variants=Array.from({length:leafLitterVariantCount},(_,i)=>leafLitterGeometry(i)),profile=profiles.leafLitter,B=BABYLON;
+    for(const [key,rows] of partitionRegions(placements.leafLitter??[])){
+      const bounds=descriptorBounds(rows,p=>({x:p.x,y:surfaceAt(p.x,p.z).y,z:p.z,rx:.65,ry:.18,rz:.65}));
+      lods.registerDescriptor(bounds,level=>{
+        if(level)return null;
+        const positions=[],colors=[],indices=[];
+        for(const item of rows){
+          const source=variants[leafLitterVariant(item.x,item.z)],pose=buildPlacement(item,source.positions,profile),base=positions.length/3;
+          for(let i=0;i<source.positions.length;i+=3){
+            B.Vector3.TransformCoordinatesFromFloatsToRef(source.positions[i],source.positions[i+1],source.positions[i+2],pose.matrix,vertex);
+            positions.push(vertex.x,vertex.y,vertex.z);
+          }
+          for(const index of source.indices)indices.push(index+base);
+          colors.push(...source.colors);
+        }
+        const mesh=regionMesh(new B.Mesh("woodland leaf litter",scene),key),data=new B.VertexData(),normals=[];
+        B.VertexData.ComputeNormals(positions,indices,normals);Object.assign(data,{positions,colors,indices,normals});data.applyToMesh(mesh);
+        mesh.material=assets.leafCache.material;mesh.isPickable=false;mesh.receiveShadows=!!profile.receiveShadows;mesh.freezeWorldMatrix();return mesh;
+      },{size:.035,protect:6,max:1,key});
+    }
+  }
   const all=kind=>(placements[kind]??[]).map((_,i)=>i);
   const stones=clone(assets.stone,"scattered stones");
   stones.material=setGloss(mineralMaterial.clone("scattered stone finish"));
@@ -310,7 +336,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
   family(assets.berry.unripe.clone("unripe blackberries",null,true),"unripeBerry",all("unripeBerry"));
   if(assets.brambles&&all("brambles").length)family(clone(assets.brambles,"bramble patches"),"brambles",all("brambles"));
   family(clone(assets.pot,"scattered pot"),"pot",all("pot"));
-  family(clone(assets.leafCache,"woodland leaf litter"),"leafLitter",all("leafLitter"));
+  woodlandLitter();
   for(const kind of craftedMeshKinds)if(assets[kind])family(clone(assets[kind],"scattered "+kind),kind,all(kind));
   flushUpdates();
   return {contacts,collectibles,mossTufts,flushUpdates,meshes,
