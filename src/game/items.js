@@ -100,7 +100,7 @@ export function pileMembers(state,item){
 }
 export function pileTarget(state,item,point){
   if(item.kind==="pot"||item.kind==="branch"||item.kind==="rod"||bulkyFish(item)||item.rope||isTorchKind(item.kind)||itemSupport(point)===waterSupport)return {point,existing:[]};
-  const radius=item.kind==="stick"?.56:.43;
+  const radius=(item.kind==="stick"||item.kind==="forkedStick")?.56:.43;
   let near=null,best=radius;
   for(const i of itemIndex(state).near(point.x,point.z,radius)){
     if(!ground(i)||!sameItem(i,item)||itemSupport(i)!==itemSupport(point)||Math.abs(itemSurfaceY(i)-itemSurfaceY(point))>.24)continue;
@@ -121,10 +121,10 @@ export function planGroundDrop(state,ids,requested,yaw,colliders=[],target=pileT
   const pileId=grouped&&point.supportId!==waterSupport?(existing[0]?.location.containerId??"pile:"+(existing[0]?.id??ids[0])+":"+state.tick):null;
   // Repack existing members as well as incoming ones. Keep the center
   // fixed and the sticks' long axes aligned to the existing bundle.
-  const members=[...existing.map(i=>i.id),...ids],axis=item.kind==="stick"?(existing[0]?.rotation[1]??yaw):yaw;
+  const members=[...existing.map(i=>i.id),...ids],axis=(item.kind==="stick"||item.kind==="forkedStick")?(existing[0]?.rotation[1]??yaw):yaw;
   const offsets=members.map((id,n)=>{
     if(!grouped)return {id,dx:0,dz:0,yaw,burial:.025};
-    if(item.kind==="stick"){
+    if(item.kind==="stick"||item.kind==="forkedStick"){
       const layer=Math.floor(n/4),within=n%4,rowCount=Math.min(4,members.length-layer*4);
       const side=(within-(rowCount-1)*.5)*.074,long=Math.sin(n*2.399963)*.045;
       return {id,dx:Math.cos(axis)*long+Math.sin(axis)*side,dz:-Math.sin(axis)*long+Math.cos(axis)*side,
@@ -157,7 +157,7 @@ export function commitGroundDrop(state,plan,colliders=[]){
 // Bounding circles are intentionally conservative: only a substantial
 // overlap with a different item triggers a rebound. Compatible crafting
 // ingredients and matching piles keep their existing contact behavior.
-const footprint={stick:.72,branch:.95,rod:.95,minnow:.62,perch:.62,trout:.72,carp:.74,torch:.72,burntTorch:.72,pot:.60,basket:.50,openBasket:.50,cloth:.63,thread:.55,rope:1.02,stone:.53,mushroom:.45,berry:.48};
+const footprint={stick:.72,forkedStick:.75,relic:.48,branch:.95,rod:.95,minnow:.62,perch:.62,trout:.72,carp:.74,torch:.72,burntTorch:.72,pot:.60,basket:.50,openBasket:.50,cloth:.63,thread:.55,rope:1.02,stone:.53,mushroom:.45,berry:.48};
 const radius=i=>(footprint[i.kind]??.50)*Math.max(i.scale?.[0]??.3,i.scale?.[2]??.3);
 const compatible=(a,b)=>recipeBook.some(r=>r.ingredients.includes(a.kind)&&r.ingredients.includes(b.kind)&&a.kind!==b.kind);
 function overlapping(state,item,point){

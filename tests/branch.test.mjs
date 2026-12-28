@@ -11,7 +11,7 @@ test("branches replace a mature tree's stick allocation and inherit all three ac
   for(const seed of [0,2,5]){
     const l=generateLayout(seed),trees=new Map(l.treeHulls.map((h,i)=>[h.id,l.trees[i]])),used=new Set();
     assert(l.placements.branch.length>0);
-    assert.equal([...l.placements.stick,...l.placements.branch].filter(p=>/^(stick|branch)-/.test(p.id)).length,profiles.stick.count);
+    assert.equal([...l.placements.stick,...l.placements.forkedStick,...l.placements.branch].filter(p=>/^(stick|branch)-/.test(p.id)).length,profiles.stick.count);
     for(const b of l.placements.branch){
       const source=trees.get(b.anchorId);
       assert(source&&["adult","elder"].includes(source.age));

@@ -1,3 +1,4 @@
+import {isDiscovery} from "../game/dowsing.js";
 import {fishKinds,isFish} from "../game/catalog.js";
 import { holdGestureMs } from "../game/actions.js";
 import {leftSlot,rightSlot} from "../game/items.js";
@@ -15,15 +16,19 @@ const icons={
   stone:'<svg viewBox="0 0 40 40"><path d="m5 26 5-14 15-5 11 11-4 13-18 4z" fill="currentColor"/><path d="m10 12 15-5 11 11-22 4z" fill="#ffffff" opacity=".24"/><path d="m5 26 9-4 18 9-18 4z" fill="#000000" opacity=".16"/></svg>',
   mushroom:'<svg viewBox="0 0 40 40"><path d="M17 19h7l3 14-7 3-7-3z" fill="#EBD8BE"/><path d="M5 19C5 4 35 3 35 19l-5 5H10z" fill="#D98B7D"/><path d="M9 16c2-6 9-8 14-7" fill="none" stroke="#ECA59A" stroke-width="3" stroke-linecap="round"/></svg>'
 };
+icons.forkedStick='<svg viewBox="0 0 40 40"><path d="M20 34L21 18 8 6M21 18 32 7" fill="none" stroke="#C9824D" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="M20 30l1-10L10 9" fill="none" stroke="#E8B17D" stroke-width="1.8" stroke-linecap="round"/></svg>';
+icons.relic='<svg viewBox="0 0 40 40"><path d="M20 4l15 8v17l-15 7-15-7V12z" fill="#486C71"/><path d="M20 7l12 7v12l-12 7-12-7V14z" fill="#72A8A0"/><path d="m20 12 8 8-8 8-8-8z" fill="#D9BA79"/></svg>';
+icons.leafCache='<svg viewBox="0 0 40 40"><path d="m5 26 6-12 11 8 7-12 7 15-17 5z" fill="#B58C58"/><path d="m12 14 7 14m10-17-6 17" stroke="#8D8352" stroke-width="2"/></svg>';
+icons.relicCache=icons.stone;
 const fishColors={minnow:["#8199AA","#B7CBD0"],perch:["#8DA24C","#E5A04E"],trout:["#B79182","#D98E85"],carp:["#D5A052","#F1C974"]};
 for(const kind of fishKinds){
   const [body,fin]=fishColors[kind],fat=kind==="carp"||kind==="perch",band=kind==="perch"?'<path d="M14 10l2 15m4-17 2 19m4-17 2 14" stroke="#50603B" stroke-width="2.7"/>':kind==="trout"?'<path d="M13 15h14" stroke="#E9A091" stroke-width="3"/><g fill="#685E56"><circle cx="15" cy="11" r="1.5"/><circle cx="21" cy="13" r="1.5"/><circle cx="25" cy="10" r="1.2"/></g>':"";
   icons[kind]='<svg viewBox="0 0 40 40"><path d="M28 18l9-8-1 10 1 10-9-8" fill="'+fin+'"/><ellipse cx="18" cy="20" rx="14" ry="'+(fat?10:7)+'" fill="'+body+'"/><path d="M16 11l5-5 5 6M14 25l7 7 3-7" fill="'+fin+'"/>'+band+'<circle cx="9" cy="18" r="2" fill="#333E3D"/></svg>';
 }
 icons.rod='<svg viewBox="0 0 40 40"><path d="M6 34Q17 16 34 5" stroke="#C9824D" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M10 27l4 3m-1-7 4 3" stroke="#F0D9B1" stroke-width="2.5"/><path d="M34 5Q35 15 29 25" stroke="#EAD6B3" stroke-width="1.2" fill="none"/><circle cx="29" cy="28" r="4" fill="#E56D50"/><path d="M25 28h8v3h-8" fill="#F2D7AD"/></svg>';
-export const itemTitle=(kind,cooked=false)=>cooked?"Cooked "+(kind==="mushroom"?"mushroom":kind):kind==="rod"?"Fishing rod":kind==="burntTorch"?"Burnt torch":kind==="torch"?"Unlit torch":kind==="cloth"?"Cloth scrap":kind==="thread"?"Thread spool":kind==="rope"?"Rope coil":(kind==="basket"||kind==="openBasket")?"Wicker basket":kind[0].toUpperCase()+kind.slice(1);
+export const itemTitle=(kind,cooked=false)=>cooked?"Cooked "+(kind==="mushroom"?"mushroom":kind):kind==="forkedStick"?"Forked stick":kind==="relic"?"Carved relic":isDiscovery(kind)?"Concealed find":kind==="rod"?"Fishing rod":kind==="burntTorch"?"Burnt torch":kind==="torch"?"Unlit torch":kind==="cloth"?"Cloth scrap":kind==="thread"?"Thread spool":kind==="rope"?"Rope coil":(kind==="basket"||kind==="openBasket")?"Wicker basket":kind[0].toUpperCase()+kind.slice(1);
 const appearance=item=>item?JSON.stringify([item.kind,!!item.cooked,item.color??null,item.burnUntil??0,item.fuelTicks??null,item.sizeClass??null]):"";
-const itemIcon=item=>isFish(item.kind)?(item.cooked?icons[item.kind].replaceAll(fishColors[item.kind][0],"#AD8153").replaceAll(fishColors[item.kind][1],"#D6A66D"):icons[item.kind]):item.kind==="openBasket"?icons.basket:item.kind==="torch"?(item.fuelTicks===0?icons.torch.replace("#E4CEB2","#54463C").replace("#BE7847","#745749"):item.burnUntil?icons.torch.replace("</svg>",'<path d="M26 15Q18 8 29 1q-1 7 5 7 5 8-8 7" fill="#FFB94F"/><path d="M27 13q-3-4 1-7 6 6-1 7" fill="#FFF1AC"/></svg>'):icons.torch):item.cooked?icons.mushroom.replace("#D98B7D","#B67548").replace("#ECA59A","#E9A76B").replace("#EBD8BE","#DBBA88"):item.kind==="mushroom"?icons.mushroom.replace("#D98B7D",item.color||"#D98B7D"):item.kind==="stick"&&item.color?icons.stick.replace("#C17B4A",item.color):item.kind==="branch"&&item.color?icons.branch.replaceAll("#C9824D",item.color):icons[item.kind];
+const itemIcon=item=>isFish(item.kind)?(item.cooked?icons[item.kind].replaceAll(fishColors[item.kind][0],"#AD8153").replaceAll(fishColors[item.kind][1],"#D6A66D"):icons[item.kind]):item.kind==="openBasket"?icons.basket:item.kind==="torch"?(item.fuelTicks===0?icons.torch.replace("#E4CEB2","#54463C").replace("#BE7847","#745749"):item.burnUntil?icons.torch.replace("</svg>",'<path d="M26 15Q18 8 29 1q-1 7 5 7 5 8-8 7" fill="#FFB94F"/><path d="M27 13q-3-4 1-7 6 6-1 7" fill="#FFF1AC"/></svg>'):icons.torch):item.cooked?icons.mushroom.replace("#D98B7D","#B67548").replace("#ECA59A","#E9A76B").replace("#EBD8BE","#DBBA88"):item.kind==="mushroom"?icons.mushroom.replace("#D98B7D",item.color||"#D98B7D"):item.kind==="stick"&&item.color?icons.stick.replace("#C17B4A",item.color):(item.kind==="branch"||item.kind==="forkedStick")&&item.color?icons[item.kind].replaceAll("#C9824D",item.color):icons[item.kind];
 // DOM and gestures only. The controller owns the inventory and all world actions.
 export function bindHotbar({state,onSelect,onDrop,onHover,onPickup,onEat}){
   const bar=document.getElementById("hotbar"),button=document.getElementById("pickup-button"),feedback=document.getElementById("pickup-feedback"),ghost=document.getElementById("drop-ghost");
@@ -100,7 +105,7 @@ export function bindHotbar({state,onSelect,onDrop,onHover,onPickup,onEat}){
     const hidden=!enabled||!item&&!eat,disabled=!!busy||!!full&&!eat;
     if(button.hidden!==hidden)button.hidden=hidden;
     if(button.disabled!==disabled)button.disabled=disabled;
-    const label=eat?"Eat food":toss?"Dropping…":busy?"Picking up…":full?"Hotbar full":item?.kind==="openBasket"?"Store item":item?.kind==="basket"?"Open basket":item?`Pick up ${(item.burnUntil?"Lit torch":itemTitle(item.type??item.kind,item.cooked)).toLowerCase()}`:"Pick up";
+    const label=eat?"Eat food":toss?"Dropping…":busy?"Picking up…":full?"Hotbar full":item?.kind==="openBasket"?"Store item":isDiscovery(item?.kind)?"Uncover find":item?.kind==="basket"?"Open basket":item?`Pick up ${(item.burnUntil?"Lit torch":itemTitle(item.type??item.kind,item.cooked)).toLowerCase()}`:"Pick up";
     if(button.getAttribute("aria-label")!==label)button.setAttribute("aria-label",label);
     const visual=eat?"eat":appearance(item);
     if(buttonVisual!==visual){

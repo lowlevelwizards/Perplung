@@ -15,7 +15,7 @@ export const fishSizeScale=Object.freeze({small:.72,medium:1,large:1.48});
 export const isFish=kind=>fishKinds.includes(kind);
 export const fishUnits=item=>isFish(item?.kind)?({small:1,medium:2,large:3}[item.sizeClass]??1):1;
 export const bulkyFish=item=>isFish(item?.kind)&&item.sizeClass==="large"&&item.kind!=="minnow";
-export const craftedMeshKinds=["basket","openBasket",...basketLootKinds,"torch","rod",...fishKinds];
+export const craftedMeshKinds=["basket","openBasket",...basketLootKinds,"torch","rod","leafCache","relicCache","relic",...fishKinds];
 export const dynamicCraftKinds=craftedMeshKinds.filter(kind=>kind!=="basket");
 export const dynamicCraftItem=kind=>dynamicCraftKinds.includes(itemMeshKind(kind));
 export const blackberryBushScale=1.28;

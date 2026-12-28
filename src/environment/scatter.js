@@ -270,6 +270,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
   family(createPebble(scene,mineralMaterial),"pebble",all("pebble"));
   family(clone({mesh:assets.stick.gatheredMesh,shade(){} },"scattered sticks"),"stick",all("stick"));
   family(clone({mesh:assets.branch.gatheredMesh,shade(){} },"scattered branches"),"branch",all("branch"));
+  family(clone({mesh:assets.forkedStick.gatheredMesh,shade(){} },"scattered forked sticks"),"forkedStick",all("forkedStick"));
   family(stones,"stone",all("stone"));
   const masonryAndRocks=[...placements.boulder,...ruins];
   if(masonryAndRocks.length){

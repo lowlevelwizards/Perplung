@@ -1,3 +1,4 @@
+import {addForkedSticks,addDiscoveries} from "./dowsing.js";
 import { addCrossingAnchors } from "./rope.js";
 import { addCampsites } from "../environment/campsites.js";
 import { addBaskets } from "./crafting.js";
@@ -14,7 +15,7 @@ import { stickSize, potSize, stonePalette, rockShapes, blackberryBushScale } fro
 
 import { groundY,clearingSize,clearingEdge,surfaceAt,campExtent,playableExtent,clearOfTrails,clearOfSteepTerrain,sampleTrail,sampleLocalTrail,trailsInBounds,waterAt,waterProfile,clearOfWater } from "../environment/terrain.js";
 export { groundY,clearingSize,clearingLift,clearingCoverage,surfaceAt } from "../environment/terrain.js";
-export const layoutVersion=39,defaultSeed=0;
+export const layoutVersion=40,defaultSeed=0;
 export const spawn={x:-1.55,z:-.2,yaw:0};
 export const firepitId="campfire-0",firepitScale=.66,firepitRadius=1.15*firepitScale;
 const terrain={kindAt:(x,z)=>surfaceAt(x,z).kind,edgeAt:a=>(clearingEdge(a)-.085)*clearingSize/2,edgeRadius:clearingSize/2,sampleTrail,sampleEdge:(r,max)=>sampleLocalTrail(r,trailsInBounds({minX:-max,maxX:max,minZ:-max,maxZ:max}),true)};
@@ -138,6 +139,7 @@ export const profiles = {
   unripeBerry:{align:0,collectible:false,shadow:[0,0,0],bury:[0,0]},
   brambles:{align:.16,collectible:false,shadow:[.72,.66,.30],bury:[.015,.015]},
   pebble:   { align:1, collectible: false, count: 18, habitats: habitatRules.pebble.weights, bury: [0,0],       shadow: [0.80,0.85,0.25], colors: true },
+  forkedStick:{align:1,shadow:[.94,.65,.34],colors:true},leafCache:{align:1,shadow:[.68,.62,.18]},relicCache:{align:1,shadow:[.74,.65,.24]},relic:{align:1,shadow:[.8,.65,.30]},
   branch:   { align:1, bury:[.08,.14],shadow:[1.05,.25,.34],colors:true },
   stick:    { align:1, count: 8, habitats: habitatRules.stick.weights, bury: [0.12,0.28], shadow: [1.02,0.58,0.34], colors:true },
   stone:    { align:.65, count: 7, habitats: habitatRules.stone.weights, bury: [0.23,0.43], shadow: [0.86,0.80,0.37], colors: true },
@@ -567,7 +569,8 @@ export function replaceMatureTreeSticks(layout){
   layout.placements.stick=retained;layout.placements.branch=branches;return layout;
 }
 
-export function generateLayout(seed=defaultSeed){
+export function generateLayout(seed=defaultSeed,version=layoutVersion){
   const core=addCrossingAnchors(generateCampLayout(seed));
-  return replaceMatureTreeSticks(addCampsites(addBaskets(addForage(inheritLooseColors(expandLandscape(seed,core,{generateScatter,generateGrass,profiles}))))));
+  const layout=replaceMatureTreeSticks(addCampsites(addBaskets(addForage(inheritLooseColors(expandLandscape(seed,core,{generateScatter,generateGrass,profiles}))))));
+  layout.version=version;return version>=40?addDiscoveries(addForkedSticks(layout)):layout;
 }

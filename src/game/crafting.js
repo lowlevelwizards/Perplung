@@ -85,7 +85,7 @@ export function openBasket(state,basket,actor,hulls){
   state.items[outgoing.id]=outgoing;
   itemsChanged(state,[basket.id,open.id,outgoing.id]);return outgoing;
 }
-const storableBasketKinds=new Set(["stick","stone","mushroom","berry",...basketLootKinds,"torch","burntTorch",...fishKinds]);
+const storableBasketKinds=new Set(["stick","forkedStick","relic","stone","mushroom","berry",...basketLootKinds,"torch","burntTorch",...fishKinds]);
 export const canStoreBasket=(basket,item)=>ground(basket)&&basket.kind==="openBasket"&&!!item&&storableBasketKinds.has(item.kind)&&!item.burnUntil&&!item.rope&&!bulkyFish(item);
 export function closeBasket(state,open,item){
   if(!canStoreBasket(open,item))return false;

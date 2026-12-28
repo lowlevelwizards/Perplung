@@ -1,3 +1,4 @@
+import {createDowsingPresenter} from "../character/dowsing-view.js";
 import {createFishingPresenter} from "../character/fishing-view.js";
 import {heldSlots,leftSlot} from "../game/items.js";
 import { isTraversing } from "../game/motor.js";
@@ -67,10 +68,10 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
     const character=createCharacter(scene);viewport.lighting.registerCharacter(character);character.root.name="remote-player:"+id;
     character.root.position.y=viewport.referenceSpot.y;
     const walk=createWalkController(character,null,viewport.surfaceAt,viewport.colliders,null,(point,heading,speed,profile)=>surfaceEffects?.slopeContact(point,heading,speed,profile)),shadow=viewport.createPlayerShadow();
-    const actor={id,character,walk,shadow,eating:createEatingPresenter(character,assets,itemView,foodEffects),fishing:createFishingPresenter(viewport,character,assets,surfaceEffects),track:motionTrack(),held:null,heldId:null,leftHeld:null,leftId:null,transfer:null,plan:null,slots:[],pickup:null};
+    const actor={id,character,walk,shadow,dowsing:createDowsingPresenter(character),eating:createEatingPresenter(character,assets,itemView,foodEffects),fishing:createFishingPresenter(viewport,character,assets,surfaceEffects),track:motionTrack(),held:null,heldId:null,leftHeld:null,leftId:null,transfer:null,plan:null,slots:[],pickup:null};
     return actor;
   }
-  function clearHeld(a){disposeHeldModel(a.held);a.held=null;a.heldId=null;a.pickup=null;}
+  function clearHeld(a){a.dowsing.reset();disposeHeldModel(a.held);a.held=null;a.heldId=null;a.pickup=null;}
   function clearLeft(a){disposeHeldModel(a.leftHeld);a.leftHeld=null;a.leftId=null;a.leftPickup=null;a.walk.setLeftCarrying(null);}
   function setLeft(a,id,newPickup=false){
     if(a.leftId===id)return;clearLeft(a);const item=itemView(id);if(!item)return;
@@ -175,6 +176,7 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
       if((!s||(s.transfer.hand??handSide(s.item))==="L")&&!a.pickup&&currentHeld?.kind==="branch")poseStaffCarry(a.character,a.held,currentHeld,frame.motion,viewport.colliders,dt);
       if(a.leftHeld)poseHeldTraversal(a.leftHeld,itemView(a.leftId),frame.motion);
       a.eating.update(p.foodAction,frame.tick,dt,visible&&!traversing);
+      a.dowsing.update(client.world(),p,frame.motion,a.held,currentHeld,dt,!s&&!a.pickup&&!traversing);
       a.fishing.update(p.fishing,frame.tick,dt,visible&&!traversing,currentHeld?.kind==="rod"?a.held:null,currentHeld);
       viewport.movePlayerShadow(a.shadow,a.character.root.position);
       viewport.ropeActors.set(id,{character:a.character,motion:frame.motion});

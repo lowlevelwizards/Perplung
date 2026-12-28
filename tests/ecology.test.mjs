@@ -13,7 +13,7 @@ test("seeded habitats favor their anchors without spawning props inside them",()
   for(let seed=0;seed<40;seed++){
     const layout=generateLayout(seed),{placements,bushes,grass,rockHulls}=layout;
     const anchors=ecologyAnchors(placements.boulder,bushes,rockHulls,layout.woodHulls,layout.treeHulls);
-    assert.equal([...placements.stick,...placements.branch].filter(p=>/^(stick|branch)-/.test(p.id)).length,profiles.stick.count);
+    assert.equal([...placements.stick,...placements.forkedStick,...placements.branch].filter(p=>/^(stick|branch)-/.test(p.id)).length,profiles.stick.count);
     assert(placements.stick.length>profiles.stick.count);
     assert.equal(placements.stone.filter(p=>!p.id).length,profiles.stone.count);
     assert(placements.stone.length>profiles.stone.count);
@@ -35,12 +35,12 @@ test("seeded habitats favor their anchors without spawning props inside them",()
           continue;
         }
         const radius=kind==="grass"?p.width*.5+Math.abs(p.bend)+Math.abs(p.lean):
-          kind==="pot"?.62:kind==="branch"?.13:kind==="stick"?p.scale[0]*.75:Math.max(p.scale[0],p.scale[2])*.50;
+          kind==="pot"?.62:(kind==="branch"||kind==="forkedStick")?.13:kind==="stick"?p.scale[0]*.75:Math.max(p.scale[0],p.scale[2])*.50;
         assert(anchors.clear(p.x,p.z,radius),`seed ${seed}: ${kind} intersects anchor`);
         if(["rock","wood","tree","bush"].includes(p.habitat)){
           const distance=Math.min(...anchors[p.habitat].map(a=>a.edges?
             Math.max(...a.edges.map(e=>p.x*e.nx+p.z*e.nz-e.offset)):Math.hypot(p.x-a.x,p.z-a.z)-a.radius));
-          assert(distance-radius<=(kind==="branch"?.75:.31),`seed ${seed}: ${kind} floats too far from ${p.habitat}`);
+          assert(distance-radius<=((kind==="branch"||kind==="forkedStick")?.75:.31),`seed ${seed}: ${kind} floats too far from ${p.habitat}`);
         }
         if(kind==="grass"){
           assert.equal(surfaceAt(p.x,p.z).kind,"grass");

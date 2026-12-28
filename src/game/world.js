@@ -1,3 +1,4 @@
+import {dowsingItem,isDiscovery,uncoverDiscovery} from "./dowsing.js";
 import {startFishing,reelFishing,cancelFishing,advanceFishing} from "./fishing.js";
 import {isFish,fishUnits} from "./catalog.js";
 import {ropeLength,ropeAttached,ropeAnchor,anchorReachable,occupiedAnchor,ropeCurve,ropeDropPlan,ropeEndFor,ropeLimitDrive,ropeTravelPlan,ropeAirCatch,ropeItems} from "./rope.js";
@@ -21,7 +22,7 @@ import { tickRate } from "./day-clock.js";
 import { forgetWaterDrift,advanceFloatingItems } from "./floating-items.js";
 import { scheduleBerryGrowth,advanceBerryGrowth } from "./forage-growth.js";
 export { tickRate };
-export const tickSeconds=1/tickRate,protocolVersion=59;
+export const tickSeconds=1/tickRate,protocolVersion=60;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=terrainExtent&&Math.abs(p.z)<=terrainExtent;
@@ -33,7 +34,7 @@ const ticks=seconds=>Math.ceil(seconds*tickRate);
 const layoutCache=new WeakMap(),collisionCache=new WeakMap(),ropeCatchCache=new WeakMap();
 export function layoutForWorld(state){
   let layout=layoutCache.get(state);
-  if(!layout){layout=generateLayout(state.seed);layoutCache.set(state,layout);rememberSeededItems(state,layout);}
+  if(!layout){layout=generateLayout(state.seed,state.layoutVersion);layoutCache.set(state,layout);rememberSeededItems(state,layout);}
   return layout;
 }
 function obstacles(state){
@@ -41,7 +42,7 @@ function obstacles(state){
   return collisionCache.get(state);
 }
 export function createWorld(seed=0,layout=generateLayout(seed)){
-  const state={version:protocolVersion,layoutVersion,seed,tick:0,itemRevision:0,berryGrowth:{},floatingItems:{},fishStocks:{},players:{},items:Object.fromEntries(layout.items.map(item=>[item.id,{...clone(item),location:{type:"ground"}}])),campfire:{...fire.createCampfireState(),id:firepitId,x:0,z:0},campfires:Object.fromEntries((layout.campsites??[]).map(site=>[site.id,{...site,...fire.createCampfireState(site.stones)}]))};
+  const state={version:protocolVersion,layoutVersion:layout.version??layoutVersion,seed,tick:0,itemRevision:0,berryGrowth:{},floatingItems:{},fishStocks:{},players:{},items:Object.fromEntries(layout.items.map(item=>[item.id,{...clone(item),location:{type:"ground"}}])),campfire:{...fire.createCampfireState(),id:firepitId,x:0,z:0},campfires:Object.fromEntries((layout.campsites??[]).map(site=>[site.id,{...site,...fire.createCampfireState(site.stones)}]))};
   layoutCache.set(state,layout);rememberSeededItems(state,layout);collisionCache.set(state,indexHulls(layout.solidHulls??layout.rockHulls??rockColliders(layout.placements.boulder)));return state;
 }
 export function joinPlayer(state,id){
@@ -261,6 +262,7 @@ export function execute(state,id,sequence,cmd){
       if(!ground(item)||item.kind==="openBasket")return reject("Item no longer available");
       if(!canUseHands(state,p))return reject("Hands occupied");
       if(!pickupReachable(pos,item,obstacles(state)))return reject("Move a little closer");
+      if(isDiscovery(item.kind)){const found=uncoverDiscovery(state,item,pos,obstacles(state));return found?accept({opened:true,discovery:true,id:found.id}):reject("No clear spot");}
       if(item.kind==="basket"){const found=openBasket(state,item,pos,obstacles(state));return found?accept({opened:true,id:found.id}):reject("No clear spot");}
       const picked=planPickup(state,p,cmd.all===true?pileMembers(state,item).filter(i=>pickupReachable(pos,i,obstacles(state))):[item]);
       if(!picked.length)return reject(usesHandSlot(item,state.tick)?"Hands occupied":"Hotbar full");
@@ -377,12 +379,12 @@ function catchRopes(state,position,releasedId){
 export function movementMode(state,p,tick=state.tick){
   const kind=potInHands(state,p)?"pot":p.transfer&&tick<p.transfer.releaseTick?state.items[p.transfer.id].kind:null;
   const rope=handItem(state,p)?.rope;
-  return {kind,rope,catchRopes:canUseHands(state,p,2)&&!p.transfer&&!consuming(p.foodAction,tick)?(position,released)=>catchRopes(state,position,released):null,obstacles:obstacles(state),vegetation:vegetationForLayout(layoutForWorld(state)),exhausted:!!p.vitality?.exhausted,locked:!!p.transfer?.pitId&&kind==="pot",jumpAllowed:!branchInHands(state,p)&&!rope&&!p.transfer&&!consuming(p.foodAction,tick)&&kind!=="pot",lowStepAllowed:!rope&&!p.transfer&&!consuming(p.foodAction,tick)};
+  return {kind,rope,dowsing:!!dowsingItem(state,p),catchRopes:canUseHands(state,p,2)&&!p.transfer&&!consuming(p.foodAction,tick)?(position,released)=>catchRopes(state,position,released):null,obstacles:obstacles(state),vegetation:vegetationForLayout(layoutForWorld(state)),exhausted:!!p.vitality?.exhausted,locked:!!p.transfer?.pitId&&kind==="pot",jumpAllowed:!branchInHands(state,p)&&!rope&&!p.transfer&&!consuming(p.foodAction,tick)&&kind!=="pot",lowStepAllowed:!rope&&!p.transfer&&!consuming(p.foodAction,tick)};
 }
 export function advancePlayerMotion(motion,dt,input,mode,settings=walkDefaults,view=null){
   const strength=Math.hypot(input.x,input.z),
     local=mode.vegetation?.motionAt(motion.position,motion.supportId),pace=terrainPace(local??{}),
-    cap=Math.min(mode.exhausted?.73:1,pace.cap),factor=strength>cap?cap/strength:1;
+    cap=Math.min(mode.dowsing?.48:1,mode.exhausted?.73:1,pace.cap),factor=strength>cap?cap/strength:1;
   const drive=ropeLimitDrive(mode.rope,motion.position,factor===1?input:{...input,x:input.x*factor,z:input.z*factor},mode.obstacles,motion);
   // The already-planted stride finishes normally. The next stride obeys
   // the new gait immediately instead of continuing to sprint in foliage.
@@ -441,9 +443,9 @@ export function snapshot(state){return clone(state);}
 export function persistentCheckpoint(state){layoutForWorld(state);return compactWorld(state);}
 export function persistentItemChanges(state){layoutForWorld(state);return changedSeededItems(state);}
 export function restoreWorld(data){
-  if(![56,57,58,protocolVersion].includes(data?.version)||data.layoutVersion!==layoutVersion)throw Error("Incompatible world version");
+  if(![56,57,58,59,protocolVersion].includes(data?.version)||![39,layoutVersion].includes(data.layoutVersion))throw Error("Incompatible world version");
   if(data.format==="seed+changes"){
-    const state=createWorld(data.seed);
+    const state=createWorld(data.seed,generateLayout(data.seed,data.layoutVersion));
     applyWorldChanges(state,data.changes);
     Object.assign(state,{tick:data.tick,itemRevision:data.itemRevision,berryGrowth:clone(data.berryGrowth??{}),floatingItems:clone(data.floatingItems??{}),fishStocks:clone(data.fishStocks??{}),players:clone(data.players),campfire:clone(data.campfire),campfires:clone(data.campfires??{})});
     return upgradeWorld(state,data.version);
@@ -454,7 +456,7 @@ function upgradeWorld(state,version){
   if(version===protocolVersion)return state;
   state.fishStocks??={};for(const p of Object.values(state.players))p.fishing??=null;
   if(version===58){for(const p of Object.values(state.players))if(p.fishing)cancelFishing(state,p);state.version=protocolVersion;return state;}
-  if(version===57){state.version=protocolVersion;return state;}
+  if(version===57||version===59){state.version=protocolVersion;return state;}
   state.version=protocolVersion;
   for(const p of Object.values(state.players)){
     p.slots.length=slotCount;p.slots[rightSlot]=null;

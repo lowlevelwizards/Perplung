@@ -1,3 +1,4 @@
+import {forkCarryGrip} from "../objects/dowsing.js";
 import { cookedMushroomTint,cookedFishTint,itemMeshKind,isTorchKind,isFish } from "../game/catalog.js";
 import { traversalStow } from "../game/mantle.js";
 import { installTorchCharMaterial } from "../objects/crafting.js";
@@ -31,6 +32,8 @@ export const heldPoses={
   rod:{pitch:.30,shoulder:1.04,elbow:.64,wrist:.04,grip:rodGrip},
   ...Object.fromEntries(["minnow","perch","trout","carp"].map(kind=>[kind,{pitch:.20,shoulder:1.10,elbow:.55,wrist:0,grip:fishGrip}])),
   branch:{pitch:.24,shoulder:.98,elbow:.75,wrist:.03,grip:staffGrip},
+  forkedStick:{pitch:.29,shoulder:1.06,elbow:.92,wrist:.08,grip:forkCarryGrip},
+  relic:{pitch:.20,shoulder:1.16,elbow:.50,wrist:0,grip:[0,.10,0]},
   stick:{pitch:.29,shoulder:1.06,elbow:.92,wrist:.08,grip:[-.57,-.025,0]},
   berry:{pitch:.24,shoulder:1.10,elbow:.78,wrist:0,grip:[0,.51,.05]},
   mushroom:{pitch:.27,shoulder:1.10,elbow:.78,wrist:0,grip:[-.025,-.31,0]},
@@ -49,7 +52,7 @@ export function gripRotation(B,kind,side){
     desired=Q.RotationQuaternionFromAxis(x,y,z);
   }else if(isFish(kind)){
     const x=new V(sign*.08,.96,.18).normalize(),z=V.Cross(x,V.Forward()).normalize(),y=V.Cross(z,x).normalize();desired=Q.RotationQuaternionFromAxis(x,y,z);
-  }else if(kind==="stick"||kind==="torch"||kind==="rod"){
+  }else if(kind==="stick"||kind==="forkedStick"||kind==="torch"||kind==="rod"){
     const x=new V(sign*(kind==="torch"?.46:.22),kind==="torch"?.84:.77,kind==="torch"?-.28:kind==="rod"?-.76:-.60).normalize(),z=V.Cross(x,V.Up()).normalize(),y=V.Cross(z,x).normalize();
     desired=Q.RotationQuaternionFromAxis(x,y,z);
   }else if(kind==="mushroom")desired=Q.RotationYawPitchRoll(0,-.08,sign*.04);
@@ -86,9 +89,9 @@ export function attachHeldModel(character,mesh,item,side,name){
 const torchMeshes=new WeakMap();
 export function visibleTorchModels(scene){let models=torchMeshes.get(scene);if(!models){models=new Map();torchMeshes.set(scene,models);}return models;}
 export function createHeldModel(character,assets,item,side,name){
-  const B=BABYLON,asset=assets[item.kind],mesh=((item.kind==="stick"||item.kind==="branch")&&item.color?asset.gatheredMesh:asset.meshFor?.(item.id)??asset.mesh).clone(name,null,true);
+  const B=BABYLON,asset=assets[item.kind],mesh=((item.kind==="stick"||item.kind==="forkedStick"||item.kind==="branch")&&item.color?asset.gatheredMesh:asset.meshFor?.(item.id)??asset.mesh).clone(name,null,true);
   attachHeldModel(character,mesh,item,side,name);
-  if((item.kind==="stone"||item.kind==="stick"||item.kind==="branch")&&item.color||(item.kind==="mushroom"||isFish(item.kind))&&item.cooked){
+  if((item.kind==="stone"||item.kind==="stick"||item.kind==="forkedStick"||item.kind==="branch")&&item.color||(item.kind==="mushroom"||isFish(item.kind))&&item.cooked){
     mesh.material=mesh.material.clone(name+" tint");
     mesh.material.diffuseColor=item.cooked?new B.Color3(...(isFish(item.kind)?cookedFishTint:cookedMushroomTint)):B.Color3.FromHexString(item.color);
     mesh.metadata={privateMaterial:mesh.material};

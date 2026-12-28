@@ -23,7 +23,7 @@ export function bindControls(viewport, models) {
   qualitySelect.addEventListener("change",()=>viewport.quality.set(qualitySelect.value));
   const poseWorkbench = bindPoseWorkbench(viewport,character);
   const firepit=bindFirepit(viewport,camps,character);
-  const movement=bindMovement(viewport,character,poseWorkbench,{stick,branch,stone,mushroom,pot,berry,...Object.fromEntries(craftedMeshKinds.map(kind=>[kind,models[kind]])),bobber:models.bobber},firepit,surfaceEffects,client,foodEffects);
+  const movement=bindMovement(viewport,character,poseWorkbench,{stick,branch,stone,mushroom,pot,berry,forkedStick:models.forkedStick,...Object.fromEntries(craftedMeshKinds.map(kind=>[kind,models[kind]])),bobber:models.bobber},firepit,surfaceEffects,client,foodEffects);
   const pose=document.getElementById("character-pose");
   document.getElementById("pose-reset").addEventListener("click",()=>movement.reset());
   const outfitToggle = document.getElementById("character-outfit");
@@ -94,7 +94,7 @@ export function bindControls(viewport, models) {
   const shading = document.getElementById("shading");
   function applyShading() {
     stick.shade(shading.value);
-    branch.shade(shading.value);
+    branch.shade(shading.value);models.forkedStick.shade(shading.value);
     stone.shade(shading.value);
     mushroom.shade(shading.value);
     for(const kind of ["rod",...fishKinds])models[kind].shade(shading.value);
@@ -195,11 +195,11 @@ export function bindControls(viewport, models) {
     document.getElementById("shading-control").hidden = showCharacter;
     document.getElementById("character-outfit-control").hidden = !showCharacter;
     stick.mesh.setEnabled(showStick);
-    branch.mesh.setEnabled(model.value==="branch");
+    branch.mesh.setEnabled(model.value==="branch");models.forkedStick.mesh.setEnabled(model.value==="forkedStick");
     stone.mesh.setEnabled(model.value === "stone");
     mushroom.mesh.setEnabled(showMushroom);
     pot.mesh.setEnabled(showPot);
-    for(const kind of ["thread","rope","rod",...fishKinds])models[kind].mesh.setEnabled(model.value===kind);
+    for(const kind of ["thread","rope","rod","relic",...fishKinds])models[kind].mesh.setEnabled(model.value===kind);
     if(fishKinds.includes(model.value)){const scale=2.3*fishScale[model.value]*fishSizeScale[document.getElementById("fish-size").value];models[model.value].mesh.scaling.setAll(scale);}
     document.getElementById("fish-size-control").hidden=!fishKinds.includes(model.value);
     woodPalette.hidden = !showStick && !showCampfire;
@@ -210,6 +210,7 @@ export function bindControls(viewport, models) {
     }
     camera.radius = showCampfire ? 5.4 : showStick ? 5 : model.value==="branch"?5: showPot ? 4.1 : model.value==="rope" ? 5.2 : model.value==="thread" ? 3.7 : 3.2;
     updateEnvironment(true);
+    if(model.value==="forkedStick"){camera.alpha=-Math.PI/2;camera.beta=.30;camera.radius=3.0;}
     if(model.value==="thread"||model.value==="rope")camera.target.y=.32;
     if(fishKinds.includes(model.value)||model.value==="rod"){
       camera.alpha=-Math.PI/2+.27;camera.beta=Math.PI/2-.18;

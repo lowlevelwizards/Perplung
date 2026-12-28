@@ -15,13 +15,13 @@ export function addStone(camp,id,index){
 export function dropAvailability(camp,item,pending=[]){
   const deny=reason=>({ok:false,reason}),count=kind=>pending.filter(t=>t.destination===kind).length;
   if(!completeRing(camp))return item?.kind==="stone"&&camp.stones.filter(s=>!s).length>count("stone")?{ok:true,destination:"stone"}:deny("Restore the stone ring first");
-  if(!item||!["stick","pot","mushroom"].includes(item.kind)&&!isFish(item.kind))return deny("Not for the firepit");
+  if(!item||!["stick","forkedStick","pot","mushroom"].includes(item.kind)&&!isFish(item.kind))return deny("Not for the firepit");
   if(item.kind==="pot"){
     if(camp.potId||count("pot"))return deny("Firepit already has a pot");
     if(camp.roasts.length||count("roast"))return deny("Wait for the food to finish");
     return {ok:true,destination:"pot"};
   }
-  if(item.kind==="stick")return camp.fuel.length+count("fuel")<5?{ok:true,destination:"fuel"}:deny("Firepit full");
+  if(item.kind==="stick"||item.kind==="forkedStick")return camp.fuel.length+count("fuel")<5?{ok:true,destination:"fuel"}:deny("Firepit full");
   if(item.cooked)return deny("Already cooked");
   if(!camp.lit&&camp.ember>0)return deny("Wait for a flame");
   if(camp.potId){
