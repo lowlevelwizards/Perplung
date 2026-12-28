@@ -7,14 +7,19 @@ import {createWorld} from "../src/game/world.js";
 import {clearOfWater,surfaceAt} from "../src/environment/terrain.js";
 test("fallen leaves have shallow relief and upward-wound faces, not intersecting stone blobs",()=>{
   const {positions,indices,colors}=leafLitterGeometry(),heights=positions.filter((_,i)=>i%3===1);
-  assert(Math.max(...heights)-Math.min(...heights)<.07);
+  assert(Math.max(...heights)-Math.min(...heights)<.13);
   assert.equal(colors.length,positions.length/3*4);
-  assert(indices.length/3<150);
+  assert(indices.length/3<=150);
+  // Measurable oversized silhouettes, not realistic flecks. Projected area
+  // is the sum of cards before overlap; no small particle-style details.
+  let area=0;
   for(let i=0;i<indices.length;i+=3){
     const [a,b,c]=indices.slice(i,i+3).map(n=>positions.slice(n*3,n*3+3));
     const up=(b[0]-a[0])*(c[2]-a[2])-(b[2]-a[2])*(c[0]-a[0]);
-    assert(up>1e-7,"left-handed upward winding");
+    assert(up>1e-7,"left-handed upward winding");area+=up/2;
   }
+  assert(area>1.75);
+  assert(profiles.leafCache.surfaceClearance>0&&profiles.leafLitter.surfaceClearance===profiles.leafCache.surfaceClearance);
 });
 test("ordinary leaf litter covers woodland anchors but is never a collectible",()=>{
   for(const seed of [0,2]){
@@ -25,7 +30,7 @@ test("ordinary leaf litter covers woodland anchors but is never a collectible",(
     assert(!l.items.some(i=>i.kind==="leafLitter"));
     assert(!Object.values(createWorld(seed,l).items).some(i=>i.kind==="leafLitter"));
     const a=ecologyAnchors(l.placements.boulder,l.bushes,l.rockHulls,l.woodHulls,l.treeHulls,l.ruinHulls);
-    for(const p of rows){assert(trees.has(p.anchorId));assert(clearOfWater(p.x,p.z,p.scale[0]*.72));assert(a.clear(p.x,p.z,p.scale[0]*.72));assert.equal(surfaceAt(p.x,p.z).kind,"grass");}
+    for(const p of rows){assert(trees.has(p.anchorId));assert(clearOfWater(p.x,p.z,p.scale[0]*1.03));assert(a.clear(p.x,p.z,p.scale[0]*1.03));assert.equal(surfaceAt(p.x,p.z).kind,"grass");}
     assert.deepEqual(rows,generateLayout(seed).placements.leafLitter);
   }
 });

@@ -96,7 +96,9 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
       if(!elevated)points.push({x:vertex.x,y:vertex.y,z:vertex.z});min=Math.min(min,vertex.y);max=Math.max(max,vertex.y);
     }
     const height=max-min,buried=.002+height*item.burial;
-    const sink=supportId===waterSupport?Math.min(buried,(waterAt(item.x,item.z)?.depth??0)+.018):buried;
+    // Flat leaf cards should sit above the actual terrain at their edge.
+    // Fractional burial of a slope-rotated patch used to swallow the leaves.
+    const sink=profile.surfaceClearance!=null?-profile.surfaceClearance:supportId===waterSupport?Math.min(buried,(waterAt(item.x,item.z)?.depth??0)+.018):buried;
     const lift=item.fixedY??(elevated?surface-min-sink:seatTerrain(points,item.x,item.z,surface,sink).lift);
     matrix.setTranslationFromFloats(item.x,lift,item.z);
     const [rx,rz,strength]=item.ruinId?[.91,.9,.83]:profile.shadow;

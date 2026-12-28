@@ -99,12 +99,12 @@ export function addWoodlandLitter(layout){
     const count=mature?1+(rng()<.65?1:0):rng()<.65?1:0;
     const phase=rng()*Math.PI*2;
     for(let n=0;n<count;n++)for(let attempt=0;attempt<6;attempt++){
-      const scale=.36+rng()*.18,r=.72*scale,angle=phase+n*2.65+attempt*1.17,
+      const scale=.38+rng()*.16,r=1.03*scale,angle=phase+n*2.65+attempt*1.17,
         [x,z]=anchorPoint(h,angle,r,.025+rng()*.16);
       if(!clear(anchors,x,z,r)||!clearOfTrails(x,z,r*.65)||surfaceAt(x,z).kind!=="grass"||
          occupied.near(x,z,r).some(([px,pz,pr])=>(px-x)**2+(pz-z)**2<(r+pr)**2)||
          layout.campsites?.some(p=>dist(p,{x,z})<1.7))continue;
-      occupied.reserve([x,z,scale*.38]);
+      occupied.reserve([x,z,scale*.62]);
       rows.push({x,z,scale:[scale,scale,scale],rotation:[0,rng()*Math.PI*2,0],burial:.20,color:"#FFFFFF",habitat:"tree",anchorId:h.id,supportId:groundSupport});
       break;
     }

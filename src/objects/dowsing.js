@@ -76,36 +76,34 @@ function coloredParts(scene,name,specs){
   return {mesh,material,shade(){}};
 }
 // Scattered fallen leaves, not a mound. Each leaf has a short silhouette,
-// a tiny raised midrib and two broad color planes. Everything shares one
+// a broad raised midrib and two broad color planes. Everything shares one
 // low-poly mesh and material; caches and ordinary litter look identical.
 export function leafLitterGeometry(){
   const positions=[],indices=[],colors=[];
   // x, z, length, width, angle, curl, warm pigment, shape (lobed/oval)
   const leaves=[
-    [-.37,-.14,.37,.20,.42,.024,[.66,.40,.22],0],
-    [-.10,-.31,.33,.19,-.9,.018,[.77,.55,.29],1],
-    [.26,-.28,.39,.22,1.1,.023,[.59,.37,.21],0],
-    [.44,.08,.29,.16,-.6,.012,[.70,.49,.27],1],
-    [.09,.06,.38,.21,2.4,.034,[.73,.48,.25],0],
-    [-.22,.15,.34,.18,-1.6,.020,[.62,.45,.27],1],
-    [-.50,.23,.23,.13,.7,.012,[.55,.39,.25],0],
-    [.34,.35,.31,.18,1.6,.018,[.79,.56,.33],0],
-    [-.04,.40,.30,.17,-.4,.022,[.62,.43,.26],1],
-    [.02,-.02,.24,.13,.4,.042,[.57,.50,.28],1],
-    [-.27,-.38,.22,.12,2.3,.014,[.68,.46,.26],1]
+    [-.43,-.18,.76,.51,.42,.066,[.73,.43,.24],0],
+    [-.06,-.47,.65,.48,-.9,.052,[.82,.60,.32],1],
+    [.46,-.36,.78,.55,1.1,.060,[.63,.38,.22],0],
+    [.63,.13,.60,.42,-.6,.043,[.77,.51,.25],1],
+    [.06,.05,.81,.56,2.4,.091,[.77,.49,.25],0],
+    [-.34,.37,.72,.48,-1.6,.057,[.68,.49,.29],1],
+    [.35,.53,.67,.49,1.6,.051,[.83,.57,.29],0],
+    [-.10,.64,.56,.42,-.4,.048,[.65,.44,.25],1]
   ];
   for(const [x,z,l,w,yaw,curl,tone,lobed] of leaves){
     const base=positions.length/3,cs=Math.cos(yaw),sn=Math.sin(yaw),
-      outline=[[-.51,0],[-.31,-.31],[-.09,-.48],[.18,lobed?-.30:-.48],[.38,-.26],[.51,0],[.32,.30],[.08,.48],[-.18,.45],[-.36,.25]];
+      // Broad, rounded leaf paddles like the woodland foliage. Blunt tips,
+      // full cheeks, and an occasional shallow lobe rather than needles.
+      outline=[[-.51,-.08],[-.43,-.27],[-.25,-.44],[.02,lobed?-.41:-.52],[.29,-.44],[.47,-.25],[.54,-.06],[.50,.14],[.35,.35],[.09,.50],[-.21,.46],[-.40,.29],[-.51,.11]];
     const add=(u,v,h,color)=>{positions.push(x+u*l*cs-v*w*sn,h,z+u*l*sn+v*w*cs);colors.push(color[0],color[1],color[2],1);};
-    // A slightly curled perimeter and a raised spine make the leaves
-    // readable from low angles without looking like little stones.
-    add(0,0,.018+curl,tone.map(n=>n*1.08));
-    for(const [u,v] of outline)add(u,v,.006+curl*(.12+Math.abs(u)*.55),tone.map(n=>n*(v>0?.88:1.03)));
+    // A plump central ridge, soft folded edge and chunky stems. The cards
+    // stay low, but readable from normal game zoom and from the side.
+    add(0,0,.027+curl,tone.map(n=>n*1.08));
+    for(const [u,v] of outline)add(u,v,.012+curl*(.16+Math.abs(u)*.50),tone.map(n=>n*(v>0?.87:1.04)));
     for(let i=0;i<outline.length;i++)indices.push(base,base+1+i,base+1+(i+1)%outline.length);
-    // Tiny tapered stem, integrated into the same vertex-color mesh.
     const k=positions.length/3;
-    for(const [u,v] of [[-.51,-.036],[-.67,-.02],[-.70,.018],[-.51,.036]])add(u,v,.013,tone.map(n=>n*.83));
+    for(const [u,v] of [[-.48,-.060],[-.70,-.031],[-.72,.029],[-.48,.060]])add(u,v,.022,tone.map(n=>n*.76));
     indices.push(k,k+2,k+1,k,k+3,k+2);
   }
   return {positions,indices,colors};
