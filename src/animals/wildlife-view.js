@@ -1,7 +1,7 @@
 import {sampleWildlife} from "../game/wildlife/index.js";
 import {frogVariants} from "../game/wildlife/frog.js";
 import {rabbitVariants} from "../game/wildlife/rabbit.js";
-import {birdVariants,birdSizes} from "../game/wildlife/bird.js";
+import {birdVariants,birdSizes,birdTravel,hangPhase} from "../game/wildlife/bird.js";
 import {createBird} from "./bird.js";
 import {treeWindWeight} from "../environment/wind.js";
 import {createRabbit} from "./rabbit.js";
@@ -17,7 +17,7 @@ const speciesView={
   rabbit:{create:createRabbit,variants:rabbitVariants,shadow:[.27,.48,.58],studyScale:.92*.82,scale:.82},
   bird:{create:createBird,variants:birdVariants,shadow:[.25,.32,.47],studyScale:v=>.90*(birdSizes[v]??birdSizes.robin)/birdSizes.robin}
 };
-export function createWildlifeView(viewport,surfaceEffects){
+export function createWildlifeView(viewport,surfaceEffects,leafEffects=null){
   const B=BABYLON,{scene,lighting,camera}=viewport;
   const models=new Map(),contacts=[],windFlow={},audio=createWildlifeAudio(),sample={},shadowMaterial=createContactMaterial(scene);
   lighting.registerContact(shadowMaterial);
@@ -66,10 +66,18 @@ export function createWildlifeView(viewport,surfaceEffects){
       if(r.mesh.isEnabled()!==visibleAnimal)r.mesh.setEnabled(visibleAnimal);
       r.mesh.visibility=sample.opacity??1;
       const newAction=r.serial!==f.serial,from=f.nodes[f.action.from],to=f.nodes[f.action.to];
-      const rabbit=f.species==="rabbit",travelling=["hop","bound","return","flight","flee"].includes(sample.kind);
+      const rabbit=f.species==="rabbit",travelling=bird?birdTravel(sample.kind):["hop","bound","return"].includes(sample.kind);
       if(bird){
-        if(newAction&&r.serial>=0&&["flight","flee"].includes(sample.kind)&&sample.t<.30)effect("wingFlutter",sample,listener,f);
-        if(!newAction&&sample.kind==="call"&&r.t<.12&&sample.t>=.12)effect("birdCall",sample,listener,f);
+        if(newAction&&r.serial>=0&&travelling&&sample.kind!=="hop"&&sample.t<.30){
+          effect("wingFlutter",sample,listener,f);
+          if(sample.kind==="flee")effect("birdAlarm",sample,listener,f);
+        }
+        if((sample.kind==="call"||sample.kind==="reply")&&sample.t>=.12&&((newAction&&sample.t<.45)||(!newAction&&r.t<.12)))effect("birdCall",sample,listener,f);
+        if(!newAction&&sample.kind==="rummage"&&from.litter&&d<9){
+          for(const phase of [.28,.78])if(r.t<phase&&sample.t>=phase){
+            leafEffects?.rummage(sample,from.litter.species,sample.yaw,phase<.5?-1:1);effect("rustle",sample,listener,f);
+          }
+        }
         if(!newAction&&travelling&&r.motion<1&&sample.motion>=1){
           if(sample.kind!=="hop")effect("wingFlutter",to,listener,f);
           if(to.supportId==="ground"){effect("rabbitLand",to,listener,f);if(sample.kind==="flee")surfaceEffects.wildlifeLanding(to,{x:Math.sin(sample.yaw),z:Math.cos(sample.yaw)});}
@@ -142,9 +150,10 @@ export function createWildlifeView(viewport,surfaceEffects){
     if(preview.kind!==kind){preview.kind=kind;preview.elapsed=0;}
     preview.elapsed=(preview.elapsed??0)+dt;
     if(species==="bird"){
-      const period=kind==="hop"?.72:kind==="call"?1.10:kind==="flight"||kind==="takeoff"||kind==="land"?1.65:2.6,cycle=(preview.elapsed%period)/period;
+      const period=kind==="hop"?.72:kind==="call"||kind==="reply"?1.10:kind==="flight"||kind==="takeoff"||kind==="land"?1.65:kind==="hang"?1.85:kind==="stretch"?2.45:kind==="rummage"?3.7:2.6,cycle=(preview.elapsed%period)/period;
       const m=clamp((cycle-.10)/.80,0,1);preview.pose(kind,cycle,m,preview.elapsed);
-      preview.mesh.position.y=-.32+(kind==="hop"?.18*Math.sin(m*Math.PI):kind==="flight"?.52*Math.sin(m*Math.PI):kind==="takeoff"?.53*smooth(m):kind==="land"?.53*(1-smooth(m)):0);
+      preview.mesh.rotation.x=kind==="hang"?hangPhase(cycle):0;
+      preview.mesh.position.y=-.32+(kind==="hang"?.22*Math.sin(hangPhase(cycle)/2):kind==="hop"?.18*Math.sin(m*Math.PI):kind==="flight"?.52*Math.sin(m*Math.PI):kind==="takeoff"?.53*smooth(m):kind==="land"?.53*(1-smooth(m)):0);
       return;
     }
     const period=kind==="hop"?1.3:kind==="swim"?1.0:kind==="croak"?2.3:kind==="escape"?.92:kind==="bound"?.48:3;

@@ -18,7 +18,7 @@ export function createWildlifeAudio(){
   }
   function sample(kind,variant=0){
     const key=kind+variant;if(buffers.has(key))return buffers.get(key);
-    const rate=context.sampleRate,duration=kind==="croak"?.38:kind==="splash"?.14:kind==="rustle"?.22:kind==="birdCall"?.54:kind==="wingFlutter"?.19:.09;
+    const rate=context.sampleRate,duration=kind==="croak"?.38:kind==="splash"?.14:kind==="rustle"?.22:kind==="birdCall"?.54:kind==="birdAlarm"?.36:kind==="wingFlutter"?.19:.09;
     const buffer=context.createBuffer(1,Math.round(rate*duration),rate),data=buffer.getChannelData(0);
     let seed=19853+variant*381,noise=0,phase=0;
     for(let i=0;i<data.length;i++){
@@ -32,11 +32,11 @@ export function createWildlifeAudio(){
         phase+=Math.PI*2*pitch/rate;
         const pulse=.30+.70*Math.pow(.5+.5*Math.sin(t*Math.PI*10),2);
         data[i]=env*pulse*(.43*Math.sin(phase)+.23*Math.sin(phase*2)+.12*Math.sin(phase*3)+.36*noise)*.68;
-      }else if(kind==="birdCall"){
+      }else if(kind==="birdCall"||kind==="birdAlarm"){
         // Natural short chirps, species-specific pitch contours and pulse
         // shapes. Not a looping melody or separate ambient music.
-        const count=[2,3,2][variant],u=t/duration*count,n=Math.floor(u),p=u-n;
-        const freq=[2200,3250,1550][variant]*(1+.24*Math.sin(p*Math.PI*2+n*.7));
+        const alarm=kind==="birdAlarm",count=alarm?4:[2,3,2][variant],u=t/duration*count,n=Math.floor(u),p=u-n;
+        const freq=[2200,3250,1550][variant]*(alarm?1.25+.26*(1-p):1+.24*Math.sin(p*Math.PI*2+n*.7));
         phase+=Math.PI*2*freq/rate;
         const pulse=Math.sin(Math.PI*p)**2;
         data[i]=env*pulse*(Math.sin(phase)*.64+Math.sin(phase*2)*.13+noise*.05)*.42;
@@ -51,12 +51,12 @@ export function createWildlifeAudio(){
     buffers.set(key,buffer);return buffer;
   }
   function play(kind,distance,pan=0,variant=0){
-    const range=kind==="birdCall"?16:11;
+    const range=kind==="birdCall"||kind==="birdAlarm"?16:11;
     if(!ready||context?.state!=="running"||distance>range||active.size>=5)return;
     const attenuation=Math.max(0,1-distance/range)**2;
     if(attenuation<.015)return;
     const source=context.createBufferSource(),volume=context.createGain();
-    source.buffer=sample(kind,variant%3);volume.gain.value=attenuation*(kind==="croak"?.70:kind==="splash"?.30:kind==="rustle"?.15:kind==="rabbitLand"?.075:kind==="birdCall"?.34:kind==="wingFlutter"?.12:.12);
+    source.buffer=sample(kind,variant%3);volume.gain.value=attenuation*(kind==="croak"?.70:kind==="splash"?.30:kind==="rustle"?.15:kind==="rabbitLand"?.075:kind==="birdCall"?.34:kind==="birdAlarm"?.42:kind==="wingFlutter"?.12:.12);
     source.connect(volume);
     const panner=context.createStereoPanner?.();
     if(panner){panner.pan.value=Math.max(-.8,Math.min(.8,pan));volume.connect(panner);panner.connect(master);}

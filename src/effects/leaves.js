@@ -185,5 +185,11 @@ export function createLeafEffects(scene,factory,layout,wind,lighting=null){
       }
     }
   }
-  return {update,clear,metrics:()=>[...pools].map(([kind,e])=>({kind,active:e.system.getActiveCount(),floating:e.floating?.count()??0}))};
+  return {update,clear,rummage(point,species,yaw,side){
+    if(!active||!settings[species])return;
+    // A single loose leaf shares the existing silhouette, pool and ground
+    // retirement. This is presentation only, never a cache or item reward.
+    const fx=-Math.sin(yaw),fz=-Math.cos(yaw),sx=Math.cos(yaw)*side,sz=-Math.sin(yaw)*side;
+    emit(species,{x:point.x+fx*.18,y:point.y+.04,z:point.z+fz*.18},{x:sx*.33+fx*.07,y:.28,z:sz*.33+fz*.07},1);
+  },metrics:()=>[...pools].map(([kind,e])=>({kind,active:e.system.getActiveCount(),floating:e.floating?.count()??0}))};
 }

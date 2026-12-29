@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {generateLayout,spawn} from "../src/game/layout.js";
 import {createWorld,persistentCheckpoint,restoreWorld,protocolVersion} from "../src/game/world.js";
-import {birdHabitat,generateBirds,birdPathClear,birdSample,advanceBirds,birdVariants,birdRules,birdSizes} from "../src/game/wildlife/bird.js";
+import {birdHabitat,generateBirds,birdPathClear,birdSample,advanceBirds,birdVariants,birdRules,birdSizes,hangingContact,hangPhase} from "../src/game/wildlife/bird.js";
 import {birdPose} from "../src/animals/bird.js";
 import {terrainHeight} from "../src/environment/terrain.js";
 import {treePlacementFacts} from "../src/environment/wood-geometry.js";
@@ -142,4 +142,91 @@ test("distant refuge contacts are appended, bounded, and connected to original l
     if(refuges.length)available++;
   }
   assert(available>=15);
+});
+
+test("species share one repertoire but express distinct natural habits",()=>{
+  const totals={};
+  for(const {layout,rows} of layouts)for(const original of rows){
+    const f=structuredClone(original),p={x:f.home.x+8,y:f.home.y,z:f.home.z+2};
+    const state={seed:layout.seed,tick:0,wildlife:{[f.id]:f},players:{p:{connected:true,motion:{position:p,idleTime:8}}}};
+    let previous=f.serial;const counts=totals[f.variant]??={};
+    for(let tick=0;tick<60*240;tick+=6){
+      state.tick=tick;advanceBirds(state);
+      if(f.serial===previous)continue;
+      previous=f.serial;const a=f.action;counts[a.kind]=(counts[a.kind]??0)+1;
+      if(["hop","flight","flee","startled"].includes(a.kind))assert(f.links[a.from].some(l=>l.to===a.to));
+      if(a.kind==="hang")assert(f.nodes[a.from].hang);
+      if(a.kind==="rummage"&&f.nodes[a.from].litter)counts.leafRummage=(counts.leafRummage??0)+1;
+    }
+  }
+  console.log("species habits",totals);
+  assert(totals.robin.hop>30&&totals.robin.curious>30);
+  assert(totals.blueTit.hang>=4&&totals.blueTit.flight>(totals.robin.flight??0));
+  assert(totals.blackbird.rummage>25&&totals.blackbird.leafRummage>5);
+  for(const c of Object.values(totals))for(const k of ["preen","call","ruffle","stretch"])assert(c[k]>3);
+});
+test("branch acrobatics keep feet on the real branch cross-section and return upright",()=>{
+  let contacts=0;for(const {rows} of layouts)for(const f0 of rows.filter(f=>f.variant==="blueTit"))for(const [i,node] of f0.nodes.entries()){
+    if(!node.hang)continue;contacts++;const g=node.hang,r=Math.hypot(g.rx,g.ry,g.rz);
+    for(const yaw of [node.perchYaw,node.perchYaw+Math.PI]){
+      const f=structuredClone(f0);f.node=i;f.yaw=yaw;f.action={kind:"hang",from:i,to:i,startTick:0,endTick:120};
+      const top=birdSample(f,0),bottom=birdSample(f,60),end=birdSample(f,120);
+      assert(Math.hypot(top.x-node.x,top.y-node.y,top.z-node.z)<1e-8);
+      assert(bottom.y<top.y-.04&&Math.abs(bottom.pitch-Math.PI)<1e-7);
+      assert(Math.hypot(end.x-node.x,end.y-node.y,end.z-node.z)<1e-8&&Math.abs(end.pitch)<1e-8);
+      for(let t=0;t<=120;t++){
+        const p=hangingContact(node,t/120,yaw);
+        assert(Math.abs(Math.hypot(p.x-g.cx,p.y-g.cy,p.z-g.cz)-r)<1e-6);
+        assert(birdSample(f,t).perched);
+      }
+    }
+  }
+  assert(contacts>=6);
+});
+test("calls get local answers and direct alarms alert neighboring birds but do not relay forever",()=>{
+  let attempts=0,replies=0,alarms=0;
+  for(const {layout,rows} of layouts)for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++){
+    const source0=rows[i],receiver0=rows[j];
+    const linksNear=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)>1&&Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)<5.45;
+    const sources=source0.nodes.map((p,k)=>source0.links[k].some(l=>l.kind==="flight")?k:-1).filter(k=>k>=0),receivers=receiver0.nodes.map((p,k)=>receiver0.links[k].length?k:-1).filter(k=>k>=0);
+    const srcIndex=sources.find(a=>receivers.some(b=>linksNear(source0.nodes[a],receiver0.nodes[b])));
+    if(srcIndex==null)continue;
+    const recvIndex=receivers.find(b=>linksNear(source0.nodes[srcIndex],receiver0.nodes[b]));
+    const src=structuredClone(source0),r=structuredClone(receiver0);src.node=srcIndex;r.node=recvIndex;
+    const p=r.nodes[recvIndex],visitor={connected:true,motion:{position:{x:p.x+9,y:p.y,z:p.z},idleTime:10}};
+    const base=()=>({kind:"rest",from:recvIndex,to:recvIndex,startTick:-100,endTick:240});
+    r.action=base();src.action={kind:"call",from:srcIndex,to:srcIndex,startTick:0,endTick:66};
+    const state={seed:layout.seed,tick:36,wildlife:{[src.id]:src,[r.id]:r},players:{p:visitor}};
+    advanceBirds(state);attempts++;if(r.action.kind==="reply")replies++;
+    r.action=base();r.calmUntil=0;src.action={kind:"flee",from:srcIndex,to:src.links[srcIndex].find(l=>l.kind==="flight").to,startTick:0,endTick:160};
+    advanceBirds(state);if(r.action.kind==="alarm"||r.action.kind==="startled")alarms++;
+    assert(r.action.kind!=="flee");
+    r.action=base();r.calmUntil=0;src.action.kind="startled";advanceBirds(state);assert.equal(r.action.kind,"rest");
+    src.action.kind="reply";src.action.to=srcIndex;advanceBirds(state);assert.equal(r.action.kind,"rest");
+  }
+  console.log("social opportunities",attempts,"replies",replies,"alarms",alarms);
+  assert(attempts>=5&&replies>=attempts*.45&&alarms===attempts);
+});
+test("expressive curves are bounded and have deliberate distinct poses",()=>{
+  const robin=birdPose("curious",.4,0,1,"robin"),tit=birdPose("curious",.4,0,1,"blueTit");
+  assert(Math.abs(robin.headRoll)>Math.abs(tit.headRoll));
+  assert(birdPose("ruffle",.5,0,1).puff>.15);
+  assert(birdPose("stretch",.5,0,1).spread>.65);
+  assert(birdPose("rummage",.18,0,1,"blackbird").headPitch<-.4);
+  for(const kind of ["curious","alarm","ruffle","stretch","rummage","hang","reply","startled"])for(let t=0;t<=100;t++){
+    const p=birdPose(kind,t/100,t/100,t/30);assert(Object.values(p).every(Number.isFinite));assert(p.spread>=0&&p.spread<=1);
+  }
+  assert.equal(hangPhase(0),0);assert.equal(hangPhase(.5),Math.PI);assert.equal(hangPhase(1),0);
+});
+test("opening camp can witness spontaneous robin hops and actual call-and-response",()=>{
+  const {layout,rows}=layouts[0],birds=Object.fromEntries(rows.map(f=>[f.id,structuredClone(f)])),p={...spawn,y:terrainHeight(spawn.x,spawn.z)};
+  const state={seed:layout.seed,tick:0,wildlife:birds,players:{p:{connected:true,motion:{position:p,idleTime:12}}}},last={},observed={hops:0,replies:0};
+  for(let tick=0;tick<60*300;tick+=6){
+    state.tick=tick;advanceBirds(state);
+    for(const f of Object.values(birds))if(last[f.id]!==f.serial){
+      last[f.id]=f.serial;if(f.variant==="robin"&&f.action.kind==="hop")observed.hops++;
+      if(f.action.kind==="reply")observed.replies++;
+    }
+  }
+  assert(observed.hops>=5&&observed.replies>=3);
 });

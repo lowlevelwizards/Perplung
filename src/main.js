@@ -85,7 +85,7 @@ try {
   const heat = createHeat(scene, particles.fireParticles, water.mesh,particles.registerAmbient);
   const surfaceEffects=createSurfaceEffects(scene,particles,viewport.surfaceAt,viewport.waterEntryRipple),foodEffects=createFoodEffects(scene,particles);
   viewport.setWaterSplash?.(surfaceEffects.waterImpact);
-  const wildlife=createWildlifeView(viewport,surfaceEffects);
+  const wildlife=createWildlifeView(viewport,surfaceEffects,leaves);
   viewport.syncWorld(client.world());
   const remotes=online?createRemotePlayers(viewport,client,{...assets,bobber},campTransfers,surfaceEffects,foodEffects):null;
   const torches=createTorchEffects(scene,viewport,particles,client.world,character);

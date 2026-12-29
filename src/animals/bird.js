@@ -94,14 +94,14 @@ function geometry(){
   template={positions,indices,uvs,colors,normals,matricesIndices,matricesWeights,eyeVertices};return template;
 }
 const envelope=t=>smooth(t/.18)*(1-smooth((t-.80)/.20));
-export function birdPose(kind,t,motion=0,seconds=0){
+export function birdPose(kind,t,motion=0,seconds=0,variant="robin"){
   t=clamp(t,0,1);
-  let spread=0,flap=0,lift=0,crouch=0,bodyPitch=.06,headPitch=0,headYaw=0,headRoll=0,tail=.17,jaw=0,tuck=0;
+  let spread=0,flap=0,lift=0,crouch=0,bodyPitch=.06,headPitch=0,headYaw=0,headRoll=0,tail=.17,jaw=0,tuck=0,puff=0,stretchSide=0,shake=0;
   const scan=Math.sin(seconds*1.25)+.26*Math.sin(seconds*3.6),breath=.012*Math.sin(seconds*4.2);
-  if(["flight","flee","takeoff","land"].includes(kind)){
+  if(["flight","flee","startled","takeoff","land"].includes(kind)){
     const f=kind==="takeoff"?smooth(t/.30):kind==="land"?1-smooth((t-.60)/.40):envelope(t);
-    spread=f;const power=kind==="flee"?.92:1-.70*smooth((t-.32)/.13)*(1-smooth((t-.61)/.14));
-    flap=Math.sin(seconds*Math.PI*2*(kind==="flee"?6.2:5.3))*power*f;
+    spread=f;const power=(kind==="flee"||kind==="startled")?.92:1-.70*smooth((t-.32)/.13)*(1-smooth((t-.61)/.14));
+    flap=Math.sin(seconds*Math.PI*2*((kind==="flee"||kind==="startled")?6.2:5.3))*power*f;
     crouch=.10*Math.sin(Math.PI*clamp(t/.10,0,1))+.06*Math.sin(Math.PI*smooth((t-.90)/.10));
     tuck=kind==="land"?1-smooth((t-.57)/.29):kind==="takeoff"?smooth((t-.12)/.30):smooth((t-.12)/.14)*(1-smooth((t-.76)/.17));tail=.13+.34*smooth((t-.68)/.20)*(1-smooth((t-.91)/.09));
     bodyPitch=.22*Math.sin(t*Math.PI)+.22*smooth((t-.68)/.16)*(1-smooth((t-.92)/.08));
@@ -109,15 +109,37 @@ export function birdPose(kind,t,motion=0,seconds=0){
     crouch=.06*Math.sin(Math.PI*clamp(t/.16,0,1))+.065*Math.sin(Math.PI*clamp((t-.84)/.16,0,1));tuck=.48*Math.sin(Math.PI*motion);tail=.17+.23*Math.sin(motion*Math.PI);bodyPitch=.10+.08*Math.sin(motion*Math.PI*2);
   }else if(kind==="peck"){
     const pulse=Math.pow(Math.max(0,Math.sin(seconds*6.8)),3)*envelope(t);crouch=.09*pulse;bodyPitch=-.56*pulse;headPitch=-.46*pulse;lift=-.19*pulse;tail=.17-.28*pulse;
+  }else if(kind==="rummage"){
+    // Peck, grasp, then flip a leaf to one side. Two deliberate cycles
+    // rather than a frantic sinusoidal bob.
+    const u=(t*2)%1,p=smooth(u/.20)*(1-smooth((u-.42)/.24)),flick=smooth((u-.35)/.19)*(1-smooth((u-.73)/.20)),side=t<.5?-1:1;
+    crouch=.105*p;bodyPitch=-.62*p;headPitch=-.70*p+.20*flick;
+    lift=-.22*p;headYaw=side*.75*flick;headRoll=side*.19*flick;jaw=.25*flick;tail=.20-.33*p+.17*flick;
+  }else if(kind==="ruffle"){
+    const p=envelope(t),sh=Math.sin(t*Math.PI*17)*p;
+    puff=.21*p;shake=.10*sh;spread=.12*p;flap=.22*sh;crouch=.03*p;headYaw=.08*sh;headRoll=.1*sh;tail=.17+.12*sh;
+  }else if(kind==="stretch"){
+    const p=envelope(t);
+    stretchSide=(Math.sin((seconds-t*2.45)*.7)>0?1:-1);spread=.74*p;headRoll=-stretchSide*.18*p;headPitch=.17*p;tail=.20+.36*p;bodyPitch=.12*p;crouch=.04*p;
+  }else if(kind==="hang"){
+    const p=envelope(t);headYaw=.28*scan;headRoll=.20*Math.tanh(Math.sin(t*Math.PI*4)*3);headPitch=.17*p;tail=.17+.12*p;crouch=.04*p;
   }else if(kind==="preen"){
-    const p=envelope(t);headYaw=1.4*p;headPitch=-.66*p;headRoll=.27*p;lift=-.14*p;spread=.13*p;tail=.22+.10*Math.sin(seconds*4)*p;
-  }else if(kind==="call"){
+    const p=envelope(t),turn=1-2*smooth((t-.58)/.16);headYaw=1.4*p*turn;headPitch=-.66*p;headRoll=.27*p*turn;lift=-.14*p;spread=.13*p;tail=.22+.10*Math.sin(seconds*4)*p;
+  }else if(kind==="call"||kind==="reply"){
     const p=Math.pow(Math.max(0,Math.sin(t*Math.PI*5)),2)*envelope(t);jaw=.32*p;headPitch=.22*p;lift=.035*p;tail=.17+.12*p;
+  }else if(kind==="curious"||kind==="alert"||kind==="alarm"){
+    // Anticipate then hold an intentional cock of the head, with a
+    // small independent second look. Never swing the entire body.
+    const p=envelope(t),look=smooth((t-.16)/.16)-2*smooth((t-.57)/.17);
+    headYaw=(variant==="robin"?.59:.39)*p*look;
+    headRoll=(variant==="robin"?.40:.27)*p*look;headPitch=.15*p+.04*Math.sin(seconds*3);
+    if(kind==="alarm"){headPitch=.24*p;lift=.06*p;tail=.28;headYaw*=.7;}
+    else if(kind==="alert"){headRoll*=.75;tail=.23;}
   }else{
     headYaw=.23*scan;headRoll=(kind==="alert"?.24:.10)*Math.tanh(Math.sin(seconds*1.13)*3);
     headPitch=.065*Math.sin(seconds*4.5);tail=.17+.13*Math.pow(Math.max(0,Math.sin(seconds*2.2)),6);
   }
-  return {spread,flap,lift,crouch,bodyPitch,headPitch,headYaw,headRoll,tail,jaw,tuck,breath};
+  return {spread,flap,lift,crouch,bodyPitch,headPitch,headYaw,headRoll,tail,jaw,tuck,breath,puff,stretchSide,shake};
 }
 export function createBird(scene,variant="robin",label="bird"){
   const B=BABYLON,{eyeVertices,...geo}=geometry(),rig=createAnimalSkin(scene,label,names,geo,material(scene,variant),[-1.35,-.08,-.75],[1.35,1.22,1.2]),{mesh:m,set,segment}=rig;
@@ -129,14 +151,14 @@ export function createBird(scene,variant="robin",label="bird"){
     return [center[0]+q.x,center[1]+q.y,center[2]+q.z];
   }
   function pose(kind,t,motion,seconds,phase=0){
-    let p=birdPose(kind,t,motion,seconds+phase);
+    let p=birdPose(kind,t,motion,seconds+phase,coat);
     if(oldKind!==kind||seconds<oldTime){previous=last;changedAt=seconds;oldKind=kind;}
-    if(previous&&seconds-changedAt<.105){const u=smooth((seconds-changedAt)/.105);p=Object.fromEntries(Object.keys(p).map(k=>[k,lerp(previous[k],p[k],u)]));}
+    if(previous&&seconds-changedAt<.105){const u=smooth((seconds-changedAt)/.105);for(const k in p)p[k]=lerp(previous[k],p[k],u);}
     last=p;oldTime=seconds;
-    const {spread,flap,lift,crouch,bodyPitch,headPitch,headYaw,headRoll,tail,jaw,tuck,breath}=p;
+    const {spread,flap,lift,crouch,bodyPitch,headPitch,headYaw,headRoll,tail,jaw,tuck,breath,puff,stretchSide,shake}=p;
     const long=coat==="blackbird"?1.13:coat==="blueTit"?.93:1,headScale=coat==="blackbird"?1.02:1.12;
     const body=[0,.475-crouch+breath,.035],head=offset(body,0,.262+lift,-.214*long,0,bodyPitch,0),hp=headPitch+bodyPitch*.50;
-    set("body",...body,1,1+breath*.6,long,0,bodyPitch);
+    set("body",...body,1+puff,1+breath*.6+puff*.45,long*(1+puff*.50),shake,bodyPitch,shake*.55);
     set("head",...head,headScale,headScale,headScale,headYaw,hp,headRoll);
     const beak=offset(head,0,-.015,-.229*headScale,headYaw,hp,headRoll);
     set("beak",...beak,1,1,coat==="blackbird"?1.2:1,headYaw,hp,headRoll);
@@ -146,12 +168,13 @@ export function createBird(scene,variant="robin",label="bird"){
     const blinkTime=((seconds+phase*1.9)%4.6+4.6)%4.6,blink=blinkTime>4.34?Math.round((1-clamp(Math.abs(blinkTime-4.47)/.13,0,1))*3):0;
     if(blink!==lastBlink){lastBlink=blink;for(const [i,u,v] of eyeVertices){const uv=tile(blink,u,v);uvs[i*2]=uv[0];uvs[i*2+1]=uv[1];}m.updateVerticesData(B.VertexBuffer.UVKind,uvs);}
     for(const [s,sign] of [["L",1],["R",-1]]){
-      const shoulder=offset(body,sign*lerp(.295,.242,spread),.095,-.120*long,0,bodyPitch,0);
-      const wy=sign*lerp(-.13,Math.PI/2,spread),wp=lerp(.23,-flap*.94,spread)+bodyPitch*(1-spread),wr=sign*lerp(1.42,.05,spread),wingZ=lerp(.85,1,spread);
+      const wingSpread=spread*(1-Math.abs(stretchSide)*.45+stretchSide*sign*.45);
+      const shoulder=offset(body,sign*lerp(.295,.242,wingSpread)*(1+puff*.6),.095,-.120*long,0,bodyPitch,0);
+      const wy=sign*lerp(-.13,Math.PI/2,wingSpread),wp=lerp(.23,-flap*.94,wingSpread)+bodyPitch*(1-wingSpread),wr=sign*lerp(1.42,.05,wingSpread),wingZ=lerp(.85,1,wingSpread);
       set("wing"+s,...shoulder,1,1,wingZ,wy,wp,wr);
-      const joint=offset(shoulder,0,0,lerp(.28,.37,spread)*wingZ,wy,wp,wr),ty=wy-sign*lerp(.16,.15,spread),tp=wp+lerp(.16,0,spread)-flap*.22*spread;
-      joint[1]-=.035*(1-spread);
-      set("tip"+s,...joint,1,1,lerp(.48,1,spread),ty,tp,wr);
+      const joint=offset(shoulder,0,0,lerp(.28,.37,wingSpread)*wingZ,wy,wp,wr),ty=wy-sign*lerp(.16,.15,wingSpread),tp=wp+lerp(.16,0,wingSpread)-flap*.22*wingSpread;
+      joint[1]-=.035*(1-wingSpread);
+      set("tip"+s,...joint,1,1,lerp(.48,1,wingSpread),ty,tp,wr);
       const hip=[.107,.28-crouch,.055],ankle=[.112,.039+.20*tuck,-.015+.19*tuck],foot=[sign*.112,.036+.22*tuck,-.04+.21*tuck];
       segment("leg"+s,hip,ankle,sign);set("foot"+s,...foot,1,1,1,-sign*.12,-.58*tuck);
     }
