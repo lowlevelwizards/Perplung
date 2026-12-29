@@ -10,7 +10,7 @@ import {tickRate} from "../day-clock.js";
 import {startInsectHunt,advanceInsectHunt} from "./foraging.js";
 import {distance,point,rngFor,solidAt,begin,stepsTo,closestPlayer,senseVisitors,curiosityStep,quietLinkClear,wildlifeDecisionContext} from "./common.js";
 
-import {habitatBank,alternateHabitats,habitatHome,habitatOf,localContact,requestRelocation,relocationLink} from "./habitats.js";
+import {spreadScore,habitatBank,alternateHabitats,habitatHome,habitatOf,localContact,requestRelocation,relocationLink} from "./habitats.js";
 
 export const frogRules=Object.freeze({size:.43,awakeRange:13,stillAlarm:.62,walkAlarm:1.65,runAlarm:4.4,curiosityRange:3.7,curiosityStop:.90,hideSeconds:6,escapeSwimSeconds:1.24,minSpacing:1.15,hopHeight:.27,swimDepth:.11,decisionTicks:6});
 export const frogVariants=["green","ochre","jade"];
@@ -130,13 +130,13 @@ export function generateFrogs(layout){
   // Keep the original candidate sequence and territories stable, including
   // old saves. Thin the resident population by habitat distance rather
   // than rerolling every bank or concentrating all frogs in one pond.
-  const candidates=Object.values(frogs),banks=candidates.map(habitatBank),selected=[];
+  const candidates=Object.values(frogs),banks=candidates.map(habitatBank),selected=[],rolls=new Map(candidates.map(f=>[f.id,random()]));
   const cap=Math.min(4,Math.max(1,Math.round(candidates.length*.33)));
   while(candidates.length&&selected.length<cap){
     let bestIndex=0,best=-Infinity;
     for(let i=0;i<candidates.length;i++){
       const f=candidates[i],p=waterProfile(f.home.z);
-      const distanceScore=selected.length?Math.min(...selected.map(q=>distance(q.home,f.home))):-Math.hypot(f.home.x,f.home.z);
+      const distanceScore=layout.version>=41?spreadScore(f.home,selected.map(q=>q.home),rolls.get(f.id),20):selected.length?Math.min(...selected.map(q=>distance(q.home,f.home))):-Math.hypot(f.home.x,f.home.z);
       const score=distanceScore+(p?.width>1.75?2.2:0)+(selected.some(q=>q.variant===f.variant)?0:1.0);
       if(score>best){best=score;bestIndex=i;}
     }

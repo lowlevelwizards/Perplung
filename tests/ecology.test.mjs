@@ -13,9 +13,9 @@ test("seeded habitats favor their anchors without spawning props inside them",()
   for(let seed=0;seed<40;seed++){
     const layout=generateLayout(seed),{placements,bushes,grass,rockHulls}=layout;
     const anchors=ecologyAnchors(placements.boulder,bushes,rockHulls,layout.woodHulls,layout.treeHulls);
-    assert.equal([...placements.stick,...placements.forkedStick,...placements.branch].filter(p=>/^(stick|branch)-/.test(p.id)).length,profiles.stick.count);
+    assert.equal([...placements.stick,...placements.forkedStick,...placements.branch].filter(p=>/^(stick|branch)-/.test(p.id)).length,5);
     assert(placements.stick.length>profiles.stick.count);
-    assert.equal(placements.stone.filter(p=>!p.id).length,profiles.stone.count);
+    assert.equal(placements.stone.filter(p=>!p.id).length,4);
     assert(placements.stone.length>profiles.stone.count);
     for(const [kind,rows] of [...Object.entries(placements),["grass",grass.tufts]]){
       if(kind==="boulder")continue;

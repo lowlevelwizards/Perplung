@@ -1,12 +1,13 @@
 // Woodland butterflies share flight authority with dragonflies, but use
 // sunny ground and actual sheltered foliage instead of water territories.
+import {foliageLayers,foliageSurface} from "../../environment/foliage-shape.js";
 import {grassNear} from "../../environment/grass-catalog.js";
 import {around} from "../spatial.js";
 import {terrainHeight,waterAt,playableExtent,dirtCoverage} from "../../environment/terrain.js";
 import {birdHabitat} from "./bird.js";
 import {randomStream} from "../../environment/generation.js";
 import {distance,stepsTo} from "./common.js";
-import {appendHabitat,finalizeHabitats,habitatOf} from "./habitats.js";
+import {spreadScore,appendHabitat,finalizeHabitats,habitatOf} from "./habitats.js";
 import {insectHabitat,dist3,validInsectContact,insectLink,insectBank,advanceInsects,insectSample} from "./insect-flight.js";
 import {tickRate} from "../day-clock.js";
 import {spawn} from "../layout.js";
@@ -30,7 +31,19 @@ function bank(h,layout,origin,id,random,mask){
   // shaded low limb as the preferred sleeping place when present.
   const perches=h.perches.filter(p=>p.above<1.8&&distance(p,origin)<2.9).sort((a,b)=>(b.branch!=null)-(a.branch!=null)||distance(a,origin)-distance(b,origin));
   for(const p of perches.slice(0,3))add({...p,y:p.y+.045,perched:true,sheltered:p.branch!=null});
-  const grass=grassNear(layout.grass,around(origin.x,origin.z,2.6),true).filter(t=>t.height>.20&&distance(t,origin)<2.6&&dirtCoverage(t.x,t.z,mask)<.48).sort((a,b)=>distance(a,origin)-distance(b,origin));
+  if(layout.version>=41&&!nodes.some(p=>p.perched&&p.sheltered)){
+    // Rest on actual nearby leaf cards before asking for a cold grass
+    // recipe merely to manufacture a perch. Shared card surface math.
+    const shrubs=h.bushes.query(around(origin.x,origin.z,2.8)).filter(b=>distance(b,origin)<2.8).sort((a,b)=>distance(a,origin)-distance(b,origin));
+    for(const b of shrubs.slice(0,2)){
+      const layer=foliageLayers(b).at(-1);
+      for(const [u,v] of [[.5,.5],[.70,.55],[.30,.55]]){
+        const p=foliageSurface(layer,u,v);add({...p,y:p.y+.045,perched:true,sheltered:true,supportId:"air"});
+        if(nodes.some(p=>p.perched&&p.sheltered))break;
+      }
+    }
+  }
+  const grass=(layout.version>=41&&nodes.some(p=>p.perched&&p.sheltered)?[]:grassNear(layout.grass,around(origin.x,origin.z,2.6),true)).filter(t=>t.height>.20&&distance(t,origin)<2.6&&dirtCoverage(t.x,t.z,mask)<.48).sort((a,b)=>distance(a,origin)-distance(b,origin));
   // A tall tuft also provides a protected low blade when the bank
   // has no accessible woody perch.
   for(const t of grass.filter(t=>t.height>.29).slice(0,3)){
@@ -52,7 +65,22 @@ export function generateButterflies(layout,existing){
   const animals=Object.values(existing??{}),origins=[];
   // Put a few potential banks by the first walking routes; the rest
   // follow real animal habitats around woodland edges and waterways.
-  for(const [x,z] of [[spawn.x-4,spawn.z+2],[spawn.x+5,spawn.z-3],[spawn.x+1,spawn.z+7],[spawn.x-8,spawn.z-5]])origins.push({x,z});
+  if(layout.version<41)for(const [x,z] of [[spawn.x-4,spawn.z+2],[spawn.x+5,spawn.z-3],[spawn.x+1,spawn.z+7],[spawn.x-8,spawn.z-5]])origins.push({x,z});
+  if(layout.version>=41){
+    // Sample neighboring woodland edges in distributed regions. Only a
+    // bounded number of actual perch/grass banks are built.
+    const shrubs=layout.bushes.filter(b=>Math.max(Math.abs(b.x),Math.abs(b.z))<playableExtent-3)
+      .map(b=>({b,roll:random()}));
+    const chosen=[];
+    for(let i=0;i<10&&shrubs.length;i++){
+      shrubs.sort((a,b)=>spreadScore(b.b,chosen,b.roll,13)-spreadScore(a.b,chosen,a.roll,13));
+      const {b}=shrubs.shift();chosen.push(b);
+      const a=random()*Math.PI*2;
+      origins.push({x:b.x+Math.cos(a)*(b.width*.65+.5),z:b.z+Math.sin(a)*(b.depth*.65+.5)});
+      const nearby=shrubs.filter(q=>distance(q.b,b)>4.8&&distance(q.b,b)<10).sort((a,b)=>b.roll-a.roll)[0];
+      if(nearby){origins.push(nearby.b);shrubs.splice(shrubs.indexOf(nearby),1);}
+    }
+  }
   for(const species of ["frog","bird"])for(const f of animals.filter(f=>f.species===species))for(const area of f.habitats){
     const p=f.nodes[area.homeNode];origins.push(p);
   }
@@ -62,13 +90,13 @@ export function generateButterflies(layout,existing){
   }
   // Prefer geographically spread starts with reachable alternate areas.
   // Each network is compact and immutable; no per-frame habitat searches.
-  const candidates=banks.slice(),placed=[];
+  const candidates=banks.slice(),placed=[],rolls=new Map(layout.version>=41?banks.map(b=>[b,random()]):[]);
   while(candidates.length&&placed.length<butterflyRules.count){
     let best=0,value=-Infinity;
     for(let i=0;i<candidates.length;i++){
       const b=candidates[i],gap=placed.length?Math.min(...placed.map(p=>distance(p,b.home))):0;
       // Retain encounters near camp, then spread the remaining insects.
-      const score=placed.length?Math.min(gap,15)-distance(b.home,spawn)*.13:-distance(b.home,spawn);
+      const score=layout.version>=41?spreadScore(b.home,placed,rolls.get(b),14):placed.length?Math.min(gap,15)-distance(b.home,spawn)*.13:-distance(b.home,spawn);
       if(score>value){best=i;value=score;}
     }
     // Only build a graph if this bank is actually chosen.

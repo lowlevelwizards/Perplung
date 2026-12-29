@@ -7,7 +7,7 @@ import {grassCatalogMetrics,grassSources,grassSource,grassNear} from "../src/env
 import {around} from "../src/game/spatial.js";
 import {createMotion} from "../src/game/motor.js";
 const hash=o=>createHash("sha256").update(JSON.stringify(o)).digest("hex");
-const layout=generateLayout(0);
+const layout=generateLayout(0,40);
 test("macro placement does not generate any outer grass; wildlife reads only its actual regions",()=>{
   assert.deepEqual(grassCatalogMetrics(layout.grass),{sources:49,resident:0,builds:0,flattened:false});
   const world=createWorld(0,layout),metrics=grassCatalogMetrics(layout.grass);

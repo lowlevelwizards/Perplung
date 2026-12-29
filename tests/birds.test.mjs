@@ -7,7 +7,7 @@ import {birdPose} from "../src/animals/bird.js";
 import {terrainHeight} from "../src/environment/terrain.js";
 import {treePlacementFacts} from "../src/environment/wood-geometry.js";
 import {distance} from "../src/game/wildlife/common.js";
-const layouts=[0,7,42].map(seed=>{const layout=generateLayout(seed);return {layout,rows:Object.values(generateBirds(layout))};});
+const layouts=[0,7,42].map(seed=>{const layout=generateLayout(seed,40);return {layout,rows:Object.values(generateBirds(layout))};});
 test("sparse species and perches on real authored contact surfaces across seeds",()=>{
   for(const {layout,rows} of layouts){
     assert(rows.length>=5&&rows.length<=birdRules.count);

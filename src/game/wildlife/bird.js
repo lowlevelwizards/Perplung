@@ -11,7 +11,7 @@ import {tickRate} from "../day-clock.js";
 import {spawn as startingCamp} from "../layout.js";
 import {point,distance,rngFor,solidAt,begin,senseVisitors,curiosityStep,quietLinkClear,stepsTo,closestPlayer,wildlifeDecisionContext} from "./common.js";
 
-import {habitatBank,appendHabitat,finalizeHabitats,habitatOf,localContact,requestRelocation,relocationLink,reverseLink} from "./habitats.js";
+import {spreadScore,habitatBank,appendHabitat,finalizeHabitats,habitatOf,localContact,requestRelocation,relocationLink,reverseLink} from "./habitats.js";
 
 import {assignRoosts,roostTime,secondsUntilDawn,roostLink} from "./roosts.js";
 import {featherOpportunity,shedFeather} from "./feathers.js";
@@ -249,8 +249,8 @@ export function generateBirds(layout){
   const candidates=h.perches.filter(p=>p.branch!=null&&Math.hypot(p.x,p.z)>4.3&&Math.max(Math.abs(p.x),Math.abs(p.z))<playableExtent-4)
     .map((p,i)=>({p,i,roll:random()}));let attempts=0;
   while(chosen.length<birdRules.count&&candidates.length&&attempts++<48){
-    const opening=chosen.length<3,radial=c=>distance(c.p,startingCamp),above=c=>c.p.y-terrainHeight(c.p.x,c.p.z);
-    const score=c=>opening?
+    const opening=layout.version<41&&chosen.length<3,radial=c=>distance(c.p,startingCamp),above=c=>c.p.y-terrainHeight(c.p.x,c.p.z);
+    const score=c=>layout.version>=41?spreadScore(c.p,chosen,c.roll,19)-.7*Math.max(0,above(c)-2):opening?
       -Math.abs(radial(c)-[5.2,7.5,11.4][chosen.length])-.9*Math.max(0,above(c)-1.75)+c.roll*.7:
       Math.min(22,Math.min(...chosen.map(q=>distance(q,c.p))))+c.roll*8;
     const core=candidates.filter(c=>radial(c)<20),pool=opening&&core.length?core:candidates;
@@ -259,7 +259,7 @@ export function generateBirds(layout){
     const t=territory(h,c.p,opening);if(!t)continue;
     const variant=birdVariants[chosen.length%3],size=birdSizes[variant]*(.94+random()*.12),id="bird:"+chunkAt(c.p.x,c.p.z)+":"+c.i;
     let node;
-    if(chosen.length===0){
+    if(layout.version<41&&chosen.length===0){
       const visible=t.groundNodes.filter(i=>distance(startingCamp,t.nodes[i])>=2.2&&distance(startingCamp,t.nodes[i])<=4.0&&viewClear(h,t.nodes[i]));
       if(!visible.length&&attempts<16)continue;
       const eligible=visible.length?visible:t.groundNodes;
@@ -267,7 +267,7 @@ export function generateBirds(layout){
     }else if(variant==="blueTit"){
       // Where feasible, a low visible perch rather than a high canopy seat.
       node=t.airNodes.reduce((a,b)=>{
-        const val=i=>Math.abs((t.nodes[i].y-terrainHeight(t.nodes[i].x,t.nodes[i].z))-1.2)+distance(t.nodes[i],startingCamp)*.06;
+        const val=i=>Math.abs((t.nodes[i].y-terrainHeight(t.nodes[i].x,t.nodes[i].z))-1.2)+(layout.version<41?distance(t.nodes[i],startingCamp)*.06:distance(t.nodes[i],c.p)*.06);
         return val(a)<val(b)?a:b;
       });
     }else if(opening){

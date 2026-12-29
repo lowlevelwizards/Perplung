@@ -3,6 +3,12 @@
 // cached routes between the same physical contacts as normal locomotion.
 import {distance,stepsTo,quietLinkClear} from "./common.js";
 
+// Prefer a spread of real habitats with seeded variation, not a fixed camp
+// encounter or a maximum-distance race to the boundary.
+export function spreadScore(point,occupied,roll,spacing=15){
+  const gap=occupied.length?Math.min(spacing,...occupied.map(p=>distance(p,point))):0;
+  return gap+roll*spacing*.55;
+}
 export const habitatOf=p=>p.habitat??0;
 export const localContact=(f,p)=>habitatOf(p)===habitatOf(f.nodes[f.node]);
 export const habitatHome=f=>f.nodes[f.habitats?.find(h=>h.id===habitatOf(f.nodes[f.node]))?.homeNode??f.homeNode??0]??f.home;

@@ -7,7 +7,7 @@ import {generateFrogs} from "../src/game/wildlife/frog.js";
 import {rabbitPose,rabbitEyeFrame,rabbitTailAnchor} from "../src/animals/rabbit.js";
 import {terrainHeight,waterAt} from "../src/environment/terrain.js";
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
-const layouts=[0,7,42].map(seed=>{const layout=generateLayout(seed);return {layout,rabbits:Object.values(generateRabbits(layout))};});
+const layouts=[0,7,42].map(seed=>{const layout=generateLayout(seed,40);return {layout,rabbits:Object.values(generateRabbits(layout))};});
 test("stable sparse rabbits use grass feeding contacts and connected real cover",()=>{
   for(const {layout,rabbits} of layouts){
     assert(rabbits.length>=5&&rabbits.length<=6);

@@ -12,7 +12,7 @@ const expected=[
   [123,"cbb9cbada153656b33c5ca69cf26e8f45071b779746496d0a0eaca4f09e2835c","efb784d8435f8f3df5af6a59becc2355c20b8debed9666096ef0454329067c36"]
 ];
 test("optimized generation reproduces exact pre-A1 layout and bird graph hashes",()=>{
-  for(const [seed,layoutHash,birdHash] of expected){const layout=generateLayout(seed);assert.equal(hash(layout),layoutHash);assert.equal(hash(generateBirds(layout)),birdHash);}
+  for(const [seed,layoutHash,birdHash] of expected){const layout=generateLayout(seed,40);assert.equal(hash(layout),layoutHash);assert.equal(hash(generateBirds(layout)),birdHash);}
 });
 test("placement-only wood geometry has identical physical surfaces and no UV/seam allocation",()=>{
   for(const [form,shape] of Object.entries(woodForms)){

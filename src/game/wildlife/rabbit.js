@@ -7,7 +7,7 @@ import {tickRate} from "../day-clock.js";
 import {clamp,lerp,smooth,angleDelta} from "../../math.js";
 import {distance,point,rngFor,solidAt,begin,stepsTo,closestPlayer,senseVisitors,curiosityStep,quietLinkClear,wildlifeDecisionContext} from "./common.js";
 
-import {habitatBank,alternateHabitats,appendHabitat,finalizeHabitats,habitatHome,habitatOf,localContact,requestRelocation,relocationLink} from "./habitats.js";
+import {spreadScore,habitatBank,alternateHabitats,appendHabitat,finalizeHabitats,habitatHome,habitatOf,localContact,requestRelocation,relocationLink} from "./habitats.js";
 
 export const rabbitVariants=["chestnut","gray","sandy"];
 export const rabbitRules=Object.freeze({size:.51,count:6,candidateBudget:10,awakeRange:15,stillAlarm:.78,walkAlarm:1.95,runAlarm:5.2,curiosityRange:4.8,curiosityStop:1.12,hideSeconds:9,decisionTicks:6,bodyRadius:.23,bodyHeight:.52});
@@ -64,10 +64,10 @@ export function generateRabbits(layout){
   const near=candidates.filter(({b})=>distance(b,{x:0,z:0})<14);
   let attempts=0,pairs=0;
   while(selected.length<rabbitRules.candidateBudget&&candidates.length&&attempts++<50){
-    const score=c=>selected.length===0?-Math.abs(distance(c.b,{x:0,z:0})-8)+c.roll:
+    const score=c=>layout.version>=41?spreadScore(c.b,selected,c.roll,16):selected.length===0?-Math.abs(distance(c.b,{x:0,z:0})-8)+c.roll:
       Math.min(18,Math.min(...selected.map(q=>distance(q,c.b))))+c.roll*10;
     const core=candidates.filter(({b})=>distance(b,{x:0,z:0})<23);
-    const pool=selected.length===0&&near.some(c=>candidates.includes(c))?near.filter(c=>candidates.includes(c)):selected.length<4&&core.length?core:candidates;
+    const pool=layout.version>=41?candidates:selected.length===0&&near.some(c=>candidates.includes(c))?near.filter(c=>candidates.includes(c)):selected.length<4&&core.length?core:candidates;
     const companions=selected.length>1&&pairs<2&&random()<.26?pool.filter(({b})=>selected.some(q=>distance(q,b)>=2.6&&distance(q,b)<4.7)&&selected.every(q=>distance(q,b)>=2.6)):[];
     const paired=companions.length>0;
     const chosen=(paired?companions:pool).reduce((a,b)=>score(a)>score(b)?a:b);
@@ -87,7 +87,7 @@ export function generateRabbits(layout){
   // Keep authored/seeded identities and the first two core encounters.
   // Thin the remaining population spatially rather than rerolling homes.
   const rows=Object.values(rabbits);
-  const banks=rows.map(habitatBank),kept=rows.slice(0,2),pool=rows.slice(2);
+  const banks=rows.map(habitatBank),initial=layout.version>=41?1:2,kept=rows.slice(0,initial),pool=rows.slice(initial);
   while(kept.length<rabbitRules.count&&pool.length){
     const score=f=>Math.min(...kept.map(q=>distance(q.home,f.home)));
     const best=pool.reduce((a,b)=>score(a)>=score(b)?a:b);
@@ -95,20 +95,30 @@ export function generateRabbits(layout){
   }
   const edge=(a,b)=>rabbitHopClear(hulls,a,b)?{kind:"hop"}:null;
   const pointAt=(x,z)=>{const p=grounded(hulls,x,z);if(p){p.refuge=false;p.covered=false;p.grass=surfaceAt(x,z,mask).kind==="grass";}return p;};
-  for(const f of kept){
+  function connectAreas(f){
     alternateHabitats(f,banks,edge,pointAt,.72,16);
     if(f.habitats.length<2){
       // A nearby real bush is cheaper than inventing a new full world's
       // population. Generate one viable alternate for isolated rabbits.
-      const choices=layout.bushes.filter(b=>b.height>.37&&distance(b,f.home)>5&&distance(b,f.home)<11)
+      const choices=layout.bushes.filter(b=>b.height>.37&&distance(b,f.home)>(layout.version>=41?3.5:5)&&distance(b,f.home)<(layout.version>=41?14:11))
         .sort((a,b)=>Math.abs(distance(a,f.home)-7.5)-Math.abs(distance(b,f.home)-7.5));
-      for(const bush of choices.slice(0,2)){
+      for(const bush of choices.slice(0,layout.version>=41?8:2)){
         const t=territory(hulls,bush,layout.bushes.filter(b=>distance(b,bush)<4.8),mask);
-        if(!t)continue;const home=t.homes[0];
+        if(!t)continue;const home=layout.version>=41?t.homes.find(({p})=>distance(p,f.home)>=4.5):t.homes[0];if(!home)continue;
         if(appendHabitat(f,habitatBank({id:"alternate",home:home.p,homeNode:home.i,...t}),edge,pointAt,.72)){finalizeHabitats(f);break;}
       }
     }
     f.coverSteps=stepsTo(f,p=>p.refuge);
+    return f.habitats.length>=2;
+  }
+  for(let i=0;i<kept.length;i++){
+    if(connectAreas(kept[i])||layout.version<41)continue;
+    // An isolated pocket is unsuitable for a resident that needs to
+    // disperse after a disturbance. Try another already validated bank.
+    while(pool.length){
+      const next=pool.shift();
+      if(connectAreas(next)){kept[i]=next;break;}
+    }
   }
   return Object.fromEntries(kept.map(f=>[f.id,f]));
 }

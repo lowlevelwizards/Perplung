@@ -11,7 +11,7 @@ import {habitatOf} from "../src/game/wildlife/habitats.js";
 const layout=generateLayout(0),world=createWorld(0,layout),h=insectHabitat(layout),rows=w=>Object.values(w.wildlife).filter(f=>f.species==="butterfly");
 test("eight sparse woodland butterflies have seven palettes, connected contacts and physical curving paths",()=>{
   const f=rows(world);assert.equal(f.length,butterflyRules.count);assert.deepEqual(new Set(f.map(v=>v.variant)),new Set(butterflyVariants));
-  assert(f.some(v=>distance(v.home,{x:-1.55,z:-.2})<7));assert(f.some(v=>v.home.x<0));assert(f.some(v=>v.home.z>12));
+  assert(f.some(v=>Math.max(Math.abs(v.home.x),Math.abs(v.home.z))>24));assert(f.some(v=>v.home.x<0));assert(f.some(v=>v.home.z>12));
   for(const [i,v] of f.entries()){
     assert(v.habitats.length>=2&&v.nodes.length<60);assert(v.nodes.some(p=>p.perched&&p.sheltered));
     for(const o of f.slice(0,i))assert(distance(v.home,o.home)>4);

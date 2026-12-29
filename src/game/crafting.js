@@ -34,8 +34,8 @@ export function addBaskets(layout){
     if(point)chosen.push(makeItem("basket","basket-"+site.id,point,[basketSize,basketSize,basketSize],site.yaw+.3));
   }
   for(let sector=0;sector<12&&chosen.length<12;sector++){
-    const angle=sector*Math.PI/6,ranked=trees.filter(t=>Math.hypot(t.x,t.z)>5&&Math.hypot(t.x,t.z)<(sector%3===0?13:playableExtent-3)&&Math.cos(Math.atan2(t.z,t.x)-angle)>.75)
-      .map(t=>({t,rank:rng(),hull:layout.treeHulls[trees.indexOf(t)]})).sort((a,b)=>a.rank-b.rank);
+    const angle=sector*Math.PI/6,ranked=trees.filter(t=>Math.hypot(t.x,t.z)>5&&(layout.version>=41?Math.max(Math.abs(t.x),Math.abs(t.z))<playableExtent-3:Math.hypot(t.x,t.z)<(sector%3===0?13:playableExtent-3))&&Math.cos(Math.atan2(t.z,t.x)-angle)>.75)
+      .map(t=>({t,rank:rng()-(layout.version>=41&&chosen.length?Math.min(20,...chosen.map(b=>dist(t,b)))/20:0),hull:layout.treeHulls[trees.indexOf(t)]})).sort((a,b)=>a.rank-b.rank);
     let found=null;
     for(const {hull} of ranked){
       for(let n=0;n<12;n++){
