@@ -80,5 +80,5 @@ export function bindFirepit(viewport,camps,character){
     outlined=current;
   }
   return {get campfire(){return current;},get,hit,atPoint,potHit,near,setActive,update,onInteract:fn=>{onInteract=fn;},
-    setActionSource:fn=>{actionSource=fn;},setSelected:on=>{selected=on;},setHover:item=>{hover=item||false;}};
+    setActionSource:fn=>{actionSource=fn;},setSelected:(on,id=null)=>{if(on&&id&&byId.has(id))current=byId.get(id);selected=on;},setHover:item=>{hover=item||false;}};
 }

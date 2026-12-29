@@ -4,13 +4,13 @@ import {createFishingPresenter} from "../character/fishing-view.js";
 import {fishingStand,validFishingStand,bobberAt,fishingPhase} from "../game/fishing.js";
 import {isFish} from "../game/catalog.js";
 import {createRopeView} from "./rope-view.js";
-import {ropeHoldMs,ropeDropPlan,anchorReachable} from "../game/rope.js";
+import {ropeHoldMs,ropeDropPlan} from "../game/rope.js";
 import { groundRecipe,canStoreBasket,recipeBook } from "../game/crafting.js";
 import { foodKind,canNourish } from "../game/vitality.js";
 import { isTraversing,planHandTraversal } from "../game/motor.js";
 import { createTransferView, updateTransferView, disposeTransferGroup } from "../character/transfer-view.js";
 import { createEatingPresenter } from "../character/eating.js";
-import { consuming, consumeTicks, throwReach, pitReach,holdGestureMs,isBasket,basketUse,basketApproach } from "../game/actions.js";
+import { consuming, consumeTicks, throwReach, pitReach,isBasket,basketUse,basketApproach } from "../game/actions.js";
 import { dropAvailability, pendingDrops, canTakeFuel, interactionFor,campfireById,allCampfires } from "../game/campfire-state.js";
 import { pickupReachable,itemSurfaceNormal,itemSurfaceY,resolveItemSurface,groundSupport } from "../game/item-surfaces.js";
 import { changedItemIdsSince } from "../game/item-index.js";
@@ -18,17 +18,21 @@ import { inventorySlots, pocketSlot, planItemDrop, usesHandSlot, leftSlot,rightS
 import { angleDelta } from "../math.js";
 import { firepitRadius } from "../game/layout.js";
 import { bindHotbar, itemTitle } from "./hotbar.js";
+import {createHoldLifecycle,approachStalled,sameSlotItem} from "./interaction/lifecycle.js";
+import {createActionProgress} from "./interaction/progress.js";
+import {bindInteractionKeys} from "./interaction/keyboard.js";
 import {poseStaffCarry} from "../character/staff.js";
 import { createPickupAction } from "../character/pickup.js";
-import { itemViewLookup, attachHeldModel, createHeldModel, disposeHeldModel, posePotCarry, setGripScale, poseHeldTraversal,handSide } from "../character/held.js";
+import {createHeldPresentation} from "./interaction/held-presenter.js";
+import { itemViewLookup,handSide } from "../character/held.js";
 
 export function bindPickups(viewport,character,walk,release,assets,firepit,surfaceEffects,client,foodEffects,releaseRopeTap=null){
   const B=BABYLON,root=character.root,slots=Array(slotCount).fill(null),counts=Array(slotCount).fill(0);
   let inventoryRevision=-1,inventory=[],inventoryIds=new Set();
-  let potLift=null,waiting=false,leftHeld=null,leftHeldId=null;
-  let selected=0,enabled=false,candidate=null,pending=null,held=null,check=0;
-  let equipWanted=false,equipped=null,equippedSlot=-1,equippedItemId=null,popTime=0,toss=null;
-  let qPress=null,mouse=null,ropeHold=false;
+  let requests=0,viewEpoch=0;
+  const waiting=()=>requests>0,holdFlow=createHoldLifecycle();
+  let selected=0,enabled=false,candidate=null,pending=null,check=0;
+  let equipWanted=false,toss=null;
   const ropeView=createRopeView(viewport,character,client,assets);
   const dowser=createDowsingPresenter(character);
   const fishingView=createFishingPresenter(viewport,character,assets,surfaceEffects,{ambient:true});
@@ -57,34 +61,35 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     return changed;
   }
   function command(cmd,done){
-    // Local authority replies synchronously; online authority replies after its
-    // committed patch. Both drive the SAME UI and action callbacks.
-    const finish=result=>{
-      waiting=false;const changed=syncInventory();viewport.syncWorld(client.world());firepit.campfire.syncState();hotbar.render();if(changed){probe.valid=false;updateCandidateOptions();}
-      if(enabled)done?.(result);
+    // Confirmation always refreshes the authoritative mirror. A callback
+    // from an old view may not start a new reach or throw after reentry.
+    const epoch=viewEpoch,finish=result=>{
+      const changed=syncInventory();viewport.syncWorld(client.world());firepit.campfire.syncState();hotbar.render();if(changed){probe.valid=false;updateCandidateOptions();}
+      if(enabled&&epoch===viewEpoch)done?.(result);
+      else if(enabled&&!pending&&!toss)syncEquip();
     };
     const result=client.command(cmd);
     if(result?.then){
-      waiting=true;result.then(finish,()=>finish({ok:false,reason:"Connection interrupted"}));
+      requests++;
+      const resolved=r=>{requests--;finish(r);};
+      result.then(resolved,()=>resolved({ok:false,reason:"Connection interrupted"}));
     }else finish(result);
+  }
+  function requestIntent(action,cmd,done){
+    action.requesting=true;
+    command(cmd,result=>{
+      if(pending!==action){syncEquip();return;}
+      action.requesting=false;done(result);
+    });
   }
   syncInventory();
   const outlines=Object.fromEntries(Object.entries(assets).map(([kind,asset])=>[kind,viewport.outlines.proxy(asset.mesh,"selected "+kind)]));
   const mushroomOutlines=assets.mushroom.variants.map((v,i)=>i===0?outlines.mushroom:viewport.outlines.proxy(v.mesh,"selected mushroom "+i));
   const outlineFor=item=>item.kind==="mushroom"?mushroomOutlines[assets.mushroom.profileIndex(item.id)]:outlines[item.kind];
   let outlined=null;
-  let pair=null,craftProgress=0,craftAge=0,craftBusy=false,craftDust=0,craftInterrupt=0,lightingHold=false,hintAge=9;
-  const ring=document.createElement("div");ring.className="craft-progress";ring.hidden=true;ring.setAttribute("role","progressbar");ring.setAttribute("aria-label","Action progress");document.body.appendChild(ring);
-  const progressPoint=new B.Vector3();
-  function showProgress(progress,food=false,opacity=1){
-    progressPoint.copyFrom(root.position);progressPoint.y+=1.15;
-    const p=viewport.projection().project(progressPoint),canvas=viewport.engine.getRenderingCanvas().getBoundingClientRect();
-    ring.hidden=false;ring.style.width=ring.style.height=food?"31px":"40px";ring.style.opacity=String(opacity);ring.style.left=Math.min(canvas.right-24,p.x+54)+"px";ring.style.top=Math.max(canvas.top+24,p.y-10)+"px";
-    ring.style.setProperty("--craft",Math.max(0,Math.min(1,progress))*360+"deg");ring.style.setProperty("--action-color",food?"#8fe579":"#ffdb6b");
-    ring.setAttribute("aria-valuenow",String(Math.round(progress*100)));
-  }
-  function hintHold(){hintAge=0;showProgress(.22);}
-
+  let pair=null,craftProgress=0,craftAge=0,craftDust=0;
+  const actionProgress=createActionProgress(viewport,root);
+  const crafting=()=>holdFlow.is("craft");
   function outline(item){
     if(outlined===item)return;
     if(outlined)outlineFor(outlined).hide();
@@ -94,7 +99,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   const eating=createEatingPresenter(character,assets,itemView,foodEffects);
   const isEating=()=>consuming(client.player().foodAction,client.world().tick);
   let wasEating=false;
-  const busy=()=>craftBusy||lightingHold||ropeHold||waiting||!!pending||!!toss||!!client.player().transfer||isEating();
+  const busy=()=>holdFlow.busy||waiting()||!!pending||!!toss||!!client.player().transfer||isEating();
   const hotbar=bindHotbar({
     state:()=>({slots,counts,selected,equipWanted,enabled,canEat:canNourish(client.player().vitality,foodKind(slots[selected])),busy:busy()||isTraversing(client.motion())}),
     onSelect:selectSlot,onDrop:(i,x,y,all)=>drop(i,x,y,false,all),onPickup:all=>begin(null,all),onEat:()=>{
@@ -102,7 +107,6 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     },
     onHover:previewDrop
   });
-  const potHeld=()=>slots[leftSlot]?.kind==="pot";
   const branchHeld=()=>slots[rightSlot]?.kind==="branch";
   const free=(count=1)=>canUseHands(client.world(),client.player(),count);
   const freeHand=(preferred="R")=>availableHand(client.world(),client.player(),preferred);
@@ -135,7 +139,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     return pitIntent(item??(slots[leftSlot]?.kind==="torch"&&!slots[leftSlot].burnUntil&&slots[leftSlot].fuelTicks>0?slots[leftSlot]:null));
   });
   function selectSlot(i){
-    cancelQ();
+    keys.cancel();
     if(busy()||isTraversing(client.motion()))return;
     if(i>=leftSlot){if(slots[i])dropAtFeet(i);return;}
     command({type:"select",slot:i},r=>{if(r.ok)syncEquip();else{hotbar.blockHands();flash(r.reason);}});
@@ -216,72 +220,65 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   }
   function animatePair(dt){
     if(!pair||hoverBasket)return;
-    if(!pair.every(r=>r.active&&reachable(r))){setPair(null);ring.hidden=true;craftBusy=false;return;}
+    if(!pair.every(r=>r.active&&reachable(r))){if(crafting())holdFlow.interrupt();else{setPair(null);actionProgress.hide();}return;}
     craftAge+=dt;const center=pairCenter();
     for(let i=0;i<pair.length;i++){
       const r=pair[i],scale=new B.Vector3(),q=new B.Quaternion(),p=new B.Vector3();
       r.matrix.decompose(scale,q,p);
       // Waiting ingredients do a gentle anticipatory hop. While held
       // they magnetize toward one another with escalating happy bounces.
-      const phase=(craftAge*(craftBusy?2.4:1.12)+i*.17)%1,flight=Math.min(1,phase/(craftBusy?.80:.54)),h=4*flight*(1-flight);
-      const progress=craftProgress*craftProgress*(3-2*craftProgress),pull=craftBusy?progress*.88:.065*h;
+      const phase=(craftAge*(crafting()?2.4:1.12)+i*.17)%1,flight=Math.min(1,phase/(crafting()?.80:.54)),h=4*flight*(1-flight);
+      const progress=craftProgress*craftProgress*(3-2*craftProgress),pull=crafting()?progress*.88:.065*h;
       p.x+=(center.x-p.x)*pull;p.z+=(center.z-p.z)*pull;
-      p.y+=h*(craftBusy?.065+.09*progress:.047);
+      p.y+=h*(crafting()?.065+.09*progress:.047);
       scale.x*=1+.035*h;scale.z*=1+.035*h;scale.y*=1+.065*h;
       q.multiplyInPlace(B.Quaternion.RotationYawPitchRoll(Math.sin(flight*Math.PI*2)*(.06+.16*progress),0,Math.sin(flight*Math.PI)*.075));
       const m=B.Matrix.Compose(scale,q,p);r.present(m);outlineFor(r).show(m,true);
     }
     viewport.flushItems();
-    if(craftBusy){
-      showProgress(craftProgress);
+    if(crafting()){
       craftDust+=dt;if(craftProgress>.52&&craftDust>.16){craftDust=0;surfaceEffects?.craftPoof(center,5);}
     }
   }
   viewport.onHold((x,y)=>{
     if(!enabled||busy()||client.player().fishing||isTraversing(client.motion()))return null;
+    const valid=()=>enabled&&!isTraversing(client.motion());
     const ropeTarget=ropeView.hit(x,y,true);
-    if(ropeTarget){
-      const interrupt=craftInterrupt;
-      return {duration:ropeHoldMs,update(progress){
-        if(!enabled||interrupt!==craftInterrupt||isTraversing(client.motion()))return false;
-        if(!ropeHold){ropeHold=true;release();}showProgress(progress);return true;
-      },complete(){ropeHold=false;ring.hidden=true;beginRopeAction(ropeTarget);},
-      cancel(){ropeHold=false;ring.hidden=true;},hint(){const mount=ropeView.hit(x,y,false);if(ropeTarget.action==="untie"&&mount)beginRopeAction(mount);else hintHold();}};
-    }
+    if(ropeTarget)return holdFlow.reserve("rope",{
+      duration:ropeHoldMs,valid,start:release,progress:value=>actionProgress.show(value),
+      complete(){actionProgress.hide();beginRopeAction(ropeTarget);},
+      cancel:actionProgress.hide,hint(){const mount=ropeView.hit(x,y,false);if(ropeTarget.action==="untie"&&mount)beginRopeAction(mount);else actionProgress.hint();}
+    });
     if(firepit.hit(x,y)&&pitIntent(pitHand(),firepit.potHit(x,y))?.mode==="light"){
-      const interrupt=craftInterrupt,fire=firepit.campfire;firepit.setSelected(true);
-      return {duration:750,
-        update(progress){if(!enabled||interrupt!==craftInterrupt||isTraversing(client.motion())||pitIntent(pitHand(),false,fire)?.mode!=="light")return false;
-          if(!lightingHold){lightingHold=true;hintAge=9;release();}showProgress(progress);return true;},
-        complete(){lightingHold=false;ring.hidden=true;approachPit("light");},
-        cancel(){lightingHold=false;ring.hidden=true;firepit.setSelected(false);},
-        hint:()=>{firepit.setSelected(false);hintHold();}};
+      const fire=firepit.campfire;firepit.setSelected(true,fire.id);
+      return holdFlow.reserve("light",{
+        duration:750,valid:()=>valid()&&pitIntent(pitHand(),false,fire)?.mode==="light",
+        start(){actionProgress.clearHint();release();},progress:value=>actionProgress.show(value),
+        complete(){actionProgress.hide();approachPit("light",selected,false,false,fire);},
+        cancel(){actionProgress.hide();firepit.setSelected(false);},
+        hint(){firepit.setSelected(false);actionProgress.hint();}
+      });
     }
     const item=viewport.pickCollectible(x,y),records=recipeFor(item);
     if(!records)return null;
-    const ids=records.map(r=>r.id),interrupt=craftInterrupt;
-    function stop(){ring.hidden=true;craftBusy=false;craftProgress=0;setPair(null);probe.valid=false;}
-    return {
-      update(progress){
-        if(interrupt!==craftInterrupt||!enabled||isTraversing(client.motion())||waiting||pending||toss||!records.every(r=>r.active&&reachable(r)))return false;
-        if(!craftBusy){setPair(records);craftBusy=true;hintAge=9;craftAge=0;craftDust=0;release();}
-        craftProgress=progress;showProgress(progress);return true;
-      },
-      complete(){
-        const p=pairCenter();surfaceEffects?.craftPoof(p,15);
-        stop();command({type:"craft",ids},r=>{if(!r.ok)flash(r.reason);else syncEquip();refresh(true);});
-      },
-      cancel:stop,hint:hintHold
-    };
+    const ids=records.map(r=>r.id);
+    function stop(){actionProgress.hide();craftProgress=0;setPair(null);probe.valid=false;}
+    return holdFlow.reserve("craft",{
+      valid:()=>valid()&&!waiting()&&!pending&&!toss&&records.every(r=>r.active&&reachable(r)),
+      start(){setPair(records);craftProgress=0;actionProgress.clearHint();craftAge=0;craftDust=0;release();},
+      progress(value){craftProgress=value;actionProgress.show(value);},
+      complete(){const p=pairCenter();surfaceEffects?.craftPoof(p,15);stop();command({type:"craft",ids},r=>{if(!r.ok)flash(r.reason);else syncEquip();refresh(true);});},
+      cancel:stop,hint:actionProgress.hint
+    });
   });
   function basketHit(x,y,item){
     const basket=viewport.pickCollectible(x,y,true);
     return canStoreBasket(stateItem(basket),stateItem(item))?basket:null;
   }
-  function beginStore(basket,index){
-    if(!basket?.active||!enabled||busy()||isTraversing(client.motion())||!sideFor(index)||distance(basket)>approachRange||!canStoreBasket(stateItem(basket),stateItem(slots[index])))return false;
-    if(index<leftSlot&&(index!==selected||!equipWanted)){command({type:"select",slot:index},r=>{if(r.ok){syncEquip();beginStore(basket,index);}});return true;}
-    pending={item:basket,slot:index,hand:sideFor(index),store:true,grabbed:false};release();setCandidate(basket);return true;
+  function beginStore(basket,index,expectedId=slots[index]?.id){
+    if(!sameSlotItem(slots,index,expectedId)||!basket?.active||!enabled||busy()||isTraversing(client.motion())||!sideFor(index)||distance(basket)>approachRange||!canStoreBasket(stateItem(basket),stateItem(slots[index])))return false;
+    if(index<leftSlot&&(index!==selected||!equipWanted)){command({type:"select",slot:index},r=>{if(r.ok){syncEquip();beginStore(basket,index,expectedId);}});return true;}
+    beginIntent("pickup",{item:basket,slot:index,hand:sideFor(index),store:true,grabbed:false},{focus:basket,heldSlot:index});return true;
   }
   function updateCandidateOptions(){
     hotbar.candidate(candidate?itemView(candidate.id):null,{enabled,busy:busy()||isTraversing(client.motion()),toss:!!toss,full:!!candidate&&((candidate.kind==="basket"||isDiscovery(candidate.kind))?!free():candidate.kind==="openBasket"?!storeHand():pickupSlot(client.world(),client.player(),stateItem(candidate),inventory)<0)});
@@ -289,7 +286,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   const probe={valid:false};
   function setCandidate(item,records=undefined){
     candidate=item;probe.valid=false;
-    if(!craftBusy)setPair(records===undefined?(item?recipeFor(item):null):records);
+    if(!crafting())setPair(records===undefined?(item?recipeFor(item):null):records);
     outline(!pair&&item&&item.active&&enabled?item:null);updateCandidateOptions();
   }
   function refresh(force=false){
@@ -305,13 +302,19 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
       if(!item.active||isDiscovery(item.kind)&&!searching||item.kind==="openBasket"&&!canStoreBasket(stateItem(item),stateItem(storeHand())))continue;
       const d=distance(item);if(d>=(isBasket(item.kind)?basketUse.reach:range)||!reachable(item,position))continue;
       if(d<best){best=d;nearest=item;}
-      if(!craftBusy&&d<bestCraft){const match=recipeFor(item);if(match){bestCraft=d;nearestCraft=match;}}
+      if(!crafting()&&d<bestCraft){const match=recipeFor(item);if(match){bestCraft=d;nearestCraft=match;}}
     }
     const basket=viewport.nearbyCollectibles(root.position.x,root.position.z,1.25).filter(r=>r.active&&r.kind==="openBasket"&&r.pool?.mesh?.isEnabled()&&distance(r)<1.25&&canStoreBasket(stateItem(r),stateItem(storeHand()))).sort((a,b)=>distance(a)-distance(b))[0]??null;
     if(basketCue!==basket){if(basketCue&&basketCue!==outlined)outlineFor(basketCue).hide();basketCue=basket;}
-    if(nearest!==candidate||!craftBusy&&revision!==probe.revision)setCandidate(nearest,nearestCraft);
-    else if(!craftBusy&&!pending&&!toss){setPair(nearestCraft);if(!pair)outline(nearest);}
+    if(nearest!==candidate||!crafting()&&revision!==probe.revision)setCandidate(nearest,nearestCraft);
+    else if(!crafting()&&!pending&&!toss){setPair(nearestCraft);if(!pair)outline(nearest);}
     Object.assign(probe,{valid:probe.revision===revision,revision,searching,rx:root.position.x,rz:root.position.z,x:position.x,y:position.y,z:position.z});
+  }
+  function beginIntent(kind,fields,{releaseMove=true,focus=null,records=undefined,heldSlot=null,beforeFocus=null}={}){
+    pending={kind,...fields};
+    if(heldSlot!==null)pending.held={index:heldSlot,id:slots[heldSlot]?.id};
+    if(releaseMove)release();
+    beforeFocus?.();setCandidate(focus,records);
   }
   function begin(item=null,all=false){
     if(isTraversing(client.motion()))return;
@@ -326,10 +329,10 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(isDiscovery(item.kind)&&d>.85)return;
     if(d>approachRange){flash("Move closer");return;}
     const hand=item.kind==="basket"||isDiscovery(item.kind)?freeHand():sideFor(slot,item);
-    pending={item,slot,hand,all,grabbed:false};
-    if(equippedSlot<leftSlot&&(hand==="R"||item.kind==="pot"))clearEquipped();
-    if(leftHeld&&itemSlot(leftItem())<leftSlot&&(hand==="L"||item.kind==="pot"))clearLeft();
-    setCandidate(item,null);
+    beginIntent("pickup",{item,slot,hand,all,grabbed:false},{releaseMove:false,focus:item,records:null,beforeFocus(){
+      if(hands.rightSlot<leftSlot&&(hand==="R"||item.kind==="pot"))hands.clearRight();
+      if(hands.leftMesh&&itemSlot(leftItem())<leftSlot&&(hand==="L"||item.kind==="pot"))hands.clearLeft();
+    }});
   }
   function startCast(point){
     const rod=slots[rightSlot];if(rod?.kind!=="rod"||point?.supportId!=="water")return false;
@@ -337,15 +340,14 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     const stand=fishingStand(client.motion().position,point,hulls);
     if(!stand){flash("Find an open bank");return true;}
     viewport.waterEntryRipple?.(point.x,point.z,1,true);
-    pending={fishingCast:{x:point.x,z:point.z},stand,bestDistance:Infinity,stalled:0};release();setCandidate(null);return true;
+    beginIntent("cast",{fishingCast:{x:point.x,z:point.z},stand},{heldSlot:rightSlot});return true;
   }
   function advanceCast(dt,manual){
     const p=pending,m=client.motion(),point=p.fishingCast;
     if(manual.lengthSquared()>.01||slots[rightSlot]?.kind!=="rod"||slots[leftSlot]){cancel(null,false);walk.update(dt,manual);return true;}
     if(!validFishingStand(m.position,point,hulls)){
       const dx=p.stand.x-m.position.x,dz=p.stand.z-m.position.z,d=Math.hypot(dx,dz);
-      if(d<p.bestDistance-.035){p.bestDistance=d;p.stalled=0;}else p.stalled+=dt;
-      if(p.stalled>1.7||d<.09){cancel("Find an open bank",false);return true;}
+      if(approachStalled(p,d,dt,.035,1.7)||d<.09){cancel("Find an open bank",false);return true;}
       walk.update(dt,new B.Vector3(dx,0,dz).normalize().scale(d>1.7?.73:d>.7?.44:.25));return true;
     }
     const delta=new B.Vector3(point.x-m.position.x,0,point.z-m.position.z),wanted=Math.atan2(-delta.x,-delta.z);
@@ -372,16 +374,15 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(!item)return startCast(viewport.groundAt(x,y));
     begin(item,all);return true;
   });
-  function approachPit(mode,index=selected,all=false,allowReject=false){
+  function approachPit(mode,index=selected,all=false,allowReject=false,camp=firepit.campfire){
     if(isTraversing(client.motion()))return;
-    const camp=firepit.campfire;
     if(["placePot","feed","food","throwPit","restore"].includes(mode)){
       const w=client.world(),available=dropAvailability(campfireById(w,camp.id),slots[index],pendingDrops(w,camp.id));
       if(!available.ok&&!allowReject){flash(available.reason);return;}
-    }else if(pitIntent(mode==="lightTorch"?slots[index]:null,mode==="takePot")?.mode!==mode){return;}
+    }else if(pitIntent(mode==="lightTorch"?slots[index]:null,mode==="takePot",camp)?.mode!==mode){return;}
     if(Math.hypot(root.position.x-camp.root.position.x,root.position.z-camp.root.position.z)>approachRange+camp.radius){flash("Move closer to the firepit");return;}
-    pending={pit:mode,pitId:camp.id,index,all,allowReject};
-    release();setCandidate(null);firepit.setSelected(true);
+    const usesItem=["placePot","feed","food","throwPit","restore","lightTorch"].includes(mode);
+    beginIntent("pit",{pit:mode,pitId:camp.id,index,all,allowReject},{heldSlot:usesItem?index:null});firepit.setSelected(true,camp.id);
   }
   firepit.onInteract((x,y)=>{
     if(!enabled)return false;
@@ -389,113 +390,29 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     const hand=pitHand();
     const intent=pitIntent(hand,firepit.potHit(x,y));
     if(!intent)return false;
-    if(intent.mode==="light"){hintHold();return true;}
+    if(intent.mode==="light"){actionProgress.hint();return true;}
     approachPit(intent.mode,intent.mode==="takePot"||intent.mode==="placePot"?leftSlot:Math.max(0,itemSlot(hand)));return true;
   });
-  // Q is another gesture for the same drop/preview owner as hotbar drag.
-  // Capture the item's identity at keydown; a changed slot or interrupted
-  // action must never throw the next item by accident.
-  const qSlot=activeIndex;
-  function cancelQ(){
-    if(!qPress)return;
-    qPress=null;previewDrop(null,0,0);
-  }
-  function qValid(){
-    return qPress&&enabled&&!busy()&&!isTraversing(client.motion())&&qSlot()===qPress.index&&slots[qPress.index]?.id===qPress.id;
-  }
-  function aimPoint(){
-    if(mouse)return mouse;
-    const rect=viewport.engine.getRenderingCanvas().getBoundingClientRect();
-    return {x:rect.left+rect.width/2,y:rect.top+rect.height/2};
-  }
-  function updateQ(dt){
-    if(!qPress)return;
-    if(!qValid()){cancelQ();return;}
-    if(performance.now()-qPress.started<holdGestureMs)return;
-    qPress.age+=dt;
-    // Aiming may happen while walking or orbiting. Refresh at a bounded
-    // rate; no picking work is added to ordinary movement or idle frames.
-    if(qPress.age<.05)return;
-    qPress.age=0;
-    const p=aimPoint(),m=client.motion(),revision=viewport.projection().revision;
-    const key=[p.x,p.y,revision,m.position.x,m.position.y,m.position.z,m.yaw,client.world().itemRevision].join("|");
-    if(key===qPress.key&&!hoverBasket)return;
-    qPress.key=key;previewDrop(slots[qPress.index],p.x,p.y);
-  }
-  window.addEventListener("pointermove",e=>{if(e.pointerType==="mouse")mouse={x:e.clientX,y:e.clientY};});
-  window.addEventListener("pointerdown",e=>{if(e.pointerType==="mouse")mouse={x:e.clientX,y:e.clientY};cancelQ();});
-  window.addEventListener("blur",cancelQ);
-  document.addEventListener("visibilitychange",()=>{if(document.hidden)cancelQ();});
-  window.addEventListener("keydown",e=>{
-    if(e.code==="Escape"){cancelQ();return;}
-    if(!enabled||e.target.isContentEditable||["INPUT","SELECT","TEXTAREA"].includes(e.target.tagName)||e.ctrlKey||e.metaKey||e.altKey)return;
-    if(e.code==="KeyQ"){
-      e.preventDefault();
-      if(e.repeat||qPress||busy()||isTraversing(client.motion()))return;
-      const index=qSlot(),item=slots[index];if(!item)return;
-      hotbar.clearDrag();qPress={index,id:item.id,started:performance.now(),age:.05};return;
-    }
-    if(e.target.tagName==="BUTTON")return;
-    if(e.code==="KeyE"){cancelQ();e.preventDefault();if(!reel())begin();}
-    if(/^Digit[1-6]$/.test(e.code))selectSlot(Number(e.code.slice(-1))-1);
+  const keys=bindInteractionKeys({
+    viewport,client,slots,enabled:()=>enabled,canStart:()=>enabled&&!busy()&&!isTraversing(client.motion()),
+    activeIndex,preview:previewDrop,hoveringBasket:()=>!!hoverBasket,clearDrag:hotbar.clearDrag,
+    select:selectSlot,drop,dropAtFeet,pickup:()=>begin(),reel
   });
-  window.addEventListener("keyup",e=>{
-    if(e.code!=="KeyQ"||!qPress)return;
-    e.preventDefault();
-    const valid=qValid(),{index,started}=qPress,p=aimPoint();
-    cancelQ();if(!valid)return;
-    if(performance.now()-started>=holdGestureMs)drop(index,p.x,p.y);
-    else dropAtFeet(index);
+  const hands=createHeldPresentation({
+    character,assets,walk,slots,displaySlots,enabled:()=>enabled,
+    pop:index=>hotbar.pop(index),clearDowsing:()=>dowser.reset()
   });
-  const makeHandModel=(item,side,name)=>createHeldModel(character,assets,item,side,name);
-  const disposeHand=disposeHeldModel;
-  function clearHeld(){disposeHand(held);held=null;}
-  function clearEquipped(){dowser.reset();disposeHand(equipped);equipped=null;equippedSlot=-1;equippedItemId=null;walk.setCarrying(false);}
-  function clearLeft(){disposeHand(leftHeld);leftHeld=null;leftHeldId=null;walk.setLeftCarrying(null);}
-  function syncLeft(acquired=null){
-    const item=enabled?leftItem():null;
-    if(item&&leftHeld&&leftHeldId===item.id){disposeHand(acquired);return;}
-    clearLeft();
-    if(!item){disposeHand(acquired);return;}
-    const name=item.kind==="torch"?"left-hand torch":"left-hand item: "+item.kind;
-    leftHeld=acquired?attachHeldModel(character,acquired,item,"L",name):makeHandModel(item,"L",name);
-    leftHeldId=item.id;walk.setLeftCarrying(item.kind);
-  }
-  function syncEquip(acquired=null){
-    const left=leftItem(),right=displaySlots().R,item=enabled?slots[right]:null,acquiredId=acquired?.metadata?.heldItemId;
-    if(acquired&&left?.id===acquiredId){syncLeft(acquired);acquired=null;}else syncLeft();
-    if(item&&equippedSlot===right&&equipped&&equippedItemId===item.id){disposeHand(acquired);return;}
-    clearEquipped();
-    if(!item){disposeHand(acquired);return;}
-    const name="equipped item: "+item.kind;
-    if(acquired&&acquiredId!==item.id){disposeHand(acquired);acquired=null;}
-    equipped=acquired?attachHeldModel(character,acquired,item,"R",name):makeHandModel(item,"R",name);
-    equippedSlot=right;equippedItemId=item.id;popTime=0;
-    if(item.kind==="pot"){setGripScale(B,equipped,item);posePotCarry(character,equipped,walk,potLift);popTime=.22;}
-    else setGripScale(B,equipped,item,.12);
-    walk.setCarrying(item.kind);hotbar.pop(right);
-  }
+  const syncEquip=acquired=>hands.sync(acquired);
   function cancel(message,resetRig=true){
-    const acquired=pending?.grabbed?held:null;
-    if(acquired)held=null;else clearHeld();
-    if(!acquired)potLift=null;
+    const acquired=hands.finishPickup(pending?.grabbed);
     pending=null;firepit.setSelected(false);if(resetRig)walk.reset();
     if(message)flash(message);setCandidate(null);refresh(true);syncEquip(acquired);
   }
   function setActive(on){
     if(enabled===on)return;
-    enabled=on;cancelQ();ropeView.setActive(on);ropeHold=false;hotbar.setActive(on);
-    if(!on){dowser.reset();fishingView.clear();if(basketCue)outlineFor(basketCue).hide();basketCue=null;craftBusy=false;lightingHold=false;hintAge=9;ring.hidden=true;setPair(null);eating.clear();potLift=null;finishDrop();clearHeld();clearEquipped();clearLeft();pending=null;candidate=null;outline(null);firepit.setSelected(false);}
+    enabled=on;viewEpoch++;keys.cancel();holdFlow.interrupt();ropeView.setActive(on);hotbar.setActive(on);
+    if(!on){dowser.reset();fishingView.clear();if(basketCue)outlineFor(basketCue).hide();basketCue=null;actionProgress.clearHint();actionProgress.hide();setPair(null);eating.clear();hands.clearPotLift();finishDrop();hands.clear();pending=null;candidate=null;outline(null);firepit.setSelected(false);}
     else {syncInventory();hotbar.render();candidate=null;refresh(true);syncEquip();}
-  }
-  function beginPotLift(world){
-    const local=world.multiply(root.computeWorldMatrix(true).clone().invert());
-    const rotation=new B.Quaternion(),position=new B.Vector3();
-    local.decompose(new B.Vector3(),rotation,position);
-    const angles=rotation.toEulerAngles(),yaw=angleDelta(0,angles.y);
-    // Identical opposite handles make half-turns equivalent.
-    const nearestYaw=Math.abs(yaw)>Math.PI*.5?yaw-Math.sign(yaw)*Math.PI:yaw;
-    potLift={position,rotation:B.Quaternion.RotationYawPitchRoll(nearestYaw,angles.x,angles.z),age:0,weight:0};
   }
   function grab(side){
     const action=pending,{item}=action;
@@ -505,16 +422,14 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(!reachable(item)||confirmed&&!reachable(item,confirmed)){
       action.readySide=side;action.readyAge??=0;return;
     }
-    action.readySide=null;action.requesting=true;
-    command(action.store?{type:"storeBasket",basketId:item.id,id:slots[action.slot]?.id,slot:action.slot}:{type:"pickup",id:item.id,all:action.all===true},result=>{
-      if(pending!==action){syncEquip();return;}
-      action.requesting=false;
+    action.readySide=null;
+    requestIntent(action,action.store?{type:"storeBasket",basketId:item.id,id:slots[action.slot]?.id,slot:action.slot}:{type:"pickup",id:item.id,all:action.all===true},result=>{
       if(!result.ok){flash(result.reason);return;}
-      action.grabbed=true;if(result.opened||action.store){if(result.discovery)surfaceEffects?.craftPoof(new B.Vector3(item.x,item.surfaceY+.07,item.z),9);if(action.store){if(!leftItem())clearLeft();if(equippedItemId&&!slots.some(i=>i?.id===equippedItemId))clearEquipped();}outline(null);return;}
+      action.grabbed=true;if(result.opened||action.store){if(result.discovery)surfaceEffects?.craftPoof(new B.Vector3(item.x,item.surfaceY+.07,item.z),9);if(action.store){if(!leftItem())hands.clearLeft();if(hands.rightId&&!slots.some(i=>i?.id===hands.rightId))hands.clearRight();}outline(null);return;}
       const slot=result.slot;
       if(!slots[slot])return;
-      held=makeHandModel(slots[slot],result.hand??sideFor(slot)??side,"pickup in hand");
-      if(item.kind==="pot"){beginPotLift(item.matrix);walk.setCarrying("pot");posePotCarry(character,held,walk,potLift);}
+      hands.acquire(slots[slot],result.hand??sideFor(slot)??side);
+      if(item.kind==="pot"){hands.beginPotLift(item.matrix);hands.posePickupPot();}
       flash((stateItem(item)?.burnUntil>client.world().tick?"Lit torch":itemTitle(stateItem(item)?.kind??item.kind,item.cooked))+" collected");outline(null);
     });
   }
@@ -543,7 +458,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     }
     flash("Choose a flat spot");
   }
-  function drop(index,screenX,screenY,feed=false,all=false,allowReject=false){
+  function drop(index,screenX,screenY,feed=false,all=false,allowReject=false,campOverride=null){
     if(isTraversing(client.motion()))return;
     const item=slots[index];
     if(!enabled||busy()||!item||item.record.active)return;
@@ -553,10 +468,11 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
       startDrop(index,point,false);return;
     }
     const basket=!feed&&basketHit(screenX,screenY,item);if(basket){beginStore(basket,index);return;}
-    const point=feed?firepit.campfire.root.position:craftTarget(item,screenX,screenY);
+    const point=feed?(campOverride??firepit.campfire).root.position:craftTarget(item,screenX,screenY);
     const intoPit=feed||firepit.hit(screenX,screenY)||firepit.atPoint(point);
     if(intoPit&&!feed&&item.kind==="torch"&&pitIntent(item)?.mode==="lightTorch"){
-      if(index>=leftSlot||index===selected&&equipWanted)approachPit("lightTorch",index);else command({type:"select",slot:index},r=>{if(r.ok){syncEquip();approachPit("lightTorch",index);}});return;
+      const camp=firepit.campfire;
+      if(index>=leftSlot||index===selected&&equipWanted)approachPit("lightTorch",index,false,false,camp);else command({type:"select",slot:index},r=>{if(r.ok&&sameSlotItem(slots,index,item.id)){syncEquip();approachPit("lightTorch",index,false,false,camp);}});return;
     }
     if(intoPit&&!feed){approachPit(item.kind==="pot"?"placePot":item.kind==="mushroom"||isFish(item.kind)?"food":(item.kind==="stick"||item.kind==="forkedStick")?"feed":item.kind==="stone"?"restore":"throwPit",index,all,true);return;}
     if(!point){flash("Aim at the ground");return;}
@@ -564,30 +480,24 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     if(!intoPit&&reach>throwReach){flash("Too far away");return;}
     if(!intoPit&&item.kind==="pot"&&reach>.60){
       const target=resolveItemSurface(hulls,point,item.kind,true);if(!target||target.supportId!==client.motion().supportId&&Math.abs(target.surfaceY-client.motion().position.y)>.28){flash("Choose a reachable flat spot");return;}
-      pending={potDrop:true,point:target,index};release();setCandidate(null);return;
+      beginIntent("potDrop",{potDrop:true,point:target,index},{heldSlot:index});return;
     }
     if(!intoPit&&!dropPlan(item,point,all)){flash("Choose a reachable landing");return;}
-    startDrop(index,point,intoPit,all,allowReject);
+    startDrop(index,point,intoPit,all,allowReject,campOverride??firepit.campfire);
   }
-  function startDrop(index,point,intoPit,all=false,allowReject=false){
-    const item=slots[index],camp=firepit.campfire;
+  function startDrop(index,point,intoPit,all=false,allowReject=false,camp=firepit.campfire){
+    const item=slots[index];
     if(!item)return;
     command({type:"drop",id:item.id,slot:index,point:{x:point.x,z:point.z,...(!intoPit?{supportId:point.supportId,surfaceY:point.surfaceY}:{})},pitId:intoPit?camp.id:null,all,allowReject},result=>{
     if(!result.ok){flash(result.reason);return;}
-    if(!client.player().transfer){clearEquipped();syncEquip();return;}
+    if(!client.player().transfer){hands.clearRight();syncEquip();return;}
     const transfer=result.transfer;
     dowser.reset();
-    const view=createTransferView(character,assets,item,transfer,camp,itemView,()=>{
-      let mesh;
-      if(leftHeld&&leftHeldId===item.id){mesh=leftHeld;leftHeld=null;leftHeldId=null;setGripScale(B,mesh,item);}
-      else if(equipped&&equippedSlot===index){mesh=equipped;equipped=null;equippedSlot=-1;equippedItemId=null;setGripScale(B,mesh,item);}
-      else{if(transfer.hand==="L")clearLeft();else clearEquipped();mesh=makeHandModel(item,transfer.hand??handSide(item),"dropping item");}
-      mesh.name="dropping item: "+item.kind;return mesh;
-    });
+    const view=createTransferView(character,assets,item,transfer,camp,itemView,()=>hands.takeForTransfer(item,index,transfer));
     if(!view){flash("Waiting for placement");return;}
     toss={...view,index,time:0};
-    if(view.pot||item.kind==="branch"){potLift=null;}
-    hotbar.render();if((transfer.hand??handSide(item))==="L")walk.setLeftCarrying(item.kind);else walk.setCarrying(item.kind);setCandidate(null);firepit.setSelected(intoPit);
+    if(view.pot||item.kind==="branch")hands.clearPotLift();
+    hotbar.render();if((transfer.hand??handSide(item))==="L")walk.setLeftCarrying(item.kind);else walk.setCarrying(item.kind);setCandidate(null);firepit.setSelected(intoPit,camp.id);
     });
   }
   function finishDrop(){
@@ -620,16 +530,12 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     return true;
   }
   function liftPot(){
-    const camp=firepit.campfire,mesh=camp.cooking.mesh;
+    const action=pending,camp=firepit.get(action.pitId),mesh=camp.cooking.mesh;
     const world=mesh.computeWorldMatrix(true).clone();
-    const action=pending;action.requesting=true;
-    command({type:"takePot",pitId:camp.id},result=>{
-      if(pending!==action){syncEquip();return;}
-      action.requesting=false;if(!result.ok){flash(result.reason);return;}
+    requestIntent(action,{type:"takePot",pitId:camp.id},result=>{
+      if(!result.ok){flash(result.reason);return;}
       const item=slots[leftSlot];if(!item)return;action.grabbed=true;
-      beginPotLift(world);
-      held=makeHandModel(item,"R","pickup in hand");
-      walk.setCarrying("pot");posePotCarry(character,held,walk,potLift);
+      hands.beginPotLift(world);hands.acquire(item,"R");hands.posePickupPot();
       hotbar.render();flash("Pot recovered");
     });
   }
@@ -677,10 +583,10 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     walk.update(dt,B.Vector3.Zero());
     if(p.pit==="lightTorch"){
       const edge=direction.normalize().scale(-.45),target={kind:"torch",x:pos.x+edge.x,z:pos.z+edge.z,y:pos.y+.30};
-      p.action=createPickupAction(character,target,()=>{p.requesting=true;command({type:"lightTorch",pitId:camp.id,id:slots[p.index]?.id},r=>{p.requesting=false;if(!r.ok)flash(r.reason);});},"L");return true;
+      p.action=createPickupAction(character,target,()=>requestIntent(p,{type:"lightTorch",pitId:camp.id,id:p.held.id},r=>{if(!r.ok)flash(r.reason);}),"L");return true;
     }
     pending=null;firepit.setSelected(false);
-    if(p.pit==="feed"||p.pit==="placePot"||p.pit==="food"||p.pit==="throwPit"||p.pit==="restore"){drop(p.index,0,0,true,p.all,p.allowReject);return true;}
+    if(p.pit==="feed"||p.pit==="placePot"||p.pit==="food"||p.pit==="throwPit"||p.pit==="restore"){drop(p.index,0,0,true,p.all,p.allowReject,camp);return true;}
     if(p.pit==="stirSoup"||p.pit==="serveSoup"){
       command({type:p.pit,pitId:camp.id},r=>{if(!r.ok)flash(r.reason);else flash(p.pit==="stirSoup"?"Stirring mushroom soup…":`Enjoyed soup · ${r.servings} left`);});
       return true;
@@ -692,19 +598,18 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
   function beginRopeAction(target){
     if(!enabled||busy()||isTraversing(client.motion()))return;
     if(branchHeld()||target.action==="mount"&&!free(2)){hotbar.blockHands();flash("Free your hands first");return;}
-    pending={ropeAction:target,age:0,best:Infinity,stalled:0};release();setCandidate(null);
+    beginIntent("rope",{ropeAction:target,age:0},{heldSlot:target.action==="attach"?(slots[leftSlot]?.id===target.id?leftSlot:selected):null});
   }
   function advanceRopeAction(dt,manual){
     const p=pending,target=p.ropeAction,m=client.motion();
     if(isTraversing(m)||manual.lengthSquared()>.01&&(target.action!=="mount"||Math.hypot(target.stand.x-m.position.x,target.stand.z-m.position.z)>.92)){cancel(null,false);walk.update(dt,manual);return true;}
     const stand=target.stand,dx=stand.x-m.position.x,dz=stand.z-m.position.z,d=Math.hypot(dx,dz);
     if(target.action==="mount"&&d<.90&&Math.abs(stand.y-m.position.y)<.56&&!m.step){
-      pending=null;ring.hidden=true;
+      pending=null;actionProgress.hide();
       command({type:"ropeMount",id:target.id,end:target.end,progress:target.progress},r=>{if(!r.ok)flash(r.reason);syncEquip();});return true;
     }
     if(d>.52){
-      if(d<p.best-.025){p.best=d;p.stalled=0;}else p.stalled+=dt;
-      if(p.stalled>1.7){cancel(null,false);return true;}
+      if(approachStalled(p,d,dt,.025,1.7)){cancel(null,false);return true;}
       walk.update(dt,new B.Vector3(dx,0,dz).normalize().scale(d>1.8?.73:.32));return true;
     }
     if(target.anchor){
@@ -723,19 +628,22 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
         const hand=new B.Vector3(delta.x*c-delta.z*sn+sign*.10,delta.y+.055*Math.sin(phase*Math.PI*2+sign),delta.x*sn+delta.z*c);
         character.rig.ik.blendHand(side,hand,w,new B.Vector3(sign*.6,-.4,.3));
       }
-      showProgress(Math.min(1,phase));return true;
+      actionProgress.show(Math.min(1,phase));return true;
     }
-    pending=null;ring.hidden=true;
+    pending=null;actionProgress.hide();
     const slot=slots[leftSlot]?.id===target.id?leftSlot:selected;
     command({type:target.action==="attach"?"ropeAttach":target.action==="untie"?"ropeUntie":"ropeMount",id:target.id,slot,anchorId:target.anchor?.id,side:target.anchor?.side,end:target.end,progress:target.progress},r=>{if(!r.ok)flash(r.reason);syncEquip();});
     return true;
   }
   function advance(dt,manual){
-    if(craftBusy||lightingHold||ropeHold){if(manual.lengthSquared()>.01){craftInterrupt++;craftBusy=false;lightingHold=false;ropeHold=false;ring.hidden=true;setPair(null);}else{walk.update(dt,B.Vector3.Zero());return true;}}
+    if(holdFlow.busy){if(manual.lengthSquared()>.01){holdFlow.interrupt();setPair(null);}else{walk.update(dt,B.Vector3.Zero());return true;}}
     if(toss)return updateDrop(dt,manual);
     if(!pending)return false;
-    if(pending.ropeAction)return advanceRopeAction(dt,manual);
-    if(pending.fishingCast)return advanceCast(dt,manual);
+    if(pending.held&&!pending.requesting&&!pending.grabbed&&!sameSlotItem(slots,pending.held.index,pending.held.id)){
+      cancel("Item no longer available",false);walk.update(dt,manual);return true;
+    }
+    if(pending.kind==="rope")return advanceRopeAction(dt,manual);
+    if(pending.kind==="cast")return advanceCast(dt,manual);
     if(isTraversing(client.motion())){
       // A ledge can disappear beneath a reach; finish/cancel its visual
       // overlay immediately and never start a second hand action midair.
@@ -756,8 +664,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
       const needsReach=!pending.pit&&!pending.potDrop&&pending.item&&!reachable(pending.item);
       const metric=remaining+(needsReach?Math.abs(itemSurfaceY(stateItem(pending.item))-client.motion().position.y)*.55:0);
       if(remaining>reach||needsReach){
-        if(pending.bestDistance==null||metric<pending.bestDistance-.06){pending.bestDistance=metric;pending.stalled=0;}
-        else if((pending.stalled=(pending.stalled??0)+dt)>2){cancel(null,false);walk.update(dt,B.Vector3.Zero());return true;}
+        if(approachStalled(pending,metric,dt,.06,2)){cancel(null,false);walk.update(dt,B.Vector3.Zero());return true;}
       }
     }
     if(pending.pit)return advancePit(dt);
@@ -771,12 +678,7 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
       const m=client.motion(),control=basketApproach(m.position,m.yaw,item,m.step?.end,m.walking);
       walk.update(dt,pending.action?B.Vector3.Zero():new B.Vector3(control.x,0,control.z),!pending.action&&control.faceOnly);
       if(isTraversing(client.motion()))return true;
-      if(pending.readySide){
-        pending.readyAge+=dt;if(pending.readyAge>.6){cancel("Move a little closer",false);return true;}grab(pending.readySide);
-      }
-      if(!pending.action&&control.ready&&reachable(item))pending.action=createPickupAction(character,item,grab,pending.hand??freeHand());
-      if(pending.action&&pending.action.update(dt,walk)&&!pending.requesting&&!pending.readySide)cancel(pending.grabbed?null:"Move a little closer",false);
-      return true;
+      return advanceReach(dt,item,()=>control.ready&&reachable(item));
     }
     if(!pending.action&&manual.lengthSquared()>.01&&d>1.1){cancel(null,false);walk.update(dt,manual);return true;}
     if(!item.active&&!pending.grabbed&&!pending.requesting){cancel("Item no longer available",false);return true;}
@@ -803,12 +705,15 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     }
     walk.update(dt,move,faceOnly);
     if(isTraversing(client.motion()))return true;
+    return advanceReach(dt,item,()=>distance(item)<.92&&(reachable(item)||Math.abs(itemSurfaceY(stateItem(item))-root.position.y)<.65&&distance(item)>.68));
+  }
+  function advanceReach(dt,item,canStart){
     if(pending.readySide){
       pending.readyAge+=dt;
       if(pending.readyAge>.6){cancel("Move a little closer",false);return true;}
       grab(pending.readySide);
     }
-    if(!pending.action&&distance(item)<.92&&(reachable(item)||Math.abs(itemSurfaceY(stateItem(item))-root.position.y)<.65&&distance(item)>.68))pending.action=createPickupAction(character,item,grab,pending.hand??freeHand());
+    if(!pending.action&&canStart())pending.action=createPickupAction(character,item,grab,pending.hand??freeHand());
     if(pending.action&&pending.action.update(dt,walk)&&!pending.requesting&&!pending.readySide)cancel(pending.grabbed?null:"Move a little closer",false);
     return true;
   }
@@ -821,36 +726,24 @@ export function bindPickups(viewport,character,walk,release,assets,firepit,surfa
     const changed=syncInventory();hotbar.update(dt);
     // Small equipped items remain in their slots while both hands mantle.
     if(isTraversing(client.motion())&&candidate)setCandidate(null);
-    if(changed){hotbar.render();updateCandidateOptions();if(!pending&&!toss&&!waiting)syncEquip();}
-    if(potHeld()){
-      const mesh=equippedSlot===leftSlot?equipped:held;
-      if(potLift){potLift.age+=dt;const t=Math.min(1,potLift.age/.26);potLift.weight=t*t*(3-2*t);if(t>=1)potLift=null;}
-      if(mesh)posePotCarry(character,mesh,walk,potLift);
-    }
-    if(leftHeld&&leftItem()?.id===leftHeldId)poseHeldTraversal(leftHeld,leftItem(),client.motion());
-    if(equipped&&slots[equippedSlot]&&slots[equippedSlot].kind!=="pot"){
-      popTime=Math.min(.22,popTime+dt);
-      const t=popTime/.22,q=t-1;
-      // Small, damped overshoot, pivoted around the actual grasp.
-      const scale=.12+.88*(1+2.15*q*q*q+1.15*q*q);
-      poseHeldTraversal(equipped,slots[equippedSlot],client.motion(),scale);
-    }
+    if(changed){hotbar.render();updateCandidateOptions();if(!pending&&!toss&&!waiting())syncEquip();}
+    hands.update(dt,client.motion());
     const active=isEating();
-    if(active!==wasEating){wasEating=active;hotbar.render();if(!active){ring.hidden=true;if(!pending&&!toss)syncEquip();}}
-    if(active){const action=client.player().foodAction;showProgress((client.world().tick-action.startTick)/consumeTicks,true);}
-    else if(!craftBusy&&!lightingHold&&!ropeHold&&hintAge<.65){hintAge+=dt;showProgress(.18+.18*Math.min(1,hintAge/.18),false,Math.max(0,1-Math.max(0,hintAge-.16)/.46));if(hintAge>=.65)ring.hidden=true;}
+    if(active!==wasEating){wasEating=active;hotbar.render();if(!active){actionProgress.hide();if(!pending&&!toss)syncEquip();}}
+    if(active){const action=client.player().foodAction;actionProgress.show((client.world().tick-action.startTick)/consumeTicks,true);}
+    else if(!holdFlow.busy)actionProgress.advanceHint(dt);
     eating.update(client.player().foodAction,client.world().tick,dt,enabled&&!isTraversing(client.motion()));
     if(!pending&&!toss){check+=dt;if(check>=.10){check=0;refresh();hotbar.updateButton();}}
     ropeView.update(dt,stateItem(slots[leftSlot]?.rope?slots[leftSlot]:equipWanted&&slots[selected]?.kind==="rope"&&!slots[leftSlot]?slots[selected]:null));
-    updateQ(dt);
+    keys.update(dt);
   }
   function presentStaff(dt){
-    const action=client.player().fishing;
+    const action=client.player().fishing,{rightMesh:equipped,rightSlot:equippedSlot,popTime}=hands;
     dowser.update(client.world(),client.player(),client.motion(),equipped,slots[equippedSlot],dt,enabled&&!busy()&&popTime>=.20);
     fishingView.update(action,client.world().tick,dt,enabled,equippedSlot===rightSlot&&slots[rightSlot]?.kind==="rod"?equipped:null,slots[rightSlot]);
     if(enabled&&(!pending||pending.hand==="L"||pending.pit&&pending.index!==rightSlot)&&(!toss||toss.transfer.hand==="L")&&equipped&&slots[equippedSlot]?.kind==="branch"&&popTime>=.20)
       poseStaffCarry(character,equipped,slots[equippedSlot],client.motion(),hulls,dt);
   }
   hotbar.render();
-  return {setActive,advance,update,presentStaff,presentRopes:ropeView.present,beforePose:eating.restore,jumpBlocked:()=>craftBusy||lightingHold||ropeHold||!!pending?.ropeAction||waiting||!!toss||!!pending?.action||!!pending?.requesting,cancel:(resetRig=true)=>{cancelQ();craftInterrupt++;craftBusy=false;lightingHold=false;ropeHold=false;hintAge=9;ring.hidden=true;setPair(null);hotbar.clearDrag();landingMarker?.setEnabled(false);finishDrop();if(pending)cancel(null,resetRig);},interruptApproach:(all=false)=>{if(pending&&!pending.action&&!pending.requesting&&(all||pending.pit||pending.potDrop||pending.ropeAction||pending.fishingCast||distance(pending.item)>.92))cancel(null,false);},busy};
+  return {setActive,advance,update,presentStaff,presentRopes:ropeView.present,beforePose:eating.restore,jumpBlocked:()=>holdFlow.busy||!!pending?.ropeAction||waiting()||!!toss||!!pending?.action||!!pending?.requesting,cancel:(resetRig=true)=>{keys.cancel();holdFlow.interrupt();actionProgress.clearHint();actionProgress.hide();setPair(null);hotbar.clearDrag();landingMarker?.setEnabled(false);finishDrop();if(pending)cancel(null,resetRig);},interruptApproach:(all=false)=>{if(pending&&!pending.action&&!pending.requesting&&(all||pending.pit||pending.potDrop||pending.ropeAction||pending.fishingCast||distance(pending.item)>.92))cancel(null,false);},busy};
 }

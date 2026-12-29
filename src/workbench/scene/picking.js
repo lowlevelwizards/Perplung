@@ -13,7 +13,7 @@ export function createScenePicking({canvas,scene,engine,camera,terrain,layout,cu
     contactsDown.add(e.pointerId);abort();
     if(contactsDown.size!==1||e.button!==0)return;
     tap={id:e.pointerId,x:e.clientX,y:e.clientY,started:performance.now(),hold:null,completed:false};
-    for(const handler of holdHandlers){const hold=handler(e.clientX,e.clientY);if(hold){tap.hold=hold;hold.update(0);break;}}
+    for(const handler of holdHandlers){const hold=handler(e.clientX,e.clientY);if(hold){tap.hold=hold;if(hold.update(0)===false){tap.completed=true;hold.cancel();}break;}}
   });
   canvas.addEventListener("pointermove",e=>{
     if(tap?.id===e.pointerId&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>9)abort();

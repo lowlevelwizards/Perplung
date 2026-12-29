@@ -2,6 +2,7 @@ import {isDiscovery} from "../game/dowsing.js";
 import {fishKinds,isFish,featherStyles} from "../game/catalog.js";
 import { holdGestureMs } from "../game/actions.js";
 import {leftSlot,rightSlot} from "../game/items.js";
+import {sameSlotItem} from "./interaction/lifecycle.js";
 import { foodKind } from "../game/vitality.js";
 const icons={
   basket:'<svg viewBox="0 0 40 40"><ellipse cx="20" cy="21" rx="15" ry="9" fill="#CB985E"/><path d="M6 20l3 12h22l3-12" fill="#B88349"/><ellipse cx="20" cy="19" rx="15" ry="6" fill="#DEB67C"/><path d="M16 16q4-9 8 0" fill="none" stroke="#A86C3D" stroke-width="3"/></svg>',
@@ -38,6 +39,7 @@ export function bindHotbar({state,onSelect,onDrop,onHover,onPickup,onEat}){
   const displayed=buttons.map(()=>({appearance:null,selected:null,equipped:null,count:null,label:null}));
   function render(){
     const model=state(),{slots,counts,selected,equipWanted}=model;
+    if(drag&&!sameSlotItem(slots,drag.index,drag.item.id))invalidateDrag(drag);
     buttons.forEach((slot,i)=>{
       const item=slots[i],equipped=(i===selected&&equipWanted||i>=leftSlot)&&!!item,current=displayed[i],look=appearance(item),count=counts[i]??0,pressed=i===selected||i>=leftSlot&&!!item;
       if(current.appearance!==look){
@@ -61,6 +63,11 @@ export function bindHotbar({state,onSelect,onDrop,onHover,onPickup,onEat}){
     if(drag){clearTimeout(drag.timer);buttons[drag.index].classList.remove("dragging","bunch-ready");drag=null;}
     ghost.hidden=true;onHover(null);
   }
+  function invalidateDrag(d){
+    if(d.invalid)return;
+    d.invalid=true;clearTimeout(d.timer);buttons[d.index].classList.remove("dragging","bunch-ready");
+    ghost.hidden=true;onHover(null);
+  }
   function startDrag(e,i){
     const {enabled,busy,slots,counts}=state();
     if(!enabled||busy||!slots[i]||drag)return;
@@ -70,6 +77,8 @@ export function bindHotbar({state,onSelect,onDrop,onHover,onPickup,onEat}){
   }
   function moveDrag(e){
     if(!drag||drag.pointer!==e.pointerId)return;
+    if(!sameSlotItem(state().slots,drag.index,drag.item.id))invalidateDrag(drag);
+    if(drag.invalid)return;
     if(!drag.moving&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>12){
       drag.moving=true;drag.all=drag.held&&drag.count>1;clearTimeout(drag.timer);
       buttons[drag.index].classList.add("dragging");
@@ -86,10 +95,11 @@ export function bindHotbar({state,onSelect,onDrop,onHover,onPickup,onEat}){
     const d=drag,r=bar.getBoundingClientRect(),dx=e.clientX-d.x,dy=e.clientY-d.y;
     const outside=e.clientX<r.left-8||e.clientX>r.right+8||e.clientY<r.top-8||e.clientY>r.bottom+8;
     const moving=d.moving||Math.hypot(dx,dy)>28,all=d.moving?d.all:d.held&&d.count>1;
+    const valid=!d.invalid&&sameSlotItem(state().slots,d.index,d.item.id);
     clearDrag();
-    if(moving||d.held||canceled){
+    if(moving||d.held||canceled||!valid){
       suppressClick=true;clearTimeout(suppressTimer);suppressTimer=setTimeout(()=>{suppressClick=false;},400);
-      if(!canceled&&outside&&Math.hypot(dx,dy)>28)onDrop(d.index,e.clientX,e.clientY,all);
+      if(valid&&!canceled&&outside&&Math.hypot(dx,dy)>28)onDrop(d.index,e.clientX,e.clientY,all);
     }
   }
   buttons.forEach((slot,i)=>{
@@ -117,11 +127,14 @@ export function bindHotbar({state,onSelect,onDrop,onHover,onPickup,onEat}){
     }
   }
   let pickupPress=null;
-  button.addEventListener("pointerdown",()=>{pickupPress=performance.now();});
+  const actionId=model=>edible(model)&&model.canEat?"eat:"+model.slots[model.selected]?.id:"pickup:"+currentCandidate?.id;
+  button.addEventListener("pointerdown",()=>{pickupPress={started:performance.now(),id:actionId(state())};});
   button.addEventListener("pointercancel",()=>{pickupPress=null;});
   button.addEventListener("click",()=>{
-    const all=pickupPress!==null&&performance.now()-pickupPress>=holdGestureMs;pickupPress=null;
-    const model=state();if(edible(model)&&model.canEat)onEat();else onPickup(all);
+    const press=pickupPress;pickupPress=null;const model=state();
+    if(press&&press.id!==actionId(model))return;
+    const all=press!==null&&performance.now()-press.started>=holdGestureMs;
+    if(edible(model)&&model.canEat)onEat();else onPickup(all);
   });
   return {
     render,clearDrag,
