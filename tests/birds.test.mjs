@@ -89,7 +89,7 @@ test("old bird routes migrate without applying obsolete contact indexes",()=>{
 });
 
 test("larger birds give quiet visitors time to watch, while a run still startles them",()=>{
-  assert(birdSizes.robin>=.45&&birdSizes.blueTit>=.37&&birdSizes.blackbird>=.52);
+  assert.deepEqual(birdSizes,{robin:.4165,blueTit:.34,blackbird:.476});
   for(const {layout,rows} of layouts){
     for(const original of rows){
       const f=structuredClone(original);f.node=f.groundNodes[0];f.action={kind:"peck",from:f.node,to:f.node,startTick:0,endTick:60*7};
@@ -100,4 +100,32 @@ test("larger birds give quiet visitors time to watch, while a run still startles
       assert.equal(f.action.kind,"flee");
     }
   }
+});
+
+test("persistent pursuit favors more distant safe retreats, not another tiny hop",()=>{
+  let n=0,longer=0,firstTotal=0,pursuedTotal=0;
+  for(const {layout,rows} of layouts)for(const original of rows)for(let dir=0;dir<8;dir++){
+    const f=structuredClone(original);f.node=f.groundNodes[0];f.action={kind:"rest",from:f.node,to:f.node,startTick:0,endTick:120};
+    const p=f.nodes[f.node],pos={x:p.x+1.6*Math.cos(dir*Math.PI/4),y:p.y,z:p.z+1.6*Math.sin(dir*Math.PI/4)};
+    const state={seed:layout.seed,tick:6,wildlife:{[f.id]:f},players:{visitor:{connected:true,motion:{position:pos,step:{average:2.6}}}}};
+    const pursued=structuredClone(f);pursued.calmUntil=400;
+    advanceBirds(state);
+    state.wildlife[f.id]=pursued;advanceBirds(state);
+    if(f.action.kind!=="flee"||pursued.action.kind!=="flee")continue;
+    const first=distance(p,f.nodes[f.action.to]),far=distance(p,pursued.nodes[pursued.action.to]);
+    const end=pursued.nodes[pursued.action.to];assert(Math.hypot(end.x-pos.x,end.y-pos.y,end.z-pos.z)>Math.hypot(p.x-pos.x,p.y-pos.y,p.z-pos.z));
+    n++;firstTotal+=first;pursuedTotal+=far;if(far>first+.2)longer++;
+  }
+  console.log("retreat lengths",n,firstTotal/n,pursuedTotal/n,"longer",longer);
+  assert(n>=125&&pursuedTotal>firstTotal*1.25&&longer>n*.45);
+});
+
+test("v68 full and compact saves keep current bird decisions but regenerate smaller birds",()=>{
+  const s=createWorld(layouts[0].layout.seed,layouts[0].layout);
+  const old=structuredClone(s),bird=Object.values(old.wildlife).find(f=>f.species==="bird");
+  old.version=68;bird.size/=.85;bird.serial=12;bird.calmUntil=400;
+  const restored=restoreWorld(old);assert.equal(restored.wildlife[bird.id].size,s.wildlife[bird.id].size);
+  assert.equal(restored.wildlife[bird.id].serial,12);assert.equal(restored.wildlife[bird.id].calmUntil,400);
+  const cp=persistentCheckpoint(old);assert.equal(restoreWorld(cp).wildlife[bird.id].size,s.wildlife[bird.id].size);
+  assert.deepEqual(restored.items,s.items);
 });

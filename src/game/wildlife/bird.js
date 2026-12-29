@@ -12,9 +12,13 @@ import {spawn as startingCamp} from "../layout.js";
 import {point,distance,rngFor,solidAt,begin,senseVisitors,curiosityStep,quietLinkClear,stepsTo} from "./common.js";
 
 export const birdVariants=["robin","blueTit","blackbird"];
-export const birdSizes={robin:.49,blueTit:.40,blackbird:.56};
-export const birdRules=Object.freeze({count:6,awakeRange:18,stillAlarm:.48,walkAlarm:1.05,runAlarm:3.2,curiosityRange:5.6,curiosityStop:.85,hearingHeight:4.2,heightWeight:.42,decisionTicks:6});
-const perchAwareness={...birdRules,stillAlarm:.35,walkAlarm:.65,runAlarm:1.9};
+export const birdSizes={robin:.4165,blueTit:.34,blackbird:.476};
+export const birdRules=Object.freeze({count:6,awakeRange:18,stillAlarm:.48,walkAlarm:1.25,runAlarm:3.8,curiosityRange:5.6,curiosityStop:.85,hearingHeight:4.2,heightWeight:.42,decisionTicks:6});
+const perchAwareness={...birdRules,stillAlarm:.35,walkAlarm:.85,runAlarm:2.4};
+// Recent fright already has a bounded cooldown. Use it to recognize a
+// second approach rather than introducing another replicated chase state.
+const pursuedGround={...birdRules,walkAlarm:1.75,runAlarm:4.8};
+const pursuedPerch={...perchAwareness,walkAlarm:1.45,runAlarm:3.7};
 const travel=kind=>kind==="flight"||kind==="flee"||kind==="hop";
 const perch=p=>p.supportId!=="ground";
 const dist3=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
@@ -205,10 +209,12 @@ export function advanceBirds(state){
     const here=f.nodes[f.node],near=players.some(p=>p.connected&&distance(here,p.motion.position)<birdRules.awakeRange),random=rngFor(state.seed,f);
     if(!near){if(moving)begin(f,"rest",f.node,tick,5);continue;}
     const safeAbove=perch(here)&&here.y-terrainHeight(here.x,here.z)>.80;
-    const sense=senseVisitors(f,players,safeAbove?perchAwareness:birdRules),threat=sense.threat;
+    const pursued=f.calmUntil>tick;
+    const awareness=safeAbove?(pursued?pursuedPerch:perchAwareness):(pursued?pursuedGround:birdRules);
+    const sense=senseVisitors(f,players,awareness),threat=sense.threat;
     if(threat){
       f.calmUntil=tick+tickRate*7;
-      const route=chooseLink(f,birds,random,(p,l)=>l.kind==="flight"&&dist3(p,threat)>dist3(here,threat)+.12,(p,l)=>Math.min(3.2,dist3(p,threat))*.75+(perch(p)?3:0)-Math.abs(dist3(here,p)-2.2)*.7-Math.max(0,p.y-terrainHeight(p.x,p.z)-1.5)*1.2);
+      const route=chooseLink(f,birds,random,(p,l)=>l.kind==="flight"&&dist3(p,threat)>dist3(here,threat)+.12,(p,l)=>pursued?Math.min(8,dist3(p,threat))*1.5+dist3(here,p)*.30+(perch(p)?2.5:0):Math.min(3.2,dist3(p,threat))*.75+(perch(p)?3:0)-Math.abs(dist3(here,p)-2.2)*.7-Math.max(0,p.y-terrainHeight(p.x,p.z)-1.5)*1.2);
       if(route){startTravel(f,route,tick,true);continue;}
       const away=chooseLink(f,birds,random,p=>dist3(p,threat)>dist3(here,threat)+.09,p=>dist3(p,threat));
       if(away){startTravel(f,away,tick,true);continue;}
