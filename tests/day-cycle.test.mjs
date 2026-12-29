@@ -84,3 +84,31 @@ test("daylight is warmer than the blue-green ambient, but the moon palette stays
   }
   const night=sampleDay(0);assert(night.key[2]>night.key[0]&&night.daylight===0);
 });
+
+test("canopy shadow shader always binds its active sampler, even at midnight",async()=>{
+  const {createWoodlandShadow}=await import("../src/environment/woodland-shadow.js");
+  const original=globalThis.BABYLON;
+  const observable=()=>({callback:null,add(fn){this.callback=fn;}});
+  class V{
+    constructor(x=0,y=0,z=0){this.set(x,y,z);}
+    set(x,y,z){Object.assign(this,{x,y,z});return this;}
+    normalize(){const n=Math.hypot(this.x,this.y,this.z);return this.scaleInPlace(1/n);}
+    scaleInPlace(n){return this.set(this.x*n,this.y*n,this.z*n);}
+    static CrossToRef(a,b,c){c.set(a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x);}
+  }
+  class Shadow{
+    constructor(){this.onBeforeShadowMapRenderMeshObservable=observable();this.onBeforeShadowMapRenderObservable=observable();this.depthScale=1;}
+  }
+  globalThis.BABYLON={Vector3:V,ShadowGenerator:Shadow,Effect:{ShadersStore:{shadowMapVertexShader:"#define CUSTOM_VERTEX_DEFINITIONS",shadowMapPixelShader:"#define CUSTOM_FRAGMENT_DEFINITIONS"}},
+    Texture:{},RawTexture:{CreateRGBATexture:()=>({dispose(){}})}};
+  try{
+    const frame=sampleDay(0),{shadow}=createWoodlandShadow(512,{}, {getEngine:()=>({})},0,frame,null),values=new Map();
+    const effect={setFloat:(k,v)=>values.set(k,v),setFloat2:(k,...v)=>values.set(k,v),setFloat3:(k,...v)=>values.set(k,v),setVector3:(k,v)=>values.set(k,[v.x,v.y,v.z]),setTexture:(k,v)=>values.set(k,v)};
+    shadow.onBeforeShadowMapRenderMeshObservable.callback({material:{name:"leaf cards"}});
+    shadow.onBeforeShadowMapRenderObservable.callback(effect);
+    assert.equal(values.get("woodlandDapple"),0);assert(values.has("woodlandDappleSampler"));
+    assert(values.get("dappleRight").every(Number.isFinite));assert(values.get("dappleUp").every(Number.isFinite));
+    sampleDay(12,frame);values.clear();shadow.onBeforeShadowMapRenderObservable.callback(effect);
+    assert(values.get("woodlandDapple")>.6);assert(values.has("woodlandDappleSampler"));
+  }finally{globalThis.BABYLON=original;}
+});

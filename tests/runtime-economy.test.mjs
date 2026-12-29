@@ -102,3 +102,63 @@ test("torch char presentation uses one bounded color ramp",()=>{
   assert.equal(new Set(samples).size,41);assert.equal(samples[0],1);
   assert(Math.abs(samples.at(-1)-.12)<1e-12);assert(samples.every((v,i)=>!i||v<=samples[i-1]));
 });
+test("staged detail keeps the old mesh until ready, bounds pending work, and discards superseded candidates",()=>{
+  const scene=sceneStub(),matrix={m:Array(16).fill(0)},engine={getRenderingCanvas:()=>({clientWidth:600,clientHeight:500})};
+  const eye={x:0,y:3,z:0},camera={globalPosition:eye,fov:1,fovMode:0},prior=globalThis.BABYLON;
+  let inView=true,ready=false,checks=0;
+  scene.getTransformMatrix=()=>matrix;scene.getEngine=()=>engine;scene.getActiveMeshes=()=>({contains:m=>m.isEnabled()});
+  class AABB{constructor(min,max){this.boundingBox={minimum:min,maximum:max};}isInFrustum(){return inView;}}
+  globalThis.BABYLON={Vector3:class{constructor(x,y,z){Object.assign(this,{x,y,z})}},BoundingInfo:AABB,Frustum:{GetPlanes:()=>[]},Camera:{FOVMODE_HORIZONTAL_FIXED:0}};
+  try{
+    const d=createDetailManager(scene,camera,{x:0,y:0,z:0},()=>qualityProfiles.high,{ready:()=>{checks++;return ready;}});
+    const entries=Array.from({length:5},(_,i)=>d.registerDescriptor({min:[18+i,-1,0],max:[19+i,2,1]},n=>{
+      const m=makeMesh(scene,"LOD "+n,18+i,0);m.material=null;return m;
+    },{size:1,protect:5}));
+    d.setEnabled(true);
+    for(let i=0;i<10;i++)d.update(.11,[{x:0,z:0}]);
+    assert.equal(d.metrics().preparing,2);assert(entries.every(e=>!e.mesh));assert(scene.meshes.every(m=>!m.isEnabled()));assert(checks<=10);
+    for(let i=0;i<16;i++)d.update(.11,[{x:0,z:0}]);
+    assert(d.metrics().deferred>0);assert(d.metrics().builds>2);assert(d.metrics().preparing<=2);
+    ready=true;
+    for(let i=0;i<20;i++)d.update(.11,[{x:0,z:0}]);
+    assert(entries.every(e=>e.level===0&&e.mesh.isEnabled()));
+    assert.equal(d.metrics().preparing,0);
+    // A short reversal does not rebuild already-resident geometry.
+    const old=entries[0].mesh,builds=d.metrics().builds;
+    inView=false;matrix.m[0]=1;
+    for(let i=0;i<18;i++)d.update(.11,[{x:0,z:0}]);
+    assert.equal(entries[0].mesh,old);
+    inView=true;matrix.m[0]=2;d.update(.11,[{x:0,z:0}]);
+    assert.equal(d.metrics().builds,builds);assert(d.metrics().revisits>0);
+    // Shrink screen detail while keeping old geometry until a real readiness check succeeds.
+    ready=false;eye.x=-180;matrix.m[0]=3;
+    d.update(.11,[{x:0,z:0}]);const candidate=entries[0].pending?.mesh??entries.find(e=>e.pending).pending.mesh;
+    assert(!candidate.isEnabled());assert(entries.every(e=>e.mesh.isEnabled()));
+    // Turning away cancels the staged candidate, not the original mesh's identity.
+    inView=false;matrix.m[0]=4;d.update(.11,[{x:0,z:0}]);
+    assert(candidate.isDisposed());
+    // Teleport into the protected zone retains the immediate interaction guarantee.
+    d.update(.11,[{x:18,z:0}]);assert(entries[0].mesh.isEnabled());assert.equal(entries[0].level,0);
+  }finally{globalThis.BABYLON=prior;}
+});
+test("resident off-camera casters survive an orbit and release outside the shadow neighborhood",()=>{
+  const scene=sceneStub(),matrix={m:Array(16).fill(0)},engine={getRenderingCanvas:()=>({clientWidth:600,clientHeight:500})};
+  const eye={x:0,y:3,z:0},camera={globalPosition:eye,fov:1,fovMode:0},prior=globalThis.BABYLON;
+  let inView=true,casts=true;
+  scene.getTransformMatrix=()=>matrix;scene.getEngine=()=>engine;scene.getActiveMeshes=()=>({contains:m=>m.isEnabled()});
+  class AABB{constructor(min,max){this.boundingBox={minimum:min,maximum:max};}isInFrustum(){return inView;}}
+  globalThis.BABYLON={Vector3:class{constructor(x,y,z){Object.assign(this,{x,y,z})}},BoundingInfo:AABB,Frustum:{GetPlanes:()=>[]},Camera:{FOVMODE_HORIZONTAL_FIXED:0}};
+  try{
+    const d=createDetailManager(scene,camera,{x:0,y:0,z:0},()=>qualityProfiles.high,{keepShadow:()=>casts});
+    const e=d.registerDescriptor({min:[19,-1,0],max:[20,2,1]},()=>{
+      const m=makeMesh(scene,"canopy",19,0);m.material=null;return m;
+    },{size:1,protect:5});
+    d.setEnabled(true);d.update(.11,[{x:0,z:0}]);const old=e.mesh;
+    inView=false;matrix.m[0]=1;
+    for(let i=0;i<80;i++)d.update(.11,[{x:0,z:0}]);
+    assert.equal(e.mesh,old);assert(old.isEnabled());
+    casts=false;eye.x=-40;matrix.m[0]=2;
+    for(let i=0;i<20;i++)d.update(.11,[{x:-40,z:0}]);
+    assert(old.isDisposed());assert.equal(e.mesh,null);
+  }finally{globalThis.BABYLON=prior;}
+});

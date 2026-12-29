@@ -74,6 +74,28 @@ export function createLighting(scene,seed,camera=null,quality=null,desktop=true,
     grade.samples=Math.min(2,scene.getEngine().getCaps().maxMSAASamples||1);
     grade.onApply=effect=>{effect.setFloat("gradeStrength",.35+.65*frame.daylight);effect.setFloat("goldenDay",frame.daylight*Math.min(1,frame.keyStrength*1.5));};
   }
+  // Use the same pass IDs/defines as the real draw, not a temporary
+  // material clone or synthetic forceCompilation variant. Hidden staged
+  // casters are absent from the atlas list, so explicitly check depth.
+  function detailReady(mesh){
+    const engine=scene.getEngine(),pass=engine.currentRenderPassId;
+    try{
+      engine.currentRenderPassId=camera.renderPassId;
+      if(!mesh.isReady(true))return false;
+      if(shadow&&casters.has(mesh)){
+        const instances=engine.getCaps().instancedArrays&&mesh.hasThinInstances;
+        for(const id of shadow.getShadowMap().renderPassIds){
+          engine.currentRenderPassId=id;
+          for(const sub of mesh.subMeshes)if(!shadow.isReady(sub,instances,sub.getMaterial()?.needAlphaBlendingForMesh(mesh)??false))return false;
+        }
+      }
+      return true;
+    }finally{engine.currentRenderPassId=pass;}
+  }
+  function detailChanged(mesh){if(casters.has(mesh))shadowScan=0;}
+  function keepShadow(mesh){
+    return !!shadow&&casters.has(mesh)&&distanceToBounds(shadowFocus(camera.target,shadowCenter),mesh.getBoundingInfo().boundingBox,true)<(shadowMembers.has(mesh)?27:24);
+  }
   function updateShadow(dt){
     if(!shadow)return;
     const map=shadow.getShadowMap(),center=shadowFocus(camera.target,shadowCenter),recentered=center!==shadowCenter;
@@ -181,7 +203,7 @@ export function createLighting(scene,seed,camera=null,quality=null,desktop=true,
       effectTint.set(1,1,1);for(const m of contact)styleContact(m);for(const [m,tone] of dayBounce)styleDayBounce(m,tone);
     }
   }
-  return {frame,effectTint,registerCharacter,registerContact,registerDayBounce,registerShadowMesh,updateShadow,setEnvironment,isOutdoor:()=>active,
+  return {frame,effectTint,registerCharacter,registerContact,registerDayBounce,registerShadowMesh,detailReady,detailChanged,keepShadow,updateShadow,setEnvironment,isOutdoor:()=>active,
     hour:()=>override??worldHour(tick),previewing:()=>override!==null,
     setPreview(hour){override=hour===null?null:wrapHour(hour);dirty=true;if(active)apply();},
     update(dt,worldTick){tick=worldTick;syncQuality();elapsed-=dt;if(active&&(dirty||elapsed<=0)){elapsed=.065;if(dirty||frame.hour!==(override??worldHour(tick)))apply();else sky.drift(tick/daySettings.tickRate);}}

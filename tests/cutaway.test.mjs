@@ -41,3 +41,8 @@ test("one broadphase probe serves both head and torso rays",()=>{
   assert(!playerObstructed(null,eye,feet,{query(){queries++;return groups;}}));
   assert.equal(queries,1);
 });
+test("a hidden staged LOD cannot trigger a cutaway before it is visible",()=>{
+  const eye={x:0,y:1,z:-5},feet={x:0,y:0,z:0},groups=panel(0,-2);
+  let enabled=false;groups[0].mesh={isEnabled:()=>enabled};
+  assert(!playerObstructed(groups,eye,feet));enabled=true;assert(playerObstructed(groups,eye,feet));
+});

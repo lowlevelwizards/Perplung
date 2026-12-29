@@ -81,7 +81,7 @@ export function playerObstructed(groups,eye,feet,index=null){
   const candidates=index?index.query(sweptBounds(eye,feet)):groups;
   for(const height of [1.29,.70]){
     const d=[feet.x-eye.x,feet.y+height-eye.y,feet.z-eye.z];
-    for(const group of candidates)if(rayHits(group,o,d))return true;
+    for(const group of candidates)if((!group.mesh||group.mesh.isEnabled())&&rayHits(group,o,d))return true;
   }
   return false;
 }
@@ -109,6 +109,7 @@ export function createCutaway(scene,camera){
   });
   return {
     focus(point,elapsed=1/60){focus=point;dt=elapsed;if(!point){frame=null;amount=hold=0;probeIn=0;blocked=false;lastProbe=null;}},
+    invalidate(){lastProbe=null;},
     visible(x,y,z){return cutawayCoverage(frame,x,y,z)<.5;},
     attach(mesh,detect=true){
       const material=mesh?.material;if(!material)return;
@@ -116,7 +117,7 @@ export function createCutaway(scene,camera){
         registered.add(mesh);lastProbe=null;
         const groups=occlusionRanges(mesh.getVerticesData(B.VertexBuffer.PositionKind),mesh.getIndices(),
           mesh.metadata.cutawayRanges,mesh.getVerticesData(B.VertexBuffer.UVKind),mesh.metadata.cutawayAlpha);
-        for(const group of groups)index.set(group,group,{minX:group.min[0],maxX:group.max[0],minZ:group.min[2],maxZ:group.max[2]});
+        for(const group of groups){group.mesh=mesh;index.set(group,group,{minX:group.min[0],maxX:group.max[0],minZ:group.min[2],maxZ:group.max[2]});}
         mesh.onDisposeObservable.addOnce(()=>{for(const group of groups)index.remove(group);lastProbe=null;});
       }
       if(attached.has(material))return;attached.add(material);

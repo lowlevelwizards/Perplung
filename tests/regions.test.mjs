@@ -51,3 +51,14 @@ test("items and their shadows share the existing visibility and hysteresis polic
   showRegion(mesh,false);showRegion(mesh,true);showRegion(mesh,true);showRegion(mesh,false);
   assert.equal(writes,2);
 });
+test("a hidden or cancelled bush LOD cannot replace a visible fruit support contact",()=>{
+  const system=createPlantMotionSystem();
+  const a={x:0,z:0,contactRadius:1,supportId:"bush:one"},b={...a};
+  let enabled=false;
+  system.register([a],{isEnabled:()=>true});
+  system.register([b],{isEnabled:()=>enabled});
+  assert.equal(system.contactFor(a.supportId),a);
+  enabled=true;assert.equal(system.contactFor(a.supportId),b);
+  system.unregister([b]);assert.equal(system.contactFor(a.supportId),a);
+  system.unregister([a]);assert.equal(system.contactFor(a.supportId),undefined);
+});

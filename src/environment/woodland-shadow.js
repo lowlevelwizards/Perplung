@@ -99,19 +99,20 @@ export function createWoodlandShadow(mapSize,key,scene,seed,frame,wind){
       // Per-foliage bias accommodates the curved shading normals, with
       // no change to the contact shadows on trunks and solid props.
       effect.setFloat3("biasAndScaleSM",.0052,.026,shadow.depthScale);
-      if(d>.01){
-        if(hour!==frame.hour){
-          hour=frame.hour;sun.set(...frame.direction);
-          right.set(sun.z,0,-sun.x).normalize();
-          B.Vector3.CrossToRef(sun,right,up);
-          right.scaleInPlace(1/dappleTileSize);up.scaleInPlace(1/dappleTileSize);
-        }
-        effect.setVector3("dappleRight",right);effect.setVector3("dappleUp",up);
-        const f=wind?.frame;
-        if(f&&time!==f.time){time=f.time;driftX=Math.sin(time*.42)*f.x*.021;driftY=Math.sin(time*.37+.6)*f.z*.021;}
-        effect.setFloat2("woodlandDrift",driftX,driftY);
-        effect.setTexture("woodlandDappleSampler",texture);
+      // Bind the complete shader interface even at night. An inactive
+      // branch does not make its sampler optional in WebGL; relying on
+      // a previous draw's texture unit can leave an incomplete binding.
+      if(hour!==frame.hour){
+        hour=frame.hour;sun.set(...frame.direction);
+        right.set(sun.z,0,-sun.x).normalize();
+        B.Vector3.CrossToRef(sun,right,up);
+        right.scaleInPlace(1/dappleTileSize);up.scaleInPlace(1/dappleTileSize);
       }
+      effect.setVector3("dappleRight",right);effect.setVector3("dappleUp",up);
+      const f=wind?.frame;
+      if(f&&time!==f.time){time=f.time;driftX=Math.sin(time*.42)*f.x*.021;driftY=Math.sin(time*.37+.6)*f.z*.021;}
+      effect.setFloat2("woodlandDrift",driftX,driftY);
+      effect.setTexture("woodlandDappleSampler",texture);
     }
   });
   return {shadow,dispose:()=>texture.dispose()};

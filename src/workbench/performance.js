@@ -3,11 +3,21 @@ import { enableSpatialMetrics,drainSpatialMetrics } from "../game/spatial.js";
 
 // Opt-in only, bounded 60-second ring, no gameplay HUD. CPU phase times are
 // not GPU times; RAF includes scheduling, throttling and rendering waits.
-const capacity=7200,fields=["raf","simulation","presentation","environment","render","draws","triangles","queries","candidates","visited","uploads","itemSync"];
+const capacity=7200,fields=["raf","simulation","presentation","environment","render","draws","triangles","queries","candidates","visited","uploads","itemSync","shaderRequests","newEffects","shaderMs"];
 export function createPerformanceCapture(scene,initial){
   if(!new URLSearchParams(location.search).has("perf"))return null;
   enableBufferMetrics(true);enableSpatialMetrics(true);
-  const instrument=new BABYLON.SceneInstrumentation(scene);
+  const instrument=new BABYLON.SceneInstrumentation(scene),engine=scene.getEngine(),originalCreate=engine.createEffect;
+  const effects=new WeakSet();let shaderRequests=0,newEffects=0,shaderMs=0;
+  // Record CPU-side shader requests, not GPU timing. Babylon may reuse
+  // an already compiled Effect or finish a compile asynchronously.
+  engine.createEffect=function(...args){
+    const started=performance.now(),effect=originalCreate.apply(this,args);
+    shaderMs+=performance.now()-started;shaderRequests++;
+    if(effect&&!effects.has(effect)){effects.add(effect);newEffects++;}
+    return effect;
+  };
+  scene.onDisposeObservable.addOnce(()=>{engine.createEffect=originalCreate;instrument.dispose();});
   const columns=Object.fromEntries(fields.map(k=>[k,new Float32Array(capacity)]));
   let count=0,cursor=0,last=0,start=0,lastRefresh=0,peakMeshes=0,peakVertices=0;
   const button=document.createElement("button");
@@ -38,9 +48,10 @@ export function createPerformanceCapture(scene,initial){
       `World: ${initial.solids} solids · ${initial.items} items · terrain tiles ${terrain?.visible??0} visible / ${terrain?.resident??0} detailed resident / ${terrain?.baseline??0} coarse baseline`,
       `Scenery regions: ${scenery?.visible??0} visible / ${scenery?.resident??0} resident · ${scenery?.batches??0} regional batches`,
       `Detail batches (near/mid/low/far): ${scenery?.detail?.byLevel?.join("/")??"—"} · ${scenery?.detail?.queued??0} queued · ${scenery?.detail?.resident??0}/${scenery?.detail?.total??0} resident · scans ${scenery?.detail?.scans??0} / ${scenery?.detail?.skippedScans??0} skipped`,
+      `Streaming: ${scenery?.detail?.preparing??0} preparing / ${scenery?.detail?.warm??0} warm · ${scenery?.detail?.builds??0} builds / ${scenery?.detail?.readyChecks??0} readiness checks · ${scenery?.detail?.evictions??0} evictions / ${scenery?.detail?.revisits??0} warm revisits · ${scenery?.detail?.deferred??0} deferred`,
       `Frames: ${frames} · RAF >=33ms: ${spikes33} · >=67ms: ${spikes67}`,
       ...rows,...spikes.slice(0,5).map(({j,age})=>`-${age.toFixed(1)}s RAF ${columns.raf[j].toFixed(1)}ms | prior CPU ${["simulation","presentation","environment","render"].map(k=>columns[k][(j+capacity-1)%capacity].toFixed(1)).join("/")}ms`),
-      "CPU phases: simulation / presentation / environment / render. Uploads = authored dynamic buffer updates. GPU time not inferred."].join("\n");
+      "CPU phases: simulation / presentation / environment / render. Uploads = authored dynamic buffer updates. newEffects = first-observed effect objects, shaderMs = CPU request time. GPU time not inferred."].join("\n");
   }
   button.onclick=async()=>{
     const report=summarize();
@@ -55,8 +66,9 @@ export function createPerformanceCapture(scene,initial){
   };
   const copy=button.onclick;
   return {frame(now,sim,present,environment,render,itemSync){
-    if(!last){last=start=now;drainSpatialMetrics();drainBufferUploads();return;}
-    const spatial=drainSpatialMetrics(),values=[now-last,sim,present,environment,render,instrument.drawCallsCounter.current,scene.getActiveIndices()/3,spatial.queries,spatial.candidates,spatial.visited,drainBufferUploads(),itemSync];
+    if(!last){last=start=now;drainSpatialMetrics();drainBufferUploads();shaderRequests=newEffects=shaderMs=0;return;}
+    const spatial=drainSpatialMetrics(),values=[now-last,sim,present,environment,render,instrument.drawCallsCounter.current,scene.getActiveIndices()/3,spatial.queries,spatial.candidates,spatial.visited,drainBufferUploads(),itemSync,shaderRequests,newEffects,shaderMs];
+    shaderRequests=newEffects=shaderMs=0;
     last=now;
     for(let i=0;i<fields.length;i++)columns[fields[i]][cursor]=values[i];
     cursor=(cursor+1)%capacity;count++;

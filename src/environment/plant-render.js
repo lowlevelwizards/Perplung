@@ -8,9 +8,13 @@ const uploaded=new WeakMap(),materials=new WeakSet(),batches=new WeakMap();
 // use a bounded uniform array; crowns have no contact slot.
 export function createPlantMotionSystem(){
   const update=plantContacts([]),dirty=new Set(),bySupport=new Map();
-  return {register(moving){update.add(moving);for(const p of moving)if(p.supportId)bySupport.set(p.supportId,p);},
-    unregister(moving){update.remove(moving);for(const p of moving)if(bySupport.get(p.supportId)===p)bySupport.delete(p.supportId);},
-    contactFor:id=>bySupport.get(id),
+  return {register(moving,mesh){update.add(moving);for(const p of moving)if(p.supportId){
+      let residents=bySupport.get(p.supportId);if(!residents)bySupport.set(p.supportId,residents=new Map());residents.set(p,mesh);
+    }},
+    unregister(moving){update.remove(moving);for(const p of moving){const residents=bySupport.get(p.supportId);if(residents){residents.delete(p);if(!residents.size)bySupport.delete(p.supportId);}}},
+    // A staged/crossfading LOD may briefly share the support ID. A
+    // cancelled candidate must not erase the still-visible bush contact.
+    contactFor(id){let contact;for(const [p,mesh] of bySupport.get(id)??[])if(mesh.isEnabled())contact=p;return contact;},
     react(dt,actors){
       const changed=update(dt,actors);dirty.clear();
       for(const p of changed){
@@ -27,7 +31,7 @@ export function plantRenderer(mesh,material,plants,attributes,code,billboard,sys
   if(moving.length>limit)throw RangeError("Regional plant batch exceeded contact budget");
   const batch={motion:new Float32Array(pairs*4),revision:0};
   batches.set(mesh,batch);for(const p of moving)p.renderBatch=batch;
-  system.register(moving);mesh.onDisposeObservable.addOnce(()=>system.unregister(moving));
+  system.register(moving,mesh);mesh.onDisposeObservable.addOnce(()=>system.unregister(moving));
   const fields=Object.entries(attributes),names=Object.keys(attributes);
   for(const [name,values] of fields){
     const data=new Float32Array(values);

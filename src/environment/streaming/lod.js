@@ -32,8 +32,9 @@ export function densityKeep(x,z,level){
   return (h%100)<(level===1?72:34);
 }
 
-export function createDetailManager(scene,camera,start={x:0,z:0,y:0},quality=()=>qualityProfiles.balanced){
+export function createDetailManager(scene,camera,start={x:0,z:0,y:0},quality=()=>qualityProfiles.balanced,presentation={}){
   const B=BABYLON,entries=[],materials=new WeakSet(),transitions=new Set();let enabled=false,elapsed=0,queue=[],waitingEviction=false;
+  const pending=[];let clock=0,builds=0,readyChecks=0,evictions=0,revisits=0,deferred=0;
   let previousView=null,scans=0,skippedScans=0;
   const duration=.18,boundsIndex=sceneMeshBounds(scene);
   function materialPlugin(material){
@@ -59,27 +60,54 @@ export function createDetailManager(scene,camera,start={x:0,z:0,y:0},quality=()=
     }
     new DetailFade();
   }
-  const show=(mesh,value)=>{if(mesh)mesh.setEnabled(value);};
+  const show=(mesh,value)=>{if(mesh&&mesh.isEnabled()!==value){mesh.setEnabled(value);presentation.changed?.(mesh);}};
   const fade=(mesh,t,sign)=>{if(mesh){mesh.metadata??={};const value=mesh.metadata.detailFade??(mesh.metadata.detailFade=[1,0]);value[0]=t;value[1]=sign;}};
   const dispose=mesh=>{if(mesh&&!mesh.isDisposed())mesh.dispose(false,false);};
   function finish(entry){
     const old=entry.from;entry.from=null;entry.transition=false;transitions.delete(entry);fade(entry.mesh,1,0);
     if(old&&old!==entry.mesh){if(old===entry.fallback){show(old,false);fade(old,1,0);}else dispose(old);}
   }
+  function cancel(entry){
+    const work=entry.pending;if(!work)return;
+    entry.pending=null;const i=pending.indexOf(work);if(i>=0)pending.splice(i,1);
+    if(work.mesh!==entry.fallback)dispose(work.mesh);
+  }
   function unload(entry){
+    cancel(entry);evictions++;
     if(entry.from&&entry.from!==entry.mesh&&entry.from!==entry.fallback)dispose(entry.from);
     if(entry.mesh!==entry.fallback)dispose(entry.mesh);
     entry.mesh=entry.fallback??null;entry.from=null;entry.transition=false;transitions.delete(entry);entry.level=entry.fallback?3:-1;
     fade(entry.mesh,1,0);show(entry.mesh,enabled);
   }
-  function switchTo(entry,level,instant=false){
-    if(entry.level===level)return;
+  function build(entry,level){
+    const mesh=level===3&&entry.fallback?entry.fallback:entry.build(level);
+    if(mesh&&mesh!==entry.fallback){
+      builds++;materialPlugin(mesh.material);mesh.metadata??={};mesh.metadata.detailLevel=level;
+      entry.onBuild?.(mesh,level);boundsIndex.register(mesh);
+    }
+    return mesh;
+  }
+  function activate(entry,level,mesh,instant=false){
     if(entry.transition)finish(entry);
-    const old=entry.mesh,mesh=level===3&&entry.fallback?entry.fallback:entry.build(level);
-    if(mesh){materialPlugin(mesh.material);mesh.metadata??={};mesh.metadata.detailLevel=level;entry.onBuild?.(mesh,level);boundsIndex.register(mesh);}
+    const old=entry.mesh;
     entry.level=level;entry.mesh=mesh;entry.from=old;entry.time=0;entry.transition=old!==mesh&&!!(old||mesh);
     if(instant||!enabled||!entry.transition){finish(entry);show(mesh,enabled);return;}
     transitions.add(entry);show(old,true);show(mesh,true);fade(old,0,-1);fade(mesh,0,1);
+  }
+  function switchTo(entry,level,instant=false){
+    if(entry.level===level)return;
+    let mesh;
+    if(entry.pending?.level===level){
+      const work=entry.pending;entry.pending=null;pending.splice(pending.indexOf(work),1);mesh=work.mesh;
+    }else{cancel(entry);mesh=build(entry,level);}
+    activate(entry,level,mesh,instant);
+  }
+  function prepare(entry,level){
+    const mesh=build(entry,level);
+    // Empty/detail-fallback levels have no cold shader or geometry.
+    if(!presentation.ready||!mesh||mesh===entry.fallback){activate(entry,level,mesh);return;}
+    show(mesh,false);
+    const work={entry,level,mesh,started:clock};entry.pending=work;pending.push(work);
   }
   function registerDescriptor(bounds,build,{size=.10,protect=8,max=3,onBuild=null,initial=null,key=null,fallback=null}={}){
     const info=bounds instanceof B.BoundingInfo?bounds:new B.BoundingInfo(new B.Vector3(...bounds.min),new B.Vector3(...bounds.max));
@@ -94,10 +122,11 @@ export function createDetailManager(scene,camera,start={x:0,z:0,y:0},quality=()=
   }
   function setEnabled(value){
     enabled=value;queue=[];elapsed=0;previousView=null;waitingEviction=false;
-    for(const e of entries){if(e.transition)finish(e);show(e.mesh,value);if(e.fallback&&e.fallback!==e.mesh)show(e.fallback,false);}
+    for(const e of entries){cancel(e);if(e.transition)finish(e);show(e.mesh,value);if(e.fallback&&e.fallback!==e.mesh)show(e.fallback,false);}
   }
   function update(dt,actors){
     if(!enabled)return;
+    clock+=dt;
     const eye=camera.globalPosition,profile=quality();
     elapsed-=dt;
     if(elapsed<=0){
@@ -115,10 +144,10 @@ export function createDetailManager(scene,camera,start={x:0,z:0,y:0},quality=()=
       // projection and quality yield exactly the same desired detail.
       const inputs=[...matrix.m,eye.x,eye.y,eye.z,focal,...relevant.flatMap(p=>[p.x,p.z])];
       const same=previousView?.profile===profile&&inputs.length===previousView.inputs.length&&inputs.every((v,i)=>v===previousView.inputs[i]);
-      if(same&&!queue.length&&!waitingEviction&&!transitions.size)skippedScans++;
+      if(same&&!queue.length&&!pending.length&&!waitingEviction&&!transitions.size)skippedScans++;
       else{
         previousView={profile,inputs};scans++;waitingEviction=false;queue=[];
-        const planes=B.Frustum.GetPlanes(matrix);
+        const planes=B.Frustum.GetPlanes(matrix),retained=[];
         for(const e of entries){
           let actorDistance=Infinity;
           for(const p of relevant)actorDistance=Math.min(actorDistance,distanceToBounds(p,e.bounds,true));
@@ -127,16 +156,37 @@ export function createDetailManager(scene,camera,start={x:0,z:0,y:0},quality=()=
           const distance=prewarm?0:distanceToBounds(eye,e.bounds);
           const wanted=prewarm||distance<12||e.info.isInFrustum(planes);
           if(!wanted){
-            e.idle+=span;if(e.level>=0&&e.mesh!==e.fallback){if(e.idle>1.1)unload(e);else waitingEviction=true;}continue;
+            cancel(e);
+            // Off-camera casters still contribute to a visible shadow.
+            // Do not let camera orbit remove nearby canopy silhouette.
+            if(e.mesh&&presentation.keepShadow?.(e.mesh)){e.idle=0;continue;}
+            e.idle+=span;
+            if(e.level>=0&&e.mesh!==e.fallback){
+              if(e.idle<=1.1)waitingEviction=true;
+              else if(e.mesh&&distance<42&&actorDistance<32&&e.idle<4)retained.push({e,distance});
+              else unload(e);
+            }
+            continue;
           }
+          if(e.idle>1.1&&e.mesh&&e.mesh!==e.fallback)revisits++;
           e.idle=0;
           const projected=e.size*focal/Math.max(.1,distance);
           e.target=prewarm?0:Math.min(e.max,chooseDetail(distance,projected,near,Math.max(0,e.level),profile));
+          if(e.pending&&e.pending.level!==e.target)cancel(e);
           if(e.target===e.level)continue;
           // A sudden teleport or a remote join inside interaction range
           // must never leave collision or an interactable visually absent.
           if(near&&actorDistance<=5){switchTo(e,0,true);continue;}
-          queue.push({e,distance:prewarm?actorDistance-100:distance});
+          if(!e.pending){
+            if((e.retryAt??0)>clock)waitingEviction=true;
+            else queue.push({e,distance:prewarm?actorDistance-100:distance});
+          }
+        }
+        // Keep only a small, nearest set for quick camera reversals.
+        // The warm set remains frustum culled, never a second active LOD.
+        retained.sort((a,b)=>a.distance-b.distance);
+        for(let i=0;i<retained.length;i++){
+          if(i<profile.warmCount)waitingEviction=true;else unload(retained[i].e);
         }
         queue.sort((a,b)=>a.distance-b.distance);
       }
@@ -144,9 +194,24 @@ export function createDetailManager(scene,camera,start={x:0,z:0,y:0},quality=()=
     // Bounded visible-region generation, prioritized ahead of the player.
     // Cold geometry is rebuilt directly at its desired detail, never
     // through a full-resolution intermediate.
-    const started=performance.now();let built=0;
-    while(queue.length&&built<profile.buildCount&&(built===0||performance.now()-started<profile.buildMs)){
-      const {e}=queue.shift();if(e.target!==e.level){switchTo(e,e.target);built++;}
+    const started=performance.now();let worked=0;
+    // Compile the actual staged mesh using the actual render passes,
+    // while its old LOD remains enabled. Count readiness in the same
+    // time budget as construction; never launch a burst of cold shaders.
+    if(pending.length){
+      const work=pending.shift();readyChecks++;worked++;
+      if(presentation.ready(work.mesh)){
+        work.entry.pending=null;activate(work.entry,work.level,work.mesh);
+      }else if(clock-work.started>2){
+        // A failed/lost texture must not monopolize both staging slots.
+        // Preserve the current LOD, yield to other batches, then retry.
+        cancel(work.entry);work.entry.retryAt=clock+.6;waitingEviction=true;deferred++;
+      }else pending.push(work);
+    }
+    while(queue.length&&pending.length<2&&worked<profile.buildCount&&
+      (worked===0||performance.now()-started<profile.buildMs)){
+      const {e}=queue.shift();
+      if(e.target!==e.level&&!e.pending&&(e.retryAt??0)<=clock){prepare(e,e.target);worked++;}
     }
     // Steady frames need only active fades, never every registered region.
     for(const e of transitions){
@@ -156,12 +221,12 @@ export function createDetailManager(scene,camera,start={x:0,z:0,y:0},quality=()=
   }
   function metrics(){
     const byLevel=[0,0,0,0],active=scene.getActiveMeshes();
-    let resident=0;const regions=new Set();
+    let resident=0,warm=0;const regions=new Set();
     for(const e of entries)if(e.mesh){
-      resident++;if(e.key!=null)regions.add(e.key);
+      resident++;if(e.idle>1.1&&e.mesh!==e.fallback)warm++;if(e.key!=null)regions.add(e.key);
       if(active.contains(e.mesh))byLevel[e.level]++;
     }
-    return {byLevel,scans,skippedScans,fading:transitions.size,queued:queue.length,resident,total:entries.length,regions:[...regions]};
+    return {byLevel,scans,skippedScans,fading:transitions.size,queued:queue.length,preparing:pending.length,builds,readyChecks,evictions,revisits,deferred,warm,resident,total:entries.length,regions:[...regions]};
   }
   return {registerDescriptor,setEnabled,update,metrics};
 
