@@ -1,3 +1,4 @@
+import {changedItemIdsSince} from "../game/item-index.js";
 import {bulkyRightInHands,canUseHands,leftSlot} from "../game/items.js";
 import {hullById} from "../game/spatial.js";
 import {ropeRadius,ropeLength,ropeCurve,ropeEndFor,pointOnRope,nearbyRopeAnchors,ropeItems,occupiedAnchor,ropeTravelPlan,ropeFlightPoint,ropeGrip,relaxRope,deployedRopeCurve,liftRopePath,ropeContactAt,swingRopePoint} from "../game/rope.js";
@@ -30,7 +31,9 @@ export function createRopeView(viewport,character,client,assets){
   function dispose(row){row.mesh?.dispose();for(const m of row.knots)m.dispose();row.coil?.dispose();}
   function sync(){
     const world=client.world();if(revision===world.itemRevision)return;
-    revision=world.itemRevision;list=ropeItems(world);
+    const ids=changedItemIdsSince(world,revision);revision=world.itemRevision;
+    if(ids&&!ids.some(id=>rows.has(id)||world.items[id]?.kind==="rope"))return;
+    list=ropeItems(world);
     for(const [id,row] of rows)if(!list.some(i=>i.id===id)){dispose(row);rows.delete(id);}
     for(const item of list){
       const r=item.rope,key=JSON.stringify([r.a,r.b]);let row=rows.get(item.id);

@@ -7,9 +7,9 @@ import {randomStream} from "../../environment/generation.js";
 import {around,nearbyHulls,sweptBounds,indexHulls,createSpatialIndex,chunkAt} from "../spatial.js";
 import {hullContains,climbContact} from "../collision.js";
 import {clamp,lerp,smooth,angleDelta} from "../../math.js";
-import {worldHour,tickRate} from "../day-clock.js";
+import {tickRate} from "../day-clock.js";
 import {spawn as startingCamp} from "../layout.js";
-import {point,distance,rngFor,solidAt,begin,senseVisitors,curiosityStep,quietLinkClear,stepsTo,closestPlayer} from "./common.js";
+import {point,distance,rngFor,solidAt,begin,senseVisitors,curiosityStep,quietLinkClear,stepsTo,closestPlayer,wildlifeDecisionContext} from "./common.js";
 
 import {habitatBank,appendHabitat,finalizeHabitats,habitatOf,localContact,requestRelocation,relocationLink,reverseLink} from "./habitats.js";
 
@@ -446,10 +446,10 @@ function fleeRoute(f,birds,random,here,threat,pursued){
     p=>pursued?Math.min(12,dist3(p,threat))*1.5+dist3(here,p)*.46+(perch(p)?3.2:0):
       Math.min(7,dist3(p,threat))*1.35+(perch(p)?3.2:0)-Math.abs(dist3(here,p)-5.4)*.52-Math.max(0,(p.above??0)-1.8)*.5);
 }
-export function advanceBirds(state,layout=null){
-  const birds=Object.values(state.wildlife??{}).filter(f=>f.species==="bird"),players=Object.values(state.players).filter(p=>p.connected),tick=state.tick;
+export function advanceBirds(state,layout=null,context=wildlifeDecisionContext(state)){
+  const birds=context.animals("bird"),players=context.players,tick=state.tick;
   if(!players.length||!birds.length)return;
-  const hour=worldHour(tick),night=hour<5.8||hour>=20.5,active=hour<10||hour>16,{alarms,calls}=birdSignals(birds,tick);
+  const hour=context.hour,night=hour<5.8||hour>=20.5,active=hour<10||hour>16,{alarms,calls}=birdSignals(birds,tick);
   let habitat=null;const offers=!!layout&&Object.keys(state.wildlifeOffers??{}).length>0;
   for(const f of birds){
     const a=f.action,moving=travel(a.kind),complete=tick>=a.endTick,roosting=roostTime(f,hour),waking=a.kind==="roost"&&!roosting;
@@ -466,7 +466,7 @@ export function advanceBirds(state,layout=null){
     if(!near&&!complete&&!waking)continue;
     const safeAbove=perch(here)&&(here.above??0)>.80,pursued=f.calmUntil>tick,
       awareness=safeAbove?(pursued?pursuedPerch:perchAwareness):(pursued?pursuedGround:birdRules),
-      sense=near?senseVisitors(f,players,awareness,f.trust?trustedRules:null):{},threat=sense.threat,
+      sense=near?senseVisitors(f,players,awareness,f.trust?trustedRules:null,context):{},threat=sense.threat,
       alarm=!pursued?nearbySignal(alarms,f,here,alarmRange):null,
       song=!roosting&&!night&&!pursued&&a.kind!=="call"&&a.kind!=="reply"&&tick-a.startTick>=54?nearbySignal(calls,f,here,socialRange):null;
     const foodProbe=offers&&!roosting&&!pursued&&!night&&near&&(complete||tick%60===0&&tick-a.startTick>=24);

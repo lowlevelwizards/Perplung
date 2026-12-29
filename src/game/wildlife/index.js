@@ -6,6 +6,7 @@ import {generateBirds,advanceBirds,birdSample,birdRules} from "./bird.js";
 import {generateDragonflies,advanceDragonflies,dragonflySample,dragonflyRules} from "./dragonfly.js";
 import {generateButterflies,advanceButterflies,butterflySample,butterflyRules} from "./butterfly.js";
 import {advanceFeatherFalls} from "./feathers.js";
+import {wildlifeDecisionContext} from "./common.js";
 import {syncFeedingContact} from "./feeding.js";
 export const wildlifeSpecies=Object.freeze({
   frog:Object.freeze({generate:generateFrogs,advance:advanceFrogs,sample:frogSample,decisionTicks:frogRules.decisionTicks}),
@@ -14,13 +15,14 @@ export const wildlifeSpecies=Object.freeze({
   dragonfly:Object.freeze({generate:generateDragonflies,advance:advanceDragonflies,sample:dragonflySample,decisionTicks:dragonflyRules.decisionTicks}),
   butterfly:Object.freeze({generate:generateButterflies,advance:advanceButterflies,sample:butterflySample,decisionTicks:butterflyRules.decisionTicks})
 });
+const species=Object.values(wildlifeSpecies);
 export function createWildlife(layout){
-  const world={};for(const s of Object.values(wildlifeSpecies))Object.assign(world,s.generate(layout,world));return world;
+  const world={};for(const s of species)Object.assign(world,s.generate(layout,world));return world;
 }
 export function advanceWildlife(state,layout=null){
   if(!state.wildlife)return;
   if(state.tick%6===0)advanceFeatherFalls(state);
-  for(const s of Object.values(wildlifeSpecies))if(state.tick%s.decisionTicks===0)s.advance(state,layout);
+  let context;for(const s of species)if(state.tick%s.decisionTicks===0)s.advance(state,layout,context??=wildlifeDecisionContext(state));
 }
 export function sampleWildlife(entity,tick,out={}){
   return wildlifeSpecies[entity.species]?.sample(entity,tick,out);

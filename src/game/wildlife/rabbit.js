@@ -3,9 +3,9 @@ import {bushRadius} from "../../environment/ecology.js";
 import {randomStream} from "../../environment/generation.js";
 import {nearbyHulls,sweptBounds,indexHulls,chunkAt} from "../spatial.js";
 import {hullContains} from "../collision.js";
-import {tickRate,worldHour} from "../day-clock.js";
+import {tickRate} from "../day-clock.js";
 import {clamp,lerp,smooth,angleDelta} from "../../math.js";
-import {distance,point,rngFor,solidAt,begin,stepsTo,closestPlayer,senseVisitors,curiosityStep,quietLinkClear,visitorSpeed} from "./common.js";
+import {distance,point,rngFor,solidAt,begin,stepsTo,closestPlayer,senseVisitors,curiosityStep,quietLinkClear,wildlifeDecisionContext} from "./common.js";
 
 import {habitatBank,alternateHabitats,appendHabitat,finalizeHabitats,habitatHome,habitatOf,localContact,requestRelocation,relocationLink} from "./habitats.js";
 
@@ -178,17 +178,17 @@ function route(f,threat,others,goal="cover",random=null){
   }
   return best;
 }
-export function advanceRabbits(state){
-  const rabbits=Object.values(state.wildlife??{}).filter(f=>f.species==="rabbit"),players=Object.values(state.players).filter(p=>p.connected),tick=state.tick;
+export function advanceRabbits(state,layout=null,context=wildlifeDecisionContext(state)){
+  const rabbits=context.animals("rabbit"),players=context.players,tick=state.tick;
   if(!players.length)return;
-  const hour=worldHour(tick),active=hour<10||hour>16&&hour<21;
+  const hour=context.hour,active=hour<10||hour>16&&hour<21;
   for(const f of rabbits){
     const a=f.action,complete=tick>=a.endTick,moving=isMoving(a.kind);
     if((moving||a.kind==="hide"||a.kind==="emerge")&&!complete)continue;
     if(moving)f.node=a.to;
     const here=f.nodes[f.node],nearest=closestPlayer(f,players,1.8),d=nearest?distance(here,nearest):Infinity,near=d<rabbitRules.awakeRange;
     if(!near&&!complete)continue;
-    const sense=near?senseVisitors(f,players,rabbitRules):{},random=rngFor(state.seed,f),{threat:panic,watch,curious}=sense;
+    const sense=near?senseVisitors(f,players,rabbitRules,null,context):{},random=rngFor(state.seed,f),{threat:panic,watch,curious}=sense;
     if(a.kind==="hide"){
       f.calmUntil=tick+rabbitRules.hideSeconds*tickRate;
       if(random()<.75)requestRelocation(f,rabbits,random,nearest);
@@ -199,7 +199,7 @@ export function advanceRabbits(state){
       if(sense.refugeBusy){
         // A quiet observer can wait at cover, but sustained active
         // pursuit can provoke a different departure route.
-        if(!panic||!players.some(p=>p.motion.position===panic&&visitorSpeed(p.motion)>.25)||f.roamTarget==null||!relocationLink(f,rabbits,players,rabbitRules,panic)){f.calmUntil=tick+rabbitRules.hideSeconds*tickRate;continue;}
+        if(!panic||!players.some(p=>p.motion.position===panic&&context.visitor(p).speed>.25)||f.roamTarget==null||!relocationLink(f,rabbits,players,rabbitRules,panic)){f.calmUntil=tick+rabbitRules.hideSeconds*tickRate;continue;}
       }else if(tick<f.calmUntil)continue;
       f.calmUntil=0;begin(f,"emerge",f.node,tick,.55);continue;
     }

@@ -2,7 +2,7 @@
 import {randomStream} from "../../environment/generation.js";
 import {around,nearbyHulls} from "../spatial.js";
 import {hullContains} from "../collision.js";
-import {tickRate} from "../day-clock.js";
+import {tickRate,worldHour} from "../day-clock.js";
 export const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 export const point=(x,y,z,wet=false,supportId="ground")=>({x,y,z,wet,supportId});
 const hash=(seed,id)=>{let n=seed>>>0;for(let i=0;i<id.length;i++)n=Math.imul(n^id.charCodeAt(i),16777619);return n>>>0;};
@@ -25,6 +25,34 @@ export function stepsTo(f,goal){
   }
   for(let q=0;q<queue.length;q++)for(const i of incoming[queue[q]])if(steps[i]===-1){steps[i]=steps[queue[q]]+1;queue.push(i);}
   return steps;
+}
+// A decision tick sees one connected visitor cohort and one ordered
+// population partition. Keep references, not a second wildlife state:
+// frog decisions are visible to the insect pass later in the same tick.
+export function wildlifeDecisionContext(state){
+  const players=Object.values(state.players??{}).filter(p=>p.connected),species=new Map(),insects=[];
+  for(const f of Object.values(state.wildlife??{})){
+    let rows=species.get(f.species);if(!rows)species.set(f.species,rows=[]);rows.push(f);
+    if(f.species==="dragonfly"||f.species==="butterfly")insects.push(f);
+  }
+  const facts=new Map();let hunters=null;
+  return {players,insects,hour:worldHour(state.tick),animals:kind=>species.get(kind)??[],
+    visitor(actor){
+      let fact=facts.get(actor);
+      if(!fact){const m=actor.motion,speed=visitorSpeed(m);fact={speed,still:speed<.045&&(m.idleTime??0)>=1.5};facts.set(actor,fact);}
+      return fact;
+    },
+    hunterFor(id){
+      if(!hunters){
+        hunters=new Map();const tick=state.tick;
+        // Build only after the frog pass, preserving first eligible frog
+        // and the exact decision clock/strike interval.
+        for(const f of species.get("frog")??[])if(f.action.kind==="snap"&&f.hunt&&!f.hunt.tried&&
+          tick>=f.action.startTick+6&&tick<f.hunt.strikeTick&&!hunters.has(f.hunt.id))hunters.set(f.hunt.id,f);
+      }
+      return hunters.get(id);
+    }
+  };
 }
 export function closestPlayer(f,players,vertical=Infinity){
   const here=f.nodes[f.node];let nearest=null,best=Infinity;
@@ -50,13 +78,13 @@ export function alarmRange(speed,rules){
   const walkT=Math.min(1,speed/1.15),runT=Math.max(0,Math.min(1,(speed-1.15)/1.45));
   return rules.stillAlarm+(rules.walkAlarm-rules.stillAlarm)*walkT+(rules.runAlarm-rules.walkAlarm)*runT;
 }
-export function senseVisitors(f,players,baseRules,adapt=null){
+export function senseVisitors(f,players,baseRules,adapt=null,context=null){
   const here=f.nodes[f.node];let threat=null,watch=null,curious=null,urgent=-Infinity,watchDistance=Infinity,curiousDistance=Infinity,refugeBusy=false;
   for(const actor of players){
     if(!actor.connected)continue;
     const rules=adapt?adapt(f,actor.id,baseRules,actor):baseRules,m=actor.motion,pos=m.position,dy=Math.abs(pos.y-here.y),d=rules.heightWeight?Math.hypot(distance(here,pos),dy*rules.heightWeight):distance(here,pos);
     if(dy>(rules.hearingHeight??1.4))continue;
-    const speed=visitorSpeed(m),range=alarmRange(speed,rules),still=speed<.045&&(m.idleTime??0)>=1.5;
+    const fact=context?.visitor(actor),speed=fact?.speed??visitorSpeed(m),range=alarmRange(speed,rules),still=fact?.still??(speed<.045&&(m.idleTime??0)>=1.5);
     if(d<range&&range-d>urgent){threat=pos;urgent=range-d;}
     if(d<Math.max(range+.45,rules.stillAlarm+.1))refugeBusy=true;
     // Motion is audible outside the actual flee radius. A patient visitor

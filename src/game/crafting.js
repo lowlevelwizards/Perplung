@@ -143,7 +143,7 @@ export function activeTorches(state){
   let cache=activeCache.get(state);
   if(cache?.revision!==state.itemRevision){
     const ids=cache?changedItemIdsSince(state,cache.revision):null;
-    if(!ids){const items=Object.values(state.items).filter(i=>i.kind==="torch"&&i.burnUntil>0);cache={revision:state.itemRevision,items};activeCache.set(state,cache);}
+    if(!ids){const items=itemIndex(state).kind("torch").filter(i=>i.burnUntil>0);cache={revision:state.itemRevision,items};activeCache.set(state,cache);}
     else{
       for(const id of ids){const item=state.items[id],i=cache.items.findIndex(t=>t.id===id),active=item?.kind==="torch"&&item.burnUntil>0;
         if(active&&i<0)cache.items.push(item);else if(!active&&i>=0)cache.items.splice(i,1);else if(active)cache.items[i]=item;}

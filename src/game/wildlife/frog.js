@@ -5,10 +5,10 @@ import {randomStream} from "../../environment/generation.js";
 import {around,nearbyHulls,sweptBounds,chunkAt,indexHulls} from "../spatial.js";
 import {hullContains,climbContact} from "../collision.js";
 import {clamp,smooth,lerp,angleDelta} from "../../math.js";
-import {tickRate,worldHour} from "../day-clock.js";
+import {tickRate} from "../day-clock.js";
 
 import {startInsectHunt,advanceInsectHunt} from "./foraging.js";
-import {distance,point,rngFor,solidAt,begin,stepsTo,closestPlayer,senseVisitors,curiosityStep,quietLinkClear} from "./common.js";
+import {distance,point,rngFor,solidAt,begin,stepsTo,closestPlayer,senseVisitors,curiosityStep,quietLinkClear,wildlifeDecisionContext} from "./common.js";
 
 import {habitatBank,alternateHabitats,habitatHome,habitatOf,localContact,requestRelocation,relocationLink} from "./habitats.js";
 
@@ -283,17 +283,17 @@ function startTravel(f,link,tick,fast=false,relocating=false,submerged=false){
   const d=distance(f.nodes[f.node],f.nodes[link.to]);
   begin(f,relocating?(submerged?"relocateSubmerged":"relocate"):link.kind,link.to,tick,link.kind==="hop"?(fast?.38+d*.18:.54+d*.27):fast?.48+d*.42:.65+d*.63);
 }
-export function advanceFrogs(state,layout=null){
-  const frogs=Object.values(state.wildlife??{}).filter(f=>f.species==="frog"),players=Object.values(state.players).filter(p=>p.connected);
+export function advanceFrogs(state,layout=null,context=wildlifeDecisionContext(state)){
+  const frogs=context.animals("frog"),players=context.players;
   if(!frogs.length||!players.length)return;
-  const tick=state.tick,hour=worldHour(tick),night=hour>=17.5||hour<6.5;
+  const tick=state.tick,hour=context.hour,night=hour>=17.5||hour<6.5;
   for(const f of frogs){
     const a=f.action,moving=["hop","swim","diveSwim","relocate","relocateSubmerged"].includes(a.kind),complete=tick>=a.endTick;
     if((moving||a.kind==="dive"||a.kind==="surface")&&!complete)continue;
     if(moving)f.node=a.to;
     const here=f.nodes[f.node],near=players.some(p=>distance(p.motion.position,here)<frogRules.awakeRange);
     if(!near&&!complete&&a.kind!=="snap")continue;
-    const sense=near?senseVisitors(f,players,frogRules):{},threat=sense.threat??null,random=rngFor(state.seed,f),nearest=closestPlayer(f,players);
+    const sense=near?senseVisitors(f,players,frogRules,null,context):{},threat=sense.threat??null,random=rngFor(state.seed,f),nearest=closestPlayer(f,players);
     if(a.kind==="dive"||a.kind==="diveSwim"){
       f.calmUntil=Math.max(f.calmUntil,tick+tickRate*frogRules.hideSeconds);
       if(random()<.78)requestRelocation(f,frogs,random,nearest);
@@ -332,9 +332,9 @@ export function advanceFrogs(state,layout=null){
       if(sense.curious&&!here.wet){begin(f,"rest",f.node,tick,1.1+random()*.9,sense.curious);continue;}
       begin(f,"rest",f.node,tick,!near?12+random()*18:here.wet?.8+random()*1.1:2+random()*5);continue;
     }
-    if(!threat&&!here.wet&&!sense.watch&&near&&a.kind==="rest"&&tick%30===0&&startInsectHunt(state,f,layout))continue;
+    if(!threat&&!here.wet&&!sense.watch&&near&&a.kind==="rest"&&tick%30===0&&startInsectHunt(state,f,layout,context))continue;
     if(!complete)continue;
-    if(!threat&&!here.wet&&!sense.watch&&near&&startInsectHunt(state,f,layout))continue;
+    if(!threat&&!here.wet&&!sense.watch&&near&&startInsectHunt(state,f,layout,context))continue;
     // A distant frog still progresses through infrequent habitat decisions.
     // Normal local croaks/poses are never simulated solely for an unseen player.
     if(!near||!sense.watch&&!sense.curious){

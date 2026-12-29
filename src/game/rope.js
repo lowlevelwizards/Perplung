@@ -5,6 +5,7 @@ import { regionalCrossings } from "../environment/terrain-relief.js";
 import { rockColliders,hullContains,bodyRadius,sweepContact,climbContact,clearUnder } from "./collision.js";
 import { nearbyHulls,hullById,around } from "./spatial.js";
 import { resolveItemSurface,groundSupport } from "./item-surfaces.js";
+import {itemIndex} from "./item-index.js";
 import { clamp,lerp,smooth } from "../math.js";
 
 export const ropeLength=12,ropeRadius=.042,ropeReach=1.02,ropeHoldMs=850;
@@ -86,7 +87,7 @@ export function nearbyRopeAnchors(hulls,p,range=3){
   return result.sort((a,b)=>dist(p,a.stand)-dist(p,b.stand));
 }
 export const anchorReachable=(p,a,hulls)=>!!a&&dist(p,a.stand)<=ropeReach&&Math.abs(p.y-a.stand.y)<.48&&!sweepContact(hulls,p,a.stand,bodyRadius-.06,h=>h.id!==a.id);
-export function ropeItems(state){return Object.values(state.items).filter(i=>i.kind==="rope"&&i.rope);}
+export function ropeItems(state){return itemIndex(state).kind("rope").filter(i=>i.rope);}
 export const ropeAttached=i=>i?.kind==="rope"&&!!i.rope;
 export const occupiedAnchor=(state,id,skip)=>ropeItems(state).some(i=>i.id!==skip&&(i.rope.a.id===id||i.rope.b?.id===id));
 export const ropeEndFor=p=>({x:p.x,y:p.y+.62,z:p.z});

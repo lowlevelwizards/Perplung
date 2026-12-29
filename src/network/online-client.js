@@ -2,13 +2,13 @@ import {slotCount} from "../game/items.js";
 import { advancePlayerMotion, movementMode } from "../game/world.js";
 import { walkDefaults } from "../game/motor.js";
 import { dynamicCraftItem } from "../game/catalog.js";
-import { berrySource } from "../game/forage-growth.js";
+import { berrySource,applyItemRevision } from "../game/item-index.js";
 import {syncFeedingContact} from "../game/wildlife/feeding.js";
 
 // Decode schema patches into the same plain view-model as offline play. Item
 // locations and inventory are CONFIRMED only; movement alone is predicted.
-export function mirrorState(world,state,localId){
-  if(state.tick<world.tick)return;
+export function mirrorState(world,state,localId,dirtyIds=null){
+  if(state.tick<world.tick||state.itemRevision<world.itemRevision)return;
   world.tick=state.tick;
   for(const [id,row] of state.wildlife??[]){
     const f=world.wildlife?.[id];if(!f||row.serial<f.serial)continue;
@@ -32,7 +32,9 @@ export function mirrorState(world,state,localId){
   }
   for(const id of Object.keys(world.players))if(id!==localId&&!state.players.has(id))delete world.players[id];
   if(world.itemRevision!==state.itemRevision){
-    for(const [id,row] of state.items){
+    const ids=dirtyIds??state.items.keys(),applied=[];
+    for(const id of ids){
+      const row=state.items.get(id);if(!row)continue;
       let item=world.items[id];
       // A replenished berry needs a fresh identity if the old fruit is
       // still owned. Its immutable appearance is inherited from the seed.
@@ -51,8 +53,9 @@ export function mirrorState(world,state,localId){
       for(const key of ["x","z","burial","surfaceY"])if(!Number.isFinite(item[key])||Math.abs(item[key]-row[key])>1e-5)item[key]=row[key];
       if(Math.abs(item.rotation[1]-row.yaw)>1e-5)item.rotation[1]=row.yaw;
       item.kind=row.kind;item.location=loc;item.rope=row.rope?JSON.parse(row.rope):undefined;item.supportId=row.supportId||"ground";item.cooked=row.cooked;if(item.kind==="torch"||item.kind==="burntTorch"){item.fuelTicks=row.fuelTicks;item.burnUntil=row.burnUntil;}
+      applied.push(id);
     }
-    world.itemRevision=state.itemRevision;
+    applyItemRevision(world,state.itemRevision,applied);
   }
   mirrorCamp(world.campfire,state);
   for(const [id,row] of state.campfires??[]){const camp=world.campfires?.[id];if(camp)mirrorCamp(camp,row);}
@@ -81,7 +84,7 @@ export async function createOnlineClient(connection,Predict,onStatus=()=>{}){
     pose:w=>({x:w.motion.position.x,y:w.motion.position.y,z:w.motion.position.z,yaw:w.motion.yaw}),
     smoothMs:90,snap:1.2
   });
-  function update(state){mirrorState(world,state,id);}
+  function update(state){mirrorState(world,state,id,connection.itemChangesSince?.(world.itemRevision,state.itemRevision));}
   room.onStateChange(update);
   room.onDrop(()=>{connected=false;onStatus("Reconnecting…");});
   room.onReconnect(()=>{connected=true;onStatus("Connected");});

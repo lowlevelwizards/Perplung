@@ -90,4 +90,4 @@ export function generateButterflies(layout,existing){
   return result;
 }
 export const butterflySample=insectSample;
-export const advanceButterflies=state=>advanceInsects(state,"butterfly",butterflyRules);
+export const advanceButterflies=(state,layout=null,context)=>advanceInsects(state,"butterfly",butterflyRules,context);

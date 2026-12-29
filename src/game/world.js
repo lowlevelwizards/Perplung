@@ -6,7 +6,7 @@ import {isFish,fishUnits} from "./catalog.js";
 import {ropeLength,ropeAttached,ropeAnchor,anchorReachable,occupiedAnchor,ropeCurve,ropeDropPlan,ropeEndFor,ropeLimitDrive,ropeTravelPlan,ropeAirCatch,ropeItems} from "./rope.js";
 import { openBasket,closeBasket,canStoreBasket,craftGround,igniteTorch,advanceTorches } from "./crafting.js";
 import { rememberSeededItems,compactWorld,applyWorldChanges,changedSeededItems } from "./world-checkpoint.js";
-import { itemsChanged } from "./item-index.js";
+import { itemsChanged,changedItemIdsSince } from "./item-index.js";
 import { indexHulls } from "./spatial.js";
 import { dropProfile, consuming, pitReach } from "./actions.js";
 import { createMotion, advanceMotion, walkDefaults, isTraversing, landingInjuryImpact,beginRopeTraversal } from "./motor.js";
@@ -359,6 +359,10 @@ export function disconnectPlayer(state,id){
 }
 function catchRopes(state,position,releasedId){
   let cache=ropeCatchCache.get(state);
+  if(cache&&cache.revision!==state.itemRevision){
+    const ids=changedItemIdsSince(state,cache.revision);
+    if(ids&&!ids.some(id=>cache.rows.has(id)||state.items[id]?.kind==="rope"))cache.revision=state.itemRevision;
+  }
   if(!cache||cache.revision!==state.itemRevision){
     const rows=new Map();
     for(const item of ropeItems(state)){

@@ -5,8 +5,8 @@ import {hullContains} from "../collision.js";
 import {bushRadius} from "../../environment/ecology.js";
 import {clamp,lerp,smooth,angleDelta} from "../../math.js";
 import {birdHabitat} from "./bird.js";
-import {worldHour,tickRate} from "../day-clock.js";
-import {begin,distance,rngFor,senseVisitors,quietLinkClear,stepsTo} from "./common.js";
+import {tickRate} from "../day-clock.js";
+import {begin,distance,rngFor,senseVisitors,quietLinkClear,stepsTo,wildlifeDecisionContext} from "./common.js";
 import {habitatOf,localContact,relocationLink,reverseLink} from "./habitats.js";
 const spacing=2.4;
 const cache=new WeakMap();
@@ -107,12 +107,12 @@ export function consumeInsect(state,f){
   begin(f,"absent",f.node,state.tick,95+rngFor(state.seed,f)()*70);return true;
 }
 const randForHunt=(state,f,g)=>rngFor(state.seed,{id:f.id+":hunt:"+g.id,serial:g.serial})();
-export function advanceInsects(state,species,rules){
+export function advanceInsects(state,species,rules,context=wildlifeDecisionContext(state)){
   const butterfly=species==="butterfly";
-  const animals=Object.values(state.wildlife??{}),insects=animals.filter(f=>f.species===species),hunters=animals.filter(f=>f.species==="frog"&&f.action.kind==="snap"&&f.hunt&&!f.hunt.tried),players=Object.values(state.players??{}).filter(p=>p.connected),tick=state.tick,hour=worldHour(tick),night=hour<(butterfly?7.6:7)||hour>(butterfly?18.4:19);
+  const insects=context.animals(species),players=context.players,tick=state.tick,hour=context.hour,night=hour<(butterfly?7.6:7)||hour>(butterfly?18.4:19);
   if(!players.length)return;
   for(const f of insects){
-    const a=f.action,complete=tick>=a.endTick,moving=insectTravel(a.kind),rand=rngFor(state.seed,f);
+    const a=f.action,complete=tick>=a.endTick,moving=insectTravel(a.kind);
     if(a.kind==="absent"){
       if(!complete)continue;
       const options=f.nodes.map((p,i)=>({p,i})).filter(({p,i})=>!p.perched&&f.links[i].length&&habitatOf(p)!==habitatOf(f.nodes[f.node])&&players.every(v=>distance(v.motion.position,p)>5));
@@ -124,7 +124,7 @@ export function advanceInsects(state,species,rules){
     if(moving)f.node=a.to;
     const here=f.nodes[f.node],near=players.some(p=>distance(p.motion.position,here)<rules.awakeRange);
     if(!near&&!complete)continue;
-    const threat=near?senseVisitors(f,players,rules).threat:null;
+    const threat=near?senseVisitors(f,players,rules,null,context).threat:null;
     if(threat){
       f.calmUntil=tick+tickRate*3;f.roamTarget=null;
       const candidates=f.links[f.node].filter(l=>distance(f.nodes[l.to],threat)>distance(here,threat)+.1);
@@ -133,14 +133,14 @@ export function advanceInsects(state,species,rules){
     }
     // Detect the frog's committed windup. Some insects can actually
     // dart out of reach before the tongue arrives; others stay too long.
-    const hunter=hunters.find(g=>g.hunt.id===f.id&&tick>=g.action.startTick+6&&tick<g.hunt.strikeTick);
+    const hunter=context.hunterFor(f.id);
     if(hunter&&randForHunt(state,f,hunter)<(a.kind==="perch"?.18:.30)){
       const p=hunter.nodes[hunter.node],moves=f.links[f.node].filter(l=>distance(f.nodes[l.to],p)>distance(here,p)+.35);
       moves.sort((a,b)=>distance(f.nodes[b.to],p)-distance(f.nodes[a.to],p));
       if(moves.length){f.calmUntil=tick+tickRate*2;travel(f,moves[0],tick,"escape");continue;}
     }
     if(!complete)continue;
-    const crowded=separation(here,insects,f)<spacing;
+    const rand=rngFor(state.seed,f),crowded=separation(here,insects,f)<spacing;
     if(!night&&f.roamTarget==null&&(crowded||rand()<(a.kind==="escape"?.55:!near?.35:.08)))disperse(f,insects,rand,crowded,threat);
     if(!night&&f.roamTarget!=null){const l=relocationLink(f,insects,players,rules);if(l){travel(f,l,tick,"relocate");continue;}}
     if(night&&here.perched&&(!butterfly||here.sheltered||f.restSteps[f.node]===0)){begin(f,"perch",f.node,tick,22+rand()*20);continue;}

@@ -16,11 +16,11 @@ function reachable(f,p,h){
   const here=f.nodes[f.node],from={...here,y:here.y+f.size*.70*.29},d=distance(here,p);
   return d>=.19&&d<=reach&&p.y>=here.y+.025&&p.y<=here.y+.48&&clear(h,from,p);
 }
-export function startInsectHunt(state,f,layout){
+export function startInsectHunt(state,f,layout,context=null){
   if((f.huntUntil??0)>state.tick||f.nodes[f.node].wet)return false;
   const h=layout?insectHabitat(layout):null;
   let best=null,d=Infinity;
-  for(const insect of Object.values(state.wildlife??{})){
+  for(const insect of context?.insects??Object.values(state.wildlife??{})){
     if(!isFlyingInsect(insect)||!(["hover","perch"].includes(insect.action.kind)||insect.species==="butterfly"&&insectTravel(insect.action.kind)))continue;
     if(!insectTravel(insect.action.kind)&&distance(f.nodes[f.node],insect.nodes[insect.node])>reach+.1)continue;
     const p=insectSample(insect,state.tick);

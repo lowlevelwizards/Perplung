@@ -3,9 +3,9 @@
 // fruit is still in someone's pocket or on the ground, grow a fresh identity.
 import { tickRate } from "./day-clock.js";
 import { consuming } from "./actions.js";
-import { itemsChanged } from "./item-index.js";
+import { itemsChanged,itemIndex,berrySource } from "./item-index.js";
 export const berryGrowthSeconds=Object.freeze([100,180]);
-export const berrySource=id=>id.split("~")[0];
+export {berrySource};
 
 export function scheduleBerryGrowth(state,item){
   if(item.kind!=="berry"||item.location.type!=="ground"||!item.supportId?.startsWith("bush:"))return;
@@ -24,15 +24,19 @@ function sourceMap(layout){
 }
 export function advanceBerryGrowth(state,layout){
   const pending=state.berryGrowth;if(!pending)return;
-  const grown=[];
+  const grown=[];let eating=null;
+  const beingEaten=id=>{
+    eating??=new Set(Object.values(state.players).filter(p=>consuming(p.foodAction,state.tick)).map(p=>p.foodAction.id));
+    return eating.has(id);
+  };
   for(const [source,job] of Object.entries(pending)){
     if(state.tick<job.due)continue;
     const template=sourceMap(layout).get(source);if(!template){delete pending[source];continue;}
-    const family=Object.values(state.items).filter(i=>i.kind==="berry"&&berrySource(i.id)===source);
+    const family=itemIndex(state).berryFamily(source);
     // Safety invariant: at most one live crop at a source. Harvested,
     // dropped or held members of the family do not use the attachment.
     if(family.some(i=>i.location.type==="ground"&&i.supportId===template.supportId)){delete pending[source];continue;}
-    const reusable=family.find(i=>i.location.type==="consumed"&&!Object.values(state.players).some(p=>p.foodAction?.id===i.id&&consuming(p.foodAction,state.tick)));
+    const reusable=family.find(i=>i.location.type==="consumed"&&!beingEaten(i.id));
     const id=reusable?.id??source+"~"+state.tick;
     const next={...template,id,scale:[...template.scale],rotation:[...template.rotation],location:{type:"ground"}};
     if(reusable)Object.assign(reusable,next);else state.items[id]=next;

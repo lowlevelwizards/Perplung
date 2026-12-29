@@ -59,5 +59,5 @@ export function generateDragonflies(layout,existing){
   }
   return result;
 }
-export const advanceDragonflies=state=>advanceInsects(state,"dragonfly",dragonflyRules);
+export const advanceDragonflies=(state,layout=null,context)=>advanceInsects(state,"dragonfly",dragonflyRules,context);
 export const consumeDragonfly=(state,f)=>f?.species==="dragonfly"&&consumeInsect(state,f);
