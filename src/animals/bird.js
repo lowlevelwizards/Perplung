@@ -109,6 +109,16 @@ export function birdPose(kind,t,motion=0,seconds=0,variant="robin"){
     crouch=.06*Math.sin(Math.PI*clamp(t/.16,0,1))+.065*Math.sin(Math.PI*clamp((t-.84)/.16,0,1));tuck=.48*Math.sin(Math.PI*motion);tail=.17+.23*Math.sin(motion*Math.PI);bodyPitch=.10+.08*Math.sin(motion*Math.PI*2);
   }else if(kind==="peck"){
     const pulse=Math.pow(Math.max(0,Math.sin(seconds*6.8)),3)*envelope(t);crouch=.09*pulse;bodyPitch=-.56*pulse;headPitch=-.46*pulse;lift=-.19*pulse;tail=.17-.28*pulse;
+  }else if(kind==="foodInspect"){
+    const p=envelope(t),turn=smooth(t/.32)-2*smooth((t-.56)/.23);
+    headRoll=.34*p*turn;headPitch=-.24*p;lift=-.05*p;tail=.22;
+  }else if(kind==="foodEat"){
+    const bite=smooth((t-.18)/.29)*(1-smooth((t-.57)/.25)),chew=smooth((t-.57)/.18)*(1-smooth((t-.91)/.09));
+    crouch=.11*bite;bodyPitch=-.63*bite;headPitch=-.53*bite+.15*chew;lift=-.22*bite;
+    jaw=.29*smooth((t-.27)/.18)*(1-smooth((t-.51)/.09))+.07*Math.sin(t*Math.PI*14)**2*chew;tail=.20-.22*bite;
+  }else if(kind==="foodSatisfied"){
+    const p=envelope(t);puff=.08*p;headPitch=.17*p;headRoll=.19*p*Math.sin(t*Math.PI*2);
+    lift=.035*p;tail=.17+.15*Math.sin(t*Math.PI*3)**2*p;jaw=.19*Math.sin(t*Math.PI*5)**2*p;
   }else if(kind==="rummage"){
     // Peck, grasp, then flip a leaf to one side. Two deliberate cycles
     // rather than a frantic sinusoidal bob.

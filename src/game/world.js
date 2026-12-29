@@ -1,4 +1,5 @@
 import {createWildlife,advanceWildlife,restoreWildlife,wildlifeCheckpoint} from "./wildlife/index.js";
+import {markWildlifeOffers,revokeWildlifeOffer,pruneWildlifeOffers} from "./wildlife/feeding.js";
 import {dowsingItem,isDiscovery,uncoverDiscovery} from "./dowsing.js";
 import {startFishing,reelFishing,cancelFishing,advanceFishing} from "./fishing.js";
 import {isFish,fishUnits} from "./catalog.js";
@@ -23,7 +24,7 @@ import { tickRate } from "./day-clock.js";
 import { forgetWaterDrift,advanceFloatingItems } from "./floating-items.js";
 import { scheduleBerryGrowth,advanceBerryGrowth } from "./forage-growth.js";
 export { tickRate };
-export const tickSeconds=1/tickRate,protocolVersion=72;
+export const tickSeconds=1/tickRate,protocolVersion=73;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=terrainExtent&&Math.abs(p.z)<=terrainExtent;
@@ -43,7 +44,7 @@ function obstacles(state){
   return collisionCache.get(state);
 }
 export function createWorld(seed=0,layout=generateLayout(seed)){
-  const state={version:protocolVersion,layoutVersion:layout.version??layoutVersion,seed,tick:0,itemRevision:0,berryGrowth:{},floatingItems:{},fishStocks:{},wildlife:createWildlife(layout),players:{},items:Object.fromEntries(layout.items.map(item=>[item.id,{...clone(item),location:{type:"ground"}}])),campfire:{...fire.createCampfireState(),id:firepitId,x:0,z:0},campfires:Object.fromEntries((layout.campsites??[]).map(site=>[site.id,{...site,...fire.createCampfireState(site.stones)}]))};
+  const state={version:protocolVersion,layoutVersion:layout.version??layoutVersion,seed,tick:0,itemRevision:0,berryGrowth:{},floatingItems:{},fishStocks:{},wildlifeOffers:{},wildlife:createWildlife(layout),players:{},items:Object.fromEntries(layout.items.map(item=>[item.id,{...clone(item),location:{type:"ground"}}])),campfire:{...fire.createCampfireState(),id:firepitId,x:0,z:0},campfires:Object.fromEntries((layout.campsites??[]).map(site=>[site.id,{...site,...fire.createCampfireState(site.stones)}]))};
   layoutCache.set(state,layout);rememberSeededItems(state,layout);collisionCache.set(state,indexHulls(layout.solidHulls??layout.rockHulls??rockColliders(layout.placements.boulder)));return state;
 }
 export function joinPlayer(state,id){
@@ -54,7 +55,7 @@ export function joinPlayer(state,id){
     vitality:createVitality(),resting:false,transfer:null,foodAction:null,fishing:null,lastSequence:0,input:{x:0,z:0,faceOnly:false,jumpId:0,tick:state.tick},connected:true};
 }
 function receive(state,p,item,slot){
-  scheduleBerryGrowth(state,item);forgetWaterDrift(state,item.id);
+  scheduleBerryGrowth(state,item);forgetWaterDrift(state,item.id);revokeWildlifeOffer(state,item.id);
   p.slots[slot]??=item.id;
   if(slot<leftSlot){p.selected=slot;p.lastPocket=slot;p.equipped=!!handForSlot(state,p,slot,item);}
   else if(slot===rightSlot||item.kind==="pot"){
@@ -230,6 +231,7 @@ function finishDrop(state,p){
   // support; the accepted incoming placements always remain a safe fallback.
   const plan=t.groundBounce?t.fallback:planGroundDrop(state,t.ids,t.requested,t.yaw,obstacles(state));
   commitGroundDrop(state,plan??t.fallback,obstacles(state));
+  markWildlifeOffers(state,p,t.ids);
 
 }
 // Authenticated player identity is provided by the host, never in a command.
@@ -423,7 +425,8 @@ export function movePlayer(state,p,view=null){
 export function advanceWorld(state){
   state.tick++;
   advanceTorches(state);
-  advanceWildlife(state);
+  if(state.tick%(tickRate*5)===0&&Object.keys(state.wildlifeOffers??{}).length)pruneWildlifeOffers(state);
+  advanceWildlife(state,layoutForWorld(state));
   if(state.tick%6===0&&Object.keys(state.floatingItems??{}).length)advanceFloatingItems(state,obstacles(state));
   if(state.tick%tickRate===0&&Object.keys(state.berryGrowth).length)advanceBerryGrowth(state,layoutForWorld(state));
   for(const p of Object.values(state.players)){
@@ -446,21 +449,21 @@ export function persistentCheckpoint(state){layoutForWorld(state);return compact
 export function persistentItemChanges(state){layoutForWorld(state);return changedSeededItems(state);}
 const compatibleWildlife=(changes,version)=>version>=68?changes:Object.fromEntries(Object.entries(changes??{}).filter(([id])=>!id.startsWith("bird:")));
 export function restoreWorld(data){
-  if(![56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,protocolVersion].includes(data?.version)||![39,layoutVersion].includes(data.layoutVersion))throw Error("Incompatible world version");
+  if(![56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,protocolVersion].includes(data?.version)||![39,layoutVersion].includes(data.layoutVersion))throw Error("Incompatible world version");
   if(data.format==="seed+changes"){
     const state=createWorld(data.seed,generateLayout(data.seed,data.layoutVersion));
     applyWorldChanges(state,data.changes);
-    Object.assign(state,{tick:data.tick,itemRevision:data.itemRevision,berryGrowth:clone(data.berryGrowth??{}),floatingItems:clone(data.floatingItems??{}),fishStocks:clone(data.fishStocks??{}),wildlife:restoreWildlife(state.wildlife,compatibleWildlife(clone(data.wildlife??{}),data.version)),players:clone(data.players),campfire:clone(data.campfire),campfires:clone(data.campfires??{})});
+    Object.assign(state,{tick:data.tick,itemRevision:data.itemRevision,berryGrowth:clone(data.berryGrowth??{}),floatingItems:clone(data.floatingItems??{}),fishStocks:clone(data.fishStocks??{}),wildlifeOffers:clone(data.wildlifeOffers??{}),wildlife:restoreWildlife(state.wildlife,compatibleWildlife(clone(data.wildlife??{}),data.version)),players:clone(data.players),campfire:clone(data.campfire),campfires:clone(data.campfires??{})});
     return upgradeWorld(state,data.version);
   }
   const state=clone(data);return upgradeWorld(state,data.version);
 }
 function upgradeWorld(state,version){
-  state.wildlife??=createWildlife(layoutForWorld(state));
+  state.wildlife??=createWildlife(layoutForWorld(state));state.wildlifeOffers??={};
   if(version===protocolVersion)return state;
   state.fishStocks??={};for(const p of Object.values(state.players))p.fishing??=null;
   if(version===58){for(const p of Object.values(state.players))if(p.fishing)cancelFishing(state,p);state.version=protocolVersion;return state;}
-  if(version===61||version===62||version===63||version===64||version===65||version===66||version===67||version===68||version===69||version===70||version===71){if(state.version!==protocolVersion)state.wildlife=restoreWildlife(createWildlife(layoutForWorld(state)),compatibleWildlife(wildlifeCheckpoint(state.wildlife),version));state.version=protocolVersion;return state;}
+  if(version===61||version===62||version===63||version===64||version===65||version===66||version===67||version===68||version===69||version===70||version===71||version===72){if(state.version!==protocolVersion)state.wildlife=restoreWildlife(createWildlife(layoutForWorld(state)),compatibleWildlife(wildlifeCheckpoint(state.wildlife),version));state.version=protocolVersion;return state;}
   if(version===57||version===59||version===60){state.version=protocolVersion;return state;}
   state.version=protocolVersion;
   for(const p of Object.values(state.players)){

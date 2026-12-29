@@ -50,11 +50,11 @@ export function alarmRange(speed,rules){
   const walkT=Math.min(1,speed/1.15),runT=Math.max(0,Math.min(1,(speed-1.15)/1.45));
   return rules.stillAlarm+(rules.walkAlarm-rules.stillAlarm)*walkT+(rules.runAlarm-rules.walkAlarm)*runT;
 }
-export function senseVisitors(f,players,rules){
+export function senseVisitors(f,players,baseRules,adapt=null){
   const here=f.nodes[f.node];let threat=null,watch=null,curious=null,urgent=-Infinity,watchDistance=Infinity,curiousDistance=Infinity,refugeBusy=false;
   for(const actor of players){
     if(!actor.connected)continue;
-    const m=actor.motion,pos=m.position,dy=Math.abs(pos.y-here.y),d=rules.heightWeight?Math.hypot(distance(here,pos),dy*rules.heightWeight):distance(here,pos);
+    const rules=adapt?adapt(f,actor.id,baseRules,actor):baseRules,m=actor.motion,pos=m.position,dy=Math.abs(pos.y-here.y),d=rules.heightWeight?Math.hypot(distance(here,pos),dy*rules.heightWeight):distance(here,pos);
     if(dy>(rules.hearingHeight??1.4))continue;
     const speed=visitorSpeed(m),range=alarmRange(speed,rules),still=speed<.045&&(m.idleTime??0)>=1.5;
     if(d<range&&range-d>urgent){threat=pos;urgent=range-d;}

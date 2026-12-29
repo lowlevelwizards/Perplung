@@ -72,7 +72,7 @@ export function createWildlifeView(viewport,surfaceEffects,leafEffects=null){
           effect("wingFlutter",sample,listener,f);
           if(sample.kind==="flee")effect("birdAlarm",sample,listener,f);
         }
-        if((sample.kind==="call"||sample.kind==="reply")&&sample.t>=.12&&((newAction&&sample.t<.45)||(!newAction&&r.t<.12)))effect("birdCall",sample,listener,f);
+        if((sample.kind==="call"||sample.kind==="reply"||sample.kind==="foodSatisfied")&&sample.t>=.12&&((newAction&&sample.t<.45)||(!newAction&&r.t<.12)))effect("birdCall",sample,listener,f);
         if(!newAction&&sample.kind==="rummage"&&from.litter&&d<9){
           for(const phase of [.28,.78])if(r.t<phase&&sample.t>=phase){
             leafEffects?.rummage(sample,from.litter.species,sample.yaw,phase<.5?-1:1);effect("rustle",sample,listener,f);
@@ -150,7 +150,7 @@ export function createWildlifeView(viewport,surfaceEffects,leafEffects=null){
     if(preview.kind!==kind){preview.kind=kind;preview.elapsed=0;}
     preview.elapsed=(preview.elapsed??0)+dt;
     if(species==="bird"){
-      const period=kind==="hop"?.72:kind==="call"||kind==="reply"?1.10:kind==="flight"||kind==="takeoff"||kind==="land"?1.65:kind==="hang"?1.85:kind==="stretch"?2.45:kind==="rummage"?3.7:2.6,cycle=(preview.elapsed%period)/period;
+      const period=kind==="hop"?.72:kind==="call"||kind==="reply"?1.10:kind==="flight"||kind==="takeoff"||kind==="land"?1.65:kind==="hang"?1.85:kind==="stretch"?2.45:kind==="rummage"?3.7:kind==="foodEat"?1.15:kind==="foodInspect"?1.2:kind==="foodSatisfied"?1.6:2.6,cycle=(preview.elapsed%period)/period;
       const m=clamp((cycle-.10)/.80,0,1);preview.pose(kind,cycle,m,preview.elapsed);
       preview.mesh.rotation.x=kind==="hang"?hangPhase(cycle):0;
       preview.mesh.position.y=-.32+(kind==="hang"?.22*Math.sin(hangPhase(cycle)/2):kind==="hop"?.18*Math.sin(m*Math.PI):kind==="flight"?.52*Math.sin(m*Math.PI):kind==="takeoff"?.53*smooth(m):kind==="land"?.53*(1-smooth(m)):0);

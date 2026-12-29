@@ -3,6 +3,7 @@ import { advancePlayerMotion, movementMode } from "../game/world.js";
 import { walkDefaults } from "../game/motor.js";
 import { dynamicCraftItem } from "../game/catalog.js";
 import { berrySource } from "../game/forage-growth.js";
+import {syncFeedingContact} from "../game/wildlife/feeding.js";
 
 // Decode schema patches into the same plain view-model as offline play. Item
 // locations and inventory are CONFIRMED only; movement alone is predicted.
@@ -11,7 +12,10 @@ export function mirrorState(world,state,localId){
   world.tick=state.tick;
   for(const [id,row] of state.wildlife??[]){
     const f=world.wildlife?.[id];if(!f||row.serial<f.serial)continue;
-    if(row.serial!==f.serial||(row.roamTarget>=0?row.roamTarget:null)!==(f.roamTarget??null))Object.assign(f,{serial:row.serial,node:row.node,yaw:row.yaw,calmUntil:row.calmUntil,roamTarget:row.roamTarget>=0?row.roamTarget:null,action:{kind:row.kind,yawFrom:row.yawFrom,from:row.from,to:row.to,startTick:row.startTick,endTick:row.endTick}});
+    if(row.serial!==f.serial||(row.roamTarget>=0?row.roamTarget:null)!==(f.roamTarget??null)||(row.satedUntil??0)!==(f.satedUntil??0)){
+      Object.assign(f,{serial:row.serial,node:row.node,yaw:row.yaw,calmUntil:row.calmUntil,roamTarget:row.roamTarget>=0?row.roamTarget:null,action:{kind:row.kind,yawFrom:row.yawFrom,from:row.from,to:row.to,startTick:row.startTick,endTick:row.endTick}});
+      if(f.species==="bird"||row.feeding||row.trust){f.trust=row.trust?JSON.parse(row.trust):{};f.satedUntil=row.satedUntil??0;syncFeedingContact(f,row.feeding?JSON.parse(row.feeding):null);}
+    }
   }
   for(const [id,row] of state.players){
     let p=world.players[id];if(!p)p=world.players[id]={id,slots:Array(slotCount).fill(null)};

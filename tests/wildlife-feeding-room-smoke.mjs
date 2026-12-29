@@ -1,0 +1,33 @@
+import assert from "node:assert/strict";
+import {matchMaker} from "@colyseus/core";
+import {startServer} from "../server/index.js";
+import {connectRoom} from "../src/network/room-client.js";
+import {mirrorState} from "../src/network/online-client.js";
+import {createMotion} from "../src/game/motor.js";
+import {spawn} from "../src/game/layout.js";
+import {birdSample} from "../src/game/wildlife/bird.js";
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const wait=async(fn)=>{for(let i=0;i<140;i++){const v=fn();if(v)return v;await sleep(50);}throw Error("Wildlife meal patch timed out");};
+let server,a,b;
+try{
+  server=await startServer(25688);
+  a=await connectRoom("http://127.0.0.1:25688");b=await connectRoom("http://127.0.0.1:25688",{roomId:a.room.roomId});
+  const mirror=await b.checkpoint(),host=matchMaker.getLocalRoomById(a.room.roomId),w=host.sim.state,p=w.players[a.id],other=w.players[b.id];
+  other.motion=createMotion(35,30,0);
+  const f=Object.values(w.wildlife).find(f=>f.species==="bird"),berry=Object.values(w.items).find(i=>i.kind==="berry"),base=f.nodes.length;
+  p.motion=createMotion(berry.x,berry.z,0);host.project();
+  const pickup=await a.command({type:"pickup",id:berry.id});assert(pickup.ok,pickup.reason);
+  p.motion=createMotion(spawn.x,spawn.z,spawn.yaw);host.project();
+  const here=f.nodes[f.node],drop=await a.command({type:"drop",slot:pickup.slot,id:berry.id,point:{x:here.x+.45,z:here.z-.22,supportId:"ground"}});
+  assert(drop.ok,drop.reason);
+  await wait(()=>{const x=a.state().wildlife.get(f.id),y=b.state().wildlife.get(f.id);return x.feeding&&x.serial===y.serial&&x.feeding===y.feeding&&x.kind==="foodInspect";});
+  mirrorState(mirror,b.state(),b.id);const visible=mirror.wildlife[f.id];
+  assert(visible.feeding&&visible.nodes.length===base+1);assert(Number.isFinite(birdSample(visible,b.state().tick).y));
+  const mid=await b.checkpoint();assert(mid.wildlife[f.id].feeding);assert.equal(mid.wildlife[f.id].nodes.length,base+1);
+  await wait(()=>a.state().items.get(berry.id)?.location==="consumed"&&b.state().items.get(berry.id)?.location==="consumed");
+  await wait(()=>JSON.parse(b.state().wildlife.get(f.id).trust||"{}")[a.id]===1);
+  mirrorState(mirror,b.state(),b.id);assert.equal(mirror.items[berry.id].location.type,"consumed");assert.equal(visible.trust[a.id],1);
+  await wait(()=>!b.state().wildlife.get(f.id).feeding);
+  mirrorState(mirror,b.state(),b.id);assert.equal(visible.nodes.length,base);assert.equal(visible.feeding,null);
+  console.log("two clients and a mid-meal checkpoint share the dynamic contact, exact consumed berry, trust gain, and cleanup");
+}finally{for(const c of [a,b])if(c)await c.leave();if(server)await server.gracefullyShutdown(false);}

@@ -35,7 +35,7 @@ function projectCamp(view,camp){
   }
   while(view.fuel.length>camp.fuel.length)view.fuel.pop();
 }
-const WildlifeView=schema({species:t.string(),serial:t.number(),node:t.uint8(),yaw:t.float32(),yawFrom:t.float32(),kind:t.string(),from:t.uint8(),to:t.uint8(),startTick:t.number(),endTick:t.number(),calmUntil:t.number(),roamTarget:t.int8()});
+const WildlifeView=schema({species:t.string(),serial:t.number(),node:t.uint8(),yaw:t.float32(),yawFrom:t.float32(),kind:t.string(),from:t.uint8(),to:t.uint8(),startTick:t.number(),endTick:t.number(),calmUntil:t.number(),roamTarget:t.int8(),feeding:t.string(),trust:t.string(),satedUntil:t.number()});
 const RoomView=schema({version:t.uint8(),layoutVersion:t.uint8(),seed:t.uint32(),tick:t.number(),itemRevision:t.number(),
   players:t.map(PlayerView),wildlife:t.map(WildlifeView),items:t.map(ItemView),campfires:t.map(CampView),fuel:t.array(FuelView),campfireId:t.string(),lit:t.boolean(),ember:t.float32(),potId:t.string(),potYaw:t.float32(),ingredients:t.uint8(),servings:t.uint8(),stirUntil:t.number(),roasts:t.array(RoastView)});
 export class PerplungRoom extends Room {
@@ -118,7 +118,7 @@ export class PerplungRoom extends Room {
     }
     for(const [id,f] of Object.entries(s.wildlife??{})){
       let row=view.wildlife.get(id);if(!row){row=new WildlifeView();view.wildlife.set(id,row);}
-      if(row.species!==f.species||row.serial!==f.serial||row.roamTarget!==(f.roamTarget??-1))Object.assign(row,{species:f.species,serial:f.serial,node:f.node,yaw:f.yaw,yawFrom:f.action.yawFrom??f.yaw,kind:f.action.kind,from:f.action.from,to:f.action.to,startTick:f.action.startTick,endTick:f.action.endTick,calmUntil:f.calmUntil,roamTarget:f.roamTarget??-1});
+      if(row.species!==f.species||row.serial!==f.serial||row.roamTarget!==(f.roamTarget??-1)||row.satedUntil!==(f.satedUntil??0))Object.assign(row,{species:f.species,serial:f.serial,node:f.node,yaw:f.yaw,yawFrom:f.action.yawFrom??f.yaw,kind:f.action.kind,from:f.action.from,to:f.action.to,startTick:f.action.startTick,endTick:f.action.endTick,calmUntil:f.calmUntil,roamTarget:f.roamTarget??-1,feeding:f.feeding?JSON.stringify(f.feeding):"",trust:f.trust?JSON.stringify(f.trust):"",satedUntil:f.satedUntil??0});
     }
     if(this.projectedItemRevision!==s.itemRevision){
       const ids=changedItemIdsSince(s,this.projectedItemRevision)??[...new Set([...view.items.keys(),...Object.keys(persistentItemChanges(s))])];
