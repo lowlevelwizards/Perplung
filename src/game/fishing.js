@@ -12,15 +12,30 @@ export const fishingRules=Object.freeze({range:6.3,minDepth:.095,minRange:.48,bi
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const hash=(seed,key)=>{let h=seed^2166136261;for(const c of key)h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0;};
 const choose=(rng,rows)=>{let r=rng()*rows.reduce((n,x)=>n+x[1],0);return rows.find(x=>(r-=x[1])<0)?.[0]??rows.at(-1)[0];};
+// A reach has one real carrying capacity, even if anglers cast into
+// different depths on its north and south edges. Local depth still
+// determines species; only the stock and replenishment are shared.
+const reachCapacities=new Map();
+function reachCapacity(zone){
+  if(reachCapacities.has(zone))return reachCapacities.get(zone);
+  let cap=3;
+  for(let i=0;i<5;i++){
+    const z=zone*5+i+.5,p=waterProfile(z),w=p&&waterAt(p.x,z);
+    if(!w)continue;
+    cap=Math.max(cap,p.width>1.9&&w.speed<.35?5:w.depth>.24?4:3);
+  }
+  reachCapacities.set(zone,cap);return cap;
+}
 export function fishingHabitat(point){
   if(!point||!Number.isFinite(point.x+point.z))return null;
   const w=waterAt(point.x,point.z),p=waterProfile(point.z);
   if(!w||w.depth<fishingRules.minDepth)return null;
   const pool=p?.width>1.9&&w.speed<.35,deep=w.depth>.24;
-  return {type:pool?"pond":deep?"pool":"stream",key:"water:"+Math.floor(point.z/5),water:w,capacity:pool?5:deep?4:3};
+  return {type:pool?"pond":deep?"pool":"stream",key:"water:"+Math.floor(point.z/5),water:w,capacity:reachCapacity(Math.floor(point.z/5))};
 }
 export function fishPopulation(state,habitat){
   const rows=state.fishStocks??={},stock=rows[habitat.key]??={count:habitat.capacity,last:state.tick,serial:0};
+  stock.count=Math.min(stock.count,habitat.capacity);
   if(stock.count<habitat.capacity){
     const add=Math.floor((state.tick-stock.last)/fishingRules.replenishTicks);
     if(add>0){stock.count=Math.min(habitat.capacity,stock.count+add);stock.last+=add*fishingRules.replenishTicks;}
@@ -84,7 +99,7 @@ export function startFishing(state,p,rod,point,hulls){
   const spec=stock.count>0?fishCatchSpec(state.seed,habitat,serial):null,
     landing=spec?catchLanding(state,p.motion.position,cast,hulls,spec.kind):null,
     reserved=landing?{...spec,landing,id:"fish:"+habitat.key+":"+serial}:null;
-  if(reserved){stock.count--;stock.last=state.tick;}
+  if(reserved){if(stock.count===habitat.capacity)stock.last=state.tick;stock.count--;}
   p.fishing={rodId:rod.id,serial,zone:habitat.key,habitat:habitat.type,capacity:habitat.capacity,origin:{...p.motion.position},cast,drift,startTick,releaseTick,castEnd,power:timing.power,
     biteStart:reserved?biteStart:-1,biteEnd:reserved?biteStart+fishingRules.biteTicks:castEnd+wait,
     reelStart:null,finishTick:null,catch:null,reserved,reelFrom:null};

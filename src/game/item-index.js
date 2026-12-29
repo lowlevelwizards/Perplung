@@ -1,13 +1,15 @@
+import {renewableGroup} from "./catalog.js";
 import { createSpatialIndex,around } from "./spatial.js";
 
 // Derived, disposable view of the authoritative item table. Transactions
 // update only changed items; restores rebuild from plain state. Never
 // serialize spatial buckets, category groups or revision history.
 const caches=new WeakMap(),journals=new WeakMap();
-export const berrySource=id=>id.split("~")[0];
+export const resourceSource=id=>id.split("~")[0];
+export const berrySource=resourceSource;
 const keyOf=l=>l.type==="inventory"?JSON.stringify([l.playerId,l.slot]):(l.type==="ground"||l.type==="basket")&&l.containerId?l.containerId:null;
 function create(state){
-  const grid=createSpatialIndex(3),groups=new Map(),kinds=new Map(),berries=new Map(),entries=new Map();let order=0;
+  const grid=createSpatialIndex(3),groups=new Map(),kinds=new Map(),families=new Map(),entries=new Map();let order=0;
   function membership(map,id,from,to){
     if(from===to)return;
     if(from!=null){const set=map.get(from);set?.delete(id);if(!set?.size)map.delete(from);}
@@ -15,8 +17,8 @@ function create(state){
   }
   function update(item,id=item?.id){
     const prior=entries.get(id),rank=prior?.rank??order++,group=item?keyOf(item.location):null,
-      kind=item?.kind,family=kind==="berry"?berrySource(id):null,ground=item?.location.type==="ground";
-    membership(groups,id,prior?.group,group);membership(kinds,id,prior?.kind,kind);membership(berries,id,prior?.family,family);
+      kind=item?.kind,family=renewableGroup(kind)?resourceSource(id):null,ground=item?.location.type==="ground";
+    membership(groups,id,prior?.group,group);membership(kinds,id,prior?.kind,kind);membership(families,id,prior?.family,family);
     if(ground){
       if(!prior?.ground||prior.x!==item.x||prior.z!==item.z||prior.item!==item)grid.set(id,item,around(item.x,item.z),rank);
     }else if(prior?.ground)grid.remove(id);
@@ -28,7 +30,7 @@ function create(state){
   }
   for(const item of Object.values(state.items))update(item);
   return {revision:state.itemRevision,update,near:(x,z,r)=>grid.query(around(x,z,r)),
-    members:key=>members(groups,key),kind:key=>members(kinds,key),berryFamily:key=>members(berries,key)};
+    members:key=>members(groups,key),kind:key=>members(kinds,key),resourceFamily:key=>members(families,key),berryFamily:key=>members(families,key)};
 }
 export function itemIndex(state){
   let cache=caches.get(state);

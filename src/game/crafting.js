@@ -124,7 +124,10 @@ export function craftGround(state,ids,hulls,actor){
   const n=inputs.length;
   const p=resolveItemSurface(hulls,{x:inputs.reduce((s,i)=>s+i.x,0)/n,z:inputs.reduce((s,i)=>s+i.z,0)/n,supportId:itemSupport(anchor)},recipe.result);
   if(!p||p.supportId!==itemSupport(anchor))return null;
-  const resultId="craft:"+recipe.ingredients.map((kind,index)=>inputs.filter(i=>i.kind===kind).sort((a,b)=>a.id.localeCompare(b.id))[recipe.ingredients.slice(0,index).filter(k=>k===kind).length].id).join(":");
+  const resultId="craft:"+recipe.ingredients.map((kind,index)=>{
+    const item=inputs.filter(i=>i.kind===kind).sort((a,b)=>a.id.localeCompare(b.id))[recipe.ingredients.slice(0,index).filter(k=>k===kind).length];
+    return item.id+(item.renewalCycle?"@"+item.renewalCycle:"");
+  }).join(":");
   if(state.items[resultId])return null;
   for(const i of inputs)i.location={type:"consumed"};
   const result=state.items[resultId]=makeItem(recipe.result,resultId,p,recipe.scale,anchor.rotation[1],{...recipe.initial,popped:true,popFrom:{x:p.x,z:p.z,y:p.surfaceY+.28}});

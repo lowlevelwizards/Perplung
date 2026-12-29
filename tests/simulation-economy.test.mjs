@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
+import {generateLayout} from "../src/game/layout.js";
 import {createWorld,joinPlayer,layoutForWorld} from "../src/game/world.js";
 import {advanceWildlife,wildlifeCheckpoint} from "../src/game/wildlife/index.js";
 import {surfaceAt} from "../src/environment/terrain.js";
@@ -16,7 +17,7 @@ const prior=[
 ];
 test("one ordered wildlife decision context preserves all A2 action decisions",()=>{
   for(const [seed,count,expected] of prior){
-    const state=createWorld(seed),layout=layoutForWorld(state),animals=Object.values(state.wildlife),players=[];
+    const state=createWorld(seed,generateLayout(seed,40)),layout=layoutForWorld(state),animals=Object.values(state.wildlife),players=[];
     for(let i=0;i<count;i++)players.push(joinPlayer(state,"p"+i));
     const hash=createHash("sha256");let wildlifeScans=0,playerScans=0;
     const orig=Object.values;

@@ -10,7 +10,7 @@ import {mirrorState} from "../src/network/online-client.js";
 const move=(p,item)=>Object.assign(p.motion,createMotion(item.x,item.z));
 const command=(w,p,c)=>execute(w,p.id,p.lastSequence+1,c);
 const fastForward=(w,source)=>{
-  const due=w.berryGrowth[source].due;w.tick=Math.ceil(due/tickRate)*tickRate-1;advanceWorld(w);
+  const due=w.resourceGrowth[source].due;for(const p of Object.values(w.players))move(p,{x:99,z:99});w.tick=Math.ceil(due/tickRate)*tickRate-1;advanceWorld(w);
 };
 
 test("blackberry yields remain sparse and at most three visible fruits per bush",()=>{
@@ -30,20 +30,20 @@ test("blackberry yields remain sparse and at most three visible fruits per bush"
 test("harvesting schedules renewal; a held fruit is never duplicated or removed",()=>{
   const w=createWorld(),p=joinPlayer(w,"p"),b=Object.values(w.items).find(i=>i.kind==="berry"),source=b.id;
   move(p,b);assert(command(w,p,{type:"pickup",id:source}).ok);
-  assert(w.berryGrowth[source].due>=berryGrowthSeconds[0]*tickRate);
-  assert(w.berryGrowth[source].due<=berryGrowthSeconds[1]*tickRate);
-  const copy=restoreWorld(persistentCheckpoint(w));assert.deepEqual(copy.berryGrowth,w.berryGrowth);
-  w.tick=w.berryGrowth[source].due-2;advanceWorld(w);
+  assert(w.resourceGrowth[source].due>=berryGrowthSeconds[0]*tickRate);
+  assert(w.resourceGrowth[source].due<=berryGrowthSeconds[1]*tickRate);
+  const copy=restoreWorld(persistentCheckpoint(w));assert.deepEqual(copy.resourceGrowth,w.resourceGrowth);
+  w.tick=w.resourceGrowth[source].due-2;advanceWorld(w);
   assert.equal(Object.values(w.items).filter(i=>berrySource(i.id)===source).length,1);
   fastForward(w,source);fastForward(copy,source);
   assert.deepEqual(copy.items,w.items);
   const fresh=Object.values(w.items).find(i=>i.id!==source&&berrySource(i.id)===source);
   assert(fresh&&fresh.supportId.startsWith("bush:")&&fresh.location.type==="ground");
   assert.equal(w.items[source].location.type,"inventory");assert.equal(p.slots[0],source);
-  assert(!w.berryGrowth[source]);assert.equal(Object.values(w.items).filter(i=>berrySource(i.id)===source&&i.location.type==="ground").length,1);
+  assert(w.resourceGrowth[source].active===fresh.id);assert.equal(Object.values(w.items).filter(i=>berrySource(i.id)===source&&i.location.type==="ground").length,1);
   const saved=restoreWorld(persistentCheckpoint(w));assert.deepEqual(saved.items,w.items);
   move(p,fresh);assert(command(w,p,{type:"pickup",id:fresh.id}).ok);
-  assert(w.berryGrowth[source]);
+  assert(w.resourceGrowth[source]);
 });
 test("an eaten fruit can be reused at its original branch; no endless identity churn",()=>{
   const w=createWorld(),p=joinPlayer(w,"p"),b=Object.values(w.items).find(i=>i.kind==="berry"),source=b.id,template=layoutForWorld(w).items.find(i=>i.id===source);

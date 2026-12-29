@@ -1,7 +1,7 @@
 import {slotCount} from "../game/items.js";
 import { advancePlayerMotion, movementMode } from "../game/world.js";
 import { walkDefaults } from "../game/motor.js";
-import { dynamicCraftItem } from "../game/catalog.js";
+import { dynamicWorldItem } from "../game/catalog.js";
 import { berrySource,applyItemRevision } from "../game/item-index.js";
 import {syncFeedingContact} from "../game/wildlife/feeding.js";
 
@@ -38,11 +38,11 @@ export function mirrorState(world,state,localId,dirtyIds=null){
       let item=world.items[id];
       // A replenished berry needs a fresh identity if the old fruit is
       // still owned. Its immutable appearance is inherited from the seed.
-      if(!item&&row.kind==="berry"){
+      if(!item&&!row.spec&&row.kind==="berry"){
         const seed=world.items[berrySource(id)];
         if(seed)item=world.items[id]={...seed,id,scale:[...seed.scale],rotation:[...seed.rotation]};
       }
-      if(!item&&row.spec&&dynamicCraftItem(row.kind)){const spec=JSON.parse(row.spec);item=world.items[id]={id,kind:row.kind,...spec};}
+      if(!item&&row.spec&&dynamicWorldItem(row.kind)){const spec=JSON.parse(row.spec);item=world.items[id]={id,kind:row.kind,...spec};}
       if(!item)continue;
       const loc={type:row.location};
       if(row.playerId)loc.playerId=row.playerId;
@@ -52,7 +52,7 @@ export function mirrorState(world,state,localId,dirtyIds=null){
       // replication only introduces a rounding difference.
       for(const key of ["x","z","burial","surfaceY"])if(!Number.isFinite(item[key])||Math.abs(item[key]-row[key])>1e-5)item[key]=row[key];
       if(Math.abs(item.rotation[1]-row.yaw)>1e-5)item.rotation[1]=row.yaw;
-      item.kind=row.kind;item.location=loc;item.rope=row.rope?JSON.parse(row.rope):undefined;item.supportId=row.supportId||"ground";item.cooked=row.cooked;if(item.kind==="torch"||item.kind==="burntTorch"){item.fuelTicks=row.fuelTicks;item.burnUntil=row.burnUntil;}
+      item.kind=row.kind;item.location=loc;if(row.renewalCycle)item.renewalCycle=row.renewalCycle;item.rope=row.rope?JSON.parse(row.rope):undefined;item.supportId=row.supportId||"ground";item.cooked=row.cooked;if(item.kind==="torch"||item.kind==="burntTorch"){item.fuelTicks=row.fuelTicks;item.burnUntil=row.burnUntil;}
       applied.push(id);
     }
     applyItemRevision(world,state.itemRevision,applied);

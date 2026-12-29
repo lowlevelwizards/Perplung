@@ -3,7 +3,7 @@ import { descriptorBounds } from "./streaming/lod.js";
 import { partitionRegions,renderRegionAt,regionMesh,residencySeconds,residencyGrace,residentActors,regionWanted,showRegion } from "./streaming/regions.js";
 import { countBufferUpload } from "../performance-metrics.js";
 import { setGloss } from "../materials.js";
-import { berryShape,cookedMushroomTint,cookedFishTint,isFish,itemMeshKind,dynamicCraftKinds,craftedMeshKinds } from "../game/catalog.js";
+import { berryShape,cookedMushroomTint,cookedFishTint,isFish,itemMeshKind,dynamicCraftKinds,craftedMeshKinds,renewableMeshKinds } from "../game/catalog.js";
 import { itemSurfaceNormal,groundSupport,itemSupport,waterSupport } from "../game/item-surfaces.js";
 import { profiles } from "../game/layout.js";
 import { seatTerrain,terrainNormal,terrainHeight,tiltVector,waterAt } from "./terrain.js";
@@ -110,8 +110,8 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
   // Each family has one immutable source geometry/material and sparse
   // regional instance pools. Meshes own their instance buffers, never IDs
   // or inventory. A dropped object may move to another pool in one sync.
-  function family(template,kind,itemIndices){
-    if(!itemIndices.length&&kind!=="branch"&&!dynamicCraftKinds.includes(kind)){template.dispose();return;}
+  function family(template,kind,itemIndices,dynamicKey=kind){
+    if(!itemIndices.length&&!renewableMeshKinds.includes(kind)&&!dynamicCraftKinds.includes(kind)){template.dispose();return;}
     template.setEnabled(false);
     const profile=profiles[kind],collectible=profile.collectible!==false,fruit=kind==="berry"||kind==="unripeBerry",hasColor=profile.colors||kind==="mushroom"||isFish(kind);
     const vertices=template.getVerticesData(BABYLON.VertexBuffer.PositionKind),regions=new Map(),emptyPools=new Set();
@@ -265,7 +265,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
       return record;
     }
     for(const i of itemIndices){const data=placements[kind][i];register(data,data.id??kind+"-"+i);}
-    if((kind==="berry"||dynamicCraftKinds.includes(kind)))dynamicFamilies.set(kind,register);
+    if((renewableMeshKinds.includes(kind)||dynamicCraftKinds.includes(kind)))dynamicFamilies.set(dynamicKey,register);
   }
   // Varied static ground cards share a single material and one draw per
   // resident region. Bake only when the LOD manager requests the region;
@@ -336,7 +336,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
     }
   }
   assets.mushroom.variants.forEach((variant,index)=>{
-    family(clone(variant,"scattered mushrooms "+index),"mushroom",all("mushroom").filter(i=>assets.mushroom.profileIndex(placements.mushroom[i].id??"mushroom-"+i)===index));
+    family(clone(variant,"scattered mushrooms "+index),"mushroom",all("mushroom").filter(i=>assets.mushroom.profileIndex(placements.mushroom[i].id??"mushroom-"+i)===index),"mushroom:"+index);
   });
   family(clone(assets.berry,"blackberries"),"berry",all("berry"));
   family(assets.berry.unripe.clone("unripe blackberries",null,true),"unripeBerry",all("unripeBerry"));
@@ -350,7 +350,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
     all("leafCache").filter(i=>(placements.leafCache[i].leafSpecies??"oak")===species));
   flushUpdates();
   return {contacts,collectibles,mossTufts,flushUpdates,meshes,
-    addItem(item){return dynamicFamilies.get(itemMeshKind(item.kind))?.(item,item.id)??null;},
+    addItem(item){const key=item.kind==="mushroom"?"mushroom:"+assets.mushroom.profileIndex(item.id):itemMeshKind(item.kind);return dynamicFamilies.get(key)?.(item,item.id)??null;},
     updateVisibility(dt,eye,actors){visibilityIn-=dt;if(visibilityIn>0||!visible)return;visibilityIn=residencySeconds;
       const relevant=residentActors(eye,actors);
       for(const update of updatePools)update(eye,relevant,residencySeconds);},

@@ -26,6 +26,9 @@ export const featherFallSeconds=(fromY,toY)=>Math.min(3.2,.85+Math.max(0,fromY-t
 export const craftedMeshKinds=["basket","openBasket",...basketLootKinds,"torch","rod","leafCache","relicCache","relic",...fishKinds,...featherKinds];
 export const dynamicCraftKinds=craftedMeshKinds.filter(kind=>kind!=="basket");
 export const dynamicCraftItem=kind=>dynamicCraftKinds.includes(itemMeshKind(kind));
+export const renewableMeshKinds=Object.freeze(["stick","branch","forkedStick","stone","mushroom","berry"]);
+export const renewableGroup=kind=>["stick","branch","forkedStick"].includes(kind)?"wood":renewableMeshKinds.includes(kind)?kind:null;
+export const dynamicWorldItem=kind=>dynamicCraftItem(kind)||renewableMeshKinds.includes(kind);
 export const blackberryBushScale=1.28;
 export const berryShape=Object.freeze({bottom:-.522,stemY:.98,stemZ:0});
 export const stonePalette = {

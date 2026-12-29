@@ -6,7 +6,7 @@ import {connectRoom} from "../src/network/room-client.js";
 import {createOnlineClient,mirrorState} from "../src/network/online-client.js";
 import {createMotion} from "../src/game/motor.js";
 import {itemIndex,itemsChanged,changedItemIdsSince} from "../src/game/item-index.js";
-import {advanceBerryGrowth,berrySource} from "../src/game/forage-growth.js";
+import {advanceResourceGrowth,berrySource} from "../src/game/forage-growth.js";
 import {layoutForWorld} from "../src/game/world.js";
 
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -54,10 +54,18 @@ try{
   Object.assign(w.players[owner.id].motion,createMotion(berry.x,berry.z));host.project();
   assert((await client.command({type:"pickup",id:berry.id})).ok);
   await after(w.itemRevision);
-  prior=w.itemRevision;w.berryGrowth[berry.id].due=w.tick;advanceBerryGrowth(w,layoutForWorld(w));host.project();await after(w.itemRevision);
+  prior=w.itemRevision;w.resourceGrowth[berry.id].due=w.tick;for(const p of Object.values(w.players)){p.motion.position.x=99;p.motion.position.z=99;}advanceResourceGrowth(w,layoutForWorld(w));host.project();await after(w.itemRevision);
   const fresh=Object.values(w.items).find(i=>i.id!==berry.id&&berrySource(i.id)===berry.id);
   assert(fresh);assert.equal(mirror.items[fresh.id].location.type,"ground");assert.deepEqual(changedItemIdsSince(mirror,prior),[fresh.id]);
   assert.equal(cache.berryFamily(berry.id).length,2);
+  // A loose resource needs an explicit mesh spec even if it was not
+  // present in the original seed. All clients retain its pigmentation.
+  prior=w.itemRevision;w.resourceGrowth[stick.id].due=w.tick;
+  for(const p of Object.values(w.players)){p.motion.position.x=99;p.motion.position.z=99;}
+  advanceResourceGrowth(w,layoutForWorld(w));host.project();await after(w.itemRevision);
+  const wood=w.items[w.resourceGrowth[stick.id].active];assert(wood&&wood.id!==stick.id);
+  assert.equal(mirror.items[wood.id].color,wood.color);assert.deepEqual(mirror.items[wood.id].scale,wood.scale);
+  assert.equal(client.world().items[wood.id].location.type,"ground");assert.equal(w.items[stick.id].location.type,"inventory");
 
   // Same-room automatic reconnect: let a change occur while disconnected,
   // then ensure the complete map can recover and narrow tracking resumes.
