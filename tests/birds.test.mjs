@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {generateLayout,spawn} from "../src/game/layout.js";
 import {createWorld,persistentCheckpoint,restoreWorld,protocolVersion} from "../src/game/world.js";
-import {birdHabitat,generateBirds,birdPathClear,birdSample,advanceBirds,birdVariants,birdRules} from "../src/game/wildlife/bird.js";
+import {birdHabitat,generateBirds,birdPathClear,birdSample,advanceBirds,birdVariants,birdRules,birdSizes} from "../src/game/wildlife/bird.js";
 import {birdPose} from "../src/animals/bird.js";
 import {terrainHeight} from "../src/environment/terrain.js";
 import {treePlacementFacts} from "../src/environment/wood-geometry.js";
@@ -13,7 +13,7 @@ test("sparse species and perches on real authored contact surfaces across seeds"
     assert(rows.length>=5&&rows.length<=birdRules.count);
     assert(birdVariants.every(v=>rows.some(f=>f.variant===v)));
     assert(rows.some(f=>Math.hypot(f.home.x,f.home.z)<14));
-    assert(distance(rows[0].nodes[rows[0].node],spawn)<=6.5);
+    assert(distance(rows[0].nodes[rows[0].node],spawn)<=4.0);
     assert(rows.slice(0,3).every(f=>distance(f.nodes[f.node],spawn)<15));
     assert.deepEqual(Object.values(generateBirds(layout)),rows);
     const h=birdHabitat(layout);
@@ -78,12 +78,26 @@ test("compact bird decisions and legacy worlds restore the same seeded birds wit
 test("old bird routes migrate without applying obsolete contact indexes",()=>{
   const {layout}=layouts[0],s=createWorld(layout.seed,layout),old=structuredClone(s);
   const bird=Object.values(old.wildlife).find(f=>f.species==="bird"),frog=Object.values(old.wildlife).find(f=>f.species==="frog");
-  old.version=66;bird.serial=40;bird.node=250;bird.action={...bird.action,from:250,to:250};
+  old.version=67;bird.serial=40;bird.node=250;bird.action={...bird.action,from:250,to:250};
   frog.serial=11;
   const restored=restoreWorld(old);
   assert.equal(restored.wildlife[bird.id].serial,0);
   assert.equal(restored.wildlife[frog.id].serial,11);
   assert.deepEqual(restored.items,s.items);
-  const compact=persistentCheckpoint(s);compact.version=66;compact.wildlife[bird.id].node=250;
+  const compact=persistentCheckpoint(s);compact.version=67;compact.wildlife[bird.id].node=250;
   assert.deepEqual(restoreWorld(compact).wildlife,s.wildlife);
+});
+
+test("larger birds give quiet visitors time to watch, while a run still startles them",()=>{
+  assert(birdSizes.robin>=.45&&birdSizes.blueTit>=.37&&birdSizes.blackbird>=.52);
+  for(const {layout,rows} of layouts){
+    for(const original of rows){
+      const f=structuredClone(original);f.node=f.groundNodes[0];f.action={kind:"peck",from:f.node,to:f.node,startTick:0,endTick:60*7};
+      const p=f.nodes[f.node],pos={x:p.x+1.5,y:p.y,z:p.z};
+      const state={seed:layout.seed,tick:6,wildlife:{[f.id]:f},players:{visitor:{connected:true,motion:{position:pos,step:{average:.85}}}}};
+      for(let t=6;t<360;t+=6){state.tick=t;advanceBirds(state);assert.equal(f.action.kind,"peck");}
+      state.players.visitor.motion.step.average=2.6;state.tick=360;advanceBirds(state);
+      assert.equal(f.action.kind,"flee");
+    }
+  }
 });

@@ -6,8 +6,8 @@ import {clamp,lerp,smooth} from "../math.js";
 // One skinned silhouette, two wing segments, painted plumage and matte
 // eyes. Species vary only the pigment and a few intentional proportions.
 const colors={
-  robin:{base:"#B77B4A",top:"#D7A46B",shade:"#915B48",bib:"#E66B31",belly:"#E8C999",wing:"#A16A42",beak:"#504239",feet:"#72503B"},
-  blueTit:{base:"#6F9668",top:"#8FAD75",shade:"#426C69",bib:"#ECC440",belly:"#F1D45E",wing:"#337D93",beak:"#464D49",feet:"#726559"},
+  robin:{base:"#B77B4A",top:"#D7A46B",shade:"#915B48",bib:"#F07836",belly:"#E8C999",wing:"#A16A42",beak:"#504239",feet:"#72503B"},
+  blueTit:{base:"#6F9668",top:"#8FAD75",shade:"#426C69",bib:"#ECC440",belly:"#F3D76B",wing:"#318CA5",beak:"#464D49",feet:"#726559"},
   blackbird:{base:"#504C57",top:"#756E79",shade:"#3C3845",bib:"#49464F",belly:"#45424B",wing:"#504C58",beak:"#F2A73F",feet:"#75574A"}
 };
 const names=["body","head","beak","jaw","tail",...["L","R"].flatMap(s=>["wing","tip","leg","foot"].map(n=>n+s))];
@@ -134,7 +134,7 @@ export function createBird(scene,variant="robin",label="bird"){
     if(previous&&seconds-changedAt<.105){const u=smooth((seconds-changedAt)/.105);p=Object.fromEntries(Object.keys(p).map(k=>[k,lerp(previous[k],p[k],u)]));}
     last=p;oldTime=seconds;
     const {spread,flap,lift,crouch,bodyPitch,headPitch,headYaw,headRoll,tail,jaw,tuck,breath}=p;
-    const long=coat==="blackbird"?1.13:coat==="blueTit"?.93:1,headScale=coat==="blackbird"?.92:1;
+    const long=coat==="blackbird"?1.13:coat==="blueTit"?.93:1,headScale=coat==="blackbird"?1.02:1.12;
     const body=[0,.475-crouch+breath,.035],head=offset(body,0,.262+lift,-.214*long,0,bodyPitch,0),hp=headPitch+bodyPitch*.50;
     set("body",...body,1,1+breath*.6,long,0,bodyPitch);
     set("head",...head,headScale,headScale,headScale,headYaw,hp,headRoll);
