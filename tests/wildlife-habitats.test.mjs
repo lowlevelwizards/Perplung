@@ -8,7 +8,8 @@ import {distance} from "../src/game/wildlife/common.js";
 
 const layout=generateLayout(0),animals=Object.values(createWildlife(layout));
 test("each resident has connected natural alternative areas without increasing population",()=>{
-  assert.equal(animals.length,16);
+  assert.equal(animals.filter(f=>f.species!=="dragonfly").length,16);
+  assert.equal(animals.filter(f=>f.species==="dragonfly").length,8);
   for(const f of animals){
     assert(f.habitats.length>=2&&f.nodes.length<250);
     for(const h of f.habitats){assert.equal(habitatOf(f.nodes[h.homeNode]),h.id);assert(f.habitatSteps[h.id][f.node]>=0);}

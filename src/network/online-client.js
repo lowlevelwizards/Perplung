@@ -14,6 +14,7 @@ export function mirrorState(world,state,localId){
     const f=world.wildlife?.[id];if(!f||row.serial<f.serial)continue;
     if(row.serial!==f.serial||(row.roamTarget>=0?row.roamTarget:null)!==(f.roamTarget??null)||(row.satedUntil??0)!==(f.satedUntil??0)){
       Object.assign(f,{serial:row.serial,node:row.node,yaw:row.yaw,calmUntil:row.calmUntil,roamTarget:row.roamTarget>=0?row.roamTarget:null,action:{kind:row.kind,yawFrom:row.yawFrom,from:row.from,to:row.to,startTick:row.startTick,endTick:row.endTick}});
+      if(f.species==="frog")f.hunt=row.hunt?JSON.parse(row.hunt):null;
       if(f.species==="bird"||row.feeding||row.trust){f.trust=row.trust?JSON.parse(row.trust):{};f.satedUntil=row.satedUntil??0;syncFeedingContact(f,row.feeding?JSON.parse(row.feeding):null);}
     }
   }

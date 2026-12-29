@@ -18,6 +18,7 @@
       // BEGIN GENERATED MODULE MAP
       "./src/animals/audio.js",
       "./src/animals/bird.js",
+      "./src/animals/dragonfly.js",
       "./src/animals/frog.js",
       "./src/animals/nests.js",
       "./src/animals/rabbit.js",
@@ -113,8 +114,10 @@
       "./src/game/vitality.js",
       "./src/game/wildlife/bird.js",
       "./src/game/wildlife/common.js",
+      "./src/game/wildlife/dragonfly.js",
       "./src/game/wildlife/feathers.js",
       "./src/game/wildlife/feeding.js",
+      "./src/game/wildlife/foraging.js",
       "./src/game/wildlife/frog.js",
       "./src/game/wildlife/habitats.js",
       "./src/game/wildlife/index.js",
@@ -247,6 +250,7 @@
         <option value="frog">Frog</option>
         <option value="rabbit">Rabbit</option>
         <option value="bird">Bird</option>
+        <option value="dragonfly">Dragonfly</option>
         <option value="thread">Thread spool</option>
         <option value="rope">Rope coil</option>
         <option value="campfire">Campfire</option>
@@ -256,7 +260,7 @@
     </div>
     <div class="control" id="frog-controls" hidden>
       <label for="frog-color">Frog color</label><select id="frog-color"><option value="green">Leaf green</option><option value="ochre">Ochre</option><option value="jade">Jade</option></select>
-      <label for="frog-pose">Frog behavior</label><select id="frog-pose"><option value="rest">Rest</option><option value="hop">Hop</option><option value="swim">Swim</option><option value="croak">Croak</option><option value="escape">Escape</option></select>
+      <label for="frog-pose">Frog behavior</label><select id="frog-pose"><option value="rest">Rest</option><option value="hop">Hop</option><option value="swim">Swim</option><option value="croak">Croak</option><option value="snap">Catch insect</option><option value="escape">Escape</option></select>
     </div>
     <div class="control" id="rabbit-controls" hidden>
       <label for="rabbit-color">Rabbit coat</label><select id="rabbit-color"><option value="chestnut">Chestnut</option><option value="gray">Wild gray</option><option value="sandy">Sandy</option></select>
@@ -265,6 +269,10 @@
     <div class="control" id="bird-controls" hidden>
       <label for="bird-color">Species</label><select id="bird-color"><option value="robin">Robin</option><option value="blueTit">Blue tit</option><option value="blackbird">Blackbird</option></select>
       <label for="bird-pose">Bird behavior</label><select id="bird-pose"><option value="rest">Perch</option><option value="roost">Sleeping</option><option value="wake">Wake and stretch</option><option value="curious">Curious</option><option value="alert">Alert</option><option value="peck">Peck</option><option value="rummage">Rummage</option><option value="foodInspect">Inspect food</option><option value="foodEat">Eat berry</option><option value="foodSatisfied">Satisfied</option><option value="preen">Preen</option><option value="ruffle">Ruffle</option><option value="stretch">Wing stretch</option><option value="hang">Hang</option><option value="call">Call</option><option value="reply">Reply</option><option value="alarm">Alarm</option><option value="hop">Hop</option><option value="takeoff">Takeoff</option><option value="flight">Flight</option><option value="land">Landing</option></select>
+    </div>
+    <div class="control" id="dragonfly-controls" hidden>
+      <label for="dragonfly-color">Color</label><select id="dragonfly-color"><option value="azure">Azure</option><option value="jade">Jade</option><option value="amber">Amber</option></select>
+      <label for="dragonfly-pose">Behavior</label><select id="dragonfly-pose"><option value="hover">Hover</option><option value="dart">Dart</option><option value="perch">Perch</option></select>
     </div>
     <div class="control" id="fish-size-control" hidden><label for="fish-size">Fish size</label><select id="fish-size"><option value="small">Small</option><option value="medium" selected>Medium</option><option value="large">Large</option></select></div>
     <div class="control">

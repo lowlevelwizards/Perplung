@@ -23,7 +23,7 @@ export function frogEyeFrame(seconds,phase=0,kind="rest"){
   const blink=clock>4.94?clamp(Math.abs(clock-5.07)/.13,0,1):1;
   const row=Math.round((1-blink)*3);
   const scan=((Math.floor((seconds+phase*2.7)/2.7)%6)+6)%6;
-  const gaze=kind==="hop"||kind==="swim"||kind==="dive"||kind==="surface"?1:[1,0,1,2,1,1][scan];
+  const gaze=kind==="hop"||kind==="swim"||kind==="dive"||kind==="surface"||kind==="snap"?1:[1,0,1,2,1,1][scan];
   return {row,gaze};
 }
 function eyeUV(u,v,row=0,gaze=1){
@@ -198,7 +198,8 @@ export function frogPose(kind,t,motion=0,seconds=0){
     swimming=true;extension=.10+.90*(.5-.5*Math.cos(motion*Math.PI*2));
   }else if(kind==="dive"||kind==="surface"){
     swimming=true;extension=(kind==="dive"?.82:.40)*Math.sin(p*Math.PI);
-  }else if(kind==="croak"){
+  }else if(kind==="snap"){squash=.17*Math.sin(Math.PI*clamp(p/.38,0,1));extension=.13*Math.sin(Math.PI*p);}
+  else if(kind==="croak"){
     // Two deliberate inflations with a perceptible held peak, then a
     // slower deflate. The sac never expands below the ground.
     const puff=(start,peak,hold,end)=>p<start||p>end?0:p<peak?smooth((p-start)/(peak-start)):p<hold?1:1-smooth((p-hold)/(end-hold));
@@ -216,7 +217,7 @@ export function createFrog(scene,variant="green",label="frog"){
   // Only UVs are writable; blink/gaze select a baked frame on a few
   // vertices, not extra geometry/materials or a canvas updated each frame.
   const uvs=new Float32Array(geometry.uvs);m.setVerticesData(B.VertexBuffer.UVKind,uvs,true);
-  let eyeFrame=-1;
+  let eyeFrame=-1,tongue=null;const tongueFrom=new B.Vector3(0,.25,-.47),tongueTarget=new B.Vector3(),direction=new B.Vector3(),inv=new B.Matrix();
   function paintEyes(seconds,phase,kind){
     const {row,gaze}=frogEyeFrame(seconds,phase,kind),frame=row*3+gaze;
     if(frame===eyeFrame)return;
@@ -224,12 +225,24 @@ export function createFrog(scene,variant="green",label="frog"){
     for(const [i,u,v] of eyeVertices){const uv=eyeUV(u,v,row,gaze);uvs[i*2]=uv[0];uvs[i*2+1]=uv[1];}
     m.updateVerticesData(B.VertexBuffer.UVKind,uvs);
   }
-  function pose(kind,t,motion,seconds,phase=0){
+  function pose(kind,t,motion,seconds,phase=0,target=null){
     const p=frogPose(kind,t,motion,seconds+phase),{parts,extension,squash,croak}=p;
     const sy=1-squash-.09*extension,sz=1+.17*extension,lift=.035*croak;
     set("body",0,lift,0,1+.09*squash,sy,sz);
     set("throat",0,.193*sy-.036*croak,-.385*sz-.080*croak,1+.43*croak,1+.22*croak,1+.63*croak);
     paintEyes(seconds,phase,kind);
+    if(kind==="snap"){
+      const reach=smooth((t-.21)/.23)*(1-smooth((t-.46)/.28));
+      if(!tongue){tongue=B.MeshBuilder.CreateSphere(label+" tongue",{segments:6,diameter:1},scene);tongue.parent=m;tongue.isPickable=false;
+        const mat=new B.StandardMaterial("frog tongue",scene);mat.diffuseColor=new B.Color3(.85,.39,.45);mat.specularColor=new B.Color3(.08,.05,.05);tongue.material=mat;
+        tongue.onDisposeObservable.addOnce(()=>mat.dispose());}
+      if(target){m.computeWorldMatrix(true).invertToRef(inv);B.Vector3.TransformCoordinatesFromFloatsToRef(target.x,target.y,target.z,inv,tongueTarget);}
+      else tongueTarget.set(0,.65,-1.7);
+      tongueTarget.subtractToRef(tongueFrom,direction);direction.scaleInPlace(reach);
+      const length=direction.length();tongue.setEnabled(length>.035);
+      if(length>.035){tongue.position.copyFrom(tongueFrom).addInPlace(direction.scale(.5));tongue.scaling.set(.115,length+.065,.115);
+        const y=direction.normalize(),z=B.Vector3.Cross(B.Vector3.Right(),y).normalize(),x=B.Vector3.Cross(y,z).normalize();tongue.rotationQuaternion=B.Quaternion.RotationQuaternionFromAxis(x,y,z);}
+    }else if(tongue?.isEnabled())tongue.setEnabled(false);
     for(const [side,sign] of [["L",1],["R",-1]]){
       set("eye"+side,sign*.277*(1+.09*squash),.552*sy+lift,-.245*sz,1,sy,sz,-sign*.38,.30);
       segment("front"+side,[parts.front[0],parts.front[1]+lift,parts.front[2]],parts.elbow,sign);

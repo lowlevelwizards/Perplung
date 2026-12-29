@@ -7,6 +7,7 @@ import {hullContains,climbContact} from "../collision.js";
 import {clamp,smooth,lerp,angleDelta} from "../../math.js";
 import {tickRate,worldHour} from "../day-clock.js";
 
+import {startInsectHunt,advanceInsectHunt} from "./foraging.js";
 import {distance,point,rngFor,solidAt,begin,stepsTo,closestPlayer,senseVisitors,curiosityStep,quietLinkClear} from "./common.js";
 
 import {habitatBank,alternateHabitats,habitatHome,habitatOf,localContact,requestRelocation,relocationLink} from "./habitats.js";
@@ -123,7 +124,7 @@ export function generateFrogs(layout){
       const perch=nodes.findIndex((p,i)=>i>1&&p.supportId!=="ground"&&!p.wet&&links[i].some(l=>nodes[l.to].wet));
       const start=perch>=0&&random()<.48?perch:0;
       frogs[id]={id,species:"frog",variant,size,home,nodes,links,node:start,serial:0,yaw:random()*Math.PI*2,
-        action:{kind:"rest",startTick:0,endTick:Math.round((2+random()*6)*tickRate),from:start,to:start},calmUntil:0};
+        action:{kind:"rest",startTick:0,endTick:Math.round((2+random()*6)*tickRate),from:start,to:start},calmUntil:0,hunt:null,huntUntil:0};
     }
   }
   // Keep the original candidate sequence and territories stable, including
@@ -223,7 +224,7 @@ export function frogSample(f,tick,out={}){
     pitch=a.kind==="dive"?-.40*Math.sin(t*Math.PI):a.kind==="surface"?.18*Math.sin(t*Math.PI):0;
   }
   const yaw=a.yawFrom==null?f.yaw:a.yawFrom+angleDelta(a.yawFrom,f.yaw)*smooth(clamp(t/(kind==="hop"?.16:.24),0,1));
-  return Object.assign(out,{x,y,z,wet,t,motion,arc,opacity,pitch,yaw,kind:kind==="diveSwim"?"swim":kind,serial:f.serial});
+  return Object.assign(out,{x,y,z,wet,t,motion,arc,opacity,pitch,yaw,kind:kind==="diveSwim"?"swim":kind,serial:f.serial,tongueTarget:kind==="snap"?f.hunt?.target:null});
 }
 function choice(f,others,random,players){
   const here=f.nodes[f.node],steps=f.waterSteps??=waterSteps(f);
@@ -282,7 +283,7 @@ function startTravel(f,link,tick,fast=false,relocating=false,submerged=false){
   const d=distance(f.nodes[f.node],f.nodes[link.to]);
   begin(f,relocating?(submerged?"relocateSubmerged":"relocate"):link.kind,link.to,tick,link.kind==="hop"?(fast?.38+d*.18:.54+d*.27):fast?.48+d*.42:.65+d*.63);
 }
-export function advanceFrogs(state){
+export function advanceFrogs(state,layout=null){
   const frogs=Object.values(state.wildlife??{}).filter(f=>f.species==="frog"),players=Object.values(state.players).filter(p=>p.connected);
   if(!frogs.length||!players.length)return;
   const tick=state.tick,hour=worldHour(tick),night=hour>=17.5||hour<6.5;
@@ -291,7 +292,7 @@ export function advanceFrogs(state){
     if((moving||a.kind==="dive"||a.kind==="surface")&&!complete)continue;
     if(moving)f.node=a.to;
     const here=f.nodes[f.node],near=players.some(p=>distance(p.motion.position,here)<frogRules.awakeRange);
-    if(!near&&!complete)continue;
+    if(!near&&!complete&&a.kind!=="snap")continue;
     const sense=near?senseVisitors(f,players,frogRules):{},threat=sense.threat??null,random=rngFor(state.seed,f),nearest=closestPlayer(f,players);
     if(a.kind==="dive"||a.kind==="diveSwim"){
       f.calmUntil=Math.max(f.calmUntil,tick+tickRate*frogRules.hideSeconds);
@@ -314,7 +315,7 @@ export function advanceFrogs(state){
       const l=relocationLink(f,frogs,players,frogRules,threat);
       if(l){startTravel(f,l,tick,!!threat,true);continue;}
     }
-    if(threat)f.calmUntil=tick+tickRate*frogRules.hideSeconds;
+    if(threat){f.calmUntil=tick+tickRate*frogRules.hideSeconds;f.hunt=null;}
     if(threat||f.calmUntil>tick){
       if(here.wet){escapeSwim(f,tick,nearest??(a.kind==="hop"?f.nodes[a.from]:habitatHome(f)));continue;}
       const link=escapeRoute(f,threat);
@@ -322,11 +323,18 @@ export function advanceFrogs(state){
       const alternate=f.links[f.node].filter(l=>!threat||distance(f.nodes[l.to],threat)>distance(here,threat)).sort((a,b)=>distance(f.nodes[b.to],threat??habitatHome(f))-distance(f.nodes[a.to],threat??habitatHome(f)))[0];
       if(alternate){startTravel(f,alternate,tick,true);continue;}
     }
+    if(a.kind==="snap"){
+      if(!threat&&f.hunt)advanceInsectHunt(state,f,layout);
+      if(!complete&&!threat)continue;
+      f.hunt=null;begin(f,"rest",f.node,tick,1.4);continue;
+    }
     if(moving||a.kind==="surface"){
       if(sense.curious&&!here.wet){begin(f,"rest",f.node,tick,1.1+random()*.9,sense.curious);continue;}
       begin(f,"rest",f.node,tick,!near?12+random()*18:here.wet?.8+random()*1.1:2+random()*5);continue;
     }
+    if(!threat&&!here.wet&&!sense.watch&&near&&a.kind==="rest"&&tick%60===0&&startInsectHunt(state,f,layout))continue;
     if(!complete)continue;
+    if(!threat&&!here.wet&&!sense.watch&&near&&startInsectHunt(state,f,layout))continue;
     // A distant frog still progresses through infrequent habitat decisions.
     // Normal local croaks/poses are never simulated solely for an unseen player.
     if(!near||!sense.watch&&!sense.curious){
