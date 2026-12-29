@@ -34,6 +34,7 @@ try{
   await wait(()=>a.state().wildlife.get(f.id)?.kind==="snap"&&b.state().wildlife.get(f.id)?.kind==="snap");
   mirrorState(mirror,b.state(),b.id);assert.equal(mirror.wildlife[f.id].hunt.id,chosen.id);
   await wait(()=>a.state().wildlife.get(chosen.id)?.kind==="absent"&&b.state().wildlife.get(chosen.id)?.kind==="absent");
+  await wait(()=>w.tick>=mirror.tick+30);
   const cp=await b.checkpoint();assert.equal(cp.wildlife[chosen.id].action.kind,"absent");
   console.log("both clients see the same frog hunt target, consumed insect and save state");
 }finally{for(const c of [a,b])if(c)await c.leave();if(server)await server.gracefullyShutdown(false);}

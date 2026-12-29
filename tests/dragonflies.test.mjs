@@ -26,7 +26,9 @@ function fixture(){
 test("eight sparse residents, three colorways, real validated routes and alternate habitats",()=>{
   const insects=rows(world);assert.equal(insects.length,dragonflyRules.count);
   assert.deepEqual(new Set(insects.map(f=>f.variant)),new Set(dragonflyVariants));
-  for(const f of insects){
+  for(const [i,f] of insects.entries()){
+    for(const o of insects.slice(0,i))assert(distance(f.nodes[f.node],o.nodes[o.node])>=2.4);
+    assert(f.size>=.21&&f.size<.26);
     assert(f.habitats.length>=2&&f.nodes.length<100);assert(f.nodes.some(p=>p.perched));assert(f.nodes.some(p=>!p.perched));
     for(const [i,ls] of f.links.entries())for(const l of ls)assert(dragonflyPathClear(h,f.nodes[i],f.nodes[l.to],l));
     assert(f.habitatSteps.some(steps=>steps[f.node]>=0));
@@ -40,7 +42,7 @@ test("flight is continuous and flight endpoints coincide with checked contacts",
   assert.equal(dragonflyPose("perch",.5,1).flight,0);assert.equal(dragonflyPose("dart",.5,1).flight,1);
 });
 test("a real frog snap consumes only a reachable insect; it remains absent then emerges elsewhere",()=>{
-  const {w,f,insect}=fixture();assert.equal(f.action.kind,"snap");
+  const {w,f,insect}=fixture();assert.equal(f.action.kind,"snap");assert.equal(f.hunt.strikeTick-w.tick,18);
   w.tick=f.hunt.strikeTick;assert(advanceInsectHunt(w,f,layout));assert.equal(insect.action.kind,"absent");
   assert.equal(dragonflySample(insect,w.tick).opacity,0);assert(!advanceInsectHunt(w,f,layout));
   const cp=restoreWorld(persistentCheckpoint(w));assert.deepEqual(cp.wildlife[f.id].hunt,f.hunt);assert.equal(cp.wildlife[insect.id].action.kind,"absent");

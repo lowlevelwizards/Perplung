@@ -332,7 +332,7 @@ export function advanceFrogs(state,layout=null){
       if(sense.curious&&!here.wet){begin(f,"rest",f.node,tick,1.1+random()*.9,sense.curious);continue;}
       begin(f,"rest",f.node,tick,!near?12+random()*18:here.wet?.8+random()*1.1:2+random()*5);continue;
     }
-    if(!threat&&!here.wet&&!sense.watch&&near&&a.kind==="rest"&&tick%60===0&&startInsectHunt(state,f,layout))continue;
+    if(!threat&&!here.wet&&!sense.watch&&near&&a.kind==="rest"&&tick%30===0&&startInsectHunt(state,f,layout))continue;
     if(!complete)continue;
     if(!threat&&!here.wet&&!sense.watch&&near&&startInsectHunt(state,f,layout))continue;
     // A distant frog still progresses through infrequent habitat decisions.

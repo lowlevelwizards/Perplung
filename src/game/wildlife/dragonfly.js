@@ -10,9 +10,10 @@ import {clamp,lerp,smooth,angleDelta} from "../../math.js";
 import {birdHabitat} from "./bird.js";
 import {worldHour,tickRate} from "../day-clock.js";
 import {begin,distance,rngFor,senseVisitors,quietLinkClear,stepsTo} from "./common.js";
-import {appendHabitat,finalizeHabitats,habitatOf,localContact,requestRelocation,relocationLink} from "./habitats.js";
+import {appendHabitat,finalizeHabitats,habitatOf,localContact,relocationLink} from "./habitats.js";
 export const dragonflyVariants=["azure","jade","amber"];
 export const dragonflyRules=Object.freeze({count:8,decisionTicks:6,awakeRange:12,stillAlarm:.25,walkAlarm:.95,runAlarm:2.6,curiosityRange:0,curiosityStop:0,hearingHeight:2,heightWeight:.55});
+const spacing=2.4;
 const cache=new WeakMap(),dist3=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 export function insectHabitat(layout){
   let h=cache.get(layout);if(h)return h;
@@ -86,12 +87,49 @@ export function generateDragonflies(layout,existing){
     finalizeHabitats(network);network.restSteps=stepsTo(network,p=>!!p.perched);
     const starts=network.nodes.map((p,n)=>({p,n})).filter(({p,n})=>!p.perched&&network.links[n].length&&habitatOf(p)===0);
     for(let j=0;j<2;j++){
-      const id="dragonfly:"+f.id+":"+j,node=starts[(j*3+i)%starts.length].n,variant=dragonflyVariants[(i*2+j)%3],size=.24+random()*.055;
+      const id="dragonfly:"+f.id+":"+j,node=starts[(j*3+i)%starts.length].n,variant=dragonflyVariants[(i*2+j)%3],size=(.24+random()*.055)*.88;
       result[id]={id,species:"dragonfly",variant,size,...network,node,serial:0,yaw:random()*Math.PI*2,calmUntil:0,
         action:{kind:"hover",from:node,to:node,startTick:0,endTick:Math.round((1.3+random()*3)*tickRate)}};
     }
   }
+  // Keep the same seeded banks, graph indices and IDs for existing saves.
+  // Disperse the second insect of each bank to a real alternate habitat,
+  // preferring empty stretches over spawning both beside the same frog.
+  const insects=Object.values(result),placed=insects.filter(f=>f.id.endsWith(":0"));
+  for(const f of insects.filter(f=>f.id.endsWith(":1"))){
+    const options=f.nodes.map((p,i)=>({p,i})).filter(({p,i})=>!p.perched&&f.links[i].length&&habitatOf(p)!==0);
+    const best=mostSpaced(options,placed,f);
+    if(best){f.node=best.i;f.action.from=f.node;f.action.to=f.node;}
+    placed.push(f);
+  }
   return result;
+}
+function separation(p,others,f){
+  let nearest=Infinity;
+  for(const o of others)if(o!==f&&o.action.kind!=="absent"){
+    nearest=Math.min(nearest,distance(p,o.nodes[o.action.to]));
+    // A distant insect already travelling to this bank also reserves space.
+    const destination=o.habitats[o.roamTarget]?.homeNode;
+    if(destination!=null)nearest=Math.min(nearest,distance(p,o.nodes[destination]));
+  }
+  return nearest;
+}
+function mostSpaced(options,others,f){
+  let best=null,score=-Infinity;
+  for(const option of options){const v=separation(option.p,others,f);if(!best||v>score){best=option;score=v;}}
+  return best;
+}
+function disperse(f,others,rand,crowded,threat){
+  const here=f.nodes[f.node],current=habitatOf(here);
+  let best=null,value=-Infinity;
+  for(const h of f.habitats){
+    if(h.id===current||f.habitatSteps[h.id][f.node]<1)continue;
+    const p=f.nodes[h.homeNode],gap=separation(p,others,f);
+    if(crowded&&gap<spacing||threat&&distance(p,threat)<distance(here,threat)+1.8)continue;
+    const score=Math.min(gap,spacing*2)*2+rand()*1.5+(threat?distance(p,threat)*.6:0);
+    if(score>value){best=h.id;value=score;}
+  }
+  if(best!=null)f.roamTarget=best;
 }
 export const dragonflyTravel=k=>["dart","flight","relocate","escape"].includes(k);
 export function dragonflySample(f,tick,out={}){
@@ -122,7 +160,7 @@ export function advanceDragonflies(state){
       const options=f.nodes.map((p,i)=>({p,i})).filter(({p,i})=>!p.perched&&f.links[i].length&&habitatOf(p)!==habitatOf(f.nodes[f.node])&&players.every(v=>distance(v.motion.position,p)>5));
       const safe=options.length?options:f.nodes.map((p,i)=>({p,i})).filter(({p,i})=>!p.perched&&f.links[i].length&&players.every(v=>distance(v.motion.position,p)>5));
       if(!safe.length){begin(f,"absent",f.node,tick,8);continue;}
-      f.node=safe[Math.floor(rand()*safe.length)].i;begin(f,"emerge",f.node,tick,.6);continue;
+      f.node=mostSpaced(safe,insects,f).i;begin(f,"emerge",f.node,tick,.6);continue;
     }
     if((moving||a.kind==="emerge")&&!complete)continue;
     if(moving)f.node=a.to;
@@ -138,13 +176,14 @@ export function advanceDragonflies(state){
     // Detect the frog's committed windup. Some insects can actually
     // dart out of reach before the tongue arrives; others stay too long.
     const hunter=hunters.find(g=>g.hunt.id===f.id&&tick>=g.action.startTick+6&&tick<g.hunt.strikeTick);
-    if(hunter&&randForHunt(state,f,hunter)<(a.kind==="perch"?.24:.47)){
+    if(hunter&&randForHunt(state,f,hunter)<(a.kind==="perch"?.18:.30)){
       const p=hunter.nodes[hunter.node],moves=f.links[f.node].filter(l=>distance(f.nodes[l.to],p)>distance(here,p)+.35);
       moves.sort((a,b)=>distance(f.nodes[b.to],p)-distance(f.nodes[a.to],p));
       if(moves.length){f.calmUntil=tick+tickRate*2;travel(f,moves[0],tick,"escape");continue;}
     }
     if(!complete)continue;
-    if(!night&&f.roamTarget==null&&rand()<(a.kind==="escape"?.55:!near?.35:.08))requestRelocation(f,insects,rand,threat);
+    const crowded=separation(here,insects,f)<spacing;
+    if(!night&&f.roamTarget==null&&(crowded||rand()<(a.kind==="escape"?.55:!near?.35:.08)))disperse(f,insects,rand,crowded,threat);
     if(!night&&f.roamTarget!=null){const l=relocationLink(f,insects,players,dragonflyRules);if(l){travel(f,l,tick,"relocate");continue;}}
     if(night&&here.perched){begin(f,"perch",f.node,tick,22+rand()*20);continue;}
     if(!night&&moving&&!here.perched&&rand()<.65){begin(f,"hover",f.node,tick,.9+rand()*2.8);continue;}
@@ -154,7 +193,7 @@ export function advanceDragonflies(state){
     for(const l of f.links[f.node]){
       const p=f.nodes[l.to];if(!quietLinkClear(f,l,players,dragonflyRules)||!localContact(f,p)||insects.some(o=>o!==f&&o.action.kind!=="absent"&&dist3(p,o.nodes[o.action.to])<.23))continue;
       if(night&&(steps[l.to]<0||steps[l.to]>=steps[f.node]))continue;
-      const v=rand()*1.7+(night?-steps[l.to]*4:p.perched?.2:1.2)-dist3(p,here)*.12;if(v>value){best=l;value=v;}
+      const v=rand()*1.7+(night?-steps[l.to]*4:p.perched?.2:1.2)-dist3(p,here)*.12+(night?0:Math.min(separation(p,insects,f),spacing)*.8);if(v>value){best=l;value=v;}
     }
     if(best){travel(f,best,tick,!night&&rand()<.52?"dart":"flight");continue;}
     begin(f,here.perched?"perch":"hover",f.node,tick,near?1.2+rand()*2:10+rand()*12);
