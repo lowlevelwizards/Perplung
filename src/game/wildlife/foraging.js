@@ -1,6 +1,6 @@
 // The frog targets a real insect and reserves one short snap. A moving
 // insect can escape before the bite; it never grants fabricated prey.
-import {dragonflySample,consumeDragonfly,insectHabitat} from "./dragonfly.js";
+import {insectSample,consumeInsect,insectHabitat,isFlyingInsect,insectTravel} from "./insect-flight.js";
 import {distance,solidAt,begin} from "./common.js";
 import {tickRate} from "../day-clock.js";
 const reach=.72;
@@ -21,9 +21,9 @@ export function startInsectHunt(state,f,layout){
   const h=layout?insectHabitat(layout):null;
   let best=null,d=Infinity;
   for(const insect of Object.values(state.wildlife??{})){
-    if(insect.species!=="dragonfly"||!["hover","perch"].includes(insect.action.kind))continue;
-    if(distance(f.nodes[f.node],insect.nodes[insect.node])>reach+.1)continue;
-    const p=dragonflySample(insect,state.tick);
+    if(!isFlyingInsect(insect)||!(["hover","perch"].includes(insect.action.kind)||insect.species==="butterfly"&&insectTravel(insect.action.kind)))continue;
+    if(!insectTravel(insect.action.kind)&&distance(f.nodes[f.node],insect.nodes[insect.node])>reach+.1)continue;
+    const p=insectSample(insect,state.tick);
     if(!reachable(f,p,h))continue;
     const dx=distance(f.nodes[f.node],p);
     if(dx<d){best={id:insect.id,target:{x:p.x,y:p.y,z:p.z}};d=dx;}
@@ -38,8 +38,8 @@ export function advanceInsectHunt(state,f,layout){
   const plan=f.hunt;if(!plan||plan.tried||state.tick<plan.strikeTick)return false;
   plan.tried=true;
   const insect=state.wildlife[plan.id];if(!insect||insect.action.kind==="absent")return false;
-  const p=dragonflySample(insect,state.tick),h=layout?insectHabitat(layout):null;
+  const p=insectSample(insect,state.tick),h=layout?insectHabitat(layout):null;
   if(p.opacity<.9||Math.hypot(p.x-plan.target.x,p.y-plan.target.y,p.z-plan.target.z)>.19||!reachable(f,p,h))return false;
-  if(consumeDragonfly(state,insect)){f.huntUntil=state.tick+tickRate*40;return true;}
+  if(consumeInsect(state,insect)){f.huntUntil=state.tick+tickRate*40;return true;}
   return false;
 }

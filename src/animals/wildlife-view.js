@@ -4,7 +4,10 @@ import {rabbitVariants} from "../game/wildlife/rabbit.js";
 import {birdVariants,birdSizes,birdTravel,hangPhase} from "../game/wildlife/bird.js";
 import {createNestView} from "./nests.js";
 import {createDragonfly} from "./dragonfly.js";
-import {dragonflyVariants,dragonflyTravel} from "../game/wildlife/dragonfly.js";
+import {createButterfly} from "./butterfly.js";
+import {butterflyVariants} from "../game/wildlife/butterfly.js";
+import {isFlyingInsect,insectTravel} from "../game/wildlife/insect-flight.js";
+import {dragonflyVariants} from "../game/wildlife/dragonfly.js";
 import {createBird} from "./bird.js";
 import {treeWindWeight} from "../environment/wind.js";
 import {createRabbit} from "./rabbit.js";
@@ -19,6 +22,7 @@ const speciesView={
   frog:{create:createFrog,variants:frogVariants,shadow:[.30,.35,.62],studyScale:1.15*.70,scale:.70},
   rabbit:{create:createRabbit,variants:rabbitVariants,shadow:[.27,.48,.58],studyScale:.92*.82,scale:.82},
   dragonfly:{create:createDragonfly,variants:dragonflyVariants,shadow:[.18,.21,.22],studyScale:.78},
+  butterfly:{create:createButterfly,variants:butterflyVariants,shadow:[.13,.16,.20],studyScale:1.0},
   bird:{create:createBird,variants:birdVariants,shadow:[.25,.32,.47],studyScale:v=>.90*(birdSizes[v]??birdSizes.robin)/birdSizes.robin}
 };
 export function createWildlifeView(viewport,surfaceEffects,leafEffects=null){
@@ -56,9 +60,9 @@ export function createWildlifeView(viewport,surfaceEffects,leafEffects=null){
       if(!speciesView[f.species])continue;
       // Home territories are tiny; a distant animal needs no mesh or
       // animated skeleton, even if its authoritative record exists.
-      let r=models.get(f.id),p=f.nodes[f.action.to],bird=f.species==="bird",insect=f.species==="dragonfly";
-      const origin=f.nodes[f.action.from],d=Math.min(distance(p,target),listener?distance(p,listener):Infinity,bird?distance(origin,target):Infinity,bird&&listener?distance(origin,listener):Infinity);
-      const range=bird?(r?.mesh.isEnabled()?20:18):insect?(r?.mesh.isEnabled()?15:13):(r?.mesh.isEnabled()?15:13);
+      let r=models.get(f.id),p=f.nodes[f.action.to],bird=f.species==="bird",insect=isFlyingInsect(f);
+      const origin=f.nodes[f.action.from],d=Math.min(distance(p,target),listener?distance(p,listener):Infinity,(bird||insect)?distance(origin,target):Infinity,(bird||insect)&&listener?distance(origin,listener):Infinity);
+      const range=bird?(r?.mesh.isEnabled()?20:18):(r?.mesh.isEnabled()?15:13);
       if(d>range){
         if(r){hide(r);r.hiddenTime+=dt;if(r.hiddenTime>8){r.dispose();r.shadow.dispose();models.delete(f.id);}}
         continue;
@@ -70,7 +74,7 @@ export function createWildlifeView(viewport,surfaceEffects,leafEffects=null){
       if(r.mesh.isEnabled()!==visibleAnimal)r.mesh.setEnabled(visibleAnimal);
       r.mesh.visibility=sample.opacity??1;
       const newAction=r.serial!==f.serial,from=f.nodes[f.action.from],to=f.nodes[f.action.to];
-      const rabbit=f.species==="rabbit",travelling=insect?dragonflyTravel(sample.kind):bird?birdTravel(sample.kind):["hop","bound","return"].includes(sample.kind);
+      const rabbit=f.species==="rabbit",travelling=insect?insectTravel(sample.kind):bird?birdTravel(sample.kind):["hop","bound","return"].includes(sample.kind);
       if(bird){
         if(newAction&&r.serial>=0&&travelling&&sample.kind!=="hop"&&sample.t<.30){
           effect("wingFlutter",sample,listener,f);
@@ -155,7 +159,7 @@ export function createWildlifeView(viewport,surfaceEffects,leafEffects=null){
     if(preview.variant!==variant){preview.variant=variant;preview.palette(variant);if(typeof spec.studyScale==="function")preview.mesh.scaling.setAll(spec.studyScale(variant));}
     if(preview.kind!==kind){preview.kind=kind;preview.elapsed=0;}
     preview.elapsed=(preview.elapsed??0)+dt;
-    if(species==="dragonfly"){const t=(preview.elapsed%2.4)/2.4;preview.pose(kind,t,t,preview.elapsed);preview.mesh.position.y=-.18+(kind==="perch"?0:.26+.08*Math.sin(t*Math.PI*2));return;}
+    if(species==="dragonfly"||species==="butterfly"){const t=(preview.elapsed%2.4)/2.4;preview.pose(kind,t,t,preview.elapsed);preview.mesh.position.y=-.18+(kind==="perch"?0:.26+.08*Math.sin(t*Math.PI*2));return;}
     if(species==="bird"){
       const period=kind==="hop"?.72:kind==="call"||kind==="reply"?1.10:kind==="flight"||kind==="takeoff"||kind==="land"?1.65:kind==="hang"?1.85:kind==="stretch"?2.45:kind==="rummage"?3.7:kind==="foodEat"?1.15:kind==="foodInspect"?1.2:kind==="foodSatisfied"?1.6:kind==="wake"?2.1:2.6,cycle=(preview.elapsed%period)/period;
       const m=clamp((cycle-.10)/.80,0,1);preview.pose(kind,cycle,m,preview.elapsed);

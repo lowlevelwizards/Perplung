@@ -9,7 +9,7 @@ export const habitatHome=f=>f.nodes[f.habitats?.find(h=>h.id===habitatOf(f.nodes
 export function habitatBank(f){
   return {id:f.id,home:f.home,homeNode:f.homeNode??0,nodes:f.nodes.slice(),links:f.links.map(l=>l.slice())};
 }
-function reverseLink(l,to){return {...l,to,...(l.bend==null?{}:{bend:-l.bend})};}
+function reverseLink(l,to){return {...l,to,...(l.bend==null?{}:{bend:-l.bend}),...(l.flutter==null?{}:{flutter:-l.flutter})};}
 // Bounded A* over a tiny lattice only when two authentic habitat graphs
 // do not already touch. All points and both directions are checked.
 function bridgePath(a,b,pointAt,edge,stride,maxExpanded=100){
