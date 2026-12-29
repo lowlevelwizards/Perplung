@@ -124,7 +124,7 @@ export class PerplungRoom extends Room {
       const ids=changedItemIdsSince(s,this.projectedItemRevision)??[...new Set([...view.items.keys(),...Object.keys(persistentItemChanges(s))])];
       for(const id of ids){
         const item=s.items[id];if(!item)continue;
-        let row=view.items.get(item.id);if(!row){row=new ItemView();if(dynamicCraftItem(item.kind))row.spec=JSON.stringify({scale:item.scale,rotation:item.rotation,popped:!!item.popped,popFrom:item.popFrom,sizeClass:item.sizeClass});view.items.set(item.id,row);}
+        let row=view.items.get(item.id);if(!row){row=new ItemView();if(dynamicCraftItem(item.kind))row.spec=JSON.stringify({scale:item.scale,rotation:item.rotation,popped:!!item.popped,popFrom:item.popFrom,settlesAt:item.settlesAt,sizeClass:item.sizeClass});view.items.set(item.id,row);}
         const loc=item.location;
         Object.assign(row,{kind:item.kind,location:loc.type,playerId:loc.playerId??"",containerId:loc.containerId??"",slot:loc.slot??-1,x:item.x,z:item.z,supportId:item.supportId??"ground",surfaceY:item.surfaceY??0,yaw:item.rotation[1],burial:item.burial,cooked:!!item.cooked,fuelTicks:item.fuelTicks??0,burnUntil:item.burnUntil??0,rope:item.rope?JSON.stringify(item.rope):""});
       }

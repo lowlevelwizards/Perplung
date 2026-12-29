@@ -1,20 +1,21 @@
 import { createSpatialIndex,around } from "../../game/spatial.js";
-import { isTorchKind } from "../../game/catalog.js";
+import { isTorchKind,featherFallSeconds } from "../../game/catalog.js";
 import { torchDisplayTint } from "../../objects/crafting.js";
 import { waterSupport } from "../../game/item-surfaces.js";
 import { changedItemIdsSince } from "../../game/item-index.js";
 import { createItemSettling } from "../../environment/settle.js";
+import {tickRate} from "../../game/day-clock.js";
 import { itemSplashStrength } from "../../effects/surface.js";
 
 // Presentation mirror only. One item ID, one render record, one spatial
 // entry and one revision cursor shared by local and online world updates.
 export function createWorldItemView(scene,terrain){
-  let outdoor,shadow,animateBasket,collectibles=[],records=new Map(),itemSpatial=createSpatialIndex(3),lastItemRevision=-1;
+  let outdoor,shadow,animateBasket,collectibles=[],records=new Map(),itemSpatial=createSpatialIndex(3),lastItemRevision=-1,worldTick=0;
   function initialize(scatter,contacts,makeBasketAnimation){
     animateBasket=makeBasketAnimation;
     outdoor=scatter;shadow=contacts;collectibles=outdoor.collectibles;
     records=new Map(collectibles.map((record,order)=>{record.spatialOrder=order;return [record.id,record];}));
-    lastItemRevision=-1;itemSpatial=createSpatialIndex(3);
+    lastItemRevision=-1;worldTick=0;itemSpatial=createSpatialIndex(3);
   }
   const settling=createItemSettling(scene,()=>outdoor?.flushUpdates());let splash=null;
   function hideCollectible(item){itemSpatial.remove(item.id);settling.stop(item.id);if(!item.take())return false;shadow?.hideContact(item.contact);return true;}
@@ -25,6 +26,7 @@ export function createWorldItemView(scene,terrain){
     return placed;
   }
   function syncWorld(world){
+    worldTick=world.tick;
     if(lastItemRevision===world.itemRevision)return;
     const initial=lastItemRevision<0,ids=initial?null:changedItemIdsSince(world,lastItemRevision);
     const changedRows=ids?ids.map(id=>world.items[id]).filter(Boolean):Object.values(world.items);
@@ -40,11 +42,15 @@ export function createWorldItemView(scene,terrain){
     for(const state of changedRows){
       if(records.has(state.id))continue;
       const record=outdoor?.addItem(state);if(!record)continue;
-      record.spatialOrder=collectibles.length-1;records.set(record.id,record);
+      record.spatialOrder=collectibles.length-1;record.settlesAt=state.settlesAt??0;records.set(record.id,record);
       if(state.location.type==="ground"){
         itemSpatial.set(record.id,record,around(record.x,record.z),record.spatialOrder);
         if(record.supportId!==waterSupport)shadow?.moveContact(record.contact,[...record.contact]);
-        if(!initial&&state.popped){const from=record.matrix.clone();if(state.popFrom)from.setTranslationFromFloats(state.popFrom.x,state.popFrom.y,state.popFrom.z);settling.start(record,from,state.id.startsWith("craft:")?null:state.id.startsWith("fish:")?"fish":"basket");}
+        if(state.settlesAt>worldTick&&state.popFrom){
+          const from=record.matrix.clone(),duration=featherFallSeconds(state.popFrom.y,state.surfaceY),elapsed=Math.max(0,duration-(state.settlesAt-worldTick)/tickRate);
+          from.setTranslationFromFloats(state.popFrom.x,state.popFrom.y,state.popFrom.z);
+          settling.start(record,from,"feather",elapsed,duration);
+        }else if(!initial&&state.popped&&!state.settlesAt){const from=record.matrix.clone();if(state.popFrom)from.setTranslationFromFloats(state.popFrom.x,state.popFrom.y,state.popFrom.z);settling.start(record,from,state.id.startsWith("craft:")?null:state.id.startsWith("fish:")?"fish":"basket");}
       }
     }
     // Keep the pre-confirmed endpoint for incoming props. A late-joining
@@ -90,5 +96,6 @@ export function createWorldItemView(scene,terrain){
     outdoor?.flushUpdates();shadow?.flushContacts();
   }
   return {initialize,syncWorld,flushItems:()=>outdoor?.flushUpdates(),stopItemSettling:id=>settling.stop(id),getCollectibles:()=>collectibles,
-    nearbyCollectibles:(x,z,r)=>itemSpatial.query(around(x,z,r)),getRecord:id=>records.get(id),setWaterSplash:fn=>{splash=fn;}};
+    collectibleReady:r=>!(r.settlesAt>worldTick),
+    nearbyCollectibles:(x,z,r)=>itemSpatial.query(around(x,z,r)).filter(r=>!(r.settlesAt>worldTick)),getRecord:id=>records.get(id),setWaterSplash:fn=>{splash=fn;}};
 }

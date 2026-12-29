@@ -1,5 +1,5 @@
 import {forkCarryGrip} from "../objects/dowsing.js";
-import { cookedMushroomTint,cookedFishTint,itemMeshKind,isTorchKind,isFish } from "../game/catalog.js";
+import { cookedMushroomTint,cookedFishTint,itemMeshKind,isTorchKind,isFish,featherKinds } from "../game/catalog.js";
 import { traversalStow } from "../game/mantle.js";
 import { installTorchCharMaterial } from "../objects/crafting.js";
 import {rodGrip,fishGrip} from "../objects/fishing.js";
@@ -33,6 +33,7 @@ export const heldPoses={
   ...Object.fromEntries(["minnow","perch","trout","carp"].map(kind=>[kind,{pitch:.20,shoulder:1.10,elbow:.55,wrist:0,grip:fishGrip}])),
   branch:{pitch:.24,shoulder:.98,elbow:.75,wrist:.03,grip:staffGrip},
   forkedStick:{pitch:.29,shoulder:1.06,elbow:.92,wrist:.08,grip:forkCarryGrip},
+  ...Object.fromEntries(featherKinds.map(kind=>[kind,{pitch:.20,shoulder:1.10,elbow:.58,wrist:0,grip:[-.54,0,0]}])),
   relic:{pitch:.20,shoulder:1.16,elbow:.50,wrist:0,grip:[0,.10,0]},
   stick:{pitch:.29,shoulder:1.06,elbow:.92,wrist:.08,grip:[-.57,-.025,0]},
   berry:{pitch:.24,shoulder:1.10,elbow:.78,wrist:0,grip:[0,.51,.05]},
@@ -50,7 +51,7 @@ export function gripRotation(B,kind,side){
   if(kind==="branch"){
     const x=new V(sign*.13,.97,-.20).normalize(),z=V.Cross(x,V.Forward()).normalize(),y=V.Cross(z,x).normalize();
     desired=Q.RotationQuaternionFromAxis(x,y,z);
-  }else if(isFish(kind)){
+  }else if(isFish(kind)||featherKinds.includes(kind)){
     const x=new V(sign*.08,.96,.18).normalize(),z=V.Cross(x,V.Forward()).normalize(),y=V.Cross(z,x).normalize();desired=Q.RotationQuaternionFromAxis(x,y,z);
   }else if(kind==="stick"||kind==="forkedStick"||kind==="torch"||kind==="rod"){
     const x=new V(sign*(kind==="torch"?.46:.22),kind==="torch"?.84:.77,kind==="torch"?-.28:kind==="rod"?-.76:-.60).normalize(),z=V.Cross(x,V.Up()).normalize(),y=V.Cross(z,x).normalize();

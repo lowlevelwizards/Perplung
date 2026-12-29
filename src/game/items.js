@@ -103,7 +103,7 @@ export function pileTarget(state,item,point){
   const radius=(item.kind==="stick"||item.kind==="forkedStick")?.56:.43;
   let near=null,best=radius;
   for(const i of itemIndex(state).near(point.x,point.z,radius)){
-    if(!ground(i)||!sameItem(i,item)||itemSupport(i)!==itemSupport(point)||Math.abs(itemSurfaceY(i)-itemSurfaceY(point))>.24)continue;
+    if(!ground(i)||i.settlesAt>state.tick||!sameItem(i,item)||itemSupport(i)!==itemSupport(point)||Math.abs(itemSurfaceY(i)-itemSurfaceY(point))>.24)continue;
     const d=distance(i,point);if(d<best){best=d;near=i;}
   }
   if(!near)return {point,existing:[]};
@@ -161,7 +161,7 @@ const footprint={stick:.72,forkedStick:.75,relic:.48,branch:.95,rod:.95,minnow:.
 const radius=i=>(footprint[i.kind]??.50)*Math.max(i.scale?.[0]??.3,i.scale?.[2]??.3);
 const compatible=(a,b)=>recipeBook.some(r=>r.ingredients.includes(a.kind)&&r.ingredients.includes(b.kind)&&a.kind!==b.kind);
 function overlapping(state,item,point){
-  return itemIndex(state).near(point.x,point.z,1.1).filter(i=>i.id!==item.id&&ground(i)&&!sameItem(i,item)&&!compatible(i,item)&&
+  return itemIndex(state).near(point.x,point.z,1.1).filter(i=>i.id!==item.id&&ground(i)&&!(i.settlesAt>state.tick)&&!sameItem(i,item)&&!compatible(i,item)&&
     itemSupport(i)===itemSupport(point)&&Math.abs(itemSurfaceY(i)-itemSurfaceY(point))<.16&&distance(i,point)<.64*(radius(item)+radius(i)))
     .sort((a,b)=>distance(a,point)-distance(b,point)||a.id.localeCompare(b.id))[0];
 }

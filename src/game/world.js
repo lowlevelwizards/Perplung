@@ -24,7 +24,7 @@ import { tickRate } from "./day-clock.js";
 import { forgetWaterDrift,advanceFloatingItems } from "./floating-items.js";
 import { scheduleBerryGrowth,advanceBerryGrowth } from "./forage-growth.js";
 export { tickRate };
-export const tickSeconds=1/tickRate,protocolVersion=73;
+export const tickSeconds=1/tickRate,protocolVersion=74;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=terrainExtent&&Math.abs(p.z)<=terrainExtent;
@@ -44,7 +44,7 @@ function obstacles(state){
   return collisionCache.get(state);
 }
 export function createWorld(seed=0,layout=generateLayout(seed)){
-  const state={version:protocolVersion,layoutVersion:layout.version??layoutVersion,seed,tick:0,itemRevision:0,berryGrowth:{},floatingItems:{},fishStocks:{},wildlifeOffers:{},wildlife:createWildlife(layout),players:{},items:Object.fromEntries(layout.items.map(item=>[item.id,{...clone(item),location:{type:"ground"}}])),campfire:{...fire.createCampfireState(),id:firepitId,x:0,z:0},campfires:Object.fromEntries((layout.campsites??[]).map(site=>[site.id,{...site,...fire.createCampfireState(site.stones)}]))};
+  const state={version:protocolVersion,layoutVersion:layout.version??layoutVersion,seed,tick:0,itemRevision:0,berryGrowth:{},floatingItems:{},fishStocks:{},wildlifeOffers:{},featherFalls:[],wildlife:createWildlife(layout),players:{},items:Object.fromEntries(layout.items.map(item=>[item.id,{...clone(item),location:{type:"ground"}}])),campfire:{...fire.createCampfireState(),id:firepitId,x:0,z:0},campfires:Object.fromEntries((layout.campsites??[]).map(site=>[site.id,{...site,...fire.createCampfireState(site.stones)}]))};
   layoutCache.set(state,layout);rememberSeededItems(state,layout);collisionCache.set(state,indexHulls(layout.solidHulls??layout.rockHulls??rockColliders(layout.placements.boulder)));return state;
 }
 export function joinPlayer(state,id){
@@ -262,12 +262,12 @@ export function execute(state,id,sequence,cmd){
     case "select":return setSelection(state,p,cmd.slot);
     case "pickup":{
       const item=typeof cmd.id==="string"&&Object.hasOwn(state.items,cmd.id)?state.items[cmd.id]:null;
-      if(!ground(item)||item.kind==="openBasket")return reject("Item no longer available");
+      if(!ground(item)||item.kind==="openBasket"||item.settlesAt>state.tick)return reject("Item no longer available");
       if(!canUseHands(state,p))return reject("Hands occupied");
       if(!pickupReachable(pos,item,obstacles(state)))return reject("Move a little closer");
       if(isDiscovery(item.kind)){const found=uncoverDiscovery(state,item,pos,obstacles(state));return found?accept({opened:true,discovery:true,id:found.id}):reject("No clear spot");}
       if(item.kind==="basket"){const found=openBasket(state,item,pos,obstacles(state));return found?accept({opened:true,id:found.id}):reject("No clear spot");}
-      const picked=planPickup(state,p,cmd.all===true?pileMembers(state,item).filter(i=>pickupReachable(pos,i,obstacles(state))):[item]);
+      const picked=planPickup(state,p,cmd.all===true?pileMembers(state,item).filter(i=>!(i.settlesAt>state.tick)&&pickupReachable(pos,i,obstacles(state))):[item]);
       if(!picked.length)return reject(usesHandSlot(item,state.tick)?"Hands occupied":"Hotbar full");
       for(const {item:member,slot} of picked)receive(state,p,member,slot);
       const last=picked.at(-1);return accept({id:item.id,slot:last.slot,hand:handForSlot(state,p,last.slot,last.item),ids:picked.map(a=>a.item.id)});
@@ -449,21 +449,21 @@ export function persistentCheckpoint(state){layoutForWorld(state);return compact
 export function persistentItemChanges(state){layoutForWorld(state);return changedSeededItems(state);}
 const compatibleWildlife=(changes,version)=>version>=68?changes:Object.fromEntries(Object.entries(changes??{}).filter(([id])=>!id.startsWith("bird:")));
 export function restoreWorld(data){
-  if(![56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,protocolVersion].includes(data?.version)||![39,layoutVersion].includes(data.layoutVersion))throw Error("Incompatible world version");
+  if(![56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,protocolVersion].includes(data?.version)||![39,layoutVersion].includes(data.layoutVersion))throw Error("Incompatible world version");
   if(data.format==="seed+changes"){
     const state=createWorld(data.seed,generateLayout(data.seed,data.layoutVersion));
     applyWorldChanges(state,data.changes);
-    Object.assign(state,{tick:data.tick,itemRevision:data.itemRevision,berryGrowth:clone(data.berryGrowth??{}),floatingItems:clone(data.floatingItems??{}),fishStocks:clone(data.fishStocks??{}),wildlifeOffers:clone(data.wildlifeOffers??{}),wildlife:restoreWildlife(state.wildlife,compatibleWildlife(clone(data.wildlife??{}),data.version)),players:clone(data.players),campfire:clone(data.campfire),campfires:clone(data.campfires??{})});
+    Object.assign(state,{tick:data.tick,itemRevision:data.itemRevision,berryGrowth:clone(data.berryGrowth??{}),floatingItems:clone(data.floatingItems??{}),fishStocks:clone(data.fishStocks??{}),wildlifeOffers:clone(data.wildlifeOffers??{}),featherFalls:clone(data.featherFalls??[]),wildlife:restoreWildlife(state.wildlife,compatibleWildlife(clone(data.wildlife??{}),data.version)),players:clone(data.players),campfire:clone(data.campfire),campfires:clone(data.campfires??{})});
     return upgradeWorld(state,data.version);
   }
   const state=clone(data);return upgradeWorld(state,data.version);
 }
 function upgradeWorld(state,version){
-  state.wildlife??=createWildlife(layoutForWorld(state));state.wildlifeOffers??={};
+  state.wildlife??=createWildlife(layoutForWorld(state));state.wildlifeOffers??={};state.featherFalls??=[];
   if(version===protocolVersion)return state;
   state.fishStocks??={};for(const p of Object.values(state.players))p.fishing??=null;
   if(version===58){for(const p of Object.values(state.players))if(p.fishing)cancelFishing(state,p);state.version=protocolVersion;return state;}
-  if(version===61||version===62||version===63||version===64||version===65||version===66||version===67||version===68||version===69||version===70||version===71||version===72){if(state.version!==protocolVersion)state.wildlife=restoreWildlife(createWildlife(layoutForWorld(state)),compatibleWildlife(wildlifeCheckpoint(state.wildlife),version));state.version=protocolVersion;return state;}
+  if(version===61||version===62||version===63||version===64||version===65||version===66||version===67||version===68||version===69||version===70||version===71||version===72||version===73){if(state.version!==protocolVersion)state.wildlife=restoreWildlife(createWildlife(layoutForWorld(state)),compatibleWildlife(wildlifeCheckpoint(state.wildlife),version));state.version=protocolVersion;return state;}
   if(version===57||version===59||version===60){state.version=protocolVersion;return state;}
   state.version=protocolVersion;
   for(const p of Object.values(state.players)){

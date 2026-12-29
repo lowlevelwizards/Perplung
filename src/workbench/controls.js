@@ -1,4 +1,4 @@
-import { craftedMeshKinds,fishKinds,fishScale,fishSizeScale } from "../game/catalog.js";
+import { craftedMeshKinds,featherKinds,fishKinds,fishScale,fishSizeScale } from "../game/catalog.js";
 import { formatHour } from "../game/day-clock.js";
 import { defaultGloss, setGloss } from "../materials.js";
 import { characterHeight } from "../character/rig.js";
@@ -97,7 +97,7 @@ export function bindControls(viewport, models) {
     branch.shade(shading.value);models.forkedStick.shade(shading.value);
     stone.shade(shading.value);
     mushroom.shade(shading.value);
-    for(const kind of ["rod",...fishKinds])models[kind].shade(shading.value);
+    for(const kind of ["rod",...fishKinds,...featherKinds])models[kind].shade(shading.value);
     cooking.shade(shading.value);
   }
   shading.addEventListener("change", applyShading);
@@ -209,7 +209,7 @@ export function bindControls(viewport, models) {
     stone.mesh.setEnabled(model.value === "stone");
     mushroom.mesh.setEnabled(showMushroom);
     pot.mesh.setEnabled(showPot);
-    for(const kind of ["thread","rope","rod","relic",...fishKinds])models[kind].mesh.setEnabled(model.value===kind);
+    for(const kind of ["thread","rope","rod","relic",...fishKinds,...featherKinds])models[kind].mesh.setEnabled(model.value===kind);
     if(fishKinds.includes(model.value)){const scale=2.3*fishScale[model.value]*fishSizeScale[document.getElementById("fish-size").value];models[model.value].mesh.scaling.setAll(scale);}
     document.getElementById("fish-size-control").hidden=!fishKinds.includes(model.value);
     woodPalette.hidden = !showStick && !showCampfire;
@@ -224,6 +224,7 @@ export function bindControls(viewport, models) {
     if(model.value==="bird"){camera.alpha=-.65;camera.beta=1.35;camera.radius=2.8;camera.target.y=.35;}
     if(model.value==="forkedStick"){camera.alpha=-Math.PI/2;camera.beta=.30;camera.radius=3.0;}
     if(model.value==="thread"||model.value==="rope")camera.target.y=.32;
+    if(featherKinds.includes(model.value)){camera.alpha=-Math.PI/2+.22;camera.beta=.48;camera.radius=4.2;}
     if(fishKinds.includes(model.value)||model.value==="rod"){
       camera.alpha=-Math.PI/2+.27;camera.beta=Math.PI/2-.18;
       camera.radius=model.value==="rod"?4.0:Math.max(2.6,16.5*fishScale[model.value]);

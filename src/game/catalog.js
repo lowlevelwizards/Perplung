@@ -15,7 +15,15 @@ export const fishSizeScale=Object.freeze({small:.72,medium:1,large:1.48});
 export const isFish=kind=>fishKinds.includes(kind);
 export const fishUnits=item=>isFish(item?.kind)?({small:1,medium:2,large:3}[item.sizeClass]??1):1;
 export const bulkyFish=item=>isFish(item?.kind)&&item.sizeClass==="large"&&item.kind!=="minnow";
-export const craftedMeshKinds=["basket","openBasket",...basketLootKinds,"torch","rod","leafCache","relicCache","relic",...fishKinds];
+// Species-specific shapes share one authored feather asset/placement family.
+export const featherStyles=Object.freeze({
+  robinFeather:{name:"Robin feather",scale:.29,base:"#AF7951",tip:"#D7864F",side:"#905B46",shaft:"#E7BC87",width:.28,curve:.065},
+  blueTitFeather:{name:"Blue tit feather",scale:.285,base:"#698C9B",tip:"#559CBD",side:"#3F7096",shaft:"#C0D7D2",width:.235,curve:.095},
+  blackbirdFeather:{name:"Blackbird feather",scale:.34,base:"#575667",tip:"#444454",side:"#363947",shaft:"#A2919A",width:.23,curve:.045}
+});
+export const featherKinds=Object.freeze(Object.keys(featherStyles));
+export const featherFallSeconds=(fromY,toY)=>Math.min(3.2,.85+Math.max(0,fromY-toY)*.65);
+export const craftedMeshKinds=["basket","openBasket",...basketLootKinds,"torch","rod","leafCache","relicCache","relic",...fishKinds,...featherKinds];
 export const dynamicCraftKinds=craftedMeshKinds.filter(kind=>kind!=="basket");
 export const dynamicCraftItem=kind=>dynamicCraftKinds.includes(itemMeshKind(kind));
 export const blackberryBushScale=1.28;

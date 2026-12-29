@@ -1,5 +1,6 @@
 import {createWildlifeView} from "./animals/wildlife-view.js";
 import {createForkedStick,createDiscoveryAssets} from "./objects/dowsing.js";
+import {createFeatherAssets} from "./objects/feathers.js";
 import {createFishingAssets,createBobber} from "./objects/fishing.js";
 import { createPerformanceCapture } from "./workbench/performance.js";
 import { createRoomUI } from "./network/room-ui.js";
@@ -47,7 +48,7 @@ try {
   const stone = createStone(scene);
   const mushroom = createMushroom(scene);
   const pot = createPot(scene);
-  const berry=createBerry(scene),crafting=createCraftingAssets(scene),fishing=createFishingAssets(scene),bobber=createBobber(scene),assets={stick,branch,stone,mushroom,pot,berry,forkedStick:createForkedStick(scene),...createDiscoveryAssets(scene),...crafting,...fishing};
+  const berry=createBerry(scene),crafting=createCraftingAssets(scene),fishing=createFishingAssets(scene),bobber=createBobber(scene),assets={stick,branch,stone,mushroom,pot,berry,forkedStick:createForkedStick(scene),...createDiscoveryAssets(scene),...crafting,...fishing,...createFeatherAssets(scene)};
   viewport.lighting.registerDayBounce(assets.leafCache.material,[.038,.025,.010]);
   const character = createCharacter(scene);viewport.lighting.registerCharacter(character);
   const ghostMaterial=new BABYLON.StandardMaterial("missing stone preview",scene);

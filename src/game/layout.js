@@ -11,7 +11,7 @@ import { rockWorldVertices, sampleRockTop } from "../environment/rock-geometry.j
 import { placedWood, woodGeometry, rememberTreeFacts, woodForms, treeDimensions,woodFamilies } from "../environment/wood-geometry.js";
 import { seededItemSurface,resolveItemSurface,pickupReachable } from "./item-surfaces.js";
 import { bodyRadius, rockColliders, solidHull } from "./collision.js";
-import { stickSize, potSize, stonePalette, rockShapes, blackberryBushScale } from "./catalog.js";
+import {featherKinds, stickSize, potSize, stonePalette, rockShapes, blackberryBushScale } from "./catalog.js";
 
 import { groundY,clearingSize,clearingEdge,surfaceAt,campExtent,playableExtent,clearOfTrails,clearOfSteepTerrain,sampleTrail,sampleLocalTrail,trailsInBounds,waterAt,waterProfile,clearOfWater } from "../environment/terrain.js";
 export { groundY,clearingSize,clearingLift,clearingCoverage,surfaceAt } from "../environment/terrain.js";
@@ -139,6 +139,7 @@ export const profiles = {
   unripeBerry:{align:0,collectible:false,shadow:[0,0,0],bury:[0,0]},
   brambles:{align:.16,collectible:false,shadow:[.72,.66,.30],bury:[.015,.015]},
   pebble:   { align:1, collectible: false, count: 18, habitats: habitatRules.pebble.weights, bury: [0,0],       shadow: [0.80,0.85,0.25], colors: true },
+  ...Object.fromEntries(featherKinds.map(kind=>[kind,{align:1,surfaceClearance:.006,receiveShadows:true,shadow:[.63,.34,.18]}])),
   forkedStick:{align:1,shadow:[.94,.65,.34],colors:true},leafCache:{align:1,surfaceClearance:.012,receiveShadows:true,shadow:[0,0,0]},leafLitter:{align:1,surfaceClearance:.012,receiveShadows:true,collectible:false,shadow:[0,0,0]},relicCache:{align:1,shadow:[.74,.65,.24]},relic:{align:1,shadow:[.8,.65,.30]},
   branch:   { align:1, bury:[.08,.14],shadow:[1.05,.25,.34],colors:true },
   stick:    { align:1, count: 8, habitats: habitatRules.stick.weights, bury: [0.12,0.28], shadow: [1.02,0.58,0.34], colors:true },

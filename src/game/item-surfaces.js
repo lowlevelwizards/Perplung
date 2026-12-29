@@ -1,3 +1,4 @@
+import {featherKinds} from "./catalog.js";
 import { nearbyHulls,hullById,around,sweptBounds } from "./spatial.js";
 // One support contract for collectible generation, drop previews and authority.
 // The renderer can decorate a contact, but never choose a different landing.
@@ -6,7 +7,7 @@ import { climbContact,hullContains,clearUnder } from "./collision.js";
 import { pickupReach,throwReach,throwArc,isBasket,basketUse,basketContact } from "./actions.js";
 
 export const groundSupport="ground",waterSupport="water";
-const rules={basket:{slope:.83,radius:.48},openBasket:{slope:.83,radius:.48},cloth:{slope:.65,radius:.05},thread:{slope:.65,radius:.08},rope:{slope:.65,radius:.10},torch:{slope:.65,radius:.07},burntTorch:{slope:.65,radius:.07},berry:{slope:.64,radius:.035},stick:{slope:.62,radius:.06},forkedStick:{slope:.62,radius:.08},leafCache:{slope:.72,radius:.12},relicCache:{slope:.72,radius:.12},relic:{slope:.64,radius:.06},branch:{slope:.68,radius:.10},rod:{slope:.68,radius:.09},minnow:{slope:.64,radius:.05},perch:{slope:.64,radius:.07},trout:{slope:.64,radius:.08},carp:{slope:.64,radius:.12},stone:{slope:.64,radius:.055},mushroom:{slope:.64,radius:.04},pot:{slope:.92,radius:.22}};
+const rules={...Object.fromEntries(featherKinds.map(kind=>[kind,{slope:.64,radius:.12}])),basket:{slope:.83,radius:.48},openBasket:{slope:.83,radius:.48},cloth:{slope:.65,radius:.05},thread:{slope:.65,radius:.08},rope:{slope:.65,radius:.10},torch:{slope:.65,radius:.07},burntTorch:{slope:.65,radius:.07},berry:{slope:.64,radius:.035},stick:{slope:.62,radius:.06},forkedStick:{slope:.62,radius:.08},leafCache:{slope:.72,radius:.12},relicCache:{slope:.72,radius:.12},relic:{slope:.64,radius:.06},branch:{slope:.68,radius:.10},rod:{slope:.68,radius:.09},minnow:{slope:.64,radius:.05},perch:{slope:.64,radius:.07},trout:{slope:.64,radius:.08},carp:{slope:.64,radius:.12},stone:{slope:.64,radius:.055},mushroom:{slope:.64,radius:.04},pot:{slope:.92,radius:.22}};
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 export const itemSupport=item=>item.supportId??groundSupport;
 export const itemSurfaceY=item=>itemSupport(item)===groundSupport?surfaceAt(item.x,item.z).y:

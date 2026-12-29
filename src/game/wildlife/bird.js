@@ -13,6 +13,7 @@ import {point,distance,rngFor,solidAt,begin,senseVisitors,curiosityStep,quietLin
 
 import {habitatBank,appendHabitat,finalizeHabitats,habitatOf,localContact,requestRelocation,relocationLink} from "./habitats.js";
 
+import {featherOpportunity,shedFeather} from "./feathers.js";
 import {trustLevel,findWildlifeOffers,foodApproachSafe,feedingOfferValid,consumeWildlifeOffer,installFeedingContact,clearFeedingContact,foodRoute,trustedRules,familiarVisitor} from "./feeding.js";
 
 export const birdVariants=["robin","blueTit","blackbird"];
@@ -271,7 +272,7 @@ export function generateBirds(layout){
     if(variant==="blueTit")for(let i=0;i<t.nodes.length;i++){const p=t.nodes[i];if(p.branch!=null){const hang=hangInfo(h,p);if(hang)t.nodes[i]={...p,hang};}}
     chosen.push(c.p);
     const yaw=t.nodes[node].perchYaw??random()*Math.PI*2;
-    birds[id]={id,species:"bird",variant,size,home:c.p,...t,node,serial:0,yaw,action:{kind:perch(t.nodes[node])?"rest":"peck",from:node,to:node,startTick:0,endTick:Math.round((7+random()*6)*60)},calmUntil:0,feeding:null,trust:{},satedUntil:0};
+    birds[id]={id,species:"bird",variant,size,home:c.p,...t,node,serial:0,yaw,action:{kind:perch(t.nodes[node])?"rest":"peck",from:node,to:node,startTick:0,endTick:Math.round((7+random()*6)*60)},calmUntil:0,feeding:null,trust:{},satedUntil:0,shedUntil:0};
   }
   // Secondary habitat sites are real branches and ground contacts. Keep
   // original spawn and node indexes, and connect with validated flight.
@@ -443,6 +444,11 @@ export function advanceBirds(state,layout=null){
   let habitat=null;const offers=!!layout&&Object.keys(state.wildlifeOffers??{}).length>0;
   for(const f of birds){
     const a=f.action,moving=travel(a.kind),complete=tick>=a.endTick;
+    if(layout&&!night&&featherOpportunity(f,tick,birdRules.decisionTicks)){
+      const p=birdSample(f,tick);
+      if(players.some(actor=>distance(p,actor.motion.position)<birdRules.awakeRange))
+        shedFeather(state,f,{x:p.x,y:p.y+f.size*.56,z:p.z},habitat??=birdHabitat(layout));
+    }
     // Finish a short branch acrobatic action upright before releasing feet;
     // all committed flight and hop curves retain their exact endpoints.
     if((moving||a.kind==="hang")&&!complete)continue;

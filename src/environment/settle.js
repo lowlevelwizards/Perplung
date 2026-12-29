@@ -3,11 +3,11 @@ import { flingSample } from "../game/actions.js";
 // update, using the scatter batch's common upload boundary.
 export function createItemSettling(scene,flush){
   const settling=new Map(),floating=new Map(),baskets=new Map(),B=BABYLON;
-  function start(record,from,mode=null){
+  function start(record,from,mode=null,elapsed=0,duration=null){
     const start=new B.Vector3(),end=new B.Vector3(),s0=new B.Vector3(),s1=new B.Vector3(),q0=new B.Quaternion(),q1=new B.Quaternion();
     from.decompose(s0,q0,start);record.matrix.decompose(s1,q1,end);record.present(from);
-    settling.set(record.id,{record,start,end,s0,s1,q0,q1,time:0,
-      mode,delay:mode==="basket"?.10:0,duration:mode==="basket"?.64:.49+Math.min(.13,B.Vector3.Distance(start,end)*.21),
+    settling.set(record.id,{record,start,end,s0,s1,q0,q1,time:elapsed,
+      mode,delay:mode==="basket"?.10:0,duration:duration??(mode==="basket"?.64:.49+Math.min(.13,B.Vector3.Distance(start,end)*.21)),
       position:new B.Vector3(),scale:new B.Vector3(),rotation:new B.Quaternion(),wiggle:new B.Quaternion(),turned:new B.Quaternion(),matrix:new B.Matrix()});
   }
   function basket(record,open,makeView){
@@ -54,6 +54,17 @@ export function createItemSettling(scene,flush){
       if(!r.active){settling.delete(id);continue;}
       s.time+=dt;const t=Math.max(0,Math.min(1,(s.time-s.delay)/s.duration)),fling=s.mode?flingSample(t,r.kind,s.mode):null,craft=r.id.startsWith("craft:")&&s.start.y-s.end.y>.10,ease=craft?Math.min(1,(t/.59)**2):t*t*(3-2*t);
       if(t>=1){r.present(r.matrix,false);settling.delete(id);continue;}
+      if(s.mode==="feather"){
+        // Follow the reserved endpoint with a lazy rocking/tumbling fall,
+        // easing out both sideways drift and pitch at contact.
+        const fade=Math.sin(t*Math.PI),osc=2*Math.PI*t*(2+s.duration*.65);
+        B.Vector3.LerpToRef(s.start,s.end,t,s.position);
+        s.position.x+=Math.sin(osc)*.13*fade;s.position.z+=Math.cos(osc)*.095*fade;
+        s.position.y+=.08*fade*(1+.5*Math.cos(osc));
+        B.Quaternion.RotationYawPitchRollToRef(.55*Math.sin(osc*.53)*fade,.76*Math.sin(osc)*fade,1.0*Math.sin(osc*.64)*fade,s.wiggle);
+        s.q1.multiplyToRef(s.wiggle,s.turned);
+        B.Matrix.ComposeToRef(s.s1,s.turned,s.position,s.matrix);r.present(s.matrix);continue;
+      }
       B.Vector3.LerpToRef(s.start,s.end,fling?.travel??ease,s.position);
       B.Vector3.LerpToRef(s.s0,s.s1,ease,s.scale);
       const first=Math.sin(Math.PI*Math.min(1,t/.77)),bounce=t>.77?Math.sin(Math.PI*(t-.77)/.23):0;
