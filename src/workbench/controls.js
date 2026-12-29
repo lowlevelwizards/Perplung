@@ -187,7 +187,7 @@ export function bindControls(viewport, models) {
   const rabbitColor=document.getElementById("rabbit-color"),rabbitPose=document.getElementById("rabbit-pose");
   const birdColor=document.getElementById("bird-color"),birdPose=document.getElementById("bird-pose");
   const dragonflyColor=document.getElementById("dragonfly-color"),dragonflyPose=document.getElementById("dragonfly-pose");
-  const animalControls={firefly:[document.getElementById("firefly-color"),document.getElementById("firefly-pose")],butterfly:[document.getElementById("butterfly-color"),document.getElementById("butterfly-pose")],dragonfly:[dragonflyColor,dragonflyPose],frog:[frogColor,frogPose],rabbit:[rabbitColor,rabbitPose],bird:[birdColor,birdPose]};
+  const animalControls={butterfly:[document.getElementById("butterfly-color"),document.getElementById("butterfly-pose")],dragonfly:[dragonflyColor,dragonflyPose],frog:[frogColor,frogPose],rabbit:[rabbitColor,rabbitPose],bird:[birdColor,birdPose]};
   const animalStudy=()=>Object.hasOwn(animalControls,model.value);
   function updateWildlifeStudy(dt=0){
     if(animalStudy()){const [color,pose]=animalControls[model.value];wildlife.study(true,color.value,pose.value,dt,model.value);}
@@ -222,7 +222,6 @@ export function bindControls(viewport, models) {
     camera.radius = showCampfire ? 5.4 : showStick ? 5 : model.value==="branch"?5: showPot ? 4.1 : model.value==="rope" ? 5.2 : model.value==="thread" ? 3.7 : 3.2;
     updateEnvironment(true);
     if(animalStudy()){camera.alpha=model.value==="rabbit"?-.68:-Math.PI/2+.40;camera.beta=model.value==="rabbit"?1.30:1.12;camera.radius=model.value==="rabbit"?3.6:4.2;camera.target.y=model.value==="rabbit"?.32:.11;}
-    if(model.value==="firefly"){camera.alpha=-.70;camera.beta=1.02;camera.radius=3.5;camera.target.y=.18;}
     if(model.value==="butterfly"){camera.alpha=-Math.PI/2+.20;camera.beta=.65;camera.radius=6.7;camera.target.y=.28;}
     if(model.value==="dragonfly"){camera.alpha=-.70;camera.beta=.88;camera.radius=4.7;camera.target.y=.16;}
     if(model.value==="bird"){camera.alpha=-.65;camera.beta=1.35;camera.radius=2.8;camera.target.y=.35;}

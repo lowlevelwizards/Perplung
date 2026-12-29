@@ -18,6 +18,7 @@ import { createBushPatches } from "../environment/bushes.js";
 import { createContactShadows,createContactMaterial,createRegionalContactShadows } from "../environment/contact-shadows.js";
 import { createOutdoorScatter } from "../environment/scatter.js";
 import { createWind } from "../environment/wind.js";
+import { createFireflyEffects } from "../effects/fireflies.js";
 import { createWindTrails } from "../effects/wind-trails.js";
 import { createCutaway } from "../environment/cutaway.js";
 import { createWorldItemView } from "./scene/world-items.js";
@@ -65,7 +66,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
   camera.attachControl(canvas, true);
   const cutaway=createCutaway(scene,camera);
 
-  const lighting=createLighting(scene,layout.seed,camera,quality,desktop,wind),windTrails=createWindTrails(scene,wind,layout.seed,lighting);
+  const lighting=createLighting(scene,layout.seed,camera,quality,desktop,wind),windTrails=createWindTrails(scene,wind,layout.seed,lighting),fireflies=createFireflyEffects(scene,camera,layout,lighting);
   lighting.update(0,startTick);
   // Default controls leave the painted colors intact; other values tint relative to them.
   function terrainTint(value, baseline) {
@@ -140,7 +141,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
   }
   function setEnvironment(active, groundColor, skyColor, dirtColor = "#D4BA8E", characterStudy = false) {
     terrain.setEnabled(active);waterways.setEnabled(active);
-    if(!active)windTrails.clear();
+    if(!active){windTrails.clear();fireflies.clear();}
     shadow?.setEnabled(active);
     if (!active) referenceShadow?.setEnabled(false);
     outdoor?.setEnabled(active);lods.setEnabled(active);
@@ -194,7 +195,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
   }
   setEnvironment(false, "#AAED71", "#7FD4E9");
   const {initialize:_,...itemAPI}=items;
-  return { engine, scene, camera, desktop, quality, wind, lighting,terrain,sceneryMetrics, colliders:layout.solidHulls, surfaceAt,outlines,setEnvironment, buildOutdoorDetails, referenceSpot,
+  return { engine, scene, camera, desktop, quality, wind, lighting,terrain,sceneryMetrics,fireflyMetrics:fireflies.metrics, colliders:layout.solidHulls, surfaceAt,outlines,setEnvironment, buildOutdoorDetails, referenceSpot,
     ...picking,...itemAPI,waterEntryRipple:waterways.entry,
     reactVegetation(dt,actors,tick,traversal=null,wildlifeContacts=[]){
       wind.update(dt,tick);lighting.update(dt,tick);waterways.update(dt,actors[0],terrain.isEnabled());
@@ -204,7 +205,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
       // Snapshot shadow casters after regional LOD construction/disposal,
       // so the depth pass sees the same resident geometry as the main pass.
       lighting.updateShadow(dt);
-      windTrails.update(dt,actors[0],active);
+      windTrails.update(dt,actors[0],active);fireflies.update(dt,actors,active);
     },
     createPlayerShadow(){
       const mesh=createContactShadows(scene,0,[[0,0,.44,.32,.34]],shadow.material);

@@ -8,7 +8,7 @@ import { indexHulls } from "./spatial.js";
 import { randomStream, sampleAnnulus, createAnchorSampler, footprintIndex } from "../environment/generation.js";
 import { ecologyAnchors, habitatSampler, bushRadius, createCrownSampler, reachableCrown, habitatRules, anchorPoint, weightedHabitat, resourceAnchorId, meadowPatchCandidates, quietMeadowCenters } from "../environment/ecology.js";
 import { rockWorldVertices, sampleRockTop } from "../environment/rock-geometry.js";
-import { placedWood, woodGeometry, rememberTreeFacts, woodForms, treeDimensions,woodFamilies } from "../environment/wood-geometry.js";
+import { placedWoodFacts, woodPlacementGeometry, rememberTreeFacts, woodForms, treeDimensions,woodFamilies } from "../environment/wood-geometry.js";
 import { seededItemSurface,resolveItemSurface,pickupReachable } from "./item-surfaces.js";
 import { bodyRadius, rockColliders, solidHull } from "./collision.js";
 import {featherKinds, stickSize, potSize, stonePalette, rockShapes, blackberryBushScale } from "./catalog.js";
@@ -234,7 +234,7 @@ export function generateScatter(rocks,anchors,seed=0,wood=[],options=null){
   for(let i=0;i<wood.length;i++){
     const w=wood[i],hull=anchors.wood[i],surface=surfaceAt(w.x,w.z).y;
     if(!allowed("mushroom",hull)||random()>.36)continue;
-    const crown=createCrownSampler(placedWood(w,surface));
+    const crown=createCrownSampler(placedWoodFacts(w,surface));
     for(let attempt=0;attempt<64;attempt++){
       const x=range(hull.minX,hull.maxX),z=range(hull.minZ,hull.maxZ);
       const p=crown(x,z);
@@ -390,7 +390,7 @@ function generateDeadwood(rocks,seed){
     const x=p.x,dx=Math.sin(yaw)*length*.49,dz=Math.cos(yaw)*length*.49;
     if(waterAt(x+dx,z+dz)||waterAt(x-dx,z-dz))continue;
     const diameter=.64,spec={bridge:true,form:"fallen",family:families[seed%3],seed:(0x3719^seed)>>>0,x,z,diameter,height:diameter,length,yaw,roll:0};
-    const geo=placedWood(spec,surfaceAt(x,z).y),h=solidHull(geo.points,x,z,{id:"wood-0",indices:geo.indices});
+    const geo=placedWoodFacts(spec,surfaceAt(x,z).y),h=solidHull(geo.points,x,z,{id:"wood-0",indices:geo.indices});
     if(!clearOfTrails(x,z,h.radius+.08)||occupied.some(([a,b,r])=>Math.hypot(x-a,z-b)<h.radius+r+.12))continue;
     h.kind="log";h.yaw=yaw;specs.push(spec);hulls.push(h);occupied.push([x,z,h.radius]);break;
   }
@@ -407,7 +407,7 @@ function generateDeadwood(rocks,seed){
     const height=stump?diameter*range(.34,.96):diameter;
     const spec={form,family,seed:Math.floor(random()*2**32),
       x:0,z:0,diameter,height,length:stump?diameter:range(1.42,3.48),yaw:range(0,Math.PI*2),roll:stump?0:range(-.20,.20)};
-    const local=placedWood(spec).points,radius=Math.max(...local.map(p=>Math.hypot(p.x,p.z)))+.17;
+    const local=placedWoodFacts(spec).points,radius=Math.max(...local.map(p=>Math.hypot(p.x,p.z)))+.17;
     const min=clearingSize/2+radius*.4;
     let spot=null;
     if(parent){
@@ -426,7 +426,7 @@ function generateDeadwood(rocks,seed){
     }
     if(!spot)continue;
     [spec.x,spec.z]=spot;specs.push(spec);
-    const geo=placedWood(spec,surfaceAt(spec.x,spec.z).y),indices=geo.indices.filter((_,i)=>{
+    const geo=placedWoodFacts(spec,surfaceAt(spec.x,spec.z).y),indices=geo.indices.filter((_,i)=>{
       const a=i-i%3;
       return !geo.indices.slice(a,a+3).some(j=>geo.surfaces[j]==="inner");
     });
@@ -460,7 +460,7 @@ function generateTrees(rocks,wood,seed){
     const family=species;
     const {height,diameter}=treeDimensions(species,age,form,random),spec={species,age,form,family,seed:Math.floor(random()*2**32),
       x:0,z:0,diameter,height,length:height,yaw:range(0,Math.PI*2),roll:0};
-    const local=woodGeometry(spec),rootRadius=Math.max(...local.collisionPositions.map(p=>Math.hypot(p[0],p[2])));
+    const local=woodPlacementGeometry(spec),rootRadius=Math.max(...local.collisionPositions.map(p=>Math.hypot(p[0],p[2])));
     const radius=Math.max(small?.37:species!=="oak"?.55:1.05,rootRadius*1.12+.20),min=needNear?5.1:i<18?5.1:i<42?8.5:12,max=needNear?9.85:i<8?10.6:i<18?14.8:i<42?20.5:28.5;
     // The first few landmarks spread around the clearing; later ones
     // gather into irregular groves instead of forming a uniform ring.
@@ -470,7 +470,7 @@ function generateTrees(rocks,wood,seed){
     spot??=anchor(min,max,radius)??anchor(6,16,radius)??anchor(8,28.5,radius);
     if(!spot)continue;
     [spec.x,spec.z]=spot;
-    const geo=placedWood(spec,surfaceAt(spec.x,spec.z).y,local);rememberTreeFacts(spec,geo);
+    const geo=placedWoodFacts(spec,surfaceAt(spec.x,spec.z).y,local);rememberTreeFacts(spec,geo);
     // Store the real central trunk mesh for visual ray/support queries,
     // while movement uses only its lower, body-height cross sections.
     const hull=solidHull(geo.collisionPoints,spec.x,spec.z,{id:"tree-"+specs.length,indices:[]});

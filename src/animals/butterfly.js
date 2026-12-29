@@ -1,3 +1,4 @@
+import {generatedRGBA} from "../environment/procedural-textures.js";
 import {createAnimalSkin} from "./skin.js";
 import {setGloss} from "../materials.js";
 import {clamp,smooth} from "../math.js";
@@ -87,7 +88,7 @@ function paintAtlas(){
 function shared(scene){
   let r=cache.get(scene);if(r)return r;
   const B=BABYLON,mat=setGloss(new B.StandardMaterial("butterfly painted wings",scene),.12);
-  const texture=B.RawTexture.CreateRGBATexture(paintAtlas(),width,height,scene,false,false,B.Texture.BILINEAR_SAMPLINGMODE);
+  const texture=generatedRGBA(paintAtlas(),width,height,scene,false,false,B.Texture.BILINEAR_SAMPLINGMODE,true);
   texture.wrapU=texture.wrapV=B.Texture.CLAMP_ADDRESSMODE;mat.diffuseTexture=texture;mat.diffuseColor=B.Color3.White();
   r={mat,geometry:new Map()};cache.set(scene,r);return r;
 }

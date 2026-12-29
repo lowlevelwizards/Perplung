@@ -81,12 +81,12 @@ const cutUV=(u,v)=>atlasUV(3,u,v);
 
 // One low-sided loft and cap builder, used for trunk, hollow lining, rims
 // and branch stubs. Only surface seams duplicate vertices.
-function meshBuilder(barkPanel=4,detail=0){
+function meshBuilder(barkPanel=4,detail=0,placementOnly=false){
   const sides=n=>ringIndices(n,Math.max(4,Math.ceil(n*[1,.67,.46,.34][detail])));
   const barkUV=(u,v)=>atlasUV(barkPanel,u,v);
   const positions=[],indices=[],uvs=[],surfaces=[],seams=[];
   function vertex(point,uv,surface){
-    const i=positions.length/3;positions.push(...point);uvs.push(...uv);surfaces.push(surface);return i;
+    const i=positions.length/3;positions.push(...point);if(!placementOnly)uvs.push(...uv);surfaces.push(surface);return i;
   }
   function tri(a,b,c,reverse){indices.push(a,reverse?c:b,reverse?b:c);}
   function strip(rows,surface="bark",reverse=false,uv=null,recess=null){
@@ -97,8 +97,8 @@ function meshBuilder(barkPanel=4,detail=0){
     }
     const n=rows[0].length,base=positions.length/3;
     for(let k=0;k<rows.length;k++){
-      for(let j=0;j<=n;j++)vertex(rows[k][j%n],uv?uv(k,j%n):barkUV(j/n,k/(rows.length-1)),surface);
-      seams.push([base+k*(n+1),base+k*(n+1)+n]);
+      for(let j=0;j<=n;j++)vertex(rows[k][j%n],placementOnly?null:uv?uv(k,j%n):barkUV(j/n,k/(rows.length-1)),surface);
+      if(!placementOnly)seams.push([base+k*(n+1),base+k*(n+1)+n]);
     }
     for(let k=0;k<rows.length-1;k++)for(let j=0;j<n;j++){
       const a=base+k*(n+1)+j,b=a+1,c=b+n+1,d=a+n+1;
@@ -112,12 +112,12 @@ function meshBuilder(barkPanel=4,detail=0){
         const UV=(u,v)=>barkUV((j+u)/n,(recess.t0+(recess.t1-recess.t0)*v));
         for(let m=0;m<8;m++){
           const [u,v]=perimeter[m],angle=Math.atan2(v-.5,u-.5),x=.5+.38*Math.cos(angle),y=.5+.40*Math.sin(angle);
-          outside.push(vertex(at(u,v),UV(u,v),surface));
+          outside.push(vertex(at(u,v),placementOnly?null:UV(u,v),surface));
           const p=at(x,y);
-          lip.push(vertex(add(p,scale(inward,recess.depth*.13)),UV(x,y),surface));
-          inside.push(vertex(add(p,scale(inward,recess.depth)),UV(x,y),"inner"));
+          lip.push(vertex(add(p,scale(inward,recess.depth*.13)),placementOnly?null:UV(x,y),surface));
+          inside.push(vertex(add(p,scale(inward,recess.depth)),placementOnly?null:UV(x,y),"inner"));
         }
-        const back=vertex(add(center,scale(inward,recess.depth*1.10)),UV(.5,.5),"inner");
+        const back=vertex(add(center,scale(inward,recess.depth*1.10)),placementOnly?null:UV(.5,.5),"inner");
         for(let m=0;m<8;m++){
           const q=(m+1)%8;
           tri(outside[m],outside[q],lip[q],reverse);tri(outside[m],lip[q],lip[m],reverse);
@@ -129,8 +129,8 @@ function meshBuilder(barkPanel=4,detail=0){
   }
   function cap(ring,surface="cut",reverse=false){
     if(detail)ring=sides(ring.length).map(i=>ring[i]);
-    const center=average(ring),uv=surface==="bark"?()=>barkUV(.41,.5):cutUV,i=vertex(center,uv(.5,.5),surface),n=ring.length;
-    for(let j=0;j<n;j++){const a=j/n*Math.PI*2;vertex(ring[j],uv(.5+.48*Math.cos(a),.5+.48*Math.sin(a)),surface);}
+    const center=average(ring),uv=surface==="bark"?()=>barkUV(.41,.5):cutUV,i=vertex(center,placementOnly?null:uv(.5,.5),surface),n=ring.length;
+    for(let j=0;j<n;j++){const a=j/n*Math.PI*2;vertex(ring[j],placementOnly?null:uv(.5+.48*Math.cos(a),.5+.48*Math.sin(a)),surface);}
     for(let j=0;j<n;j++)tri(i,i+1+j,i+1+(j+1)%n,reverse);
   }
   function rim(outer,inner,reverse=false){
@@ -156,10 +156,10 @@ const smaller=(row,amount,offset=[0,0,0])=>{
   return row.map(p=>add(add(center,scale(p.map((x,i)=>x-center[i]),amount)),offset));
 };
 
-export function woodGeometry(spec,detail=0){
+export function woodGeometry(spec,detail=0,placementOnly=false){
   const shape=woodForms[spec.form],family=woodFamily(spec),random=randomStream(spec.seed);
   const age=shape.kind==="tree"?treeAge(spec):null;
-  const out=meshBuilder(age?(spec.species==="hazel"?5:spec.species==="elder"?6:age.bark):4,detail),n=age?.sides??shape.sides,r=spec.diameter/2,h=spec.height,L=spec.length,
+  const out=meshBuilder(age?(spec.species==="hazel"?5:spec.species==="elder"?6:age.bark):4,detail,placementOnly),n=age?.sides??shape.sides,r=spec.diameter/2,h=spec.height,L=spec.length,
     phase=random()*Math.PI*2,radial=Array.from({length:n},()=>1+(random()-.5)*shape.irregular*2),
     rough=Array.from({length:n},()=>((random()-.5)*.17+(random()<.20?.08:0))*r*(shape.hollow?2:1));
   const radii=(factor=1)=>radial.map(a=>a*r*factor);
@@ -399,6 +399,11 @@ export function woodGeometry(spec,detail=0){
   }
   return out;
 }
+
+// Layout uses the identical authored shape without generating texture
+// coordinates or seam metadata that only the renderer will ever read.
+export const woodPlacementGeometry=spec=>woodGeometry(spec,0,true);
+export const placedWoodFacts=(spec,surface=0,geo=woodPlacementGeometry(spec))=>placedWood(spec,surface,geo);
 
 // Grounding is derived from the actual lowest vertex. The renderer and the
 // motor's projected footprint both consume these same posed vertices.

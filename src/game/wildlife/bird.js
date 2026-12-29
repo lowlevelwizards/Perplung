@@ -11,7 +11,7 @@ import {worldHour,tickRate} from "../day-clock.js";
 import {spawn as startingCamp} from "../layout.js";
 import {point,distance,rngFor,solidAt,begin,senseVisitors,curiosityStep,quietLinkClear,stepsTo,closestPlayer} from "./common.js";
 
-import {habitatBank,appendHabitat,finalizeHabitats,habitatOf,localContact,requestRelocation,relocationLink} from "./habitats.js";
+import {habitatBank,appendHabitat,finalizeHabitats,habitatOf,localContact,requestRelocation,relocationLink,reverseLink} from "./habitats.js";
 
 import {assignRoosts,roostTime,secondsUntilDawn,roostLink} from "./roosts.js";
 import {featherOpportunity,shedFeather} from "./feathers.js";
@@ -51,6 +51,13 @@ function capsuleDistance(p,a,b){
   const t=q?clamp(((p.x-a.x)*dx+(p.y-a.y)*dy+(p.z-a.z)*dz)/q,0,1):0;
   return Math.hypot(p.x-a.x-dx*t,p.y-a.y-dy*t,p.z-a.z-dz*t);
 }
+// The capsule's AABB is conservative; it removes almost all expensive
+// closest-segment math without changing the authored flight clearance.
+export function capsuleTouches(p,l,r){
+  const reach=l.radius+r;
+  if(p.x<l.minX-reach||p.x>l.maxX+reach||p.y<l.minY-reach||p.y>l.maxY+reach||p.z<l.minZ-reach||p.z>l.maxZ+reach)return false;
+  return capsuleDistance(p,l.a,l.b)<reach;
+}
 const birdHabitats=new WeakMap();
 export function birdHabitat(layout){
   const cached=birdHabitats.get(layout);if(cached)return cached;
@@ -59,7 +66,7 @@ export function birdHabitat(layout){
   for(const [i,spec] of (layout.trees??[]).entries()){
     const facts=treePlacementFacts(spec)??placedWood(spec,terrainHeight(spec.x,spec.z)),supportId=layout.treeHulls[i]?.id;
     for(const l of facts.birdLimbs??[]){
-      const row={...l,supportId};limbs.set(row,row,sweptBounds(l.a,l.b,l.radius+.26));
+      const row={...l,supportId,minX:Math.min(l.a.x,l.b.x),maxX:Math.max(l.a.x,l.b.x),minY:Math.min(l.a.y,l.b.y),maxY:Math.max(l.a.y,l.b.y),minZ:Math.min(l.a.z,l.b.z),maxZ:Math.max(l.a.z,l.b.z)};limbs.set(row,row,sweptBounds(l.a,l.b,l.radius+.26));
     }
     for(const p of facts.birdPerches??[]){
       const v=p.point,dx=p.b.x-p.a.x,dz=p.b.z-p.a.z,dy=p.b.y-p.a.y,above=v.y-terrainHeight(v.x,v.z);
@@ -101,7 +108,7 @@ export function birdPathClear(h,a,b,edge){
       center={x:p.x,y:p.y+.23,z:p.z},r=edge.kind==="hop"?.14:.14+.13*Math.sin(t*Math.PI);
     if(p.y<terrainHeight(p.x,p.z)-.025||edge.kind==="hop"&&(waterAt(p.x,p.z)?.depth??0)>.025)return false;
     if(solids.some(o=>o.id!==end?.supportId&&center.y+r>o.minY&&center.y-r<o.maxY&&hullContains(o,p.x,p.z,r)))return false;
-    if(limbs.some(l=>!(l.supportId===end?.supportId&&l.limb===end?.branch)&&capsuleDistance(center,l.a,l.b)<l.radius+r*.82))return false;
+    if(limbs.some(l=>!(l.supportId===end?.supportId&&l.limb===end?.branch)&&capsuleTouches(center,l,r*.82)))return false;
   }
   return true;
 }
@@ -124,7 +131,7 @@ function connectContact(h,t,p,{limit=7.1,eligible=()=>true,require=edges=>edges.
     const l=link(h,t.nodes[i],p,limit);if(l)edges.push({...l,to:i});
   }
   if(!require(edges))return -1;
-  const id=t.nodes.length;t.nodes.push(p);t.links.push(edges.map(l=>({...l,bend:-l.bend})));
+  const id=t.nodes.length;t.nodes.push(p);t.links.push(edges.map(l=>reverseLink(l,l.to)));
   for(const l of edges)t.links[l.to].push({...l,to:id});
   return id;
 }
@@ -149,7 +156,7 @@ function territory(h,home,opening=false){
   const links=nodes.map(()=>[]);
   // A reverse chord is the same checked curve with its side bend negated.
   for(let i=0;i<nodes.length;i++)for(let j=i+1;j<nodes.length;j++){
-    const l=link(h,nodes[i],nodes[j]);if(l){links[i].push({...l,to:j});links[j].push({...l,bend:-l.bend,to:i});}
+    const l=link(h,nodes[i],nodes[j]);if(l){links[i].push({...l,to:j});links[j].push(reverseLink(l,i));}
   }
   const steps=stepsTo({nodes,links},p=>p===home),fromHome=new Set([0]);for(let i=0;i<nodes.length;i++)for(const j of [...fromHome])for(const l of links[j])fromHome.add(l.to);
   const valid=nodes.map((p,i)=>steps[i]>=0&&fromHome.has(i));
@@ -199,7 +206,7 @@ function hangInfo(h,node){
     for(const offset of [.12,.25,.33]){
       const q={x:p.x+dx*offset,y:p.y+dy*offset,z:p.z+dz*offset};
       if(q.y<terrainHeight(q.x,q.z)+.11||solids.some(o=>o.id!==node.supportId&&q.y+.11>o.minY&&q.y-.11<o.maxY&&hullContains(o,q.x,q.z,.11))||
-        limbs.some(l=>!(l.supportId===node.supportId&&l.limb===node.branch)&&capsuleDistance(q,l.a,l.b)<l.radius+.095))return null;
+        limbs.some(l=>!(l.supportId===node.supportId&&l.limb===node.branch)&&capsuleTouches(q,l,.095)))return null;
     }
   }
   return g;
@@ -290,7 +297,7 @@ export function generateBirds(layout){
       const groundCandidates=[];
       for(const r of [.8,1.55,2.35])for(let i=0;i<8;i++){const a=i*Math.PI/4,q=ground(h,p.x+Math.cos(a)*r,p.z+Math.sin(a)*r);if(q)groundCandidates.push(q);}
       const first=groundCandidates.find(q=>link(h,p,q));
-      if(!first)continue;const l=link(h,p,first);nodes.push(first);links[0].push({...l,to:1});links.push([{...l,bend:-l.bend,to:0}]);
+      if(!first)continue;const l=link(h,p,first);nodes.push(first);links[0].push({...l,to:1});links.push([reverseLink(l,0)]);
       for(const q of nearby.slice(0,2))add(q);
       for(const q of groundCandidates)add(q);
       if(nodes.filter(q=>!perch(q)).length<2)continue;

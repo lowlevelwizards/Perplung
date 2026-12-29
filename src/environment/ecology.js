@@ -2,7 +2,7 @@ import { sampleAnnulus,footprintIndex,randomStream } from "./generation.js";
 import { coordinateSeed,landscapeNoise } from "./landscape.js";
 import { rockColliders } from "../game/collision.js";
 import { pickupReachable } from "../game/item-surfaces.js";
-import { indexHulls } from "../game/spatial.js";
+import { indexHulls,someNearbyHull,around,createSpatialIndex } from "../game/spatial.js";
 import { surfaceAt,clearOfSteepTerrain } from "./terrain.js";
 
 // A bush's rotated, layered crown (including offset leaves) fits this
@@ -83,8 +83,22 @@ export const resourceAnchorId=a=>a?.id??(a?"bush:"+a.x+":"+a.z:null);
 export function ecologyAnchors(rocks,bushes,rock=rockColliders(rocks),wood=[],tree=[],ruin=[]){
   const bush=bushes.map(b=>({id:b.id,x:b.x,z:b.z,radius:bushRadius(b)}));
   const groups={rock,bush,wood,tree,ruin},solid=indexHulls([...rock,...wood,...tree,...ruin]),rockColor=new Map(rock.map((h,i)=>[h,rocks[i]?.color]));
-  const clear=(x,z,radius=0)=>solid.every(r=>r.edges.some(e=>x*e.nx+z*e.nz>e.offset+radius))&&
-    bush.every(b=>(x-b.x)**2+(z-b.z)**2>(b.radius+radius)**2);
+  // Offset convex halfplanes intersect at mitered vertices. Their exact
+  // unit-expansion bound is conservative even for sharp corners; a raw
+  // radius-inflated AABB would sometimes incorrectly accept placements.
+  let expansion=1;
+  for(const h of solid)for(let i=0;i<h.edges.length;i++){
+    const a=h.edges[i],b=h.edges[(i+1)%h.edges.length],det=a.nx*b.nz-a.nz*b.nx;
+    if(Math.abs(det)<1e-10){expansion=Infinity;continue;}
+    expansion=Math.max(expansion,Math.abs((b.nz-a.nz)/det),Math.abs((a.nx-b.nx)/det));
+  }
+  const shrubGrid=createSpatialIndex(3);
+  for(const b of bush)shrubGrid.set(b,b,around(b.x,b.z,b.radius));
+  const clear=(x,z,radius=0)=>{
+    const inside=r=>!r.edges.some(e=>x*e.nx+z*e.nz>e.offset+radius);
+    return !(Number.isFinite(expansion)?someNearbyHull(solid,around(x,z,radius*expansion+1e-7),inside):solid.some(inside))
+      &&!shrubGrid.some(around(x,z,radius+1e-7),b=>(x-b.x)**2+(z-b.z)**2<=(b.radius+radius)**2);
+  };
   function near(random,kind,radius,gap,usage,allowed){
     const group=allowed?groups[kind].filter(allowed):groups[kind];let a=group[Math.floor(random()*group.length)];if(!a)return null;
     if(usage)for(let i=0;i<2;i++){const candidate=group[Math.floor(random()*group.length)];if((usage.get(candidate)??0)<(usage.get(a)??0))a=candidate;}

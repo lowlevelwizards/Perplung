@@ -45,7 +45,23 @@ export function createSpatialIndex(cellSize=chunkSize){
     if(counters){counters.queries++;counters.candidates+=found.size;}
     return [...found].sort((a,b)=>a.order-b.order).map(e=>e.value);
   }
-  return {set,remove,query,get size(){return entries.size;},get cellCount(){return buckets.size;}};
+  // Boolean queries have no ranking contract. A pure predicate can
+  // short-circuit directly in occupied cells, without arrays or sorting.
+  function some(bounds,test){
+    const x0=Math.floor(bounds.minX/cellSize),x1=Math.floor(bounds.maxX/cellSize),z0=Math.floor(bounds.minZ/cellSize),z1=Math.floor(bounds.maxZ/cellSize);
+    const count=(x1-x0+1)*(z1-z0+1);
+    if(counters)counters.queries++;
+    function hit(e){
+      if(counters)counters.visited++;
+      if(!intersects(e.bounds,bounds))return false;
+      if(counters)counters.candidates++;
+      return test(e.value);
+    }
+    if(!Number.isFinite(count)||count>buckets.size*2+8){for(const e of entries.values())if(hit(e))return true;}
+    else for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++)for(const e of buckets.get(chunkKey(x,z))??[])if(hit(e))return true;
+    return false;
+  }
+  return {set,remove,query,some,get size(){return entries.size;},get cellCount(){return buckets.size;}};
 }
 const hullIndices=new WeakMap();
 // Only persistent immutable layout arrays are indexed. Temporary filtered
@@ -64,6 +80,13 @@ export function nearbyHulls(hulls,bounds){
   const found=(hulls??[]).filter(h=>intersects(h,bounds));
   if(counters){counters.queries++;counters.visited+=hulls?.length??0;counters.candidates+=found.length;}
   return found;
+}
+export function someNearbyHull(hulls,bounds,test){
+  const indexed=hullIndices.get(hulls);
+  if(indexed)return indexed.index.some(bounds,indexed.accept?h=>indexed.accept(h)&&test(h):test);
+  if(counters)counters.queries++;
+  for(const h of hulls??[]){if(counters)counters.visited++;if(intersects(h,bounds)){if(counters)counters.candidates++;if(test(h))return true;}}
+  return false;
 }
 export function hullById(hulls,id){
   const indexed=hulls&&hullIndices.get(hulls);

@@ -4,7 +4,7 @@ import { coordinateSeed,chunkRandom,woodlandDensity,landscapeNoise } from "./lan
 import { campExtent,terrainExtent,playableExtent,surfaceAt,clearOfTrails,trailsInBounds,sampleLocalTrail,terrainSlope,clearOfWater,clearOfSteepTerrain } from "./terrain.js";
 import { chunkSize,chunkBounds,chunkEntityId,createSpatialIndex,around,indexHulls } from "../game/spatial.js";
 import { rockWorldVertices,rockGeometry } from "./rock-geometry.js";
-import { placedWood,woodGeometry,rememberTreeFacts,woodForms,treeDimensions } from "./wood-geometry.js";
+import { placedWoodFacts,woodPlacementGeometry,rememberTreeFacts,woodForms,treeDimensions } from "./wood-geometry.js";
 import { ecologyAnchors,bushRadius,habitatRules,weightedHabitat,anchorPoint } from "./ecology.js";
 import { stonePalette,rockShapes,blackberryBushScale } from "../game/catalog.js";
 import { solidHull } from "../game/collision.js";
@@ -50,7 +50,7 @@ function proposals(seed,chunk){
         form=species==="elder"?pick(["crooked","crooked","forked","leaning","spreading","upright"]):age==="sapling"||age==="young"?pick(["upright","leaning","spreading"]):pick(forms);
       const {height,diameter}=treeDimensions(species,age,form,r);
       Object.assign(spec,{species,age,form,family:species,seed:Math.floor(r()*2**32),diameter,height,length:height,yaw:range(0,Math.PI*2),roll:0});
-      geo=woodGeometry(spec);
+      geo=woodPlacementGeometry(spec);
       radius=Math.max(...geo.collisionPositions.map(p=>Math.hypot(p[0],p[2])))*1.14+.23;
     }else if(kind==="rock"){
       const size=habitat==="meadow"&&r()<.47?range(1.45,2.8):range(.8,1.95);
@@ -60,7 +60,7 @@ function proposals(seed,chunk){
     }else if(kind==="wood"){
       const form=pick(["flared","weathered"]),stump=woodForms[form].kind==="stump",diameter=range(.65,1.42),height=stump?diameter*range(.35,.9):diameter;
       Object.assign(spec,{form,family,seed:Math.floor(r()*2**32),diameter,height,length:stump?diameter:range(1.45,3.45),yaw:range(0,Math.PI*2),roll:stump?0:range(-.20,.20)});
-      const placed=placedWood(spec,surfaceAt(x,z).y);
+      geo=woodPlacementGeometry(spec);const placed=placedWoodFacts(spec,surfaceAt(x,z).y,geo);
       radius=Math.max(...placed.points.map(p=>Math.hypot(p.x-x,p.z-z)))+.17;
     }else{
       const width=range(.91,1.72)*blackberryBushScale,depth=width*range(.78,1.06),hue=range(-.13,.13);
@@ -90,7 +90,7 @@ function hullFor(row){
     const points=rockWorldVertices(spec,surfaceAt(spec.x,spec.z).y),geo=rockGeometry[spec.shape]??rockGeometry.round;
     return solidHull(points,spec.x,spec.z,{id,indices:geo.indices});
   }
-  const geo=placedWood(spec,surfaceAt(spec.x,spec.z).y,row.geo??woodGeometry(spec));
+  const geo=placedWoodFacts(spec,surfaceAt(spec.x,spec.z).y,row.geo??woodPlacementGeometry(spec));
   if(kind==="tree"){
     rememberTreeFacts(spec,geo);
     const h=solidHull(geo.collisionPoints,spec.x,spec.z,{id,indices:[]});
@@ -166,13 +166,13 @@ export function expandLandscape(seed,core,{generateScatter,generateGrass,profile
     const r=chunkRandom(stump.spec.seed,0,0,0x7fa1);if(r()>.83)continue;
     const diameter=stump.spec.diameter*(.64+r()*.28),length=1.45+r()*1.9,
       id=stump.id+":fallen",spec={id,x:0,z:0,form:r()<.44?"hollow":"fallen",family:stump.spec.family,seed:Math.floor(r()*2**32),diameter,height:diameter,length,yaw:r()*Math.PI*2,roll:(r()-.5)*.32};
-    const shape=placedWood(spec),radius=Math.max(...shape.points.map(p=>Math.hypot(p.x,p.z)))+.20;
+    const local=woodPlacementGeometry(spec),shape=placedWoodFacts(spec,0,local),radius=Math.max(...shape.points.map(p=>Math.hypot(p.x,p.z)))+.20;
     const heading=r()*Math.PI*2;
     for(let i=0;i<12;i++){
       const a=heading+i*Math.PI/6,distance=stump.radius+radius+habitatRules.log.gap[0]+r()*(habitatRules.log.gap[1]-habitatRules.log.gap[0]);
       if(distance>=4.48)continue;
       const x=stump.x+Math.cos(a)*distance,z=stump.z+Math.sin(a)*distance;
-      const row={id,x,z,radius,priority:stump.priority,kind:"wood",spec:{...spec,x,z,yaw:Math.atan2(x-stump.x,z-stump.z)+(r()-.5)*.42},chunk:stump.chunk};
+      const row={id,x,z,radius,priority:stump.priority,kind:"wood",spec:{...spec,x,z,yaw:Math.atan2(x-stump.x,z-stump.z)+(r()-.5)*.42},chunk:stump.chunk,geo:local};
       if(!valid(row,x,z))continue;
       accepted.push(row);reserve(row);break;
     }

@@ -2,6 +2,7 @@
 // consumes the existing item identity; animation never grants food or trust.
 import {itemIndex,itemsChanged} from "../item-index.js";
 import {distance,stepsTo,visitorSpeed,quietLinkClear} from "./common.js";
+import {reverseLink} from "./habitats.js";
 import {tickRate} from "../day-clock.js";
 
 const offeredKinds=new Set(["berry"]);
@@ -97,7 +98,6 @@ export function familiarVisitor(f,players,range=6){
 // One temporary contact, appended to the stable seeded graph. Only the
 // authoritative bounded route is sent; clients rehydrate the same node.
 const routeCache=new WeakMap();
-const reverse=l=>({...l,bend:-(l.bend??0)});
 export function installFeedingContact(f,plan){
   if(!plan)return;
   const n=plan.index;
@@ -105,7 +105,7 @@ export function installFeedingContact(f,plan){
   if(n!==f.nodes.length)throw Error("Invalid wildlife food contact");
   f.nodes.push({...plan.contact,temporaryFood:true});
   f.links.push(plan.links.map(l=>({...l})));
-  for(const l of plan.links)f.links[l.to].push({...reverse(l),to:n});
+  for(const l of plan.links)f.links[l.to].push(reverseLink({...l,bend:l.bend??0},n));
   routeCache.delete(f);
 }
 function detachFeedingContact(f,plan){

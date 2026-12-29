@@ -5,7 +5,6 @@ import {generateRabbits,advanceRabbits,rabbitSample,rabbitRules} from "./rabbit.
 import {generateBirds,advanceBirds,birdSample,birdRules} from "./bird.js";
 import {generateDragonflies,advanceDragonflies,dragonflySample,dragonflyRules} from "./dragonfly.js";
 import {generateButterflies,advanceButterflies,butterflySample,butterflyRules} from "./butterfly.js";
-import {generateFireflies,advanceFireflies,fireflySample,fireflyRules} from "./firefly.js";
 import {advanceFeatherFalls} from "./feathers.js";
 import {syncFeedingContact} from "./feeding.js";
 export const wildlifeSpecies=Object.freeze({
@@ -13,8 +12,7 @@ export const wildlifeSpecies=Object.freeze({
   rabbit:Object.freeze({generate:generateRabbits,advance:advanceRabbits,sample:rabbitSample,decisionTicks:rabbitRules.decisionTicks}),
   bird:Object.freeze({generate:generateBirds,advance:advanceBirds,sample:birdSample,decisionTicks:birdRules.decisionTicks}),
   dragonfly:Object.freeze({generate:generateDragonflies,advance:advanceDragonflies,sample:dragonflySample,decisionTicks:dragonflyRules.decisionTicks}),
-  butterfly:Object.freeze({generate:generateButterflies,advance:advanceButterflies,sample:butterflySample,decisionTicks:butterflyRules.decisionTicks}),
-  firefly:Object.freeze({generate:generateFireflies,advance:advanceFireflies,sample:fireflySample,decisionTicks:fireflyRules.decisionTicks})
+  butterfly:Object.freeze({generate:generateButterflies,advance:advanceButterflies,sample:butterflySample,decisionTicks:butterflyRules.decisionTicks})
 });
 export function createWildlife(layout){
   const world={};for(const s of Object.values(wildlifeSpecies))Object.assign(world,s.generate(layout,world));return world;
@@ -40,6 +38,12 @@ export function restoreWildlife(wildlife,changes){
     if(f.species==="bird"||change.feeding||change.trust){
       f.trust=change.trust??{};f.satedUntil=change.satedUntil??0;f.shedUntil=change.shedUntil??0;syncFeedingContact(f,change.feeding);
     }
+  }
+  // A v79 save may be in mid-snap at a now-cosmetic firefly.
+  // Retire only that invalid target; other wildlife decisions stay intact.
+  for(const f of Object.values(wildlife))if(f.species==="frog"&&f.hunt&&!wildlife[f.hunt.id]){
+    f.hunt=null;f.huntUntil=0;
+    if(f.action.kind==="snap")f.action={...f.action,kind:"rest",from:f.node,to:f.node};
   }
   return wildlife;
 }

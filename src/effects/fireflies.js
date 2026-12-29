@@ -1,0 +1,132 @@
+import {randomStream} from "../environment/generation.js";
+import {generatedRGBA} from "../environment/procedural-textures.js";
+import {terrainHeight,waterAt,playableExtent} from "../environment/terrain.js";
+import {spawn} from "../game/layout.js";
+import {clamp,smooth} from "../math.js";
+import {countBufferUpload} from "../performance-metrics.js";
+
+// Purely atmospheric: seed-defined, loose pockets in damp grass and woods.
+// No authoritative insect, path graph, pickup, save, or network identity.
+export const fireflySettings=Object.freeze({groups:6,perGroup:3,capacity:12,range:16});
+export const fireflyActivity=hour=>hour>=17.8?smooth((hour-17.8)/1.4):hour<=6.3?1-smooth((hour-4.8)/1.5):0;
+export function fireflyPulse(seconds,phase=0){
+  const period=2.25+phase*1.65,u=((seconds+phase*4.7)%period+period)%period/period;
+  return .025+.975*smooth((u-.10)/.19)*(1-smooth((u-.40)/.29));
+}
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+function damp(p){
+  const w=waterAt(p.x,p.z);if(w?.depth>.02)return false;
+  return [[1.6,0],[-1.6,0],[0,1.6],[0,-1.6],[2.5,0],[-2.5,0],[0,2.5],[0,-2.5]].some(([x,z])=>waterAt(p.x+x,p.z+z)?.depth>.025);
+}
+export function fireflyPockets(layout){
+  const random=randomStream((layout.seed^0x54413c0a)>>>0),pockets=[],candidates=[];
+  // Reuse already accepted ground tufts, therefore the same ecological
+  // anchors without creating new generation or collision work for insects.
+  for(const [i,p] of (layout.grass?.tufts??[]).entries()){
+    if(i%5!==0||p.rootY!=null||Math.max(Math.abs(p.x),Math.abs(p.z))>playableExtent-3||waterAt(p.x,p.z)?.depth>.02)continue;
+    candidates.push({x:p.x,z:p.z,wet:damp(p),rank:random()});
+  }
+  for(let i=0;i<fireflySettings.groups;i++){
+    let best=null,value=-Infinity;
+    for(const p of candidates){
+      const nearest=pockets.length?Math.min(...pockets.map(q=>distance(p,q))):0;
+      if(pockets.length&&nearest<8)continue;
+      const score=i===0?-distance(p,spawn)+p.rank*.4:Math.min(nearest,22)*.8+(p.wet&&i<5?10:0)-distance(p,spawn)*.12+p.rank*2;
+      if(score>value){best=p;value=score;}
+    }
+    if(!best)break;
+    const motes=Array.from({length:fireflySettings.perGroup},()=>({phase:random(),angle:random()*Math.PI*2,radius:.65+random()*.80,height:.42+random()*.82,size:.19+random()*.07,pushX:0,pushZ:0}));
+    pockets.push({...best,motes});
+  }
+  return pockets;
+}
+export function fireflyDrift(pocket,mote,seconds,out={}){
+  const a=mote.angle+seconds*(.25+mote.phase*.16),r=mote.radius*(.78+.22*Math.sin(seconds*.69+mote.angle));
+  out.x=pocket.x+Math.cos(a)*r+.23*Math.sin(seconds*.53+mote.angle);
+  out.z=pocket.z+Math.sin(a*.87+mote.angle*.13)*r+.20*Math.sin(seconds*.74+mote.angle);
+  out.lift=mote.height+.17*Math.sin(seconds*1.2+mote.angle)+.09*Math.sin(seconds*.61+mote.angle*2);
+  return out;
+}
+// A continuous radial response, faster and wider for running players.
+// Targets are bounded offsets, so lights drift back rather than following
+// the player or being pushed through the entire map.
+export function reactFirefly(mote,base,actors,dt){
+  let x=0,z=0,weight=0;
+  for(const a of actors){
+    const dx=base.x-a.x,dz=base.z-a.z,d=Math.hypot(dx,dz),speed=clamp(a.speed??0,0,4.5);
+    const range=.52+speed*.62,w=smooth(1-d/range);
+    if(w<=weight)continue;
+    const angle=d>.001?Math.atan2(dz,dx):mote.angle,amount=w*(.3+speed*.38);
+    x=Math.cos(angle)*amount;z=Math.sin(angle)*amount;weight=w;
+  }
+  const mix=1-Math.exp(-dt*(weight>0?8:1.7));
+  mote.pushX+=(x-mote.pushX)*mix;mote.pushZ+=(z-mote.pushZ)*mix;
+}
+function createGlowBatch(scene){
+  const B=BABYLON,n=64,pixels=new Uint8Array(n*n*4),capacity=fireflySettings.capacity;
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+    const d=Math.hypot((x+.5-n/2)/(n/2),(y+.5-n/2)/(n/2)),core=1-smooth((d-.13)/.19),halo=(1-smooth((d-.08)/.90))**2,i=(y*n+x)*4;
+    pixels[i]=Math.round(236+19*core);pixels[i+1]=Math.round(224+31*core);pixels[i+2]=Math.round(88+154*core);
+    pixels[i+3]=Math.round(clamp(core*.86+halo*.32,0,1)*255);
+  }
+  const tex=generatedRGBA(pixels,n,n,scene,false,false,B.Texture.BILINEAR_SAMPLINGMODE);tex.hasAlpha=true;tex.wrapU=tex.wrapV=B.Texture.CLAMP_ADDRESSMODE;
+  const material=new B.StandardMaterial("ambient firefly glow",scene);
+  material.diffuseTexture=tex;material.useAlphaFromDiffuseTexture=true;material.disableLighting=true;material.diffuseColor=B.Color3.Black();material.emissiveColor=B.Color3.White();material.emissiveTexture=tex;
+  material.specularColor=B.Color3.Black();material.backFaceCulling=false;material.disableDepthWrite=true;material.transparencyMode=B.Material.MATERIAL_ALPHABLEND;material.alphaMode=B.Engine.ALPHA_ADD;
+  const positions=new Float32Array(capacity*12),colors=new Float32Array(capacity*16),uvs=[],normals=[],indices=[];
+  for(let i=0;i<capacity;i++){
+    const j=i*4;indices.push(j,j+1,j+2,j,j+2,j+3);
+    uvs.push(0,0,0,1,1,1,1,0);
+    for(let k=0;k<4;k++){normals.push(0,1,0);colors[(j+k)*4]=colors[(j+k)*4+1]=colors[(j+k)*4+2]=1;}
+  }
+  const mesh=new B.Mesh("ambient firefly motes",scene),data=new B.VertexData();Object.assign(data,{positions,colors,uvs,normals,indices});data.applyToMesh(mesh,true);
+  mesh.material=material;mesh.hasVertexAlpha=true;mesh.isPickable=false;mesh.alwaysSelectAsActiveMesh=true;mesh.setEnabled(false);
+  return {mesh,positions,colors};
+}
+
+export function createFireflyEffects(scene,camera,layout,lighting){
+  const B=BABYLON,pockets=fireflyPockets(layout),base={},right=new B.Vector3(),up=new B.Vector3(),history=[],visitors=[];
+  let batch=null,seconds=0,visible=0;
+  const corners=[[-1,-1],[-1,1],[1,1],[1,-1]];
+  function clear(){if(visible)batch?.mesh.setEnabled(false);visible=0;history.length=0;}
+  function update(dt,actors,active){
+    const activity=active?fireflyActivity(lighting.hour()):0;
+    if(activity<.005||!actors.length){clear();return;} // no daytime particles or per-frame simulation
+    seconds+=dt;visitors.length=0;
+    for(let i=0;i<actors.length;i++){
+      const a=actors[i],p=history[i],speed=p&&dt>0?Math.min(4.5,distance(p,a)/dt):0;
+      const v=p??{x:a.x,z:a.z,speed:0};v.speed+=(speed-v.speed)*(1-Math.exp(-dt*10));v.x=a.x;v.z=a.z;history[i]=v;visitors.push(v);
+    }
+    history.length=actors.length;
+    // A stable map pocket never moves with the camera. Only visible pockets
+    // update, and a single quad batch is uploaded once per animation frame.
+    let n=0;const eye=camera.target;
+    camera.getDirectionToRef(B.Axis.X,right);camera.getDirectionToRef(B.Axis.Y,up);
+    for(const pocket of pockets){
+      const d=distance(eye,pocket);
+      if(d>fireflySettings.range+2)continue;
+      const fade=smooth((fireflySettings.range+2-d)/3);
+      for(const mote of pocket.motes){
+        if(n>=fireflySettings.capacity)break;
+        fireflyDrift(pocket,mote,seconds,base);reactFirefly(mote,base,visitors,dt);
+        const x=base.x+mote.pushX,z=base.z+mote.pushZ,y=Math.max(terrainHeight(x,z),waterAt(x,z)?.y??-Infinity)+base.lift;
+        const pulse=fireflyPulse(seconds,mote.phase),alpha=activity*fade*pulse;
+        if(alpha<.006)continue;
+        batch??=createGlowBatch(scene);
+        const half=mote.size*(.76+.24*pulse)*.5;
+        for(let k=0;k<4;k++){
+          const i=n*4+k,a=corners[k][0]*half,b=corners[k][1]*half;
+          batch.positions[i*3]=x+right.x*a+up.x*b;batch.positions[i*3+1]=y+right.y*a+up.y*b;batch.positions[i*3+2]=z+right.z*a+up.z*b;
+          batch.colors[i*4+3]=alpha;
+        }
+        n++;
+      }
+    }
+    if(!n){if(visible)batch?.mesh.setEnabled(false);visible=0;return;}
+    for(let i=n*4;i<fireflySettings.capacity*4;i++)batch.colors[i*4+3]=0;
+    batch.mesh.updateVerticesData(B.VertexBuffer.PositionKind,batch.positions);countBufferUpload();
+    batch.mesh.updateVerticesData(B.VertexBuffer.ColorKind,batch.colors);countBufferUpload();
+    if(!visible)batch.mesh.setEnabled(true);visible=n;
+  }
+  return {update,clear,metrics:()=>({pockets:pockets.length,visible,meshes:batch?1:0})};
+}
