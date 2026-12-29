@@ -11,7 +11,7 @@ import {surfaceAt} from "../src/environment/terrain.js";
 const layout=generateLayout(0);
 test("rare forks replace existing sticks, inherit real tree pigment, seeded sites are sparse and deterministic",()=>{
   for(const seed of [0,1,2,5]){
-    const l=seed===0?layout:generateLayout(seed),old=generateLayout(seed,39),trees=new Map(l.treeHulls.map((h,i)=>[h.id,l.trees[i]]));
+    const l=generateLayout(seed,40),old=generateLayout(seed,39),trees=new Map(l.treeHulls.map((h,i)=>[h.id,l.trees[i]]));
     assert(l.placements.forkedStick.length>=1&&l.placements.forkedStick.length<=5);
     assert.equal(l.placements.stick.length+l.placements.forkedStick.length,old.placements.stick.length);
     assert.deepEqual(l.placements.branch,old.placements.branch);
@@ -20,6 +20,17 @@ test("rare forks replace existing sticks, inherit real tree pigment, seeded site
     assert(sites.every((a,i)=>sites.slice(i+1).every(b=>Math.hypot(a.x-b.x,a.z-b.z)>=9)));
   }
   assert.deepEqual(generateLayout(0).items,layout.items);
+  // The new ecology version changes allocation, but every fork still
+  // occupies one original tree-anchored wood slot and retains its pigment.
+  for(const seed of [0,1,2,5]){
+    const l=seed===0?layout:generateLayout(seed),trees=new Map(l.treeHulls.map((h,i)=>[h.id,l.trees[i]]));
+    assert(l.placements.forkedStick.length>=1&&l.placements.forkedStick.length<=5);
+    for(const fork of l.placements.forkedStick){
+      assert.equal(fork.color,woodFamilies[trees.get(fork.anchorId).family].bark);
+      assert(l.items.some(i=>i.id===fork.id&&i.kind==="forkedStick"));
+      assert(!l.placements.stick.some(p=>p.id===fork.id||p.anchorId===fork.anchorId));
+    }
+  }
 });
 test("equipped fork uses both free hands and walking cap; signal intensifies toward a real unclaimed find",()=>{
   const w=createWorld(0,layout),p=joinPlayer(w,"a"),fork=Object.values(w.items).find(i=>i.kind==="forkedStick"),site=Object.values(w.items).find(i=>i.kind==="leafCache");
