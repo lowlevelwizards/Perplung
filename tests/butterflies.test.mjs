@@ -9,7 +9,7 @@ import {butterflyPose} from "../src/animals/butterfly.js";
 import {distance} from "../src/game/wildlife/common.js";
 import {habitatOf} from "../src/game/wildlife/habitats.js";
 const layout=generateLayout(0),world=createWorld(0,layout),h=insectHabitat(layout),rows=w=>Object.values(w.wildlife).filter(f=>f.species==="butterfly");
-test("eight sparse woodland butterflies have three palettes, connected contacts and physical curving paths",()=>{
+test("eight sparse woodland butterflies have seven palettes, connected contacts and physical curving paths",()=>{
   const f=rows(world);assert.equal(f.length,butterflyRules.count);assert.deepEqual(new Set(f.map(v=>v.variant)),new Set(butterflyVariants));
   assert(f.some(v=>distance(v.home,{x:-1.55,z:-.2})<7));assert(f.some(v=>v.home.x<0));assert(f.some(v=>v.home.z>12));
   for(const [i,v] of f.entries()){
@@ -56,4 +56,12 @@ test("v76 saves gain butterflies without resetting existing insect decisions",()
   const cp=persistentCheckpoint(world),dragon=Object.values(world.wildlife).find(f=>f.species==="dragonfly");
   cp.version=76;for(const b of rows(world))delete cp.wildlife[b.id];
   const restored=restoreWorld(cp);assert.equal(rows(restored).length,8);assert.deepEqual(restored.wildlife[dragon.id].action,dragon.action);
+});
+
+test("v77 saves retain butterfly identity and routes while gaining the full palette",()=>{
+  const cp=persistentCheckpoint(world);cp.version=77;
+  const old=rows(world).map(f=>({id:f.id,action:f.action,nodes:f.nodes}));
+  const restored=restoreWorld(cp);assert.equal(rows(restored).length,8);
+  assert.deepEqual(new Set(rows(restored).map(f=>f.variant)),new Set(butterflyVariants));
+  for(const f of old){assert.deepEqual(restored.wildlife[f.id].action,f.action);assert.deepEqual(restored.wildlife[f.id].nodes,f.nodes);}
 });

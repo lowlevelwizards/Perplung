@@ -1,17 +1,28 @@
 import {createAnimalSkin} from "./skin.js";
 import {setGloss} from "../materials.js";
 import {clamp,smooth} from "../math.js";
+import {butterflyVariants} from "../game/wildlife/butterfly.js";
 
 // Shared tiny hand-designed wing atlas, colored by species and wing face.
-// Six pairs of tiles plus a white texel for the vertex-colored body.
-const names=["body","LF","LB","RF","RB"],types=["brimstone","peacock","smallBlue"],tile=128,width=512,height=512,cache=new WeakMap();
-const rgb=(hex)=>[parseInt(hex.slice(0,2),16),parseInt(hex.slice(2,4),16),parseInt(hex.slice(4,6),16)];
+// Four tiles per species (front/hind, upper/underside), plus white space for body pigment.
+const names=["body","LF","LB","RF","RB"],types=butterflyVariants,tile=96,columns=8,width=tile*columns,height=tile*4,cache=new WeakMap();
+const pigments=new Map();
+const rgb=hex=>{if(!pigments.has(hex))pigments.set(hex,[parseInt(hex.slice(0,2),16),parseInt(hex.slice(2,4),16),parseInt(hex.slice(4,6),16)]);return pigments.get(hex);};
 const mix=(a,b,t)=>a.map((v,i)=>Math.round(v+(b[i]-v)*t));
 const style={
   brimstone:{top:["E0EF77","BDD76A"],bottom:["DCE8A1","B6C77D"],rim:"9EBA68",body:[.52,.59,.27],head:[.44,.47,.24]},
   peacock:{top:["ED8B4D","B83B47"],bottom:["A47C60","765758"],rim:"67414E",body:[.48,.35,.29],head:[.40,.28,.27]},
-  smallBlue:{top:["9AC7F4","6766B8"],bottom:["F1E3C2","C6B8D0"],rim:"585C9F",body:[.42,.44,.60],head:[.33,.35,.48]}
+  smallBlue:{top:["9AC7F4","6766B8"],bottom:["F1E3C2","C6B8D0"],rim:"585C9F",body:[.42,.44,.60],head:[.33,.35,.48]},
+  speckledWood:{top:["94714F","67503F"],bottom:["CCB08A","987A60"],rim:"57473D",body:[.50,.38,.28],head:[.39,.29,.23]},
+  comma:{top:["F6A54C","C86737"],bottom:["BD9D79","795D49"],rim:"795340",body:[.51,.36,.24],head:[.39,.27,.21]},
+  hollyBlue:{top:["B8D8F3","849DCF"],bottom:["ECF0E5","BAC7D8"],rim:"53658E",body:[.48,.51,.64],head:[.33,.39,.50]},
+  smallWhite:{top:["FFF7DB","E9E8CC"],bottom:["F2EAC0","DCD7AD"],rim:"A6A49A",body:[.68,.67,.54],head:[.48,.48,.40]}
 };
+const speckledMarks=[[[.30,.36,.11,.09],[.49,.24,.09,.08],[.66,.36,.12,.10],[.81,.20,.08,.06],[.57,.53,.10,.09]],[[.40,.57,.11,.09],[.60,.71,.12,.08],[.68,.53,.10,.08],[.35,.78,.10,.07]]];
+const speckledEyes=[[.69,.76],[.48,.82]];
+const commaMarks=[[[.32,.34,.12,.08],[.45,.20,.11,.07],[.63,.38,.12,.075],[.79,.29,.08,.09],[.51,.49,.07,.06]],[[.38,.58,.12,.08],[.61,.69,.10,.09],[.77,.58,.07,.07]]];
+const hollyMarks=[[[.31,.33],[.49,.22],[.65,.43],[.78,.27]],[[.34,.62],[.53,.70],[.66,.55],[.76,.72]]];
+const blueMarks=[[.35,.39],[.53,.60],[.73,.33],[.82,.65]],whiteMarks=[[.56,.35],[.69,.47]];
 function paintAtlas(){
   const pixels=new Uint8Array(width*height*4);pixels.fill(255);
   for(let v=0;v<types.length;v++)for(let underside=0;underside<2;underside++)for(let rear=0;rear<2;rear++){
@@ -36,11 +47,39 @@ function paintAtlas(){
         if(d<.068)color=rgb("424967");
         if(Math.hypot(u-(rear?.52:.61),q-(rear?.70:.33))<.025)color=rgb("C5D5E4");
       }else if(v===2&&underside){
-        for(const [a,b] of [[.35,.39],[.53,.60],[.73,.33],[.82,.65]])if(Math.hypot(u-a,q-b)<.045)color=rgb("6A698A");
+        for(const [a,b] of blueMarks)if(Math.hypot(u-a,q-b)<.045)color=rgb("6A698A");
       }
-      const rimWidth=v===0?.045:v===1?.080:.060;
+      if(v===3){
+        // Buttery cream patchwork, with two small eyespots on each hindwing.
+        const marks=speckledMarks[rear];
+        for(const [a,b,rx,ry] of marks)if(Math.hypot((u-a)/rx,(q-b)/ry)<1)color=rgb(underside?"D7C09E":"F1D5A0");
+        if(rear&&!underside)for(const [a,b] of speckledEyes){
+          const d=Math.hypot(u-a,q-b);
+          if(d<.045)color=rgb("5C4637");
+          if(d<.016)color=rgb("F7EAC5");
+        }
+      }else if(v===4){
+        // Rich autumn orange with irregular dark spots, ragged leaf silhouette.
+        if(!underside){
+          const marks=commaMarks[rear];
+          for(const [a,b,rx,ry] of marks)if(Math.hypot((u-a)/rx,(q-b)/ry)<1)color=rgb("654337");
+        }else if(rear){
+          // The namesake little white comma on the underside.
+          const d=Math.hypot((u-.50)*1.2,(q-.63)*1.4),angle=Math.atan2((q-.63)*1.4,(u-.50)*1.2);
+          if(d>.043&&d<.088&&angle>-.5&&angle<3.32)color=rgb("F7EEDB");
+        }
+      }else if(v===5){
+        if(underside){
+          for(const [a,b] of hollyMarks[rear])if(Math.hypot(u-a,q-b)<.028)color=rgb("647281");
+        }else if(!rear&&u>.73&&q<.42)color=mix(color,rgb("4F638D"),smooth((u-.73)/.20)*.75);
+      }else if(v===6){
+        // Ivory forewings with black tips and two small graphite spots.
+        if(!rear&&!underside&&u>.70&&q<.40)color=mix(color,rgb("52565A"),smooth((u-.70)/.16)*smooth((.40-q)/.12));
+        if(!rear&&!underside)for(const [a,b] of whiteMarks)if(Math.hypot(u-a,q-b)<.040)color=rgb("777773");
+      }
+      const rimWidth=v===0?.045:v===1?.080:v===4?.085:v===6?.025:.060;
       if(u>.13&&border<rimWidth)color=mix(color,rgb(c.rim),smooth((rimWidth-border)/(.035))*(underside?.55:.93));
-      const index=((Math.floor(id/4)*tile+y)*width+(id%4)*tile+x)*4;pixels.set([...color,255],index);
+      const index=((Math.floor(id/columns)*tile+y)*width+(id%columns)*tile+x)*4;pixels.set([...color,255],index);
     }
   }
   return pixels;
@@ -55,10 +94,14 @@ function shared(scene){
 const outline={
   brimstone:[[[0,0],[.22,-.42],[.57,-.65],[.82,-.53],[1.08,-.39],[.87,.02],[.66,.25],[.32,.30]],[[0,0],[.32,-.12],[.67,-.13],[.89,.13],[.82,.43],[.56,.64],[.35,.52],[.13,.28]]],
   peacock:[[[0,0],[.20,-.43],[.45,-.65],[.76,-.64],[.94,-.49],[1,-.22],[.92,.07],[.72,.26],[.42,.31],[.19,.22]],[[0,0],[.34,-.15],[.67,-.10],[.89,.12],[.88,.38],[.72,.57],[.48,.65],[.23,.53],[.10,.27]]],
-  smallBlue:[[[0,0],[.19,-.37],[.44,-.58],[.72,-.60],[.92,-.43],[.95,-.16],[.80,.15],[.55,.29],[.26,.23]],[[0,0],[.30,-.14],[.61,-.12],[.80,.04],[.83,.29],[.67,.50],[.41,.56],[.18,.42]]]
+  smallBlue:[[[0,0],[.19,-.37],[.44,-.58],[.72,-.60],[.92,-.43],[.95,-.16],[.80,.15],[.55,.29],[.26,.23]],[[0,0],[.30,-.14],[.61,-.12],[.80,.04],[.83,.29],[.67,.50],[.41,.56],[.18,.42]]],
+  speckledWood:[[[0,0],[.19,-.38],[.42,-.59],[.69,-.61],[.91,-.47],[.97,-.21],[.89,.07],[.64,.24],[.35,.29],[.15,.19]],[[0,0],[.27,-.12],[.56,-.12],[.79,.06],[.85,.30],[.74,.52],[.53,.62],[.30,.56],[.13,.34]]],
+  comma:[[[0,0],[.22,-.39],[.46,-.62],[.55,-.55],[.78,-.65],[.91,-.47],[.84,-.39],[1,-.24],[.86,-.12],[.92,.04],[.70,.12],[.67,.26],[.38,.28]],[[0,0],[.28,-.13],[.53,-.15],[.63,-.04],[.84,.02],[.76,.20],[.90,.32],[.72,.38],[.66,.62],[.53,.54],[.35,.61],[.30,.45],[.13,.29]]],
+  hollyBlue:[[[0,0],[.20,-.38],[.47,-.60],[.72,-.58],[.92,-.40],[.96,-.13],[.83,.10],[.57,.26],[.30,.24]],[[0,0],[.28,-.12],[.58,-.13],[.78,.04],[.84,.27],[.70,.51],[.43,.57],[.19,.39]]],
+  smallWhite:[[[0,0],[.19,-.41],[.47,-.63],[.75,-.66],[1.02,-.47],[.98,-.19],[.84,.12],[.58,.26],[.31,.22]],[[0,0],[.29,-.12],[.58,-.08],[.82,.10],[.82,.38],[.61,.58],[.38,.54],[.17,.32]]]
 };
 function geometry(variant){
-  const B=BABYLON,positions=[],indices=[],colors=[],uvs=[],matricesIndices=[],matricesWeights=[],c=style[variant],white=[.90,.90];
+  const B=BABYLON,positions=[],indices=[],colors=[],uvs=[],matricesIndices=[],matricesWeights=[],c=style[variant],white=[.94,.94];
   const v=(x,y,z,bone,color,uv=white)=>{const i=positions.length/3;positions.push(x,y,z);colors.push(...color,1);uvs.push(...uv);matricesIndices.push(bone,0,0,0);matricesWeights.push(1,0,0,0);return i;};
   function bead(cx,cy,cz,rx,ry,rz,color){
     const start=positions.length/3,n=8,rows=[[-1,.15],[-.6,.77],[0,1],[.6,.77],[1,.15]];
@@ -81,7 +124,7 @@ function geometry(variant){
     const sign=bone<=2?1:-1,rear=(bone-1)%2,points=outline[variant][rear],span=rear?.78:1.04;
     for(let under=0;under<2;under++){
       const id=types.indexOf(variant)*4+under*2+rear,normal=under?-1:1;
-      const uv=(x,z)=>[(id%4*tile+1+clamp(x,0,1)*(tile-3))/width,(Math.floor(id/4)*tile+1+clamp((z+.70)/1.38,0,1)*(tile-3))/height];
+      const uv=(x,z)=>[(id%columns*tile+1+clamp(x,0,1)*(tile-3))/width,(Math.floor(id/columns)*tile+1+clamp((z+.70)/1.38,0,1)*(tile-3))/height];
       const mid=v(sign*.44*span,normal*.009+.046,.015,bone,[1,1,1],uv(.44,.015)),base=positions.length/3;
       for(const [x,z] of points)v(sign*x*span,normal*.009+.026*Math.sin(x*Math.PI),z,bone,[1,1,1],uv(x,z));
       // Both faces are uniquely painted. Use outward-facing triangles

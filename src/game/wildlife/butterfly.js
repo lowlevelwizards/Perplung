@@ -8,7 +8,7 @@ import {appendHabitat,finalizeHabitats,habitatOf} from "./habitats.js";
 import {insectHabitat,dist3,validInsectContact,insectLink,insectBank,advanceInsects,insectSample} from "./insect-flight.js";
 import {tickRate} from "../day-clock.js";
 import {spawn} from "../layout.js";
-export const butterflyVariants=["brimstone","peacock","smallBlue"];
+export const butterflyVariants=["brimstone","peacock","smallBlue","speckledWood","comma","hollyBlue","smallWhite"];
 export const butterflyRules=Object.freeze({count:8,decisionTicks:6,awakeRange:12,stillAlarm:.18,walkAlarm:.83,runAlarm:3.1,curiosityRange:0,curiosityStop:0,hearingHeight:2,heightWeight:.55});
 const flutterLink=(h,a,b)=>insectLink(h,a,b,4.5,true);
 function bank(h,layout,origin,id,random,mask){
@@ -83,7 +83,7 @@ export function generateButterflies(layout,existing){
     const local={...network,links:network.links.map((ls,i)=>ls.filter(l=>habitatOf(network.nodes[i])===habitatOf(network.nodes[l.to])))};
     network.restSteps=stepsTo(local,p=>p.perched&&(!sheltered.has(habitatOf(p))||p.sheltered));
     const i=placed.length,id="butterfly:"+b.id,node=network.homeNode;
-    const variant=butterflyVariants[i%3],size=(.24+random()*.035)*(variant==="smallBlue"?.90:1);
+    const variant=butterflyVariants[i%butterflyVariants.length],size=(.24+random()*.035)*(variant==="smallBlue"?.90:1);
     result[id]={id,species:"butterfly",variant,size,...network,node,serial:0,yaw:random()*Math.PI*2,calmUntil:0,action:{kind:"hover",from:node,to:node,startTick:0,endTick:Math.round((.8+random()*1.4)*tickRate)}};
     placed.push(b.home);
   }
