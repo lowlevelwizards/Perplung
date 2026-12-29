@@ -23,6 +23,7 @@ export function vegetationForLayout(layout){
       for(const b of brambles.query(around(p.x,p.z)))if((p.x-b.x)**2+(p.z-b.z)**2<b.radius**2&&p.y<surfaceAt(p.x,p.z).y+.38)return b.id;
       return null;
     },
+    bushesIn:bounds=>bushes.query(bounds),
     nearbyBushes:(p,r=0)=>bushes.query(around(p.x,p.z,r)),
     nearbyCrowns:(p,r=10)=>crowns.query(around(p.x,p.z,r)),
     motionAt(p,supportId="ground"){

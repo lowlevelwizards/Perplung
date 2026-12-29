@@ -1,11 +1,12 @@
 import {waterAt,terrainHeight,terrainSlope,playableExtent,surfaceAt,dirtMaskForLayout} from "../../environment/terrain.js";
+import {vegetationForLayout} from "../../environment/vegetation-query.js";
 import {bushRadius} from "../../environment/ecology.js";
 import {randomStream} from "../../environment/generation.js";
-import {nearbyHulls,sweptBounds,indexHulls,chunkAt} from "../spatial.js";
+import {nearbyHulls,sweptBounds,indexHulls,chunkAt,createSpatialIndex,around} from "../spatial.js";
 import {hullContains} from "../collision.js";
 import {tickRate} from "../day-clock.js";
 import {clamp,lerp,smooth,angleDelta} from "../../math.js";
-import {distance,point,rngFor,solidAt,begin,stepsTo,closestPlayer,senseVisitors,curiosityStep,quietLinkClear,wildlifeDecisionContext} from "./common.js";
+import {distance,point,rngFor,solidAt,begin,stepsTo,reverseContacts,closestPlayer,senseVisitors,curiosityStep,quietLinkClear,wildlifeDecisionContext} from "./common.js";
 
 import {connectPopulation,spreadScore,habitatBank,alternateHabitats,appendHabitat,finalizeHabitats,habitatHome,habitatOf,localContact,requestRelocation,relocationLink} from "./habitats.js";
 
@@ -19,10 +20,11 @@ const grounded=(hulls,x,z,margin=rabbitRules.bodyRadius)=>{
 };
 const arcHeight=d=>.10+d*.12;
 export function rabbitHopClear(hulls,a,b){
-  const d=distance(a,b);
-  if(d<.20||d>1.17||Math.abs(a.y-b.y)>.34)return false;
+  const dx=b.x-a.x,dz=b.z-a.z;
+  if(Math.abs(dx)>1.17||Math.abs(dz)>1.17||Math.abs(a.y-b.y)>.34)return false;
+  const d=Math.hypot(dx,dz);if(d<.20||d>1.17)return false;
   const candidates=nearbyHulls(hulls,sweptBounds(a,b,.44));
-  const vx=(b.x-a.x)/d,vz=(b.z-a.z)/d;
+  const vx=dx/d,vz=dz/d;
   for(let i=0,n=Math.max(7,Math.ceil(d/.10));i<=n;i++){
     const t=i/n,x=lerp(a.x,b.x,t),z=lerp(a.z,b.z,t),y=terrainHeight(x,z)+4*arcHeight(d)*t*(1-t);
     if(waterAt(x,z)?.depth>.025||Math.hypot(...terrainSlope(x,z))>.62)return false;
@@ -57,7 +59,8 @@ function territory(hulls,bush,localBushes,mask,compact=false){
 }
 export function generateRabbits(layout){
   const hulls=indexHulls(layout.solidHulls??[]),random=randomStream((layout.seed^0x6c720d39)>>>0),rabbits={},selected=[];
-  const camps=[{x:0,z:0},...(layout.campsites??[])],mask=dirtMaskForLayout(layout);
+  const camps=[{x:0,z:0},...(layout.campsites??[])],mask=dirtMaskForLayout(layout),vegetation=vegetationForLayout(layout);
+  const nearbyBushes=b=>vegetation.nearbyBushes(b,4.8).filter(p=>distance(p,b)<4.8);
   const candidates=(layout.bushes??[]).filter(b=>b.height>.37&&camps.every(c=>distance(c,b)>3.3)&&Math.max(Math.abs(b.x),Math.abs(b.z))<playableExtent-4)
     .map((b,i)=>({b,i,roll:random()}));
   // Spread across the map, but guarantee an accessible first encounter
@@ -74,7 +77,7 @@ export function generateRabbits(layout){
     const chosen=(paired?companions:pool).reduce((a,b)=>score(a)>score(b)?a:b);
     candidates.splice(candidates.indexOf(chosen),1);const bush=chosen.b;
     if(selected.some(q=>distance(q,bush)<(paired?2.6:5.3)))continue;
-    const neighbors=layout.bushes.filter(b=>distance(b,bush)<4.8);
+    const neighbors=nearbyBushes(bush);
     const t=territory(hulls,bush,neighbors,mask);if(!t)continue;
     const possibleHomes=t.homes.filter(({p})=>Object.values(rabbits).every(r=>distance(r.home,p)>1.0));
     if(!possibleHomes.length)continue;
@@ -104,7 +107,7 @@ export function generateRabbits(layout){
       const choices=layout.bushes.filter(b=>b.height>.37&&distance(b,f.home)>(layout.version>=41?3.5:5)&&distance(b,f.home)<(layout.version>=41?14:11))
         .sort((a,b)=>Math.abs(distance(a,f.home)-7.5)-Math.abs(distance(b,f.home)-7.5));
       for(const bush of choices.slice(0,layout.version>=41?8:2)){
-        const t=territory(hulls,bush,layout.bushes.filter(b=>distance(b,bush)<4.8),mask);
+        const t=territory(hulls,bush,nearbyBushes(bush),mask);
         if(!t)continue;const home=layout.version>=41?t.homes.find(({p})=>distance(p,f.home)>=4.5):t.homes[0];if(!home)continue;
         if(appendHabitat(f,habitatBank({id:"alternate",home:home.p,homeNode:home.i,...t}),edge,pointAt,.72)){finalizeHabitats(f);break;}
       }
@@ -131,12 +134,13 @@ export function generateRabbits(layout){
       if(!eligible.length)break;
       const c=eligible.reduce((a,b)=>spreadScore(a.b,centers,a.roll,13)>=spreadScore(b.b,centers,b.roll,13)?a:b);
       options.splice(options.indexOf(c),1);
-      const t=territory(hulls,c.b,layout.bushes.filter(b=>distance(b,c.b)<4.8),mask,true);
+      const t=territory(hulls,c.b,nearbyBushes(c.b),mask,true);
       if(!t)continue;
       const home=t.homes[Math.floor(c.roll*t.homes.length)];
       banks.push(habitatBank({id:"rabbit:refuge:"+c.i,home:home.p,homeNode:home.i,...t}));centers.push(home.p);
     }
     connectPopulation(kept,banks,{edge,pointAt,stride:.72,range:25,bridgeLimit:60,rest:f=>stepsTo(f,p=>p.refuge)});
+    for(const f of kept){coverContacts(f);coverWorkspace(f);}
   }
   return Object.fromEntries(kept.map(f=>[f.id,f]));
 }
@@ -166,27 +170,40 @@ function startMove(f,link,tick,kind){
 // An alarmed rabbit may detour around a visitor blocking the direct
 // path to its bush. Costs are solved only when committing the next bound;
 // the chosen foot contacts remain fixed until landing.
-const reverseCoverEdges=new WeakMap();
+const coverContactIndices=new WeakMap(),coverWorkspaces=new WeakMap();
+function coverContacts(f){
+  let index=coverContactIndices.get(f.nodes);
+  if(!index){index=createSpatialIndex(4);for(let i=0;i<f.nodes.length;i++)index.set(i,i,around(f.nodes[i].x,f.nodes[i].z));coverContactIndices.set(f.nodes,index);}
+  return index;
+}
+function coverWorkspace(f){
+  let work=coverWorkspaces.get(f.nodes);
+  if(!work){const n=f.nodes.length;work={distances:new Float64Array(n),costs:new Float64Array(n),local:new Uint8Array(n),done:new Uint8Array(n),queue:[]};coverWorkspaces.set(f.nodes,work);}
+  return work;
+}
 function coverCosts(f,threat){
-  const distances=f.nodes.map(p=>distance(p,threat)),costs=f.nodes.map(()=>Infinity),queue=[];
-  const here=f.nodes[f.node],local=f.livingHabitat?f.nodes.map(p=>distance(p,here)<10):null;
+  // Decisions are synchronous: one scratch workspace per immutable
+  // regional graph, never thousands of temporary arrays per pursuit.
+  const work=coverWorkspace(f),{distances,costs,done,queue}=work;
+  costs.fill(Infinity);done.fill(0);queue.length=0;
+  const here=f.nodes[f.node],indices=f.livingHabitat?coverContacts(f).query(around(here.x,here.z,10)).filter(i=>distance(f.nodes[i],here)<10):f.nodes.map((_,i)=>i),local=f.livingHabitat?work.local:null;
+  if(local){local.fill(0);for(const i of indices)local[i]=1;}
   // If the animal is between refuge banks, use its cached escape field.
   // Local threat detours never traverse the entire regional population.
-  if(local&&!f.nodes.some((p,i)=>local[i]&&p.refuge))return null;
-  let incoming=reverseCoverEdges.get(f.links);
-  if(!incoming){incoming=f.nodes.map(()=>[]);for(let i=0;i<f.links.length;i++)for(const l of f.links[i])incoming[l.to].push(i);reverseCoverEdges.set(f.links,incoming);}
+  if(local&&!indices.some(i=>f.nodes[i].refuge))return null;
+  const incoming=reverseContacts(f,true);
+  for(const i of indices)distances[i]=distance(f.nodes[i],threat);
   const edge=(i,j)=>1+Math.max(0,2.4-distances[j])*5+Math.max(0,distances[i]-distances[j])*Math.max(0,4-distances[j])*3;
-  for(let i=0;i<f.nodes.length;i++){
-    if((!local||local[i])&&f.nodes[i].refuge){costs[i]=Math.max(0,3.5-distances[i])*4;queue.push(i);}
+  for(const i of indices){
+    if(f.nodes[i].refuge){costs[i]=Math.max(0,3.5-distances[i])*4;queue.push(i);}
   }
-  const done=new Set();
   while(queue.length){
     let best=0;for(let i=1;i<queue.length;i++)if(costs[queue[i]]<costs[queue[best]])best=i;
-    const j=queue.splice(best,1)[0];if(done.has(j))continue;done.add(j);
+    const j=queue.splice(best,1)[0];if(done[j])continue;done[j]=1;
     // Once the current node is settled, every lower-cost next step has
     // already been settled as well; no need to traverse the entire region.
     if(j===f.node)break;
-    for(const i of incoming[j]){if(done.has(i)||local&&!local[i])continue;const cost=costs[j]+edge(i,j);if(cost<costs[i]){costs[i]=cost;queue.push(i);}}
+    for(const i of incoming[j]){if(done[i]||local&&!local[i])continue;const cost=costs[j]+edge(i,j);if(cost<costs[i]){costs[i]=cost;queue.push(i);}}
   }
   return Number.isFinite(costs[f.node])?{costs,edge}:null;
 }

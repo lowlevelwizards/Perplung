@@ -1,7 +1,8 @@
 // Shared physical flight contacts, flight curves, spacing, and insect decisions.
 import {grassNear} from "../../environment/grass-catalog.js";
 import {waterAt,terrainHeight} from "../../environment/terrain.js";
-import {indexHulls,around,nearbyHulls,sweptBounds,createSpatialIndex} from "../spatial.js";
+import {vegetationForLayout} from "../../environment/vegetation-query.js";
+import {indexHulls,around,nearbyHulls,sweptBounds} from "../spatial.js";
 import {hullContains} from "../collision.js";
 import {bushRadius} from "../../environment/ecology.js";
 import {clamp,lerp,smooth,angleDelta} from "../../math.js";
@@ -14,9 +15,8 @@ const cache=new WeakMap();
 export const dist3=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 export function insectHabitat(layout){
   let h=cache.get(layout);if(h)return h;
-  const hulls=indexHulls(layout.solidHulls),bushes=createSpatialIndex(3);
+  const hulls=indexHulls(layout.solidHulls),bushes={query:vegetationForLayout(layout).bushesIn};
   const grass={query(b){return grassNear(layout.grass,{minX:b.minX-.05,minZ:b.minZ-.05,maxX:b.maxX+.05,maxZ:b.maxZ+.05},true).filter(t=>t.x>1&&t.x<26&&t.z>-18&&t.z<49);}};
-  for(const b of layout.bushes??[])bushes.set(b,b,around(b.x,b.z,bushRadius(b)));
   h={hulls,grass,bushes,perches:birdHabitat(layout).perches};cache.set(layout,h);return h;
 }
 const floor=(x,z)=>Math.max(terrainHeight(x,z),waterAt(x,z)?.y??-Infinity);
@@ -31,19 +31,25 @@ export function insectPath(a,b,edge,t){
   const rise=(edge.lift??.15)*w+(edge.flutterLift??0)*Math.sin(5*Math.PI*u)*w;
   return {x:lerp(a.x,b.x,u)-(b.z-a.z)/d*sideways,y:lerp(a.y,b.y,u)+rise,z:lerp(a.z,b.z,u)+(b.x-a.x)/d*sideways};
 }
-export function insectPathClear(h,a,b,edge){
-  const solids=nearbyHulls(h.hulls,sweptBounds(a,b,.35+(edge.flutter==null?0:Math.abs(edge.bend)+Math.abs(edge.flutter)))),n=Math.max(8,Math.ceil(dist3(a,b)/.17));
+const pathMargin=edge=>.35+(edge.flutter==null?0:Math.abs(edge.bend)+Math.abs(edge.flutter));
+function insectPathCandidates(h,a,b,margin){
+  const bounds=sweptBounds(a,b,margin);
+  return {solids:nearbyHulls(h.hulls,bounds),bushes:h.bushes.query(bounds)};
+}
+export function insectPathClear(h,a,b,edge,candidates=null){
+  const {solids,bushes}=candidates??insectPathCandidates(h,a,b,pathMargin(edge)),n=Math.max(8,Math.ceil(dist3(a,b)/.17));
   for(let i=0;i<=n;i++){
     const t=i/n,p=insectPath(a,b,edge,t),end=t<.18?a:t>.82?b:null;
     if(p.y<floor(p.x,p.z)-.007||solids.some(q=>q.id!==end?.supportId&&p.y+.085>q.minY&&p.y-.02<q.maxY&&hullContains(q,p.x,p.z,.085)))return false;
-    if(h.bushes.query(around(p.x,p.z,.09)).some(q=>distance(p,q)<bushRadius(q)*.72&&p.y<terrainHeight(q.x,q.z)+.68))return false;
+    if(bushes.some(q=>distance(p,q)<bushRadius(q)*.72&&p.y<terrainHeight(q.x,q.z)+.68))return false;
   }
   return true;
 }
 export function insectLink(h,a,b,limit=4.5,butterfly=false){
   const d=dist3(a,b);if(d<.22||d>limit)return null;
+  const broadphase=new Map();
   for(const lift of butterfly?[.24,.48,.85,1.3]:[.13,.38,.74,1.25])for(const bend of butterfly?[.24,-.24,0]:[0,.18,-.18]){
-    const edge={kind:"flight",lift,bend,...(butterfly?{flutter:(bend<0?-1:1)*.085,flutterLift:.09}:{})};if(insectPathClear(h,a,b,edge))return edge;
+    const edge={kind:"flight",lift,bend,...(butterfly?{flutter:(bend<0?-1:1)*.085,flutterLift:.09}:{})};const margin=pathMargin(edge);if(!broadphase.has(margin))broadphase.set(margin,insectPathCandidates(h,a,b,margin));if(insectPathClear(h,a,b,edge,broadphase.get(margin)))return edge;
   }
   return null;
 }

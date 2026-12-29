@@ -17,11 +17,18 @@ export function begin(f,kind,to,tick,seconds,face=null){
 }
 // Reverse breadth-first traversal works for directed contacts too. Build
 // once during generation or on a rare decision, not repeated relaxation.
+const reverseGraphs=new WeakMap();
+export function reverseContacts(f,stable=false){
+  const cached=reverseGraphs.get(f.links);if(cached)return cached;
+  const incoming=f.nodes.map(()=>[]);
+  for(let i=0;i<f.links.length;i++)for(const l of f.links[i])incoming[l.to].push(i);
+  if(stable)reverseGraphs.set(f.links,incoming);
+  return incoming;
+}
 export function stepsTo(f,goal){
-  const steps=f.nodes.map(()=>-1),incoming=f.nodes.map(()=>[]),queue=[];
+  const steps=f.nodes.map(()=>-1),incoming=reverseContacts(f),queue=[];
   for(let i=0;i<f.nodes.length;i++){
     if(goal(f.nodes[i],i)){steps[i]=0;queue.push(i);}
-    for(const l of f.links[i])incoming[l.to].push(i);
   }
   for(let q=0;q<queue.length;q++)for(const i of incoming[queue[q]])if(steps[i]===-1){steps[i]=steps[queue[q]]+1;queue.push(i);}
   return steps;

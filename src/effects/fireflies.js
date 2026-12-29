@@ -1,7 +1,10 @@
-import {grassSources,grassSource} from "../environment/grass-catalog.js";
+import {quietMeadowCenters,bushRadius} from "../environment/ecology.js";
+import {vegetationForLayout} from "../environment/vegetation-query.js";
+import {around,someNearbyHull} from "../game/spatial.js";
+import {hullContains} from "../game/collision.js";
 import {randomStream} from "../environment/generation.js";
 import {generatedRGBA} from "../environment/procedural-textures.js";
-import {terrainHeight,waterAt,playableExtent} from "../environment/terrain.js";
+import {terrainHeight,waterAt,waterProfile,playableExtent,surfaceAt,dirtMaskForLayout,clearOfSteepTerrain} from "../environment/terrain.js";
 import {spawn} from "../game/layout.js";
 import {clamp,smooth} from "../math.js";
 import {countBufferUpload} from "../performance-metrics.js";
@@ -21,28 +24,48 @@ function damp(p){
 }
 function* fireflyPocketWork(layout){
   const random=randomStream((layout.seed^0x54413c0a)>>>0),pockets=[],candidates=[];
-  // Reuse already accepted ground tufts, therefore the same ecological
-  // anchors without creating new generation or collision work for insects.
-  let index=0;
-  for(const source of grassSources(layout.grass)){
-    for(const p of grassSource(layout.grass,source.key).tufts){
-      const i=index++;
-      if(i%5!==0||p.rootY!=null||Math.max(Math.abs(p.x),Math.abs(p.z))>playableExtent-3||waterAt(p.x,p.z)?.depth>.02)continue;
-      candidates.push({x:p.x,z:p.z,wet:damp(p),rank:random()});
+  // The light pockets need habitat facts, not the finished grass
+  // instances. Sample the same seeded meadow centers, real shrub skirts
+  // and damp stream banks, checked against terrain and the prop index.
+  // A cold chunk is never built just to choose an atmospheric particle.
+  const vegetation=vegetationForLayout(layout),mask=dirtMaskForLayout(layout),bounds=around(0,0,playableExtent-3);
+  function* opportunities(){
+    yield* quietMeadowCenters(bounds,layout.seed);
+    for(const bush of layout.bushes??[]){
+      const a=random()*Math.PI*2,r=bushRadius(bush)+.45;
+      yield {x:bush.x+Math.cos(a)*r,z:bush.z+Math.sin(a)*r};
     }
-    yield;
+    for(let z=-13;z<45;z+=2.4){
+      const w=waterProfile(z);if(!w)continue;
+      for(const side of [-1,1])yield {x:w.x+side*(w.width/w.side+.45+random()*.70),z:z+(random()-.5)*.8};
+    }
+    // One gentle encounter near the familiar clearing, as before.
+    for(const r of [3,4.5,5.8])for(let i=0;i<12;i++){
+      const a=i*Math.PI/6+random()*.12;
+      yield {x:spawn.x+Math.cos(a)*r,z:spawn.z+Math.sin(a)*r};
+    }
+  }
+  let checked=0;
+  for(const p of opportunities()){
+    if(++checked%32===0)yield;
+    if(Math.max(Math.abs(p.x),Math.abs(p.z))>playableExtent-3||surfaceAt(p.x,p.z,mask).kind!=="grass"||
+      waterAt(p.x,p.z)?.depth>.02||!clearOfSteepTerrain(p.x,p.z,.25)||
+      someNearbyHull(layout.solidHulls,around(p.x,p.z,.25),h=>hullContains(h,p.x,p.z,.25))||
+      vegetation.nearbyBushes(p).some(b=>distance(b,p)<bushRadius(b)*.82))continue;
+    const cover=vegetation.nearbyCrowns(p,1.2).length>0||vegetation.nearbyBushes(p,2).length>0;
+    candidates.push({x:p.x,z:p.z,wet:damp(p),rank:random(),cover});
   }
   for(let i=0;i<fireflySettings.groups;i++){
     let best=null,value=-Infinity;
     for(const p of candidates){
       const nearest=pockets.length?Math.min(...pockets.map(q=>distance(p,q))):0;
       if(pockets.length&&nearest<8)continue;
-      const score=i===0?-distance(p,spawn)+p.rank*.4:Math.min(nearest,22)*.8+(p.wet&&i<5?10:0)-distance(p,spawn)*.12+p.rank*2;
+      const score=i===0?-distance(p,spawn)+p.rank*.4:Math.min(nearest,22)*.8+(p.wet&&i<5?10:0)+(p.cover?1.2:0)-distance(p,spawn)*.12+p.rank*2;
       if(score>value){best=p;value=score;}
     }
     if(!best)break;
     const motes=Array.from({length:fireflySettings.perGroup},()=>({phase:random(),angle:random()*Math.PI*2,radius:.65+random()*.80,height:.42+random()*.82,size:.19+random()*.07,pushX:0,pushZ:0}));
-    pockets.push({...best,motes});
+    const {cover,...point}=best;pockets.push({...point,motes});
   }
   return pockets;
 }
@@ -102,8 +125,8 @@ export function createFireflyEffects(scene,camera,layout,lighting){
   function clear(){if(visible)batch?.mesh.setEnabled(false);visible=0;history.length=0;}
   function update(dt,actors,active){
     const hour=lighting.hour(),activity=active?fireflyActivity(hour):0;
-    // Preserve the exact same pocket selection. Prepare a single logical
-    // source per slice before dusk rather than forcing a daytime full map.
+    // Prepare small habitat-summary slices before dusk. No render grass
+    // recipe or distant instance buffer is required.
     if(active&&!pockets&&(hour>=16.5||hour<6.3)){
       prepareTime+=dt;
       if(prepareTime>=.035){

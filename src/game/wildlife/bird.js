@@ -2,6 +2,7 @@
 // actual terrain / authored wood and stone; no renderer or live navmesh.
 import {terrainHeight,terrainSlope,waterAt,playableExtent,dirtMaskForLayout,surfaceAt} from "../../environment/terrain.js";
 import {treePlacementFacts,placedWood} from "../../environment/wood-geometry.js";
+import {vegetationForLayout} from "../../environment/vegetation-query.js";
 import {bushRadius} from "../../environment/ecology.js";
 import {randomStream} from "../../environment/generation.js";
 import {around,nearbyHulls,sweptBounds,indexHulls,createSpatialIndex,chunkAt} from "../spatial.js";
@@ -82,10 +83,10 @@ export function birdHabitat(layout){
     if([[.055,0],[-.055,0],[0,.055],[0,-.055]].some(([dx,dz])=>{const p=climbContact(h,x+dx,z+dz,.55);return !p||Math.abs(p.y-top.y)>.10;}))continue;
     const q={...point(x,top.y,z,false,h.id),above:top.y-terrainHeight(x,z)};if(!solidAt(hulls,q,.16,.39))perches.push(q);
   }
-  const result={hulls,limbs,perches,litter,bushes:layout.bushes??[],mask:dirtMaskForLayout(layout)};birdHabitats.set(layout,result);return result;
+  const result={hulls,limbs,perches,litter,bushes:layout.bushes??[],vegetation:vegetationForLayout(layout),mask:dirtMaskForLayout(layout)};birdHabitats.set(layout,result);return result;
 }
 function ground(h,x,z){
-  if(Math.max(Math.abs(x),Math.abs(z))>playableExtent-.4||waterAt(x,z)?.depth>.015||Math.hypot(...terrainSlope(x,z))>.53||h.bushes.some(b=>distance(b,{x,z})<bushRadius(b)*.82))return null;
+  if(Math.max(Math.abs(x),Math.abs(z))>playableExtent-.4||waterAt(x,z)?.depth>.015||Math.hypot(...terrainSlope(x,z))>.53||(h.vegetation?.nearbyBushes({x,z})??h.bushes).some(b=>distance(b,{x,z})<bushRadius(b)*.82))return null;
   const p=point(x,surfaceAt(x,z,h.mask).y,z);
   if(solidAt(h.hulls,p,.18,.39))return null;
   p.above=0;
@@ -100,8 +101,14 @@ export function birdPath(a,b,edge,t){
   const y=edge.kind==="hop"?terrainHeight(x,z)+4*edge.lift*t*(1-t):lerp(a.y,b.y,u)+edge.lift*w;
   return {x,y,z};
 }
-export function birdPathClear(h,a,b,edge){
-  const d=dist3(a,b),margin=Math.abs(edge.bend??0)+.44,bounds=sweptBounds(a,b,margin),solids=nearbyHulls(h.hulls,bounds),limbs=h.limbs.query(bounds);
+function birdPathCandidates(h,a,b,margin){
+  const bounds=sweptBounds(a,b,margin);
+  return {solids:nearbyHulls(h.hulls,bounds),limbs:h.limbs.query(bounds)};
+}
+// Different candidate arcs with the same horizontal envelope share the
+// exact same broadphase. Height/footprint checks remain per sample.
+export function birdPathClear(h,a,b,edge,candidates=null){
+  const d=dist3(a,b),{solids,limbs}=candidates??birdPathCandidates(h,a,b,Math.abs(edge.bend??0)+.44);
   const samples=Math.max(10,Math.ceil(d/.15));
   for(let i=0;i<=samples;i++){
     const t=i/samples,p=birdPath(a,b,edge,t),end=t<.10?a:t>.90?b:null,
@@ -115,12 +122,14 @@ export function birdPathClear(h,a,b,edge){
 function link(h,a,b,limit=7.1){
   const d=distance(a,b),dy=Math.abs(a.y-b.y);
   if(d<.20&&dy<.24||dist3(a,b)>limit)return null;
+  let straight=null,bent=null;
+  const clear=e=>birdPathClear(h,a,b,e,e.bend?(bent??=birdPathCandidates(h,a,b,Math.abs(e.bend)+.44)):(straight??=birdPathCandidates(h,a,b,.44)));
   if(!perch(a)&&!perch(b)&&d<1.02&&dy<.24){
-    const e={kind:"hop",lift:.075+d*.085,bend:0};if(birdPathClear(h,a,b,e))return e;
+    const e={kind:"hop",lift:.075+d*.085,bend:0};if(clear(e))return e;
   }
   if(dist3(a,b)<.72)return null;
   for(const lift of (limit>7.1?[.30,.61,1.02,1.48,2.1,2.7]:[.30,.61,1.02,1.48]))for(const bend of [0,.32,-.32]){
-    const e={kind:"flight",lift,bend};if(birdPathClear(h,a,b,e))return e;
+    const e={kind:"flight",lift,bend};if(clear(e))return e;
   }
   return null;
 }

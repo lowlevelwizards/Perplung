@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {createWorld,persistentCheckpoint,restoreWorld,snapshot} from "../src/game/world.js";
 import {generateLayout} from "../src/game/layout.js";
+import {grassCatalogMetrics} from "../src/environment/grass-catalog.js";
 import {fireflySettings,fireflyPockets,fireflyActivity,fireflyPulse,fireflyDrift,reactFirefly} from "../src/effects/fireflies.js";
 const layout=generateLayout(0),world=createWorld(0,layout);
 test("ambient fireflies use seeded, separated damp woodland pockets without authoritative records",()=>{
-  const a=fireflyPockets(layout),b=fireflyPockets(layout);assert.deepEqual(a,b);
+  const before=grassCatalogMetrics(layout.grass),a=fireflyPockets(layout),b=fireflyPockets(layout);assert.deepEqual(a,b);assert.deepEqual(grassCatalogMetrics(layout.grass),before);
   assert.equal(a.length,fireflySettings.groups);assert(a.some(p=>p.wet));assert(a.some(p=>Math.hypot(p.x+1.55,p.z+.2)<7));
   for(const [i,p] of a.entries()){assert.equal(p.motes.length,fireflySettings.perGroup);for(const q of a.slice(0,i))assert(Math.hypot(p.x-q.x,p.z-q.z)>=8);}
   assert.equal(Object.keys(world.wildlife).length,32);assert(!Object.values(world.wildlife).some(f=>f.species==="firefly"));

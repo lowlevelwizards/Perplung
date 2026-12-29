@@ -2,7 +2,7 @@
 // surface contacts. Only generation searches for paths; runtime follows
 // cached routes between the same physical contacts as normal locomotion.
 import {tickRate} from "../day-clock.js";
-import {distance,stepsTo,quietLinkClear,visitorSpeed} from "./common.js";
+import {distance,stepsTo,reverseContacts,quietLinkClear,visitorSpeed} from "./common.js";
 
 // Prefer a spread of real habitats with seeded variation, not a fixed camp
 // encounter or a maximum-distance race to the boundary.
@@ -24,8 +24,18 @@ export function reverseLink(l,to){return {...l,to,...(l.bend==null?{}:{bend:0-l.
 function bridgePath(a,b,pointAt,edge,stride,maxExpanded=100,maxDistance=12){
   const direct=edge(a,b);if(direct&&edge(b,a))return {points:[],edges:[direct]};
   if(!pointAt||distance(a,b)>maxDistance)return null;
-  const root={p:a,i:0,j:0,g:0,from:null},open=[root],seen=new Map([["0:0",root]]);
-  const goal=(r)=>{const l=edge(r.p,b);return l&&edge(b,r.p)?l:null;};
+  const root={p:a,i:0,j:0,g:0,from:null,key:"0:0"},open=[root],seen=new Map([["0:0",root]]),contacts=new Map([["0:0",a]]),checks=new Map();
+  function checked(from,to,fromKey,toKey){
+    const key=fromKey+">"+toKey;
+    if(checks.has(key))return checks.get(key);
+    const forward=edge(from,to),reverse=forward?edge(to,from):null;
+    const result=forward&&reverse?forward:null;
+    checks.set(key,result);
+    // A failed first direction also proves the opposite pair unusable.
+    checks.set(toKey+">"+fromKey,forward&&reverse?reverse:null);
+    return result;
+  }
+  const goal=r=>checked(r.p,b,r.key,"goal");
   for(let count=0;open.length&&count<maxExpanded;count++){
     let best=0;for(let i=1;i<open.length;i++)if(open[i].g+distance(open[i].p,b)<open[best].g+distance(open[best].p,b))best=i;
     const r=open.splice(best,1)[0];if(r.done){count--;continue;}r.done=true;
@@ -34,23 +44,35 @@ function bridgePath(a,b,pointAt,edge,stride,maxExpanded=100,maxDistance=12){
     for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]]){
       const i=r.i+dx,j=r.j+dz,key=i+":"+j,g=r.g+Math.hypot(dx,dz)*stride,old=seen.get(key);
       if(g+distance({x:a.x+i*stride,z:a.z+j*stride},b)>distance(a,b)*1.8+2.5||old&&old.g<=g)continue;
-      const p=old?.p??pointAt(a.x+i*stride,a.z+j*stride);if(!p)continue;
-      const l=edge(r.p,p);if(!l||!edge(p,r.p))continue;
-      const next={p,i,j,g,from:r,edge:l};seen.set(key,next);open.push(next);
+      if(!contacts.has(key))contacts.set(key,pointAt(a.x+i*stride,a.z+j*stride));
+      const p=contacts.get(key);if(!p)continue;
+      const l=checked(r.p,p,r.key,key);if(!l)continue;
+      const next={p,i,j,g,from:r,edge:l,key};seen.set(key,next);open.push(next);
     }
   }
   return null;
 }
+// Only the original nearest 12/32 candidate pairs ever get validated.
+// Keep that exact stable prefix rather than allocate and sort the entire
+// cross product of two banks on every prospective bridge.
+function nearestContactPairs(a,b,source,target,range,limit,inclusive=false){
+  const best=[];
+  for(const i of source)for(const j of target){
+    const d=distance(a[i],b[j]);
+    if(d<=.20||(inclusive?d>range:d>=range)||best.length===limit&&d>=best.at(-1).d)continue;
+    let k=best.length;while(k&&best[k-1].d>d)k--;
+    best.splice(k,0,{i,j,d});if(best.length>limit)best.pop();
+  }
+  return best;
+}
 export function appendHabitat(f,bank,edge,pointAt=null,stride=.8){
   if(f.nodes.length+bank.nodes.length+25>245)return false;
   // Closest usable pairs, preferring a single valid physical crossing.
-  const pairs=[],bankSteps=stepsTo(bank,(_p,i)=>i===bank.homeNode),
+  const bankSteps=stepsTo(bank,(_p,i)=>i===bank.homeNode),
     sourceSteps=stepsTo(f,(_p,i)=>(f.habitats??[{homeNode:f.homeNode??0}]).some(h=>i===h.homeNode));
-  for(let i=0;i<f.nodes.length;i++)if(f.links[i].length&&sourceSteps[i]>=0&&habitatOf(f.nodes[i])>=0)
-    for(let j=0;j<bank.nodes.length;j++)if(bank.links[j].length&&bankSteps[j]>=0){
-      const d=distance(f.nodes[i],bank.nodes[j]);if(d>.20&&d<=12)pairs.push({i,j,d});
-    }
-  pairs.sort((a,b)=>a.d-b.d);
+  const source=f.nodes.map((_,i)=>i).filter(i=>f.links[i].length&&sourceSteps[i]>=0&&habitatOf(f.nodes[i])>=0),
+    target=bank.nodes.map((_,i)=>i).filter(i=>bank.links[i].length&&bankSteps[i]>=0),
+    pairs=nearestContactPairs(f.nodes,bank.nodes,source,target,12,32,true);
   let found=null;
   for(const pair of pairs.slice(0,32)){
     const a=f.nodes[pair.i],b=bank.nodes[pair.j],l=edge(a,b);
@@ -108,7 +130,7 @@ export function chooseHabitat(f,others,random,threat=null,context=null,crowded=f
         const q=o.nodes[o.habitats[o.roamTarget]?.homeNode??o.action.to];
         if(distance(p,q)<4.2)occupants++;
       }
-      const disturbance=players.reduce((v,a)=>Math.max(v,Math.max(0,9-distance(p,a.motion.position))*(visitorSpeed(a.motion)>1?1.1:.4)),0);
+      const disturbance=players.reduce((v,a)=>Math.max(v,Math.max(0,9-distance(p,a.motion.position))*((context?.visitor?.(a)?.speed??visitorSpeed(a.motion))>1?1.1:.4)),0);
       const q=h.quality??{},night=hour<6.5||hour>18.5,demand=threat?20:10+random()*10;
       const habitatValue=f.species==="frog"?(q.wet??0)*(night?3:1.4):f.species==="rabbit"?(q.cover??0)*(night?3:1.5):
         f.species==="bird"?f.variant==="blueTit"?(q.branch??0)*3:f.variant==="blackbird"?(q.litter??0)*4:0:(q.cover??0)*(night?3:1);
@@ -193,12 +215,10 @@ export function connectPopulation(residents,extraBanks,{edge,pointAt=null,stride
   for(const {a,b} of pairs){
     if(root(a.homeNode)===root(b.homeNode))continue;
     if(searches++>=bridgeLimit)break;
-    const contacts=[];
-    for(const i of a.members)if(links[i].length&&root(i)===root(a.homeNode))
-      for(const j of b.members)if(links[j].length&&root(j)===root(b.homeNode)){
-        const d=distance(nodes[i],nodes[j]);if(d>.20&&d<range)contacts.push({i,j,d});
-      }
-    contacts.sort((a,b)=>a.d-b.d);
+    const aRoot=root(a.homeNode),bRoot=root(b.homeNode),
+      source=a.members.filter(i=>links[i].length&&root(i)===aRoot),
+      target=b.members.filter(i=>links[i].length&&root(i)===bRoot),
+      contacts=nearestContactPairs(nodes,nodes,source,target,range,12);
     let route=null;
     for(const p of contacts.slice(0,12)){
       const l=edge(nodes[p.i],nodes[p.j]);if(l&&edge(nodes[p.j],nodes[p.i])){route={...p,points:[],edges:[l]};break;}
@@ -232,6 +252,7 @@ export function connectPopulation(residents,extraBanks,{edge,pointAt=null,stride
   for(const c of components.values()){
     c.nodes=c.vertices.map(i=>({...nodes[i],habitat:c.areas.get(nodes[i].habitat)??-1}));
     c.links=c.vertices.map(i=>links[i].filter(l=>c.mapping.has(l.to)).map(l=>({...l,to:c.mapping.get(l.to)})));
+    reverseContacts(c,true);
     c.habitatSteps=c.habitats.map(h=>stepsTo(c,(_p,i)=>i===h.homeNode));
     if(rest)c.restSteps=rest(c);
   }
