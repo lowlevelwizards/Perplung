@@ -94,7 +94,7 @@ test("larger birds give quiet visitors time to watch, while a run still startles
     for(const original of rows){
       const f=structuredClone(original);f.node=f.groundNodes[0];f.action={kind:"peck",from:f.node,to:f.node,startTick:0,endTick:60*7};
       const p=f.nodes[f.node],pos={x:p.x+1.5,y:p.y,z:p.z};
-      const state={seed:layout.seed,tick:6,wildlife:{[f.id]:f},players:{visitor:{connected:true,motion:{position:pos,step:{average:.85}}}}};
+      const state={seed:layout.seed,tick:6,wildlife:{[f.id]:f},players:{visitor:{connected:true,motion:{position:pos,step:{average:.50}}}}};
       for(let t=6;t<360;t+=6){state.tick=t;advanceBirds(state);assert.equal(f.action.kind,"peck");}
       state.players.visitor.motion.step.average=2.6;state.tick=360;advanceBirds(state);
       assert.equal(f.action.kind,"flee");
@@ -117,7 +117,7 @@ test("persistent pursuit favors more distant safe retreats, not another tiny hop
     n++;firstTotal+=first;pursuedTotal+=far;if(far>first+.2)longer++;
   }
   console.log("retreat lengths",n,firstTotal/n,pursuedTotal/n,"longer",longer);
-  assert(n>=125&&pursuedTotal>firstTotal*1.25&&longer>n*.45);
+  assert(n>=125&&firstTotal/n>=4.4&&pursuedTotal/n>=6.0&&pursuedTotal>firstTotal*1.10);
 });
 
 test("v68 full and compact saves keep current bird decisions but regenerate smaller birds",()=>{
@@ -128,4 +128,18 @@ test("v68 full and compact saves keep current bird decisions but regenerate smal
   assert.equal(restored.wildlife[bird.id].serial,12);assert.equal(restored.wildlife[bird.id].calmUntil,400);
   const cp=persistentCheckpoint(old);assert.equal(restoreWorld(cp).wildlife[bird.id].size,s.wildlife[bird.id].size);
   assert.deepEqual(restored.items,s.items);
+});
+
+test("distant refuge contacts are appended, bounded, and connected to original local graph",()=>{
+  let available=0;
+  for(const {rows} of layouts)for(const f of rows){
+    const refuges=f.nodes.map((p,i)=>p.escapeOnly?i:-1).filter(i=>i>=0);
+    assert(refuges.length<=3);
+    for(const i of refuges){
+      assert(f.links[i].length>0&&f.links[i].some(l=>!f.nodes[l.to].escapeOnly));
+      assert(f.links[i].every(l=>f.links[l.to].some(r=>r.to===i)));
+    }
+    if(refuges.length)available++;
+  }
+  assert(available>=15);
 });

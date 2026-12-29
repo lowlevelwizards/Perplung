@@ -13,12 +13,12 @@ import {point,distance,rngFor,solidAt,begin,senseVisitors,curiosityStep,quietLin
 
 export const birdVariants=["robin","blueTit","blackbird"];
 export const birdSizes={robin:.4165,blueTit:.34,blackbird:.476};
-export const birdRules=Object.freeze({count:6,awakeRange:18,stillAlarm:.48,walkAlarm:1.25,runAlarm:3.8,curiosityRange:5.6,curiosityStop:.85,hearingHeight:4.2,heightWeight:.42,decisionTicks:6});
-const perchAwareness={...birdRules,stillAlarm:.35,walkAlarm:.85,runAlarm:2.4};
+export const birdRules=Object.freeze({count:6,awakeRange:18,stillAlarm:.48,walkAlarm:1.60,runAlarm:5.0,curiosityRange:5.6,curiosityStop:.85,hearingHeight:4.2,heightWeight:.42,decisionTicks:6});
+const perchAwareness={...birdRules,stillAlarm:.35,walkAlarm:1.25,runAlarm:3.4};
 // Recent fright already has a bounded cooldown. Use it to recognize a
 // second approach rather than introducing another replicated chase state.
-const pursuedGround={...birdRules,walkAlarm:1.75,runAlarm:4.8};
-const pursuedPerch={...perchAwareness,walkAlarm:1.45,runAlarm:3.7};
+const pursuedGround={...birdRules,walkAlarm:2.2,runAlarm:6.2};
+const pursuedPerch={...perchAwareness,walkAlarm:1.8,runAlarm:4.8};
 const travel=kind=>kind==="flight"||kind==="flee"||kind==="hop";
 const perch=p=>p.supportId!=="ground";
 const dist3=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
@@ -73,14 +73,14 @@ export function birdPathClear(h,a,b,edge){
   }
   return true;
 }
-function link(h,a,b){
+function link(h,a,b,limit=7.1){
   const d=distance(a,b),dy=Math.abs(a.y-b.y);
-  if(d<.20&&dy<.24||dist3(a,b)>7.1)return null;
+  if(d<.20&&dy<.24||dist3(a,b)>limit)return null;
   if(!perch(a)&&!perch(b)&&d<1.02&&dy<.24){
     const e={kind:"hop",lift:.075+d*.085,bend:0};if(birdPathClear(h,a,b,e))return e;
   }
   if(dist3(a,b)<.72)return null;
-  for(const lift of [.30,.61,1.02,1.48])for(const bend of [0,.32,-.32]){
+  for(const lift of (limit>7.1?[.30,.61,1.02,1.48,2.1,2.7]:[.30,.61,1.02,1.48]))for(const bend of [0,.32,-.32]){
     const e={kind:"flight",lift,bend};if(birdPathClear(h,a,b,e))return e;
   }
   return null;
@@ -114,6 +114,27 @@ function territory(h,home,opening=false){
   const groundNodes=nodes.map((p,i)=>!perch(p)&&valid[i]&&links[i].some(l=>l.kind==="flight"&&perch(nodes[l.to]))?i:-1).filter(i=>i>=0);
   const airNodes=nodes.map((p,i)=>perch(p)&&valid[i]?i:-1).filter(i=>i>=0);
   if(groundNodes.length<2||airNodes.length<2||!airNodes.some(i=>nodes[i].branch!=null))return null;
+  // Append a small set of real, distant refuge perches after the local
+  // graph is validated. Existing indexes and ordinary foraging stay intact.
+  // Only validate candidates in three bounded directions; no live path search.
+  const baseCount=nodes.length,refuges=h.perches.filter(p=>distance(p,home)>=5.8&&distance(p,home)<=10.2);
+  for(let sector=0;sector<3;sector++){
+    const heading=sector*Math.PI*2/3;
+    const angle=p=>Math.abs(angleDelta(heading,Math.atan2(p.z-home.z,p.x-home.x)));
+    const nearby=refuges.filter(p=>angle(p)<=Math.PI/3&&nodes.every(q=>dist3(p,q)>1.1))
+      .sort((a,b)=>Math.abs(distance(a,home)-8.4)-Math.abs(distance(b,home)-8.4));
+    for(const p of nearby.slice(0,4)){
+      const edges=[];
+      for(let i=0;i<baseCount;i++){
+        if(!valid[i])continue;
+        const l=link(h,nodes[i],p,10.5);if(l)edges.push({...l,to:i});
+      }
+      if(!edges.length)continue;
+      const id=nodes.length;nodes.push({...p,escapeOnly:true});links.push(edges.map(l=>({...l,bend:-l.bend})));
+      for(const l of edges)links[l.to].push({...l,to:id});
+      break;
+    }
+  }
   return {nodes,links,groundNodes,airNodes};
 }
 function viewClear(h,p){
@@ -214,7 +235,7 @@ export function advanceBirds(state){
     const sense=senseVisitors(f,players,awareness),threat=sense.threat;
     if(threat){
       f.calmUntil=tick+tickRate*7;
-      const route=chooseLink(f,birds,random,(p,l)=>l.kind==="flight"&&dist3(p,threat)>dist3(here,threat)+.12,(p,l)=>pursued?Math.min(8,dist3(p,threat))*1.5+dist3(here,p)*.30+(perch(p)?2.5:0):Math.min(3.2,dist3(p,threat))*.75+(perch(p)?3:0)-Math.abs(dist3(here,p)-2.2)*.7-Math.max(0,p.y-terrainHeight(p.x,p.z)-1.5)*1.2);
+      const route=chooseLink(f,birds,random,(p,l)=>l.kind==="flight"&&dist3(p,threat)>dist3(here,threat)+.12,(p,l)=>pursued?Math.min(12,dist3(p,threat))*1.5+dist3(here,p)*.46+(perch(p)?3.2:0):Math.min(7,dist3(p,threat))*1.35+(perch(p)?3.2:0)-Math.abs(dist3(here,p)-5.4)*.52-Math.max(0,p.y-terrainHeight(p.x,p.z)-1.8)*.5);
       if(route){startTravel(f,route,tick,true);continue;}
       const away=chooseLink(f,birds,random,p=>dist3(p,threat)>dist3(here,threat)+.09,p=>dist3(p,threat));
       if(away){startTravel(f,away,tick,true);continue;}
@@ -236,7 +257,7 @@ export function advanceBirds(state){
     }
     if(random()<(active?.28:.18)){
       const groundPreference=f.variant==="blueTit"?-.7:1.2;
-      const l=chooseLink(f,birds,random,(p,l)=>quietLinkClear(f,l,players,birdRules),(p,l)=>(perch(here)===perch(p)?.45:0)+(perch(p)?-groundPreference:groundPreference)+(l.kind==="hop"?1.3:0)-dist3(here,p)*.42-Math.max(0,p.y-terrainHeight(p.x,p.z)-1.6)*.8);
+      const l=chooseLink(f,birds,random,(p,l)=>!p.escapeOnly&&quietLinkClear(f,l,players,birdRules),(p,l)=>(perch(here)===perch(p)?.45:0)+(perch(p)?-groundPreference:groundPreference)+(l.kind==="hop"?1.3:0)-dist3(here,p)*.42-Math.max(0,p.y-terrainHeight(p.x,p.z)-1.6)*.8);
       if(l){startTravel(f,l,tick);continue;}
     }
     const responding=birds.some(o=>o!==f&&o.action.kind==="call"&&distance(here,o.nodes[o.node])<8&&tick-o.action.startTick>15&&tick-o.action.startTick<85);
