@@ -20,6 +20,7 @@
       "./src/animals/bird.js",
       "./src/animals/butterfly.js",
       "./src/animals/dragonfly.js",
+      "./src/animals/firefly.js",
       "./src/animals/frog.js",
       "./src/animals/nests.js",
       "./src/animals/rabbit.js",
@@ -119,6 +120,7 @@
       "./src/game/wildlife/dragonfly.js",
       "./src/game/wildlife/feathers.js",
       "./src/game/wildlife/feeding.js",
+      "./src/game/wildlife/firefly.js",
       "./src/game/wildlife/foraging.js",
       "./src/game/wildlife/frog.js",
       "./src/game/wildlife/habitats.js",
@@ -255,6 +257,7 @@
         <option value="bird">Bird</option>
         <option value="dragonfly">Dragonfly</option>
         <option value="butterfly">Butterfly</option>
+        <option value="firefly">Firefly</option>
         <option value="thread">Thread spool</option>
         <option value="rope">Rope coil</option>
         <option value="campfire">Campfire</option>
@@ -281,6 +284,10 @@
     <div class="control" id="butterfly-controls" hidden>
       <label for="butterfly-color">Species</label><select id="butterfly-color"><option value="brimstone">Brimstone</option><option value="peacock">Peacock</option><option value="smallBlue">Small blue</option><option value="speckledWood">Speckled wood</option><option value="comma">Comma</option><option value="hollyBlue">Holly blue</option><option value="smallWhite">Small white</option></select>
       <label for="butterfly-pose">Behavior</label><select id="butterfly-pose"><option value="flight">Flutter</option><option value="escape">Escape</option><option value="perch">Perch</option></select>
+    </div>
+    <div class="control" id="firefly-controls" hidden>
+      <label for="firefly-color">Color</label><select id="firefly-color"><option value="gold">Lime-gold</option></select>
+      <label for="firefly-pose">Behavior</label><select id="firefly-pose"><option value="flight">Night glow</option><option value="perch">Resting glow</option><option value="day">Daytime</option></select>
     </div>
     <div class="control" id="fish-size-control" hidden><label for="fish-size">Fish size</label><select id="fish-size"><option value="small">Small</option><option value="medium" selected>Medium</option><option value="large">Large</option></select></div>
     <div class="control">

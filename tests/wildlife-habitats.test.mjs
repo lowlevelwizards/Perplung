@@ -8,9 +8,10 @@ import {distance} from "../src/game/wildlife/common.js";
 
 const layout=generateLayout(0),animals=Object.values(createWildlife(layout));
 test("each resident has connected natural alternative areas without increasing population",()=>{
-  assert.equal(animals.filter(f=>!["dragonfly","butterfly"].includes(f.species)).length,16);
+  assert.equal(animals.filter(f=>!["dragonfly","butterfly","firefly"].includes(f.species)).length,16);
   assert.equal(animals.filter(f=>f.species==="dragonfly").length,8);
   assert.equal(animals.filter(f=>f.species==="butterfly").length,8);
+  assert.equal(animals.filter(f=>f.species==="firefly").length,12);
   for(const f of animals){
     assert(f.habitats.length>=2&&f.nodes.length<250);
     for(const h of f.habitats){assert.equal(habitatOf(f.nodes[h.homeNode]),h.id);assert(f.habitatSteps[h.id][f.node]>=0);}
@@ -26,10 +27,11 @@ test("ordinary offscreen time and fright can carry animals to different real are
       const f=structuredClone(raw),start=f.nodes[f.node],home=habitatOf(start),motion={position:scare?{x:start.x+1.25,y:start.y,z:start.z}:{x:start.x+40,y:start.y,z:start.z+40},step:{average:scare?2.6:0},idleTime:10};
       const state={seed:0,tick:0,wildlife:{[f.id]:f},players:{p:{connected:true,motion}}};
       let seen=f.serial,relocated=false;
+      const offset=f.species==="firefly"?540*60:0;
       for(let t=0;t<60*(scare?110:240);t+=6){
-        state.tick=t;if(scare&&t===18*60){motion.position={x:start.x+35,y:start.y,z:start.z+35};motion.step.average=0;}
+        state.tick=t+offset;if(scare&&t===18*60){motion.position={x:start.x+35,y:start.y,z:start.z+35};motion.step.average=0;}
         advanceWildlife(state);
-        if(seen!==f.serial){seen=f.serial;const a=f.action;if(a.from!==a.to)assert(f.links[a.from].some(l=>l.to===a.to));assert(Number.isFinite(sampleWildlife(f,t).y));}
+        if(seen!==f.serial){seen=f.serial;const a=f.action;if(a.from!==a.to)assert(f.links[a.from].some(l=>l.to===a.to));assert(Number.isFinite(sampleWildlife(f,state.tick).y));}
         if(f.habitats.some(h=>f.node===h.homeNode&&h.id!==home)){relocated=true;break;}
       }
       if(relocated)stat[scare?"scared":"quiet"]++;
