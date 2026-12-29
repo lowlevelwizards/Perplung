@@ -59,7 +59,8 @@ test("running approach chooses a safe visible flee; a patient visitor can observ
 });
 test("nighttime resting bird does not chatter or perform restless foraging",()=>{
   const f=structuredClone(layouts[0].rows[1]),p=f.nodes[f.node],state={seed:0,tick:Math.round(14/24*18*60*60/6)*6,wildlife:{[f.id]:f},players:{p:{connected:true,motion:{position:{x:p.x+8,y:p.y,z:p.z},idleTime:5}}}};
-  f.action.endTick=0;advanceBirds(state);assert.equal(f.action.kind,"rest");assert(f.action.endTick-state.tick>=480);
+  f.action.endTick=0;for(let i=0;i<40;i++){advanceBirds(state);if(f.action.kind==="roost")break;state.tick=Math.ceil(f.action.endTick/6)*6;}
+  assert.equal(f.action.kind,"roost");assert.equal(f.node,f.roostNode);assert(f.action.endTick-state.tick>=480);
 });
 test("shared pose has tucked feet, articulated wings, and distinct peck, preen and call",()=>{
   const rest=birdPose("rest",.5,0,1),flight=birdPose("flight",.25,.2,1),peck=birdPose("peck",.5,0,.23),preen=birdPose("preen",.5,0,1);

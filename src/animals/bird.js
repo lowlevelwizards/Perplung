@@ -29,7 +29,7 @@ function coatTexture(scene,variant){
         c=mix(c,[44,66,75],Math.max(stripe,1-smooth((h+.50)/.16)));
       }
       const side=u<.25||u>.75?.077:.423,delta=Math.min(Math.abs(u-side),1-Math.abs(u-side));
-      const eye=Math.hypot((v-.37)/.077,delta/(.041*[1,.65,.30,.12][i]));
+      const eye=i===3?Math.hypot((v-.37-.012*Math.cos(delta/.044*Math.PI))/.009,delta/.041):Math.hypot((v-.37)/.077,delta/(.041*[1,.65,.30][i]));
       if(variant==="blackbird"&&i===0)c=mix(c,[220,156,65],1-smooth((eye-1.05)/.18));
       c=mix(c,[35,29,27],1-smooth((eye-.82)/.18));
     }else if(i===4){
@@ -109,6 +109,12 @@ export function birdPose(kind,t,motion=0,seconds=0,variant="robin"){
     crouch=.06*Math.sin(Math.PI*clamp(t/.16,0,1))+.065*Math.sin(Math.PI*clamp((t-.84)/.16,0,1));tuck=.48*Math.sin(Math.PI*motion);tail=.17+.23*Math.sin(motion*Math.PI);bodyPitch=.10+.08*Math.sin(motion*Math.PI*2);
   }else if(kind==="peck"){
     const pulse=Math.pow(Math.max(0,Math.sin(seconds*6.8)),3)*envelope(t);crouch=.09*pulse;bodyPitch=-.56*pulse;headPitch=-.46*pulse;lift=-.19*pulse;tail=.17-.28*pulse;
+  }else if(kind==="roost"){
+    // A drowsy little puff, chest down and head resting on the shoulder.
+    puff=.17;crouch=.16;bodyPitch=.12;headYaw=.76;headPitch=-.27;headRoll=.13;lift=-.10;tail=.12;
+  }else if(kind==="wake"){
+    const p=envelope(t);puff=.12*(1-t);crouch=.08*(1-t);headPitch=.20*p;
+    spread=.62*p;stretchSide=.42;tail=.16+.23*p;lift=.04*p;
   }else if(kind==="foodInspect"){
     const p=envelope(t),turn=smooth(t/.32)-2*smooth((t-.56)/.23);
     headRoll=.34*p*turn;headPitch=-.24*p;lift=-.05*p;tail=.22;
@@ -175,7 +181,7 @@ export function createBird(scene,variant="robin",label="bird"){
     const lower=offset(head,0,-.023,-.219*headScale,headYaw,hp,headRoll);
     set("jaw",...lower,1,1,coat==="blackbird"?1.2:1,headYaw,hp-jaw,headRoll);
     set("tail",...offset(body,0,-.075,.40*long,0,bodyPitch,0),1+.35*spread,1,coat==="blackbird"?1.32:coat==="blueTit"?.78:.86,0,bodyPitch+tail);
-    const blinkTime=((seconds+phase*1.9)%4.6+4.6)%4.6,blink=blinkTime>4.34?Math.round((1-clamp(Math.abs(blinkTime-4.47)/.13,0,1))*3):0;
+    const blinkTime=((seconds+phase*1.9)%4.6+4.6)%4.6,blink=kind==="roost"?3:blinkTime>4.34?Math.round((1-clamp(Math.abs(blinkTime-4.47)/.13,0,1))*3):0;
     if(blink!==lastBlink){lastBlink=blink;for(const [i,u,v] of eyeVertices){const uv=tile(blink,u,v);uvs[i*2]=uv[0];uvs[i*2+1]=uv[1];}m.updateVerticesData(B.VertexBuffer.UVKind,uvs);}
     for(const [s,sign] of [["L",1],["R",-1]]){
       const wingSpread=spread*(1-Math.abs(stretchSide)*.45+stretchSide*sign*.45);

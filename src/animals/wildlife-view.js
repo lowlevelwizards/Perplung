@@ -2,6 +2,7 @@ import {sampleWildlife} from "../game/wildlife/index.js";
 import {frogVariants} from "../game/wildlife/frog.js";
 import {rabbitVariants} from "../game/wildlife/rabbit.js";
 import {birdVariants,birdSizes,birdTravel,hangPhase} from "../game/wildlife/bird.js";
+import {createNestView} from "./nests.js";
 import {createBird} from "./bird.js";
 import {treeWindWeight} from "../environment/wind.js";
 import {createRabbit} from "./rabbit.js";
@@ -19,7 +20,7 @@ const speciesView={
 };
 export function createWildlifeView(viewport,surfaceEffects,leafEffects=null){
   const B=BABYLON,{scene,lighting,camera}=viewport;
-  const models=new Map(),contacts=[],windFlow={},audio=createWildlifeAudio(),sample={},shadowMaterial=createContactMaterial(scene);
+  const nests=createNestView(viewport),models=new Map(),contacts=[],windFlow={},audio=createWildlifeAudio(),sample={},shadowMaterial=createContactMaterial(scene);
   lighting.registerContact(shadowMaterial);
   let lastTick=0,clock=null;
   function spawn(f){
@@ -45,7 +46,7 @@ export function createWildlifeView(viewport,surfaceEffects,leafEffects=null){
     if(clock===null||world.tick<lastTick||Math.abs(world.tick-clock)>18)clock=world.tick;
     else if(online)clock=clamp(clock+dt*60,world.tick-4,world.tick+1);
     else clock=world.tick+subTick;
-    lastTick=world.tick;contacts.length=0;
+    lastTick=world.tick;contacts.length=0;nests.update(world,actors,visible);
     if(!visible){for(const r of models.values())hide(r);return;}
     const listener=actors[0],target=camera.target;
     for(const f of Object.values(world.wildlife??{})){
@@ -150,7 +151,7 @@ export function createWildlifeView(viewport,surfaceEffects,leafEffects=null){
     if(preview.kind!==kind){preview.kind=kind;preview.elapsed=0;}
     preview.elapsed=(preview.elapsed??0)+dt;
     if(species==="bird"){
-      const period=kind==="hop"?.72:kind==="call"||kind==="reply"?1.10:kind==="flight"||kind==="takeoff"||kind==="land"?1.65:kind==="hang"?1.85:kind==="stretch"?2.45:kind==="rummage"?3.7:kind==="foodEat"?1.15:kind==="foodInspect"?1.2:kind==="foodSatisfied"?1.6:2.6,cycle=(preview.elapsed%period)/period;
+      const period=kind==="hop"?.72:kind==="call"||kind==="reply"?1.10:kind==="flight"||kind==="takeoff"||kind==="land"?1.65:kind==="hang"?1.85:kind==="stretch"?2.45:kind==="rummage"?3.7:kind==="foodEat"?1.15:kind==="foodInspect"?1.2:kind==="foodSatisfied"?1.6:kind==="wake"?2.1:2.6,cycle=(preview.elapsed%period)/period;
       const m=clamp((cycle-.10)/.80,0,1);preview.pose(kind,cycle,m,preview.elapsed);
       preview.mesh.rotation.x=kind==="hang"?hangPhase(cycle):0;
       preview.mesh.position.y=-.32+(kind==="hang"?.22*Math.sin(hangPhase(cycle)/2):kind==="hop"?.18*Math.sin(m*Math.PI):kind==="flight"?.52*Math.sin(m*Math.PI):kind==="takeoff"?.53*smooth(m):kind==="land"?.53*(1-smooth(m)):0);
@@ -162,5 +163,5 @@ export function createWildlifeView(viewport,surfaceEffects,leafEffects=null){
     preview.pose(pose,cycle,motion,preview.elapsed);
     preview.mesh.position.y=-.32+(moving?4*motion*(1-motion)*(species==="rabbit"?.22:.45):0);
   }
-  return {update,study,contacts,metrics:()=>({resident:models.size,visible:[...models.values()].filter(r=>r.mesh.isEnabled()).length})};
+  return {update,study,contacts,metrics:()=>({nests:nests.metrics(),resident:models.size,visible:[...models.values()].filter(r=>r.mesh.isEnabled()).length})};
 }

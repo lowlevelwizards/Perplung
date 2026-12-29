@@ -13,6 +13,7 @@ import {point,distance,rngFor,solidAt,begin,senseVisitors,curiosityStep,quietLin
 
 import {habitatBank,appendHabitat,finalizeHabitats,habitatOf,localContact,requestRelocation,relocationLink} from "./habitats.js";
 
+import {assignRoosts,roostTime,secondsUntilDawn,roostLink} from "./roosts.js";
 import {featherOpportunity,shedFeather} from "./feathers.js";
 import {trustLevel,findWildlifeOffers,foodApproachSafe,feedingOfferValid,consumeWildlifeOffer,installFeedingContact,clearFeedingContact,foodRoute,trustedRules,familiarVisitor} from "./feeding.js";
 
@@ -63,7 +64,7 @@ export function birdHabitat(layout){
     for(const p of facts.birdPerches??[]){
       const v=p.point,dx=p.b.x-p.a.x,dz=p.b.z-p.a.z,dy=p.b.y-p.a.y,above=v.y-terrainHeight(v.x,v.z);
       if(above<.58||above>3.6||Math.hypot(v.x-spec.x,v.z-spec.z)<spec.diameter*.52+.17)continue;
-      const q={...point(v.x,v.y,v.z,false,supportId),branch:p.limb,above,branchAxis:[dx,dy,dz],branchCenter:{x:lerp(p.a.x,p.b.x,.88),y:lerp(p.a.y,p.b.y,.88),z:lerp(p.a.z,p.b.z,.88)},perchYaw:Math.atan2(-dz,dx),perchRoll:Math.atan2(dy,Math.hypot(dx,dz)),windTree:facts.windTree};
+      const q={...point(v.x,v.y,v.z,false,supportId),branch:p.limb,branchRadius:p.radius,above,branchAxis:[dx,dy,dz],branchCenter:{x:lerp(p.a.x,p.b.x,.88),y:lerp(p.a.y,p.b.y,.88),z:lerp(p.a.z,p.b.z,.88)},perchYaw:Math.atan2(-dz,dx),perchRoll:Math.atan2(dy,Math.hypot(dx,dz)),windTree:facts.windTree};
       if(!solidAt(hulls,q,.16,.39))perches.push(q);
     }
   }
@@ -306,6 +307,7 @@ export function generateBirds(layout){
     }
     finalizeHabitats(f);
   }
+  assignRoosts(Object.values(birds),h);
   return birds;
 }
 const failedFoodPlans=new WeakMap();
@@ -396,8 +398,8 @@ export function birdSample(f,tick,out={}){
     }
     windFrom=(1-smooth(motion/.20));windTo=smooth((motion-.80)/.20);
   }else {windFrom=1;if(a.kind==="hang"&&from.hang){p=hangingContact(from,t,yaw);pitch=p.pitch;}}
-  const at=motion>=1?to:from,planted=!travel(a.kind)||motion===0||motion===1;
-  return Object.assign(out,{x:p.x,y:p.y,z:p.z,yaw,pitch,roll:roll+(planted?(at.perchRoll??0)*.65*(at.perchYaw!=null&&Math.abs(angleDelta(at.perchYaw,yaw))>Math.PI/2?-1:1):0),t,motion,arc,opacity:1,wet:false,kind:a.kind==="relocate"?(edgeFor(f,a).kind==="hop"?"hop":"flight"):a.kind,serial:f.serial,airborne:!planted,perched:planted&&perch(at),windFrom,windTo});
+  const at=motion>=1?to:from,planted=!travel(a.kind)||motion===0||motion===1,nested=f.nest?.node===(motion>=1?a.to:a.from);
+  return Object.assign(out,{x:p.x,y:p.y,z:p.z,yaw,pitch,roll:roll+(planted&&!nested?(at.perchRoll??0)*.65*(at.perchYaw!=null&&Math.abs(angleDelta(at.perchYaw,yaw))>Math.PI/2?-1:1):0),t,motion,arc,opacity:1,wet:false,kind:a.kind==="relocate"?(edgeFor(f,a).kind==="hop"?"hop":"flight"):a.kind,serial:f.serial,airborne:!planted,perched:planted&&perch(at),windFrom,windTo});
 }
 function startTravel(f,l,tick,reason="flight"){
   const a=f.nodes[f.node],b=f.nodes[l.to],d=dist3(a,b),kind=reason==="relocate"?"relocate":l.kind==="hop"?"hop":reason;
@@ -443,8 +445,8 @@ export function advanceBirds(state,layout=null){
   const hour=worldHour(tick),night=hour<5.8||hour>=20.5,active=hour<10||hour>16,{alarms,calls}=birdSignals(birds,tick);
   let habitat=null;const offers=!!layout&&Object.keys(state.wildlifeOffers??{}).length>0;
   for(const f of birds){
-    const a=f.action,moving=travel(a.kind),complete=tick>=a.endTick;
-    if(layout&&!night&&featherOpportunity(f,tick,birdRules.decisionTicks)){
+    const a=f.action,moving=travel(a.kind),complete=tick>=a.endTick,roosting=roostTime(f,hour),waking=a.kind==="roost"&&!roosting;
+    if(layout&&!roosting&&!night&&featherOpportunity(f,tick,birdRules.decisionTicks)){
       const p=birdSample(f,tick);
       if(players.some(actor=>distance(p,actor.motion.position)<birdRules.awakeRange))
         shedFeather(state,f,{x:p.x,y:p.y+f.size*.56,z:p.z},habitat??=birdHabitat(layout));
@@ -454,16 +456,16 @@ export function advanceBirds(state,layout=null){
     if((moving||a.kind==="hang")&&!complete)continue;
     if(moving)f.node=a.to;
     const here=f.nodes[f.node],near=players.some(p=>distance(here,p.motion.position)<birdRules.awakeRange);
-    if(!near&&!complete)continue;
+    if(!near&&!complete&&!waking)continue;
     const safeAbove=perch(here)&&(here.above??0)>.80,pursued=f.calmUntil>tick,
       awareness=safeAbove?(pursued?pursuedPerch:perchAwareness):(pursued?pursuedGround:birdRules),
       sense=near?senseVisitors(f,players,awareness,f.trust?trustedRules:null):{},threat=sense.threat,
       alarm=!pursued?nearbySignal(alarms,f,here,alarmRange):null,
-      song=!night&&!pursued&&a.kind!=="call"&&a.kind!=="reply"&&tick-a.startTick>=54?nearbySignal(calls,f,here,socialRange):null;
-    const foodProbe=offers&&!pursued&&!night&&near&&(complete||tick%60===0&&tick-a.startTick>=24);
-    if(!complete&&!threat&&!alarm&&!song&&!f.feeding&&!foodProbe)continue;
+      song=!roosting&&!night&&!pursued&&a.kind!=="call"&&a.kind!=="reply"&&tick-a.startTick>=54?nearbySignal(calls,f,here,socialRange):null;
+    const foodProbe=offers&&!roosting&&!pursued&&!night&&near&&(complete||tick%60===0&&tick-a.startTick>=24);
+    if(!complete&&!waking&&!threat&&!alarm&&!song&&!f.feeding&&!foodProbe)continue;
     const random=rngFor(state.seed,f),profile=activities[f.variant]??activities.robin;
-    if(f.roamTarget!=null&&!threat&&!f.feeding){
+    if(!roosting&&f.roamTarget!=null&&!threat&&!f.feeding){
       const l=relocationLink(f,birds,players,birdRules);
       if(l){startTravel(f,l,tick,"relocate");continue;}
     }
@@ -494,6 +496,25 @@ export function advanceBirds(state,layout=null){
         if(advanceBirdFood(state,f,birds,players,random,true))continue;
       }
     }
+    // Dusk uses the same checked graph as daylight travel. A sleeping
+    // bird is still the same body at a physical contact, not a hidden NPC.
+    if(roosting){
+      f.roamTarget=null;
+      if(pursued){begin(f,"rest",f.node,tick,3.5);continue;}
+      if(f.node===f.roostNode){begin(f,"roost",f.node,tick,secondsUntilDawn(f,hour));continue;}
+      const route=roostLink(f,birds,players,birdRules);
+      if(route){startTravel(f,route,tick);continue;}
+      // An occupied or unsafe approach may temporarily block the nest.
+      // Wait on a safe branch; do not teleport or repeatedly attempt it.
+      if(!perch(here)){const l=chooseLink(f,birds,random,(p,l)=>perch(p)&&quietLinkClear(f,l,players,birdRules));if(l){startTravel(f,l,tick);continue;}}
+      begin(f,"rest",f.node,tick,8+random()*5);continue;
+    }
+    if(waking){begin(f,"wake",f.node,tick,2.1);continue;}
+    if(a.kind==="wake"&&complete){
+      const l=chooseLink(f,birds,random,(p,l)=>quietLinkClear(f,l,players,birdRules)&&!p.escapeOnly,
+        (p,l)=>localContact(f,p)*1.6+(perch(p)===(f.variant==="blueTit")?2.2:0)-dist3(here,p)*.20);
+      if(l){startTravel(f,l,tick);continue;}
+    }
     if(moving){
       if(a.kind==="flee"&&habitatOf(f.nodes[a.from])===habitatOf(here)&&random()<.72&&requestRelocation(f,birds,random,closestPlayer(f,players)??f.nodes[a.from])){
         const l=relocationLink(f,birds,players,birdRules);if(l){startTravel(f,l,tick,"relocate");continue;}
@@ -507,10 +528,6 @@ export function advanceBirds(state,layout=null){
       const l=relocationLink(f,birds,players,birdRules);if(l){startTravel(f,l,tick,"relocate");continue;}
     }
     if(!near){begin(f,"rest",f.node,tick,14+random()*28);continue;}
-    if(night){
-      if(!perch(here)){const l=chooseLink(f,birds,random,p=>localContact(f,p)&&perch(p));if(l){startTravel(f,l,tick);continue;}}
-      begin(f,"rest",f.node,tick,8+random()*8);continue;
-    }
     if(sense.watch&&random()<.55){begin(f,"alert",f.node,tick,2+random()*2,perch(here)?null:sense.watch);continue;}
     const visitor=sense.curious??(f.trust?familiarVisitor(f,players):null),actor=visitor?players.find(p=>p.motion.position===visitor):null;
     if(visitor&&random()<Math.max(profile.curious,actor&&trustLevel(f,actor.id)>=2?.90:0)){
