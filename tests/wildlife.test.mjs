@@ -85,12 +85,15 @@ test("all nearby approaches swim away while submerging, then wait for a clear ba
     assert(f.nodes[f.node].wet);assert.equal(frogSample(f,s.tick).opacity,0);
     const at=f.nodes[f.node];
     s.players.visitor.motion.position={x:at.x+.6,y:at.y,z:at.z};s.players.visitor.motion.step.average=0;
-    for(let i=0;i<90;i++){s.tick+=6;advanceFrogs(s);}
-    assert.equal(f.action.kind,"submerged","a nearby player keeps the frog underwater");
+    let surfaced=null;
+    for(let i=0;i<90;i++){s.tick+=6;advanceFrogs(s);
+      if(f.action.kind==="relocateSubmerged")assert.equal(frogSample(f,s.tick).opacity,0);
+      if(f.action.kind==="surface"){assert(dist(f.nodes[f.node],s.players.visitor.motion.position)>frogRules.stillAlarm);surfaced={...f.action};break;}
+    }
     s.players.visitor.motion.position={x:at.x+frogRules.runAlarm+2.45,y:at.y,z:at.z};
-    for(let i=0;i<90&&f.action.kind!=="surface";i++){s.tick+=6;advanceFrogs(s);}
-    assert.equal(f.action.kind,"surface");
-    const first=frogSample(f,f.action.startTick),last=frogSample(f,f.action.endTick);
+    for(let i=0;i<360&&!surfaced;i++){s.tick+=6;advanceFrogs(s);if(f.action.kind==="surface")surfaced={...f.action};}
+    assert(surfaced,"resurfaces at a clear bank after any concealed relocation");
+    const surfaceFrog={...f,action:surfaced},first=frogSample(surfaceFrog,surfaced.startTick),last=frogSample(surfaceFrog,surfaced.endTick);
     assert.equal(first.opacity,0);assert.equal(last.opacity,1);
     assert(first.y<=last.y&&first.y>=terrainHeight(first.x,first.z)-.01);
     assert.equal(first.x,last.x);assert.equal(first.z,last.z);

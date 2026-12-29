@@ -23,7 +23,7 @@ import { tickRate } from "./day-clock.js";
 import { forgetWaterDrift,advanceFloatingItems } from "./floating-items.js";
 import { scheduleBerryGrowth,advanceBerryGrowth } from "./forage-growth.js";
 export { tickRate };
-export const tickSeconds=1/tickRate,protocolVersion=71;
+export const tickSeconds=1/tickRate,protocolVersion=72;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=terrainExtent&&Math.abs(p.z)<=terrainExtent;
@@ -446,7 +446,7 @@ export function persistentCheckpoint(state){layoutForWorld(state);return compact
 export function persistentItemChanges(state){layoutForWorld(state);return changedSeededItems(state);}
 const compatibleWildlife=(changes,version)=>version>=68?changes:Object.fromEntries(Object.entries(changes??{}).filter(([id])=>!id.startsWith("bird:")));
 export function restoreWorld(data){
-  if(![56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,protocolVersion].includes(data?.version)||![39,layoutVersion].includes(data.layoutVersion))throw Error("Incompatible world version");
+  if(![56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,protocolVersion].includes(data?.version)||![39,layoutVersion].includes(data.layoutVersion))throw Error("Incompatible world version");
   if(data.format==="seed+changes"){
     const state=createWorld(data.seed,generateLayout(data.seed,data.layoutVersion));
     applyWorldChanges(state,data.changes);
@@ -460,7 +460,7 @@ function upgradeWorld(state,version){
   if(version===protocolVersion)return state;
   state.fishStocks??={};for(const p of Object.values(state.players))p.fishing??=null;
   if(version===58){for(const p of Object.values(state.players))if(p.fishing)cancelFishing(state,p);state.version=protocolVersion;return state;}
-  if(version===61||version===62||version===63||version===64||version===65||version===66||version===67||version===68||version===69||version===70){if(state.version!==protocolVersion)state.wildlife=restoreWildlife(createWildlife(layoutForWorld(state)),compatibleWildlife(wildlifeCheckpoint(state.wildlife),version));state.version=protocolVersion;return state;}
+  if(version===61||version===62||version===63||version===64||version===65||version===66||version===67||version===68||version===69||version===70||version===71){if(state.version!==protocolVersion)state.wildlife=restoreWildlife(createWildlife(layoutForWorld(state)),compatibleWildlife(wildlifeCheckpoint(state.wildlife),version));state.version=protocolVersion;return state;}
   if(version===57||version===59||version===60){state.version=protocolVersion;return state;}
   state.version=protocolVersion;
   for(const p of Object.values(state.players)){

@@ -15,14 +15,16 @@ export function begin(f,kind,to,tick,seconds,face=null){
   if(to!==from||face)f.yaw=Math.atan2(a.x-(face??b).x,a.z-(face??b).z);
   f.serial++;f.action={kind,from,to,yawFrom,startTick:tick,endTick:tick+Math.max(1,Math.round(seconds*tickRate))};
 }
+// Reverse breadth-first traversal works for directed contacts too. Build
+// once during generation or on a rare decision, not repeated relaxation.
 export function stepsTo(f,goal){
-  const steps=f.nodes.map(p=>goal(p)?0:Infinity);
-  for(let i=0;i<steps.length;i++){
-    let changed=false;
-    for(let j=0;j<steps.length;j++)for(const l of f.links[j])if(steps[j]>steps[l.to]+1){steps[j]=steps[l.to]+1;changed=true;}
-    if(!changed)break;
+  const steps=f.nodes.map(()=>-1),incoming=f.nodes.map(()=>[]),queue=[];
+  for(let i=0;i<f.nodes.length;i++){
+    if(goal(f.nodes[i],i)){steps[i]=0;queue.push(i);}
+    for(const l of f.links[i])incoming[l.to].push(i);
   }
-  return steps.map(v=>Number.isFinite(v)?v:-1);
+  for(let q=0;q<queue.length;q++)for(const i of incoming[queue[q]])if(steps[i]===-1){steps[i]=steps[queue[q]]+1;queue.push(i);}
+  return steps;
 }
 export function closestPlayer(f,players,vertical=Infinity){
   const here=f.nodes[f.node];let nearest=null,best=Infinity;

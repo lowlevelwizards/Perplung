@@ -21,11 +21,11 @@ export function sampleWildlife(entity,tick,out={}){
 // The graph, home and appearance regenerate from the same seed and
 // versioned layout. Checkpoints/patches keep only mutable decisions.
 export function wildlifeCheckpoint(wildlife){
-  return Object.fromEntries(Object.entries(wildlife??{}).map(([id,f])=>[id,{node:f.node,serial:f.serial,yaw:f.yaw,action:f.action,calmUntil:f.calmUntil}]));
+  return Object.fromEntries(Object.entries(wildlife??{}).map(([id,f])=>[id,{node:f.node,serial:f.serial,yaw:f.yaw,action:f.action,calmUntil:f.calmUntil,roamTarget:f.roamTarget??null}]));
 }
 export function restoreWildlife(wildlife,changes){
   for(const [id,change] of Object.entries(changes??{})){
-    const f=wildlife[id];if(f)Object.assign(f,{node:change.node,serial:change.serial,yaw:change.yaw,action:change.action,calmUntil:change.calmUntil});
+    const f=wildlife[id];if(f)Object.assign(f,{node:change.node,serial:change.serial,yaw:change.yaw,action:change.action,calmUntil:change.calmUntil,roamTarget:change.roamTarget??null});
   }
   return wildlife;
 }

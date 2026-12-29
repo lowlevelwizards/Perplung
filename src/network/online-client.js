@@ -11,7 +11,7 @@ export function mirrorState(world,state,localId){
   world.tick=state.tick;
   for(const [id,row] of state.wildlife??[]){
     const f=world.wildlife?.[id];if(!f||row.serial<f.serial)continue;
-    if(row.serial!==f.serial)Object.assign(f,{serial:row.serial,node:row.node,yaw:row.yaw,calmUntil:row.calmUntil,action:{kind:row.kind,yawFrom:row.yawFrom,from:row.from,to:row.to,startTick:row.startTick,endTick:row.endTick}});
+    if(row.serial!==f.serial||(row.roamTarget>=0?row.roamTarget:null)!==(f.roamTarget??null))Object.assign(f,{serial:row.serial,node:row.node,yaw:row.yaw,calmUntil:row.calmUntil,roamTarget:row.roamTarget>=0?row.roamTarget:null,action:{kind:row.kind,yawFrom:row.yawFrom,from:row.from,to:row.to,startTick:row.startTick,endTick:row.endTick}});
   }
   for(const [id,row] of state.players){
     let p=world.players[id];if(!p)p=world.players[id]={id,slots:Array(slotCount).fill(null)};

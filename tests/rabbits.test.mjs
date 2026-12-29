@@ -22,13 +22,13 @@ test("stable sparse rabbits use grass feeding contacts and connected real cover"
     }
   }
 });
-test("approaching from every direction produces committed valid bounds and real refuge, then return",()=>{
+test("approaching from every direction produces committed valid bounds and real refuge, then safe reappearance",()=>{
   let approaches=0;
   for(const {layout,rabbits} of layouts)for(const original of rabbits)for(let dir=0;dir<8;dir++){
     const f=structuredClone(original),p=f.nodes[f.node],pos={x:p.x+1.25*Math.cos(dir*Math.PI/4),y:p.y,z:p.z+1.25*Math.sin(dir*Math.PI/4)};
     const state={tick:0,seed:layout.seed,players:{p:{connected:true,motion:{position:pos,step:{average:3}}}},wildlife:{[f.id]:f}};
     let bounds=0,seenSerial=-1,hidden=false;
-    for(let t=0;t<600;t+=6){
+    for(let t=0;t<900;t+=6){
       state.tick=t;advanceRabbits(state);
       if(f.action.kind==="bound"&&f.serial!==seenSerial){
         seenSerial=f.serial;bounds++;
@@ -44,13 +44,14 @@ test("approaching from every direction produces committed valid bounds and real 
       if(f.action.kind==="hidden"){hidden=true;break;}
     }
     assert(bounds>=1&&hidden);assert(f.nodes[f.node].refuge);assert.equal(rabbitSample(f,state.tick).opacity,0);
-    pos.x=f.nodes[f.node].x;pos.z=f.nodes[f.node].z;pos.y=f.nodes[f.node].y;
+    pos.x=f.nodes[f.node].x;pos.z=f.nodes[f.node].z;pos.y=f.nodes[f.node].y;state.players.p.motion.step.average=0;
     for(let i=0;i<600;i+=6){state.tick+=6;advanceRabbits(state);}
     assert.equal(f.action.kind,"hidden");
     const refuge=f.nodes[f.node],awayX=refuge.x-f.home.x,awayZ=refuge.z-f.home.z,away=Math.hypot(awayX,awayZ)||1;
     pos.x+=7*awayX/away;pos.z+=7*awayZ/away;
     let emerged=false,returned=false;
-    for(let i=0;i<1800;i+=6){state.tick+=6;advanceRabbits(state);if(f.action.kind==="emerge")emerged=true;if(emerged&&dist(f.nodes[f.node],f.home)<.4){returned=true;break;}}
+    for(let i=0;i<2400;i+=6){state.tick+=6;advanceRabbits(state);if(f.action.kind==="emerge")emerged=true;
+      if(emerged&&f.habitats.some(h=>dist(f.nodes[f.node],f.nodes[h.homeNode])<.4)){returned=true;break;}}
     assert(emerged&&returned);
     approaches++;
   }

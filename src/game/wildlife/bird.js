@@ -9,7 +9,9 @@ import {hullContains,climbContact} from "../collision.js";
 import {clamp,lerp,smooth,angleDelta} from "../../math.js";
 import {worldHour,tickRate} from "../day-clock.js";
 import {spawn as startingCamp} from "../layout.js";
-import {point,distance,rngFor,solidAt,begin,senseVisitors,curiosityStep,quietLinkClear,stepsTo} from "./common.js";
+import {point,distance,rngFor,solidAt,begin,senseVisitors,curiosityStep,quietLinkClear,stepsTo,closestPlayer} from "./common.js";
+
+import {habitatBank,appendHabitat,finalizeHabitats,habitatOf,localContact,requestRelocation,relocationLink} from "./habitats.js";
 
 export const birdVariants=["robin","blueTit","blackbird"];
 export const birdSizes={robin:.4165,blueTit:.34,blackbird:.476};
@@ -19,7 +21,7 @@ const perchAwareness={...birdRules,stillAlarm:.35,walkAlarm:1.25,runAlarm:3.4};
 // second approach rather than introducing another replicated chase state.
 const pursuedGround={...birdRules,walkAlarm:2.2,runAlarm:6.2};
 const pursuedPerch={...perchAwareness,walkAlarm:1.8,runAlarm:4.8};
-const travel=kind=>kind==="flight"||kind==="flee"||kind==="startled"||kind==="hop";
+const travel=kind=>kind==="flight"||kind==="flee"||kind==="startled"||kind==="hop"||kind==="relocate";
 export const birdTravel=travel;
 const socialRange=11,alarmRange=5.5;
 // One shared activity policy. The species change priorities, not systems.
@@ -267,6 +269,38 @@ export function generateBirds(layout){
     const yaw=t.nodes[node].perchYaw??random()*Math.PI*2;
     birds[id]={id,species:"bird",variant,size,home:c.p,...t,node,serial:0,yaw,action:{kind:perch(t.nodes[node])?"rest":"peck",from:node,to:node,startTick:0,endTick:Math.round((7+random()*6)*60)},calmUntil:0};
   }
+  // Secondary habitat sites are real branches and ground contacts. Keep
+  // original spawn and node indexes, and connect with validated flight.
+  for(const f of Object.values(birds)){
+    const alternatives=h.perches.filter(p=>p.branch!=null&&distance(p,f.home)>=8&&distance(p,f.home)<=15)
+      .sort((a,b)=>Math.abs(distance(a,f.home)-11)-Math.abs(distance(b,f.home)-11));
+    for(const p of alternatives.slice(0,8)){
+      if(f.habitats?.length>=3)break;
+      if(f.habitats?.some(h=>distance(f.nodes[h.homeNode],p)<6.5))continue;
+      const nodes=[p],links=[[]],nearby=h.perches.filter(q=>distance(q,p)<2.6&&dist3(q,p)>.6);
+      const add=q=>{if(q&&nodes.every(v=>dist3(q,v)>.36)&&nodes.length<8)connectContact(h,{nodes,links},q);};
+      // connectContact normally requires an already linked node. Seed
+      // the first two points explicitly, then use its common validation.
+      const groundCandidates=[];
+      for(const r of [.8,1.55,2.35])for(let i=0;i<8;i++){const a=i*Math.PI/4,q=ground(h,p.x+Math.cos(a)*r,p.z+Math.sin(a)*r);if(q)groundCandidates.push(q);}
+      const first=groundCandidates.find(q=>link(h,p,q));
+      if(!first)continue;const l=link(h,p,first);nodes.push(first);links[0].push({...l,to:1});links.push([{...l,bend:-l.bend,to:0}]);
+      for(const q of nearby.slice(0,2))add(q);
+      for(const q of groundCandidates)add(q);
+      if(nodes.filter(q=>!perch(q)).length<2)continue;
+      const bank=habitatBank({id:f.id+":alternate",home:p,homeNode:0,nodes,links});
+      const edge=(a,b)=>link(h,a,b,10.5);
+      if(appendHabitat(f,bank,edge)&&f.variant==="blueTit")for(let i=0;i<f.nodes.length;i++){const q=f.nodes[i];if(q.habitat>0&&q.branch!=null&&!q.hang){const hang=hangInfo(h,q);if(hang)f.nodes[i]={...q,hang};}}
+    }
+    if(!f.habitats){
+      // If nearby stands are separated by solid terrain, repurpose the
+      // farthest already validated refuge rather than invent a flight.
+      const refuge=f.nodes.map((p,i)=>({p,i})).filter(({p,i})=>i!==0&&perch(p)&&f.links[i].length&&distance(p,f.home)>4)
+        .sort((a,b)=>distance(b.p,f.home)-distance(a.p,f.home))[0];
+      if(refuge){f.habitats=[{id:0,homeNode:0},{id:1,homeNode:refuge.i}];f.nodes[refuge.i]={...refuge.p,habitat:1,escapeOnly:false};}
+    }
+    finalizeHabitats(f);
+  }
   return birds;
 }
 function edgeFor(f,a){return f.links[a.from].find(l=>l.to===a.to)??{kind:"flight",lift:.35,bend:0};}
@@ -274,7 +308,7 @@ export function birdSample(f,tick,out={}){
   const a=f.action,from=f.nodes[a.from],to=f.nodes[a.to],t=clamp((tick-a.startTick)/Math.max(1,a.endTick-a.startTick),0,1);
   let p=from,motion=0,pitch=0,roll=0,arc=0,windFrom=0,windTo=0,yaw=a.yawFrom==null?f.yaw:a.yawFrom+angleDelta(a.yawFrom,f.yaw)*smooth(t/.35);
   if(travel(a.kind)){
-    const flight=a.kind!=="hop",edge=edgeFor(f,a);
+    const edge=edgeFor(f,a),flight=edge.kind!=="hop";
     motion=clamp((t-(flight?.10:.15))/(flight?.80:.70),0,1);
     const u=flight?smooth(motion):motion;
     p=birdPath(from,to,edge,u);arc=Math.max(0,p.y-lerp(from.y,to.y,u));
@@ -288,11 +322,11 @@ export function birdSample(f,tick,out={}){
     windFrom=(1-smooth(motion/.20));windTo=smooth((motion-.80)/.20);
   }else {windFrom=1;if(a.kind==="hang"&&from.hang){p=hangingContact(from,t,yaw);pitch=p.pitch;}}
   const at=motion>=1?to:from,planted=!travel(a.kind)||motion===0||motion===1;
-  return Object.assign(out,{x:p.x,y:p.y,z:p.z,yaw,pitch,roll:roll+(planted?(at.perchRoll??0)*.65*(at.perchYaw!=null&&Math.abs(angleDelta(at.perchYaw,yaw))>Math.PI/2?-1:1):0),t,motion,arc,opacity:1,wet:false,kind:a.kind,serial:f.serial,airborne:!planted,perched:planted&&perch(at),windFrom,windTo});
+  return Object.assign(out,{x:p.x,y:p.y,z:p.z,yaw,pitch,roll:roll+(planted?(at.perchRoll??0)*.65*(at.perchYaw!=null&&Math.abs(angleDelta(at.perchYaw,yaw))>Math.PI/2?-1:1):0),t,motion,arc,opacity:1,wet:false,kind:a.kind==="relocate"?(edgeFor(f,a).kind==="hop"?"hop":"flight"):a.kind,serial:f.serial,airborne:!planted,perched:planted&&perch(at),windFrom,windTo});
 }
 function startTravel(f,l,tick,reason="flight"){
-  const a=f.nodes[f.node],b=f.nodes[l.to],d=dist3(a,b),kind=l.kind==="hop"?"hop":reason;
-  begin(f,kind,l.to,tick,kind==="hop"?.43+d*.22:(reason!=="flight"?.68+d*.25:.88+d*.29));
+  const a=f.nodes[f.node],b=f.nodes[l.to],d=dist3(a,b),kind=reason==="relocate"?"relocate":l.kind==="hop"?"hop":reason;
+  begin(f,kind,l.to,tick,l.kind==="hop"?.43+d*.22:(reason==="flee"||reason==="startled"?.68+d*.25:.88+d*.29));
   if(b.perchYaw!=null){
     const yaw=b.perchYaw;f.yaw=Math.abs(angleDelta(f.yaw,yaw))<Math.PI/2?yaw:yaw+Math.PI;
   }
@@ -339,16 +373,20 @@ export function advanceBirds(state){
     if((moving||a.kind==="hang")&&!complete)continue;
     if(moving)f.node=a.to;
     const here=f.nodes[f.node],near=players.some(p=>distance(here,p.motion.position)<birdRules.awakeRange);
-    if(!near){if(moving)begin(f,"rest",f.node,tick,5);continue;}
+    if(!near&&!complete)continue;
     const safeAbove=perch(here)&&(here.above??0)>.80,pursued=f.calmUntil>tick,
       awareness=safeAbove?(pursued?pursuedPerch:perchAwareness):(pursued?pursuedGround:birdRules),
-      sense=senseVisitors(f,players,awareness),threat=sense.threat,
+      sense=near?senseVisitors(f,players,awareness):{},threat=sense.threat,
       alarm=!pursued?nearbySignal(alarms,f,here,alarmRange):null,
       song=!night&&!pursued&&a.kind!=="call"&&a.kind!=="reply"&&tick-a.startTick>=54?nearbySignal(calls,f,here,socialRange):null;
     if(!complete&&!threat&&!alarm&&!song)continue;
     const random=rngFor(state.seed,f),profile=activities[f.variant]??activities.robin;
+    if(f.roamTarget!=null&&!threat){
+      const l=relocationLink(f,birds,players,birdRules);
+      if(l){startTravel(f,l,tick,"relocate");continue;}
+    }
     if(threat){
-      f.calmUntil=tick+tickRate*7;
+      f.roamTarget=null;f.calmUntil=tick+tickRate*7;
       const route=fleeRoute(f,birds,random,here,threat,pursued);
       if(route){startTravel(f,route,tick,"flee");continue;}
       const away=chooseLink(f,birds,random,p=>dist3(p,threat)>dist3(here,threat)+.09,p=>dist3(p,threat));
@@ -364,22 +402,31 @@ export function advanceBirds(state){
       if(route){startTravel(f,route,tick,"startled");continue;}
       begin(f,"alarm",f.node,tick,1.7,perch(here)?null:alarm);continue;
     }
-    if(moving){begin(f,"rest",f.node,tick,night?4:2.6+random()*3.5);continue;}
+    if(moving){
+      if(a.kind==="flee"&&habitatOf(f.nodes[a.from])===habitatOf(here)&&random()<.72&&requestRelocation(f,birds,random,closestPlayer(f,players)??f.nodes[a.from])){
+        const l=relocationLink(f,birds,players,birdRules);if(l){startTravel(f,l,tick,"relocate");continue;}
+      }
+      begin(f,"rest",f.node,tick,a.kind==="relocate"?8+random()*9:!near?15+random()*22:night?4:2.6+random()*3.5);continue;
+    }
     if(song&&!sense.watch&&random()<.78){begin(f,"reply",f.node,tick,idleDuration("reply",random),perch(here)?null:song);continue;}
     if(!complete)continue;
     if(pursued){begin(f,"rest",f.node,tick,3.5);continue;}
+    if(!night&&!sense.watch&&!sense.curious&&random()<(!near?.48:.07)&&requestRelocation(f,birds,random)){
+      const l=relocationLink(f,birds,players,birdRules);if(l){startTravel(f,l,tick,"relocate");continue;}
+    }
+    if(!near){begin(f,"rest",f.node,tick,14+random()*28);continue;}
     if(night){
-      if(!perch(here)){const l=chooseLink(f,birds,random,p=>perch(p));if(l){startTravel(f,l,tick);continue;}}
+      if(!perch(here)){const l=chooseLink(f,birds,random,p=>localContact(f,p)&&perch(p));if(l){startTravel(f,l,tick);continue;}}
       begin(f,"rest",f.node,tick,8+random()*8);continue;
     }
     if(sense.watch&&random()<.55){begin(f,"alert",f.node,tick,2+random()*2,perch(here)?null:sense.watch);continue;}
     if(sense.curious&&random()<profile.curious){
-      const l=curiosityStep(f,birds,sense.curious,birdRules,(p,l)=>!perch(p)&&l.kind==="hop"&&quietLinkClear(f,l,players,birdRules));
+      const l=curiosityStep(f,birds,sense.curious,birdRules,(p,l)=>localContact(f,p)&&!perch(p)&&l.kind==="hop"&&quietLinkClear(f,l,players,birdRules));
       if(l){startTravel(f,l,tick);continue;}
       if(a.kind!=="curious"){begin(f,"curious",f.node,tick,2.0,perch(here)?null:sense.curious);continue;}
     }
     if(random()<profile.move*(active?1:.66)){
-      const l=chooseLink(f,birds,random,(p,l)=>!p.escapeOnly&&quietLinkClear(f,l,players,birdRules),
+      const l=chooseLink(f,birds,random,(p,l)=>localContact(f,p)&&!p.escapeOnly&&quietLinkClear(f,l,players,birdRules),
         (p,l)=>(perch(here)===perch(p)?.45:0)+(perch(p)?-profile.ground:profile.ground)+(p.branch!=null?profile.branch:0)+(l.kind==="hop"?profile.hop:0)
           +(f.variant==="blackbird"&&p.litter?2.6:0)-dist3(here,p)*.42-Math.max(0,(p.above??0)-1.6)*.8);
       if(l){startTravel(f,l,tick);continue;}
