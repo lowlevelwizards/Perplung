@@ -5,7 +5,7 @@ import {around} from "../spatial.js";
 import {randomStream} from "../../environment/generation.js";
 import {tickRate} from "../day-clock.js";
 import {distance,stepsTo} from "./common.js";
-import {spreadScore,appendHabitat,finalizeHabitats,habitatOf} from "./habitats.js";
+import {connectPopulation,spreadScore,appendHabitat,finalizeHabitats,habitatOf} from "./habitats.js";
 import {insectHabitat,dist3,validInsectContact,insectLink,insectBank,mostSpaced,advanceInsects,consumeInsect} from "./insect-flight.js";
 export {insectHabitat,insectPath as dragonflyPath,insectPathClear as dragonflyPathClear,insectTravel as dragonflyTravel,insectSample as dragonflySample} from "./insect-flight.js";
 export const dragonflyVariants=["azure","jade","amber"];
@@ -34,7 +34,8 @@ function bank(h,f,habitat,regional=false){
 }
 export function generateDragonflies(layout,existing){
   const h=insectHabitat(layout),random=randomStream((layout.seed^0x6dd1e2c3)>>>0),result={},frogs=Object.values(existing??{}).filter(f=>f.species==="frog");
-  const banks=frogs.flatMap(f=>f.habitats.map(hab=>bank(h,f,hab,layout.version>=41)).filter(Boolean));
+  const bankFrogs=layout.version>=42?[...new Map(frogs.map(f=>[f.nodes,f])).values()]:frogs;
+  const banks=bankFrogs.flatMap(f=>f.habitats.map(hab=>bank(h,f,hab,layout.version>=41)).filter(Boolean));
   if(layout.version>=41){
     // The stream itself owns opportunities, not the frog population.
     // Use the same dry/wet contact validators and bank flight builder.
@@ -77,6 +78,9 @@ export function generateDragonflies(layout,existing){
         action:{kind:"hover",from:node,to:node,startTick:0,endTick:Math.round((1.3+random()*3)*tickRate)}};
       placed.push(network.nodes[node]);
     }
+    if(layout.version>=42)connectPopulation(Object.values(result),banks,{edge:(a,b)=>insectLink(h,a,b,13),
+      pointAt:(x,z)=>waterAt(x,z)?[.65,1.2,1.8].map(y=>({x,y:floor(x,z)+y,z,perched:false,supportId:"air"})).find(p=>validInsectContact(h,p))??null:null,
+      stride:3,range:20,rest:f=>stepsTo(f,p=>!!p.perched)});
     return result;
   }
   for(let i=0;i<frogs.length;i++){

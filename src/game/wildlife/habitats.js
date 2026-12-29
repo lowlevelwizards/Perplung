@@ -1,7 +1,8 @@
 // Shared compact habitat graph: existing species validate movement and
 // surface contacts. Only generation searches for paths; runtime follows
 // cached routes between the same physical contacts as normal locomotion.
-import {distance,stepsTo,quietLinkClear} from "./common.js";
+import {tickRate} from "../day-clock.js";
+import {distance,stepsTo,quietLinkClear,visitorSpeed} from "./common.js";
 
 // Prefer a spread of real habitats with seeded variation, not a fixed camp
 // encounter or a maximum-distance race to the boundary.
@@ -20,9 +21,9 @@ export function habitatBank(f){
 export function reverseLink(l,to){return {...l,to,...(l.bend==null?{}:{bend:0-l.bend}),...(l.flutter==null?{}:{flutter:0-l.flutter})};}
 // Bounded A* over a tiny lattice only when two authentic habitat graphs
 // do not already touch. All points and both directions are checked.
-function bridgePath(a,b,pointAt,edge,stride,maxExpanded=100){
+function bridgePath(a,b,pointAt,edge,stride,maxExpanded=100,maxDistance=12){
   const direct=edge(a,b);if(direct&&edge(b,a))return {points:[],edges:[direct]};
-  if(!pointAt||distance(a,b)>12)return null;
+  if(!pointAt||distance(a,b)>maxDistance)return null;
   const root={p:a,i:0,j:0,g:0,from:null},open=[root],seen=new Map([["0:0",root]]);
   const goal=(r)=>{const l=edge(r.p,b);return l&&edge(b,r.p)?l:null;};
   for(let count=0;open.length&&count<maxExpanded;count++){
@@ -93,7 +94,29 @@ export function alternateHabitats(f,banks,edge,pointAt=null,stride=.8,maxRange=2
   }
   return finalizeHabitats(f);
 }
-export function chooseHabitat(f,others,random,threat=null){
+export function chooseHabitat(f,others,random,threat=null,context=null,crowded=false){
+  if(f.livingHabitat){
+    const here=f.nodes[f.node],current=habitatOf(here),hour=context?.hour??12,players=context?.players??[];
+    if(!threat&&!crowded&&(context?.tick??0)<(f.settledUntil??0))return null;
+    let best=null,score=-Infinity;
+    for(const h of f.habitats){
+      const steps=f.habitatSteps[h.id][f.node];if(h.id===current||steps<1)continue;
+      const p=f.nodes[h.homeNode],d=distance(p,here);if(d<3.5)continue;
+      if(threat&&distance(p,threat)<distance(here,threat)+3)continue;
+      let occupants=0;
+      for(const o of others)if(o!==f&&o.action.kind!=="absent"){
+        const q=o.nodes[o.habitats[o.roamTarget]?.homeNode??o.action.to];
+        if(distance(p,q)<4.2)occupants++;
+      }
+      const disturbance=players.reduce((v,a)=>Math.max(v,Math.max(0,9-distance(p,a.motion.position))*(visitorSpeed(a.motion)>1?1.1:.4)),0);
+      const q=h.quality??{},night=hour<6.5||hour>18.5,demand=threat?20:10+random()*10;
+      const habitatValue=f.species==="frog"?(q.wet??0)*(night?3:1.4):f.species==="rabbit"?(q.cover??0)*(night?3:1.5):
+        f.species==="bird"?f.variant==="blueTit"?(q.branch??0)*3:f.variant==="blackbird"?(q.litter??0)*4:0:(q.cover??0)*(night?3:1);
+      const v=4+habitatValue+random()*5-Math.abs(d-demand)*.14-steps*.045-occupants*4-disturbance-(h.id===f.lastHabitat?3.5:0)+(threat?Math.min(20,distance(p,threat))*.45:0);
+      if(v>score){score=v;best=h.id;}
+    }
+    return best;
+  }
   const here=f.nodes[f.node],current=habitatOf(here);
   let best=null,score=-Infinity;
   for(const h of f.habitats??[]){
@@ -107,7 +130,7 @@ export function chooseHabitat(f,others,random,threat=null){
 }
 export function relocationLink(f,others,players,rules,threat=null){
   const target=f.roamTarget;if(target==null||target<0)return null;
-  if(f.node===f.habitats?.[target]?.homeNode){f.roamTarget=null;return null;}
+  if(f.node===f.habitats?.[target]?.homeNode){f.roamTarget=null;if(f.livingHabitat)f.settledUntil=(f.action.endTick??0)+tickRate*(f.species==="rabbit"?22:f.species==="frog"?18:12);return null;}
   const steps=f.habitatSteps?.[target];if(!steps||steps[f.node]<=0){f.roamTarget=null;return null;}
   let best=null,value=-Infinity;
   for(const l of f.links[f.node]){
@@ -119,8 +142,109 @@ export function relocationLink(f,others,players,rules,threat=null){
   if(!best&&habitatOf(f.nodes[f.node])>=0)f.roamTarget=null;
   return best;
 }
-export function requestRelocation(f,others,random,threat=null){
+export function requestRelocation(f,others,random,threat=null,context=null,crowded=false){
   if(f.roamTarget!=null)return true;
-  const target=chooseHabitat(f,others,random,threat);
-  if(target==null)return false;f.roamTarget=target;return true;
+  const target=chooseHabitat(f,others,random,threat,context,crowded);
+  if(target==null)return false;if(f.livingHabitat){const from=habitatOf(f.nodes[f.node]);f.lastHabitat=from>=0?from:null;}f.roamTarget=target;return true;
+}
+
+// Assemble existing validated local habitats into shared connected
+// populations. Equal bank/contact facts are stored once, and only actual
+// disconnected neighboring networks need a bounded bridge search.
+// Unconnected terrain remains separate, never linked by a teleport.
+export function connectPopulation(residents,extraBanks,{edge,pointAt=null,stride=.8,range=22,bridgeLimit=24,rest=null}){
+  if(!residents.length)return residents;
+  const nodes=[],links=[],banks=[],bankByKey=new Map(),nodeByKey=new Map(),maps=new Map();
+  const coord=p=>[p.x,p.y,p.z,p.supportId,p.branch??"",!!p.wet,!!p.perched,!!p.refuge].join("|");
+  function addGraph(f,isExtra=false){
+    const areas=f.habitats??[{id:0,homeNode:f.homeNode??0}],areaMap=new Map();
+    for(const a of areas){
+      const p=f.nodes[a.homeNode],key=coord(p);
+      let bank=bankByKey.get(key);
+      if(!bank){bank={id:banks.length,homeNode:-1,members:[]};banks.push(bank);bankByKey.set(key,bank);}
+      areaMap.set(a.id,bank);
+    }
+    const mapping=f.nodes.map(p=>{
+      const b=areaMap.get(isExtra?0:habitatOf(p)),area=b?.id??-1,key=area+":"+coord(p);
+      let n=nodeByKey.get(key);
+      if(n==null){n=nodes.length;nodeByKey.set(key,n);nodes.push({...p,habitat:area});links.push([]);b?.members.push(n);}
+      else if(p.hang&&!nodes[n].hang||p.litter&&!nodes[n].litter)nodes[n]={...nodes[n],...(p.hang?{hang:p.hang}:{}),...(p.litter?{litter:p.litter}:{})};
+      return n;
+    });
+    for(const a of areas){const b=areaMap.get(a.id);if(b.homeNode<0)b.homeNode=mapping[a.homeNode];}
+    for(let i=0;i<f.links.length;i++)for(const l of f.links[i]){
+      const from=mapping[i],to=mapping[l.to];if(from!==to&&!links[from].some(e=>e.to===to))links[from].push({...l,to});
+    }
+    if(!isExtra)maps.set(f,mapping);
+  }
+  for(const f of residents)addGraph(f);
+  for(const bank of extraBanks)addGraph(bank,true);
+  const parent=nodes.map((_,i)=>i);
+  function root(i){while(parent[i]!==i){parent[i]=parent[parent[i]];i=parent[i];}return i;}
+  function unite(a,b){a=root(a);b=root(b);if(a!==b)parent[b]=a;}
+  for(let i=0;i<links.length;i++)for(const l of links[i])unite(i,l.to);
+  const pairs=[];
+  for(let i=0;i<banks.length;i++)for(let j=i+1;j<banks.length;j++){
+    const a=banks[i],b=banks[j],d=distance(nodes[a.homeNode],nodes[b.homeNode]);
+    if(d<range)pairs.push({a,b,d});
+  }
+  pairs.sort((a,b)=>a.d-b.d||a.a.id-b.a.id||a.b.id-b.b.id);
+  let searches=0;
+  for(const {a,b} of pairs){
+    if(root(a.homeNode)===root(b.homeNode))continue;
+    if(searches++>=bridgeLimit)break;
+    const contacts=[];
+    for(const i of a.members)if(links[i].length&&root(i)===root(a.homeNode))
+      for(const j of b.members)if(links[j].length&&root(j)===root(b.homeNode)){
+        const d=distance(nodes[i],nodes[j]);if(d>.20&&d<range)contacts.push({i,j,d});
+      }
+    contacts.sort((a,b)=>a.d-b.d);
+    let route=null;
+    for(const p of contacts.slice(0,12)){
+      const l=edge(nodes[p.i],nodes[p.j]);if(l&&edge(nodes[p.j],nodes[p.i])){route={...p,points:[],edges:[l]};break;}
+    }
+    if(!route&&pointAt)for(const p of contacts.slice(0,3)){
+      const path=bridgePath(nodes[p.i],nodes[p.j],pointAt,edge,stride,180,range);
+      if(path){route={...p,...path};break;}
+    }
+    if(!route)continue;
+    let from=route.i;
+    for(let i=0;i<route.edges.length;i++){
+      const to=i===route.points.length?route.j:nodes.length;
+      if(i<route.points.length){nodes.push({...route.points[i],habitat:-1});links.push([]);parent.push(to);}
+      const l=route.edges[i];links[from].push({...l,to});links[to].push(reverseLink(l,from));unite(from,to);from=to;
+    }
+  }
+  // Cache one immutable graph and one distance field per destination in
+  // each actual connected component. Per resident only decisions differ.
+  const components=new Map(),residentRoots=new Set(residents.map(f=>root(maps.get(f)[f.node])));
+  for(let i=0;i<nodes.length;i++){
+    const r=root(i);if(!residentRoots.has(r))continue;
+    let c=components.get(r);if(!c){c={vertices:[],mapping:new Map(),areas:new Map(),habitats:[]};components.set(r,c);}
+    c.mapping.set(i,c.vertices.length);c.vertices.push(i);
+  }
+  for(const b of banks){
+    const c=components.get(root(b.homeNode));if(!c)continue;
+    const id=c.habitats.length,homeNode=c.mapping.get(b.homeNode);c.areas.set(b.id,id);
+    const local=b.members.filter(i=>c.mapping.has(i)).map(i=>nodes[i]);
+    c.habitats.push({id,homeNode,quality:{wet:local.filter(p=>p.wet).length/local.length,cover:local.filter(p=>p.refuge||p.covered||p.sheltered).length/local.length,branch:local.filter(p=>p.branch!=null).length/local.length,litter:local.filter(p=>p.litter).length/local.length}});
+  }
+  for(const c of components.values()){
+    c.nodes=c.vertices.map(i=>({...nodes[i],habitat:c.areas.get(nodes[i].habitat)??-1}));
+    c.links=c.vertices.map(i=>links[i].filter(l=>c.mapping.has(l.to)).map(l=>({...l,to:c.mapping.get(l.to)})));
+    c.habitatSteps=c.habitats.map(h=>stepsTo(c,(_p,i)=>i===h.homeNode));
+    if(rest)c.restSteps=rest(c);
+  }
+  for(const f of residents){
+    const old=maps.get(f),c=components.get(root(old[f.node])),remap=i=>c.mapping.get(old[i]);
+    const home=remap(f.homeNode??0),node=remap(f.node),act={...f.action,from:remap(f.action.from),to:remap(f.action.to)};
+    if(f.roostNode!=null){f.roostNode=remap(f.roostNode);if(f.nest)f.nest={...f.nest,node:remap(f.nest.node)};}
+    for(const k of ["groundNodes","airNodes"])if(f[k])f[k]=f[k].map(remap).filter(i=>i!=null);
+    Object.assign(f,{nodes:c.nodes,links:c.links,habitats:c.habitats,habitatSteps:c.habitatSteps,homeNode:home,node,action:act,livingHabitat:true,lastHabitat:null,settledUntil:0});
+    if(f.species==="frog")f.waterSteps=c.restSteps;
+    else if(f.species==="rabbit")f.coverSteps=c.restSteps;
+    else if(f.species==="bird")f.roostSteps=stepsTo(f,(_p,i)=>i===f.roostNode);
+    else f.restSteps=c.restSteps;
+  }
+  return residents;
 }

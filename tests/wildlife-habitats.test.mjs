@@ -6,7 +6,7 @@ import {createWildlife,advanceWildlife,sampleWildlife} from "../src/game/wildlif
 import {habitatOf} from "../src/game/wildlife/habitats.js";
 import {distance} from "../src/game/wildlife/common.js";
 
-const layout=generateLayout(0),animals=Object.values(createWildlife(layout));
+const layout=generateLayout(0,41),animals=Object.values(createWildlife(layout));
 test("each resident has connected natural alternative areas without increasing population",()=>{
   assert.equal(animals.filter(f=>!["dragonfly","butterfly"].includes(f.species)).length,16);
   assert.equal(animals.filter(f=>f.species==="dragonfly").length,8);

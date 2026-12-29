@@ -7,7 +7,7 @@ import {tickRate} from "../day-clock.js";
 import {clamp,lerp,smooth,angleDelta} from "../../math.js";
 import {distance,point,rngFor,solidAt,begin,stepsTo,closestPlayer,senseVisitors,curiosityStep,quietLinkClear,wildlifeDecisionContext} from "./common.js";
 
-import {spreadScore,habitatBank,alternateHabitats,appendHabitat,finalizeHabitats,habitatHome,habitatOf,localContact,requestRelocation,relocationLink} from "./habitats.js";
+import {connectPopulation,spreadScore,habitatBank,alternateHabitats,appendHabitat,finalizeHabitats,habitatHome,habitatOf,localContact,requestRelocation,relocationLink} from "./habitats.js";
 
 export const rabbitVariants=["chestnut","gray","sandy"];
 export const rabbitRules=Object.freeze({size:.51,count:6,candidateBudget:10,awakeRange:15,stillAlarm:.78,walkAlarm:1.95,runAlarm:5.2,curiosityRange:4.8,curiosityStop:1.12,hideSeconds:9,decisionTicks:6,bodyRadius:.23,bodyHeight:.52});
@@ -30,7 +30,7 @@ export function rabbitHopClear(hulls,a,b){
   }
   return true;
 }
-function territory(hulls,bush,localBushes,mask){
+function territory(hulls,bush,localBushes,mask,compact=false){
   const nodes=[],coverRadius=bushRadius(bush),stride=.72;
   const add=(x,z)=>{
     const p=grounded(hulls,x,z);if(!p||nodes.some(q=>distance(p,q)<.24))return;
@@ -43,9 +43,10 @@ function territory(hulls,bush,localBushes,mask){
   // Real cover centers plus a connected, slightly irregular local lattice.
   // Never move the placement RNG or terrain to accommodate an animal.
   for(const b of localBushes)if(distance(b,bush)<2.8&&b.height>.37)add(b.x,b.z);
-  for(let i=-4;i<=4;i++)for(let j=-4;j<=4;j++){
+  const extent=compact?3:4;
+  for(let i=-extent;i<=extent;i++)for(let j=-extent;j<=extent;j++){
     const x=bush.x+i*stride,z=bush.z+j*stride;
-    if(Math.hypot(i,j)*stride<=3.25)add(x,z);
+    if(Math.hypot(i,j)*stride<=(compact?2.6:3.25))add(x,z);
   }
   const links=nodes.map((a,i)=>nodes.map((b,j)=>i!==j&&rabbitHopClear(hulls,a,b)?{to:j,kind:"hop"}:null).filter(Boolean));
   const f={nodes,links},coverSteps=stepsTo(f,p=>p.refuge),homes=nodes.map((p,i)=>({p,i})).filter(({p,i})=>!p.covered&&p.grass&&coverSteps[i]>=2&&coverSteps[i]<=5&&distance(p,bush)>coverRadius+.35&&links[i].length>=2);
@@ -120,6 +121,23 @@ export function generateRabbits(layout){
       if(connectAreas(next)){kept[i]=next;break;}
     }
   }
+  if(layout.version>=42){
+    // Additional empty feeding/refuge banks fill genuine woodland gaps.
+    // Smaller lattices reuse the identical collision and cover rules.
+    const centers=banks.map(b=>b.home),options=layout.bushes.filter(b=>b.height>.37&&camps.every(c=>distance(c,b)>3.3))
+      .map((b,i)=>({b,i,roll:random()}));
+    for(let n=0;n<24&&options.length;n++){
+      const eligible=options.filter(({b})=>centers.every(p=>distance(p,b)>5));
+      if(!eligible.length)break;
+      const c=eligible.reduce((a,b)=>spreadScore(a.b,centers,a.roll,13)>=spreadScore(b.b,centers,b.roll,13)?a:b);
+      options.splice(options.indexOf(c),1);
+      const t=territory(hulls,c.b,layout.bushes.filter(b=>distance(b,c.b)<4.8),mask,true);
+      if(!t)continue;
+      const home=t.homes[Math.floor(c.roll*t.homes.length)];
+      banks.push(habitatBank({id:"rabbit:refuge:"+c.i,home:home.p,homeNode:home.i,...t}));centers.push(home.p);
+    }
+    connectPopulation(kept,banks,{edge,pointAt,stride:.72,range:25,bridgeLimit:60,rest:f=>stepsTo(f,p=>p.refuge)});
+  }
   return Object.fromEntries(kept.map(f=>[f.id,f]));
 }
 export function rabbitSample(f,tick,out={}){
@@ -151,11 +169,15 @@ function startMove(f,link,tick,kind){
 const reverseCoverEdges=new WeakMap();
 function coverCosts(f,threat){
   const distances=f.nodes.map(p=>distance(p,threat)),costs=f.nodes.map(()=>Infinity),queue=[];
+  const here=f.nodes[f.node],local=f.livingHabitat?f.nodes.map(p=>distance(p,here)<10):null;
+  // If the animal is between refuge banks, use its cached escape field.
+  // Local threat detours never traverse the entire regional population.
+  if(local&&!f.nodes.some((p,i)=>local[i]&&p.refuge))return null;
   let incoming=reverseCoverEdges.get(f.links);
   if(!incoming){incoming=f.nodes.map(()=>[]);for(let i=0;i<f.links.length;i++)for(const l of f.links[i])incoming[l.to].push(i);reverseCoverEdges.set(f.links,incoming);}
   const edge=(i,j)=>1+Math.max(0,2.4-distances[j])*5+Math.max(0,distances[i]-distances[j])*Math.max(0,4-distances[j])*3;
   for(let i=0;i<f.nodes.length;i++){
-    if(f.nodes[i].refuge){costs[i]=Math.max(0,3.5-distances[i])*4;queue.push(i);}
+    if((!local||local[i])&&f.nodes[i].refuge){costs[i]=Math.max(0,3.5-distances[i])*4;queue.push(i);}
   }
   const done=new Set();
   while(queue.length){
@@ -164,9 +186,9 @@ function coverCosts(f,threat){
     // Once the current node is settled, every lower-cost next step has
     // already been settled as well; no need to traverse the entire region.
     if(j===f.node)break;
-    for(const i of incoming[j]){if(done.has(i))continue;const cost=costs[j]+edge(i,j);if(cost<costs[i]){costs[i]=cost;queue.push(i);}}
+    for(const i of incoming[j]){if(done.has(i)||local&&!local[i])continue;const cost=costs[j]+edge(i,j);if(cost<costs[i]){costs[i]=cost;queue.push(i);}}
   }
-  return {costs,edge};
+  return Number.isFinite(costs[f.node])?{costs,edge}:null;
 }
 function route(f,threat,others,goal="cover",random=null){
   const here=f.nodes[f.node],steps=goal==="cover"?f.coverSteps:(f.habitatSteps?.[Math.max(0,habitatOf(here))]??stepsTo(f,p=>p===habitatHome(f)||distance(p,habitatHome(f))<.30));
@@ -201,7 +223,7 @@ export function advanceRabbits(state,layout=null,context=wildlifeDecisionContext
     const sense=near?senseVisitors(f,players,rabbitRules,null,context):{},random=rngFor(state.seed,f),{threat:panic,watch,curious}=sense;
     if(a.kind==="hide"){
       f.calmUntil=tick+rabbitRules.hideSeconds*tickRate;
-      if(random()<.75)requestRelocation(f,rabbits,random,nearest);
+      if(random()<.75)requestRelocation(f,rabbits,random,nearest,context);
       begin(f,"hidden",f.node,tick,rabbitRules.hideSeconds);continue;
     }
     if(a.kind==="hidden"){
@@ -230,7 +252,7 @@ export function advanceRabbits(state,layout=null,context=wildlifeDecisionContext
     }
     if(!complete&&!watch)continue;
     if(!near||!watch&&!curious){
-      if(complete&&random()<(!near?.44:.045)&&requestRelocation(f,rabbits,random)){
+      if(complete&&random()<(!near?.44:.045)&&requestRelocation(f,rabbits,random,null,context)){
         const l=relocationLink(f,rabbits,players,rabbitRules);if(l){startMove(f,l,tick,"relocate");continue;}
       }
       if(!near){if(complete)begin(f,"rest",f.node,tick,12+random()*24);continue;}

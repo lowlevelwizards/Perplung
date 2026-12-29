@@ -7,7 +7,7 @@ import {terrainHeight,waterAt,playableExtent,dirtCoverage} from "../../environme
 import {birdHabitat} from "./bird.js";
 import {randomStream} from "../../environment/generation.js";
 import {distance,stepsTo} from "./common.js";
-import {spreadScore,appendHabitat,finalizeHabitats,habitatOf} from "./habitats.js";
+import {connectPopulation,spreadScore,appendHabitat,finalizeHabitats,habitatOf} from "./habitats.js";
 import {insectHabitat,dist3,validInsectContact,insectLink,insectBank,advanceInsects,insectSample} from "./insect-flight.js";
 import {tickRate} from "../day-clock.js";
 import {spawn} from "../layout.js";
@@ -117,6 +117,12 @@ export function generateButterflies(layout,existing){
     result[id]={id,species:"butterfly",variant,size,...network,node,serial:0,yaw:random()*Math.PI*2,calmUntil:0,action:{kind:"hover",from:node,to:node,startTick:0,endTick:Math.round((.8+random()*1.4)*tickRate)}};
     placed.push(b.home);
   }
+  if(layout.version>=42)connectPopulation(Object.values(result),banks,{edge:(a,b)=>insectLink(h,a,b,13,true),
+    pointAt:(x,z)=>[.9,1.5,2.3].map(y=>({x,y:Math.max(terrainHeight(x,z),waterAt(x,z)?.y??-Infinity)+y,z,perched:false,supportId:"air"})).find(p=>validInsectContact(h,p))??null,
+    stride:4,range:36,bridgeLimit:35,rest:f=>{
+      const sheltered=new Set(f.nodes.filter((p,i)=>p.perched&&p.sheltered&&f.links[i].length).map(habitatOf));
+      return stepsTo(f,p=>p.perched&&(!sheltered.has(habitatOf(p))||p.sheltered));
+    }});
   return result;
 }
 export const butterflySample=insectSample;

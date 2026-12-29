@@ -97,12 +97,17 @@ export function familiarVisitor(f,players,range=6){
 }
 // One temporary contact, appended to the stable seeded graph. Only the
 // authoritative bounded route is sent; clients rehydrate the same node.
-const routeCache=new WeakMap();
+const routeCache=new WeakMap(),sharedContacts=new WeakMap();
 export function installFeedingContact(f,plan){
   if(!plan)return;
   const n=plan.index;
   if(f.nodes[n]?.temporaryFood)return;
   if(n!==f.nodes.length)throw Error("Invalid wildlife food contact");
+  if(f.livingHabitat){
+    sharedContacts.set(f,{nodes:f.nodes,links:f.links});
+    f.nodes=f.nodes.slice();f.links=f.links.slice();
+    for(const l of plan.links)f.links[l.to]=f.links[l.to].slice();
+  }
   f.nodes.push({...plan.contact,temporaryFood:true});
   f.links.push(plan.links.map(l=>({...l})));
   for(const l of plan.links)f.links[l.to].push(reverseLink({...l,bend:l.bend??0},n));
@@ -110,6 +115,8 @@ export function installFeedingContact(f,plan){
 }
 function detachFeedingContact(f,plan){
   const n=plan.index;
+  const shared=sharedContacts.get(f);
+  if(shared){f.nodes=shared.nodes;f.links=shared.links;sharedContacts.delete(f);routeCache.delete(f);return;}
   if(f.nodes[n]?.temporaryFood&&n===f.nodes.length-1){
     for(const l of f.links[n])f.links[l.to]=f.links[l.to].filter(e=>e.to!==n);
     f.nodes.pop();f.links.pop();

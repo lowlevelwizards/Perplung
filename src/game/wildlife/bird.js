@@ -11,7 +11,7 @@ import {tickRate} from "../day-clock.js";
 import {spawn as startingCamp} from "../layout.js";
 import {point,distance,rngFor,solidAt,begin,senseVisitors,curiosityStep,quietLinkClear,stepsTo,closestPlayer,wildlifeDecisionContext} from "./common.js";
 
-import {spreadScore,habitatBank,appendHabitat,finalizeHabitats,habitatOf,localContact,requestRelocation,relocationLink,reverseLink} from "./habitats.js";
+import {connectPopulation,spreadScore,habitatBank,appendHabitat,finalizeHabitats,habitatOf,localContact,requestRelocation,relocationLink,reverseLink} from "./habitats.js";
 
 import {assignRoosts,roostTime,secondsUntilDawn,roostLink} from "./roosts.js";
 import {featherOpportunity,shedFeather} from "./feathers.js";
@@ -315,6 +315,15 @@ export function generateBirds(layout){
     finalizeHabitats(f);
   }
   assignRoosts(Object.values(birds),h);
+  if(layout.version>=42){
+    const rows=Object.values(birds);
+    connectPopulation(rows,[],{edge:(a,b)=>link(h,a,b,18),pointAt:(x,z)=>ground(h,x,z),stride:3.5,range:34,bridgeLimit:36});
+    // The branch belongs to the woodland, not to the original blue tit.
+    // All capable visitors can use the same checked acrobatic contact.
+    for(const graph of new Set(rows.map(f=>f.nodes)))for(let i=0;i<graph.length;i++){
+      const p=graph[i];if(p.branch!=null&&!p.hang){const hang=hangInfo(h,p);if(hang)graph[i]={...p,hang};}
+    }
+  }
   return birds;
 }
 const failedFoodPlans=new WeakMap();
@@ -523,7 +532,7 @@ export function advanceBirds(state,layout=null,context=wildlifeDecisionContext(s
       if(l){startTravel(f,l,tick);continue;}
     }
     if(moving){
-      if(a.kind==="flee"&&habitatOf(f.nodes[a.from])===habitatOf(here)&&random()<.72&&requestRelocation(f,birds,random,closestPlayer(f,players)??f.nodes[a.from])){
+      if(a.kind==="flee"&&habitatOf(f.nodes[a.from])===habitatOf(here)&&random()<.72&&requestRelocation(f,birds,random,closestPlayer(f,players)??f.nodes[a.from],context)){
         const l=relocationLink(f,birds,players,birdRules);if(l){startTravel(f,l,tick,"relocate");continue;}
       }
       begin(f,"rest",f.node,tick,a.kind==="relocate"?8+random()*9:!near?15+random()*22:night?4:2.6+random()*3.5);continue;
@@ -531,7 +540,7 @@ export function advanceBirds(state,layout=null,context=wildlifeDecisionContext(s
     if(song&&!sense.watch&&random()<.78){begin(f,"reply",f.node,tick,idleDuration("reply",random),perch(here)?null:song);continue;}
     if(!complete)continue;
     if(pursued){begin(f,"rest",f.node,tick,3.5);continue;}
-    if(!night&&!sense.watch&&!sense.curious&&random()<(!near?.48:.07)&&requestRelocation(f,birds,random)){
+    if(!night&&!sense.watch&&!sense.curious&&random()<(!near?.48:.07)&&requestRelocation(f,birds,random,null,context)){
       const l=relocationLink(f,birds,players,birdRules);if(l){startTravel(f,l,tick,"relocate");continue;}
     }
     if(!near){begin(f,"rest",f.node,tick,14+random()*28);continue;}

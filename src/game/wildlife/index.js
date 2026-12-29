@@ -30,12 +30,13 @@ export function sampleWildlife(entity,tick,out={}){
 // The graph, home and appearance regenerate from the same seed and
 // versioned layout. Checkpoints/patches keep only mutable decisions.
 export function wildlifeCheckpoint(wildlife){
-  return Object.fromEntries(Object.entries(wildlife??{}).map(([id,f])=>[id,{node:f.node,serial:f.serial,yaw:f.yaw,action:f.action,calmUntil:f.calmUntil,roamTarget:f.roamTarget??null,...(f.species==="bird"||f.feeding||f.trust?{feeding:f.feeding??null,trust:f.trust??{},satedUntil:f.satedUntil??0,shedUntil:f.shedUntil??0}:{}),...(f.species==="frog"?{hunt:f.hunt??null,huntUntil:f.huntUntil??0}:{})}]));
+  return Object.fromEntries(Object.entries(wildlife??{}).map(([id,f])=>[id,{node:f.node,serial:f.serial,yaw:f.yaw,action:f.action,calmUntil:f.calmUntil,roamTarget:f.roamTarget??null,...(f.livingHabitat?{lastHabitat:f.lastHabitat??null,settledUntil:f.settledUntil??0}:{}),...(f.species==="bird"||f.feeding||f.trust?{feeding:f.feeding??null,trust:f.trust??{},satedUntil:f.satedUntil??0,shedUntil:f.shedUntil??0}:{}),...(f.species==="frog"?{hunt:f.hunt??null,huntUntil:f.huntUntil??0}:{})}]));
 }
 export function restoreWildlife(wildlife,changes){
   for(const [id,change] of Object.entries(changes??{})){
     const f=wildlife[id];if(!f)continue;
     Object.assign(f,{node:change.node,serial:change.serial,yaw:change.yaw,action:change.action,calmUntil:change.calmUntil,roamTarget:change.roamTarget??null});
+    if(f.livingHabitat){f.lastHabitat=change.lastHabitat??null;f.settledUntil=change.settledUntil??0;}
     if(f.species==="frog"){f.hunt=change.hunt??null;f.huntUntil=change.huntUntil??0;}
     if(f.species==="bird"||change.feeding||change.trust){
       f.trust=change.trust??{};f.satedUntil=change.satedUntil??0;f.shedUntil=change.shedUntil??0;syncFeedingContact(f,change.feeding);

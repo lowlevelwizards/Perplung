@@ -8,7 +8,7 @@ import {startInsectHunt,advanceInsectHunt} from "../src/game/wildlife/foraging.j
 import {butterflyPose} from "../src/animals/butterfly.js";
 import {distance} from "../src/game/wildlife/common.js";
 import {habitatOf} from "../src/game/wildlife/habitats.js";
-const layout=generateLayout(0),world=createWorld(0,layout),h=insectHabitat(layout),rows=w=>Object.values(w.wildlife).filter(f=>f.species==="butterfly");
+const layout=generateLayout(0,41),world=createWorld(0,layout),h=insectHabitat(layout),rows=w=>Object.values(w.wildlife).filter(f=>f.species==="butterfly");
 test("eight sparse woodland butterflies have seven palettes, connected contacts and physical curving paths",()=>{
   const f=rows(world);assert.equal(f.length,butterflyRules.count);assert.deepEqual(new Set(f.map(v=>v.variant)),new Set(butterflyVariants));
   assert(f.some(v=>Math.max(Math.abs(v.home.x),Math.abs(v.home.z))>24));assert(f.some(v=>v.home.x<0));assert(f.some(v=>v.home.z>12));

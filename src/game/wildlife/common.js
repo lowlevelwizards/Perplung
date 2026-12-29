@@ -36,7 +36,7 @@ export function wildlifeDecisionContext(state){
     if(f.species==="dragonfly"||f.species==="butterfly")insects.push(f);
   }
   const facts=new Map();let hunters=null;
-  return {players,insects,hour:worldHour(state.tick),animals:kind=>species.get(kind)??[],
+  return {players,insects,tick:state.tick,hour:worldHour(state.tick),animals:kind=>species.get(kind)??[],
     visitor(actor){
       let fact=facts.get(actor);
       if(!fact){const m=actor.motion,speed=visitorSpeed(m);fact={speed,still:speed<.045&&(m.idleTime??0)>=1.5};facts.set(actor,fact);}

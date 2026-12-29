@@ -8,7 +8,7 @@ import {clamp,lerp,smooth,angleDelta} from "../../math.js";
 import {birdHabitat} from "./bird.js";
 import {tickRate} from "../day-clock.js";
 import {begin,distance,rngFor,senseVisitors,quietLinkClear,stepsTo,wildlifeDecisionContext} from "./common.js";
-import {habitatOf,localContact,relocationLink,reverseLink} from "./habitats.js";
+import {habitatOf,localContact,relocationLink,requestRelocation,reverseLink} from "./habitats.js";
 const spacing=2.4;
 const cache=new WeakMap();
 export const dist3=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
@@ -72,7 +72,8 @@ export function mostSpaced(options,others,f){
   for(const option of options){const v=separation(option.p,others,f);if(!best||v>score){best=option;score=v;}}
   return best;
 }
-function disperse(f,others,rand,crowded,threat){
+function disperse(f,others,rand,crowded,threat,context){
+  if(f.livingHabitat){requestRelocation(f,others,rand,threat,context,crowded);return;}
   const here=f.nodes[f.node],current=habitatOf(here);
   let best=null,value=-Infinity;
   for(const h of f.habitats){
@@ -116,8 +117,8 @@ export function advanceInsects(state,species,rules,context=wildlifeDecisionConte
     const a=f.action,complete=tick>=a.endTick,moving=insectTravel(a.kind);
     if(a.kind==="absent"){
       if(!complete)continue;
-      const options=f.nodes.map((p,i)=>({p,i})).filter(({p,i})=>!p.perched&&f.links[i].length&&habitatOf(p)!==habitatOf(f.nodes[f.node])&&players.every(v=>distance(v.motion.position,p)>5));
-      const safe=options.length?options:f.nodes.map((p,i)=>({p,i})).filter(({p,i})=>!p.perched&&f.links[i].length&&players.every(v=>distance(v.motion.position,p)>5));
+      const options=f.nodes.map((p,i)=>({p,i})).filter(({p,i})=>!p.perched&&f.links[i].length&&habitatOf(p)!==habitatOf(f.nodes[f.node])&&players.every(v=>distance(v.motion.position,p)>(f.livingHabitat?18:5)));
+      const safe=options.length?options:f.nodes.map((p,i)=>({p,i})).filter(({p,i})=>!p.perched&&f.links[i].length&&players.every(v=>distance(v.motion.position,p)>(f.livingHabitat?18:5)));
       if(!safe.length){begin(f,"absent",f.node,tick,8);continue;}
       f.node=mostSpaced(safe,insects,f).i;begin(f,"emerge",f.node,tick,.6);continue;
     }
@@ -142,7 +143,7 @@ export function advanceInsects(state,species,rules,context=wildlifeDecisionConte
     }
     if(!complete)continue;
     const rand=rngFor(state.seed,f),crowded=separation(here,insects,f)<spacing;
-    if(!night&&f.roamTarget==null&&(crowded||rand()<(a.kind==="escape"?.55:!near?.35:.08)))disperse(f,insects,rand,crowded,threat);
+    if(!night&&f.roamTarget==null&&(crowded||rand()<(a.kind==="escape"?.55:!near?.35:.08)))disperse(f,insects,rand,crowded,threat,context);
     if(!night&&f.roamTarget!=null){const l=relocationLink(f,insects,players,rules);if(l){travel(f,l,tick,"relocate");continue;}}
     if(night&&here.perched&&(!butterfly||here.sheltered||f.restSteps[f.node]===0)){begin(f,"perch",f.node,tick,22+rand()*20);continue;}
     if(!night&&moving&&!here.perched&&rand()<(butterfly?.22:.65)){begin(f,"hover",f.node,tick,.9+rand()*2.8);continue;}
@@ -150,7 +151,7 @@ export function advanceInsects(state,species,rules,context=wildlifeDecisionConte
     const steps=night?f.restSteps:null;
     let best=null,value=-Infinity;
     for(const l of f.links[f.node]){
-      const p=f.nodes[l.to];if(!quietLinkClear(f,l,players,rules)||!localContact(f,p)||insects.some(o=>o!==f&&o.action.kind!=="absent"&&dist3(p,o.nodes[o.action.to])<.23))continue;
+      const p=f.nodes[l.to];if(!quietLinkClear(f,l,players,rules)||!(night&&f.livingHabitat)&&!localContact(f,p)||insects.some(o=>o!==f&&o.action.kind!=="absent"&&dist3(p,o.nodes[o.action.to])<.23))continue;
       if(night&&(steps[l.to]<0||steps[l.to]>=steps[f.node]))continue;
       const v=rand()*1.7+(night?-steps[l.to]*4:p.perched?(butterfly?1.3:.2):1.2)-dist3(p,here)*.12+(night?0:Math.min(separation(p,insects,f),spacing)*.8);if(v>value){best=l;value=v;}
     }

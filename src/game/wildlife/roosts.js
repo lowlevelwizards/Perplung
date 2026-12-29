@@ -51,5 +51,18 @@ export function roostLink(f,birds,players,rules){
     const score=steps[l.to]*12+dist3(p,f.nodes[f.node])*.30;
     if(score<value){best=l;value=score;}
   }
+  if(best||!f.livingHabitat)return best;
+  // Regional residents may meet head-on at a branch junction or on
+  // someone else's nesting contact. Yield once to a real nearby contact
+  // instead of two birds waiting forever for each other to move.
+  const blocking=birds.some(o=>o!==f&&o.action.kind!=="roost"&&o.roostSteps?.[o.node]>0&&
+    o.links[o.node].some(l=>l.to===f.node&&o.roostSteps[l.to]>=0&&o.roostSteps[l.to]<o.roostSteps[o.node]));
+  if(!blocking)return null;
+  for(const l of f.links[f.node]){
+    const p=f.nodes[l.to];
+    if(steps[l.to]<0||!quietLinkClear(f,l,players,rules)||birds.some(o=>o!==f&&(dist3(p,o.nodes[o.action.to])<.38||o.roostNode===l.to)))continue;
+    const score=steps[l.to]*12+dist3(p,f.nodes[f.node])*.30+(p.supportId==="ground"?3:0);
+    if(score<value){best=l;value=score;}
+  }
   return best;
 }

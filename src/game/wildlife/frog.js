@@ -10,7 +10,7 @@ import {tickRate} from "../day-clock.js";
 import {startInsectHunt,advanceInsectHunt} from "./foraging.js";
 import {distance,point,rngFor,solidAt,begin,stepsTo,closestPlayer,senseVisitors,curiosityStep,quietLinkClear,wildlifeDecisionContext} from "./common.js";
 
-import {spreadScore,habitatBank,alternateHabitats,habitatHome,habitatOf,localContact,requestRelocation,relocationLink} from "./habitats.js";
+import {connectPopulation,spreadScore,habitatBank,alternateHabitats,habitatHome,habitatOf,localContact,requestRelocation,relocationLink} from "./habitats.js";
 
 export const frogRules=Object.freeze({size:.43,awakeRange:13,stillAlarm:.62,walkAlarm:1.65,runAlarm:4.4,curiosityRange:3.7,curiosityStop:.90,hideSeconds:6,escapeSwimSeconds:1.24,minSpacing:1.15,hopHeight:.27,swimDepth:.11,decisionTicks:6});
 export const frogVariants=["green","ochre","jade"];
@@ -145,6 +145,8 @@ export function generateFrogs(layout){
     alternateHabitats(f,banks,edge,(x,z)=>frogWater(hulls,x,z)??frogGround(hulls,x,z),1.2,19);
     f.waterSteps=waterSteps(f);selected.push(f);
   }
+  if(layout.version>=42)connectPopulation(selected,banks,{edge:(a,b)=>a.wet&&b.wet?(swimClear(hulls,a,b)?{kind:"swim"}:null):frogHopClear(hulls,a,b,hopHeight(a,b))?{kind:"hop"}:null,
+    pointAt:(x,z)=>frogWater(hulls,x,z)??frogGround(hulls,x,z),stride:1.2,range:20,rest:waterSteps});
   return Object.fromEntries(selected.map(f=>[f.id,f]));
 }
 // The old territory ring mostly sampled around the dry home, leaving
@@ -296,7 +298,7 @@ export function advanceFrogs(state,layout=null,context=wildlifeDecisionContext(s
     const sense=near?senseVisitors(f,players,frogRules,null,context):{},threat=sense.threat??null,random=rngFor(state.seed,f),nearest=closestPlayer(f,players);
     if(a.kind==="dive"||a.kind==="diveSwim"){
       f.calmUntil=Math.max(f.calmUntil,tick+tickRate*frogRules.hideSeconds);
-      if(random()<.78)requestRelocation(f,frogs,random,nearest);
+      if(random()<.78)requestRelocation(f,frogs,random,nearest,context);
       begin(f,"submerged",f.node,tick,frogRules.hideSeconds);continue;
     }
     if(a.kind==="submerged"||a.kind==="relocateSubmerged"){
@@ -338,7 +340,7 @@ export function advanceFrogs(state,layout=null,context=wildlifeDecisionContext(s
     // A distant frog still progresses through infrequent habitat decisions.
     // Normal local croaks/poses are never simulated solely for an unseen player.
     if(!near||!sense.watch&&!sense.curious){
-      if(random()<(!near?.42:.045)&&requestRelocation(f,frogs,random)){
+      if(random()<(!near?.42:.045)&&requestRelocation(f,frogs,random,null,context)){
         const l=relocationLink(f,frogs,players,frogRules);
         if(l){startTravel(f,l,tick,false,true);continue;}
       }

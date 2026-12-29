@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {generateLayout,spawn} from "../src/game/layout.js";
+import {generateLayout} from "../src/game/layout.js";
 import {createWorld,joinPlayer,execute,advanceWorld,persistentCheckpoint,restoreWorld} from "../src/game/world.js";
 import {createMotion} from "../src/game/motor.js";
 import {birdHabitat,birdPathClear,birdSample,birdRules} from "../src/game/wildlife/bird.js";
@@ -8,14 +8,14 @@ import {birdPose} from "../src/animals/bird.js";
 import {markWildlifeOffers,consumeWildlifeOffer,trustLevel,trustedRules,foodRules} from "../src/game/wildlife/feeding.js";
 import {distance,alarmRange} from "../src/game/wildlife/common.js";
 import {itemsChanged,changedItemIdsSince} from "../src/game/item-index.js";
+import {feedingFixture} from "./wildlife-food-fixture.mjs";
 const layout=generateLayout(0);
 const command=(w,p,c)=>execute(w,p.id,p.lastSequence+1,c);
 function fixture(){
   const w=createWorld(0,layout),p=joinPlayer(w,"patient"),f=Object.values(w.wildlife).find(f=>f.species==="bird"),berry=Object.values(w.items).find(i=>i.kind==="berry");
   Object.assign(p.motion,createMotion(berry.x,berry.z));
   assert(command(w,p,{type:"pickup",id:berry.id}).ok);
-  Object.assign(p.motion,createMotion(spawn.x,spawn.z,spawn.yaw));
-  const here=f.nodes[f.node],req={x:here.x+.45,z:here.z-.22,supportId:"ground"};
+  const req=feedingFixture(w,p,f,berry);
   const result=command(w,p,{type:"drop",id:berry.id,slot:p.selected,point:req});
   assert(result.ok,result.reason);return {w,p,f,berry,baseNodes:f.nodes.length};
 }

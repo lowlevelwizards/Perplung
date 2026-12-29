@@ -8,7 +8,7 @@ import {startInsectHunt,advanceInsectHunt} from "../src/game/wildlife/foraging.j
 import {dragonflyPose} from "../src/animals/dragonfly.js";
 import {habitatOf} from "../src/game/wildlife/habitats.js";
 import {distance,rngFor} from "../src/game/wildlife/common.js";
-const layout=generateLayout(0),world=createWorld(0,layout),h=insectHabitat(layout);
+const layout=generateLayout(0,41),world=createWorld(0,layout),h=insectHabitat(layout);
 const rows=w=>Object.values(w.wildlife).filter(f=>f.species==="dragonfly");
 function fixture(){
   const w=createWorld(0,layout),f=Object.values(w.wildlife).find(f=>f.species==="frog");
