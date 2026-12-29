@@ -1,3 +1,4 @@
+import {grassSources,grassSource} from "../environment/grass-catalog.js";
 import {randomStream} from "../environment/generation.js";
 import {generatedRGBA} from "../environment/procedural-textures.js";
 import {terrainHeight,waterAt,playableExtent} from "../environment/terrain.js";
@@ -18,13 +19,18 @@ function damp(p){
   const w=waterAt(p.x,p.z);if(w?.depth>.02)return false;
   return [[1.6,0],[-1.6,0],[0,1.6],[0,-1.6],[2.5,0],[-2.5,0],[0,2.5],[0,-2.5]].some(([x,z])=>waterAt(p.x+x,p.z+z)?.depth>.025);
 }
-export function fireflyPockets(layout){
+function* fireflyPocketWork(layout){
   const random=randomStream((layout.seed^0x54413c0a)>>>0),pockets=[],candidates=[];
   // Reuse already accepted ground tufts, therefore the same ecological
   // anchors without creating new generation or collision work for insects.
-  for(const [i,p] of (layout.grass?.tufts??[]).entries()){
-    if(i%5!==0||p.rootY!=null||Math.max(Math.abs(p.x),Math.abs(p.z))>playableExtent-3||waterAt(p.x,p.z)?.depth>.02)continue;
-    candidates.push({x:p.x,z:p.z,wet:damp(p),rank:random()});
+  let index=0;
+  for(const source of grassSources(layout.grass)){
+    for(const p of grassSource(layout.grass,source.key).tufts){
+      const i=index++;
+      if(i%5!==0||p.rootY!=null||Math.max(Math.abs(p.x),Math.abs(p.z))>playableExtent-3||waterAt(p.x,p.z)?.depth>.02)continue;
+      candidates.push({x:p.x,z:p.z,wet:damp(p),rank:random()});
+    }
+    yield;
   }
   for(let i=0;i<fireflySettings.groups;i++){
     let best=null,value=-Infinity;
@@ -39,6 +45,11 @@ export function fireflyPockets(layout){
     pockets.push({...best,motes});
   }
   return pockets;
+}
+export function fireflyPockets(layout){
+  const work=fireflyPocketWork(layout);let step;
+  do{step=work.next();}while(!step.done);
+  return step.value;
 }
 export function fireflyDrift(pocket,mote,seconds,out={}){
   const a=mote.angle+seconds*(.25+mote.phase*.16),r=mote.radius*(.78+.22*Math.sin(seconds*.69+mote.angle));
@@ -85,13 +96,22 @@ function createGlowBatch(scene){
 }
 
 export function createFireflyEffects(scene,camera,layout,lighting){
-  const B=BABYLON,pockets=fireflyPockets(layout),base={},right=new B.Vector3(),up=new B.Vector3(),history=[],visitors=[];
-  let batch=null,seconds=0,visible=0;
+  const B=BABYLON,base={},right=new B.Vector3(),up=new B.Vector3(),history=[],visitors=[];
+  let batch=null,seconds=0,visible=0,pockets=null,work=null,prepareTime=0;
   const corners=[[-1,-1],[-1,1],[1,1],[1,-1]];
   function clear(){if(visible)batch?.mesh.setEnabled(false);visible=0;history.length=0;}
   function update(dt,actors,active){
-    const activity=active?fireflyActivity(lighting.hour()):0;
-    if(activity<.005||!actors.length){clear();return;} // no daytime particles or per-frame simulation
+    const hour=lighting.hour(),activity=active?fireflyActivity(hour):0;
+    // Preserve the exact same pocket selection. Prepare a single logical
+    // source per slice before dusk rather than forcing a daytime full map.
+    if(active&&!pockets&&(hour>=16.5||hour<6.3)){
+      prepareTime+=dt;
+      if(prepareTime>=.035){
+        prepareTime=0;work??=fireflyPocketWork(layout);
+        const step=work.next();if(step.done){pockets=step.value;work=null;}
+      }
+    }
+    if(activity<.005||!actors.length||!pockets){clear();return;} // no daytime particles or per-frame simulation
     seconds+=dt;visitors.length=0;
     for(let i=0;i<actors.length;i++){
       const a=actors[i],p=history[i],speed=p&&dt>0?Math.min(4.5,distance(p,a)/dt):0;
@@ -128,5 +148,5 @@ export function createFireflyEffects(scene,camera,layout,lighting){
     batch.mesh.updateVerticesData(B.VertexBuffer.ColorKind,batch.colors);countBufferUpload();
     if(!visible)batch.mesh.setEnabled(true);visible=n;
   }
-  return {update,clear,metrics:()=>({pockets:pockets.length,visible,meshes:batch?1:0})};
+  return {update,clear,metrics:()=>({pockets:pockets?.length??0,visible,meshes:batch?1:0})};
 }

@@ -1,7 +1,8 @@
 // Permanent, discoverable destinations. Select valid courtyard clearings
 // first, then a well-separated woodland gap; never stamp rings on demand.
 import { randomStream } from "./generation.js";
-import { terrainHeight,terrainSlope,clearOfTrails,clearOfWater,trailSegments,playableExtent,campsiteCoverage } from "./terrain.js";
+import { terrainHeight,terrainSlope,clearOfTrails,clearOfWater,trailSegments,playableExtent } from "./terrain.js";
+import {excludeCampGrass} from "./grass-catalog.js";
 import { bushRadius } from "./ecology.js";
 import { hullContains,sweepContact,clearUnder } from "../game/collision.js";
 
@@ -93,11 +94,6 @@ export function addCampsites(layout){
   });
   // Reuse the same organic paint coverage for the visual mask and grass
   // exclusion. Leave a broken fringe of grass inside the soft border.
-  const removed=new Set();
-  layout.grass.tufts=layout.grass.tufts.filter(g=>{
-    if(g.rootY!=null||!layout.campsites.some(s=>campsiteCoverage(g.x,g.z,s)>.24))return true;
-    removed.add(g.x+":"+g.z);return false;
-  });
-  layout.grass.contacts=layout.grass.contacts.filter(([x,z])=>!removed.has(x+":"+z));
+  layout.grass=excludeCampGrass(layout.grass,layout.campsites);
   return layout;
 }

@@ -9,6 +9,7 @@ import { ecologyAnchors,bushRadius,habitatRules,weightedHabitat,anchorPoint } fr
 import { stonePalette,rockShapes,blackberryBushScale } from "../game/catalog.js";
 import { solidHull } from "../game/collision.js";
 import { generateRuins } from "./ruins.js";
+import {createGrassCatalog} from "./grass-catalog.js";
 import { seededItemSurface } from "../game/item-surfaces.js";
 
 const families=["oak","hazel","elder"],forms=Object.keys(woodForms).filter(k=>woodForms[k].kind==="tree"),minerals=Object.values(stonePalette);
@@ -104,7 +105,7 @@ function hullFor(row){
   const h=solidHull(geo.points,spec.x,spec.z,{id,indices});h.kind=woodForms[spec.form].kind;h.yaw=spec.yaw;return h;
 }
 
-export function expandLandscape(seed,core,{generateScatter,generateGrass,profiles}){
+function planLandscape(seed,core){
   const chunks=landscapeChunks().map(chunk=>proposals(seed,chunk));
   const majorCore=[...core.rockHulls.map((h,i)=>({...h,kind:"rock",spec:core.placements.boulder[i],hull:h})),
     ...core.woodHulls.map((h,i)=>({...h,kind:"wood",spec:core.deadwood[i],hull:h})),
@@ -206,20 +207,32 @@ export function expandLandscape(seed,core,{generateScatter,generateGrass,profile
     removed.add(t.x+":"+t.z);return false;
   });
   if(removed.size)core.grass.contacts=core.grass.contacts.filter(c=>!removed.has(c[0]+":"+c[1]));
-  const regions=[];
+  // The macro geography is resolved once; compact source facts, not the
+  // temporary proposal geometry or a renderer, own each chunk.
+  for(const row of accepted){delete row.geo;delete row.crowns;}
+  return {chunks,index};
+}
+
+export function expandLandscape(seed,core,{generateScatter,generateGrass,profiles}){
+  const {chunks,index}=planLandscape(seed,core),regions=[],recipes=[];
   for(const c of chunks){
     const {chunk,habitat,density}=c,{bounds}=chunk,domain=makeDomain(bounds);
     const local=index.query({minX:bounds.minX-4,maxX:bounds.maxX+4,minZ:bounds.minZ-4,maxZ:bounds.maxZ+4})
       .sort((a,b)=>Number(b.chunk===chunk.key)-Number(a.chunk===chunk.key));
     const group=kind=>local.filter(r=>r.kind===kind),ownedHere=kind=>group(kind).filter(r=>r.chunk===chunk.key);
     const localRocks=group("rock"),localWood=group("wood"),localTrees=group("tree");
-    const anchors=ecologyAnchors(localRocks.map(r=>r.spec),group("bush").map(r=>r.spec),localRocks.map(r=>r.hull),localWood.map(r=>r.hull),localTrees.map(r=>r.hull),group("ruin").map(r=>r.hull));
+    const anchorFacts=[localRocks.map(r=>r.spec),group("bush").map(r=>r.spec),localRocks.map(r=>r.hull),localWood.map(r=>r.hull),localTrees.map(r=>r.hull),group("ruin").map(r=>r.hull)];
+    const anchors=ecologyAnchors(...anchorFacts);
     const r=chunkRandom(seed,chunk.x,chunk.z,0x51ba),options={domain,worldSeed:seed,id:(kind,i)=>chunkEntityId(kind,chunk.x,chunk.z,i),
       ownsAnchor:new Set(local.filter(row=>row.chunk===chunk.key).map(row=>row.id)),
       counts:{stick:Math.floor(r()*2.2),stone:Math.floor(r()*1.8),mushroom:+(r()<.55),pebble:Math.floor(1+r()*2)}};
     const localSeed=coordinateSeed(seed,chunk.x,chunk.z,0x9315);
     const placements=generateScatter(ownedHere("rock").map(r=>r.spec),anchors,localSeed,ownedHere("wood").map(r=>r.spec),options);
-    const grass=generateGrass(anchors,placements,localSeed,options);
+    // Grass needs the original local allocation (before later stick-to-
+    // branch conversions), but does not need to allocate tufts yet.
+    const pad=Math.max(0,...ownedHere("rock").map(r=>r.radius))+.1;
+    const sourceBounds={minX:bounds.minX-pad,minZ:bounds.minZ-pad,maxX:bounds.maxX+pad,maxZ:bounds.maxZ+pad};
+    recipes.push({key:chunk.key,bounds:sourceBounds,groundBounds:bounds,make:()=>generateGrass(ecologyAnchors(...anchorFacts),placements,localSeed,options)});
     for(const [kind,rows] of Object.entries(placements)){
       if(kind==="boulder")continue;
       core.placements[kind].push(...rows);
@@ -229,8 +242,8 @@ export function expandLandscape(seed,core,{generateScatter,generateGrass,profile
         core.items.push({...row,...support,kind});
       }
     }
-    core.grass.tufts.push(...grass.tufts);core.grass.contacts.push(...grass.contacts);
     regions.push({key:chunk.key,habitat,density});
   }
+  core.grass=createGrassCatalog(core.grass,recipes);
   return {...core,regions};
 }

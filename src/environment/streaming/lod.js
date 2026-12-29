@@ -1,3 +1,4 @@
+import {around,createSpatialIndex} from "../../game/spatial.js";
 import { sceneMeshBounds } from "./mesh-bounds.js";
 import { qualityProfiles } from "./render-quality.js";
 // Shared art-aware LOD policy. Distance uses the actual batch bounds rather
@@ -33,9 +34,9 @@ export function densityKeep(x,z,level){
 }
 
 export function createDetailManager(scene,camera,start={x:0,z:0,y:0},quality=()=>qualityProfiles.balanced,presentation={}){
-  const B=BABYLON,entries=[],materials=new WeakSet(),transitions=new Set();let enabled=false,elapsed=0,queue=[],waitingEviction=false;
+  const B=BABYLON,entries=[],sources=[],sourceIndex=createSpatialIndex(),residentSources=new Set(),materials=new WeakSet(),transitions=new Set();let enabled=false,elapsed=0,queue=[],waitingEviction=false;
   const pending=[];let clock=0,builds=0,readyChecks=0,evictions=0,revisits=0,deferred=0;
-  let previousView=null,scans=0,skippedScans=0;
+  let previousView=null,scans=0,skippedScans=0,sourceLoads=0,sourceEvictions=0,maxSourceSize=0,maxSourceProtect=0;
   const duration=.18,boundsIndex=sceneMeshBounds(scene);
   function materialPlugin(material){
     if(!material||materials.has(material))return;materials.add(material);
@@ -109,16 +110,39 @@ export function createDetailManager(scene,camera,start={x:0,z:0,y:0},quality=()=
     show(mesh,false);
     const work={entry,level,mesh,started:clock};entry.pending=work;pending.push(work);
   }
-  function registerDescriptor(bounds,build,{size=.10,protect=8,max=3,onBuild=null,initial=null,key=null,fallback=null}={}){
+  function registerDescriptor(bounds,build,{size=.10,protect=8,max=3,onBuild=null,initial=null,key=null,fallback=null,deferInitial=false}={}){
     const info=bounds instanceof B.BoundingInfo?bounds:new B.BoundingInfo(new B.Vector3(...bounds.min),new B.Vector3(...bounds.max));
     const entry={build,size,protect,max,info,bounds:info.boundingBox,onBuild,key,fallback,mesh:initial??fallback,level:initial?0:fallback?3:-1,target:0,transition:false,from:null,time:0,idle:0};
     entries.push(entry);previousView=null;
     if(fallback){fallback.metadata??={};fallback.metadata.detailLevel=3;materialPlugin(fallback.material);boundsIndex.register(fallback);show(fallback,enabled);}
     if(initial){initial.metadata??={};initial.metadata.detailLevel=0;materialPlugin(initial.material);onBuild?.(initial,0);boundsIndex.register(initial);show(initial,enabled);}
     const distance=distanceToBounds(start,entry.bounds,true);
-    if(distance<=protect+3&&entry.level!==0)switchTo(entry,0,true);
+    if(!deferInitial&&distance<=protect+3&&entry.level!==0)switchTo(entry,0,true);
     else if(distance>24&&initial)unload(entry);
     return entry;
+  }
+  // Region recipes share the normal visibility scan and build budget.
+  // A recipe yields between logical chunks; only its resident children
+  // retain row arrays. Unloading removes both descriptors and meshes.
+  function advanceSource(source){
+    if(!source.children){
+      source.children=[];residentSources.add(source);sourceLoads++;
+      source.work=source.expand((bounds,make,options)=>source.children.push(registerDescriptor(bounds,make,{...options,deferInitial:true})));
+    }
+    const step=source.work?.next();
+    if(!step||step.done)source.work=null;
+    previousView=null;elapsed=0;
+  }
+  function releaseSource(source){
+    source.work?.return?.();source.work=null;
+    for(const e of source.children??[]){unload(e);const i=entries.indexOf(e);if(i>=0)entries.splice(i,1);}
+    source.children=null;residentSources.delete(source);source.idle=0;sourceEvictions++;
+  }
+  function registerSource(bounds,expand,{size=.06,protect=10,key=null}={}){
+    const info=new B.BoundingInfo(new B.Vector3(...bounds.min),new B.Vector3(...bounds.max)),source={info,bounds:info.boundingBox,size,protect,key,expand,children:null,work:null,idle:0};
+    sources.push(source);sourceIndex.set(source,source,{minX:bounds.min[0],minZ:bounds.min[2],maxX:bounds.max[0],maxZ:bounds.max[2]});
+    maxSourceSize=Math.max(maxSourceSize,size);maxSourceProtect=Math.max(maxSourceProtect,protect+3);previousView=null;
+    return source;
   }
   function setEnabled(value){
     enabled=value;queue=[];elapsed=0;previousView=null;waitingEviction=false;
@@ -148,6 +172,26 @@ export function createDetailManager(scene,camera,start={x:0,z:0,y:0},quality=()=
       else{
         previousView={profile,inputs};scans++;waitingEviction=false;queue=[];
         const planes=B.Frustum.GetPlanes(matrix),retained=[];
+        // A larger map does not make every camera scan visit every cold
+        // recipe. Beyond both final LOD thresholds no grass is requested.
+        const sourceRange=Math.max(12,detailDistances[2]*profile.distance*1.12,maxSourceSize*focal/(detailPixels[2]*profile.pixels*.88));
+        const candidates=new Set([...residentSources,...sourceIndex.query(around(eye.x,eye.z,sourceRange))]);
+        for(const p of relevant)for(const source of sourceIndex.query(around(p.x,p.z,maxSourceProtect)))candidates.add(source);
+        for(const source of candidates){
+          let actorDistance=Infinity;
+          for(const p of relevant)actorDistance=Math.min(actorDistance,distanceToBounds(p,source.bounds,true));
+          const prewarm=actorDistance<=source.protect+3,distance=prewarm?0:distanceToBounds(eye,source.bounds),
+            projected=source.size*focal/Math.max(.1,distance);
+          const wanted=prewarm||((distance<12||source.info.isInFrustum(planes))&&chooseDetail(distance,projected,false,source.children?2:0,profile)<3);
+          if(wanted){
+            source.idle=0;
+            if(!source.children||source.work)queue.push({source,distance:prewarm?actorDistance-105:distance});
+          }else if(source.children){
+            source.idle+=span;
+            if(source.idle<4||source.children.some(e=>e.mesh&&presentation.keepShadow?.(e.mesh)))waitingEviction=true;
+            else releaseSource(source);
+          }
+        }
         for(const e of entries){
           let actorDistance=Infinity;
           for(const p of relevant)actorDistance=Math.min(actorDistance,distanceToBounds(p,e.bounds,true));
@@ -210,7 +254,8 @@ export function createDetailManager(scene,camera,start={x:0,z:0,y:0},quality=()=
     }
     while(queue.length&&pending.length<2&&worked<profile.buildCount&&
       (worked===0||performance.now()-started<profile.buildMs)){
-      const {e}=queue.shift();
+      const {e,source}=queue.shift();
+      if(source){advanceSource(source);worked++;continue;}
       if(e.target!==e.level&&!e.pending&&(e.retryAt??0)<=clock){prepare(e,e.target);worked++;}
     }
     // Steady frames need only active fades, never every registered region.
@@ -226,9 +271,9 @@ export function createDetailManager(scene,camera,start={x:0,z:0,y:0},quality=()=
       resident++;if(e.idle>1.1&&e.mesh!==e.fallback)warm++;if(e.key!=null)regions.add(e.key);
       if(active.contains(e.mesh))byLevel[e.level]++;
     }
-    return {byLevel,scans,skippedScans,fading:transitions.size,queued:queue.length,preparing:pending.length,builds,readyChecks,evictions,revisits,deferred,warm,resident,total:entries.length,regions:[...regions]};
+    return {byLevel,scans,skippedScans,fading:transitions.size,queued:queue.length,preparing:pending.length,builds,readyChecks,evictions,revisits,deferred,warm,resident,total:entries.length,regions:[...regions],sourceRegions:sources.length,residentSources:residentSources.size,sourceLoads,sourceEvictions};
   }
-  return {registerDescriptor,setEnabled,update,metrics};
+  return {registerDescriptor,registerSource,setEnabled,update,metrics};
 
 }
 

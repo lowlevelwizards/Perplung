@@ -1,5 +1,7 @@
 // Woodland butterflies share flight authority with dragonflies, but use
 // sunny ground and actual sheltered foliage instead of water territories.
+import {grassNear} from "../../environment/grass-catalog.js";
+import {around} from "../spatial.js";
 import {terrainHeight,waterAt,playableExtent,dirtCoverage} from "../../environment/terrain.js";
 import {birdHabitat} from "./bird.js";
 import {randomStream} from "../../environment/generation.js";
@@ -28,7 +30,7 @@ function bank(h,layout,origin,id,random,mask){
   // shaded low limb as the preferred sleeping place when present.
   const perches=h.perches.filter(p=>p.above<1.8&&distance(p,origin)<2.9).sort((a,b)=>(b.branch!=null)-(a.branch!=null)||distance(a,origin)-distance(b,origin));
   for(const p of perches.slice(0,3))add({...p,y:p.y+.045,perched:true,sheltered:p.branch!=null});
-  const grass=layout.grass.tufts.filter(t=>t.rootY==null&&t.height>.20&&distance(t,origin)<2.6&&dirtCoverage(t.x,t.z,mask)<.48).sort((a,b)=>distance(a,origin)-distance(b,origin));
+  const grass=grassNear(layout.grass,around(origin.x,origin.z,2.6),true).filter(t=>t.height>.20&&distance(t,origin)<2.6&&dirtCoverage(t.x,t.z,mask)<.48).sort((a,b)=>distance(a,origin)-distance(b,origin));
   // A tall tuft also provides a protected low blade when the bank
   // has no accessible woody perch.
   for(const t of grass.filter(t=>t.height>.29).slice(0,3)){

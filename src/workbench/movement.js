@@ -1,5 +1,5 @@
 import {canUseHands} from "../game/items.js";
-import { thumbstickStrength,thumbstickTravel,thumbstickDeadZone } from "./thumbstick.js";
+import { thumbstickStrength,thumbstickDeadZone,bindThumbstick } from "./thumbstick.js";
 import { bindVitality } from "./vitality.js";
 import { createWalkController, walkDefaults } from "../character/walk.js";
 import { planHandTraversal,isHandTraversal,isTraversing,ropeTangent } from "../game/motor.js";
@@ -47,7 +47,7 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
   const inputs=[...panel.querySelectorAll("input")],keys=new Set();
   const previewPace=byId("preview-pace"),paceLabel=byId("walk-pace");
   let lastPace="Idle",shift=false;
-  let pointer=null,x=0,y=0,travel=1,active=false,outdoors=false,previewing=false,jumpId=0,cameraHeight=0;
+  let active=false,outdoors=false,previewing=false,jumpId=0,cameraHeight=0;
   const restButton=byId("rest-button"),vitality=bindVitality(viewport,character,client);
   const jumpButton=byId("jump-button"),jumpIcon=jumpButton.querySelector("path"),jumpPath=jumpIcon.getAttribute("d");
   let cueAge=1,mantleCue=null,cueKey="";
@@ -88,17 +88,11 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
     }else{shownFrame=-1;clip=[];}
   }
   const zero=B.Vector3.Zero(),drive=new B.Vector3(),forward=new B.Vector3(),right=new B.Vector3();
-  function setStick(nx,ny){
-    const length=Math.hypot(nx,ny),scale=length>1?1/length:1;
-    x=nx*scale;y=ny*scale;
-    knob.style.transform=`translate(${x*travel}px,${y*travel}px)`;
-  }
-  function readPointer(e){
-    const r=stick.getBoundingClientRect();
-    travel=thumbstickTravel(Math.min(r.width,r.height),knob.offsetWidth);
-    setStick((e.clientX-r.left-r.width/2)/travel,(e.clientY-r.top-r.height/2)/travel);
-  }
-  function release(){pointer=null;setStick(0,0);keys.clear();shift=false;client.stop();}
+  const touch=bindThumbstick(stick,knob,{
+    enabled:()=>active&&outdoors&&!stick.hidden,start:()=>pickups.interruptApproach(),stop:clearDrive
+  });
+  function clearDrive(){keys.clear();shift=false;client.stop();}
+  function release(){touch.reset();clearDrive();}
   const pickups=bindPickups(viewport,character,walk,release,assets,firepit,surfaceEffects,client,foodEffects,requestJump);
   const restBlocked=()=>{const p=client.player();return !!p.equipped||!canUseHands(client.world(),p,2)||pickups.busy()||isTraversing(client.motion());};
   function requestRest(){if(!active||!outdoors||restBlocked())return;release();client.command({type:"rest"});}
@@ -111,14 +105,6 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
   }
   jumpButton.addEventListener("pointerdown",e=>{e.preventDefault();requestJump();});
   jumpButton.addEventListener("click",e=>{if(e.detail===0)requestJump();});
-  stick.addEventListener("pointerdown",e=>{
-    if(pointer!==null||!active||!outdoors)return;
-    pickups.interruptApproach();
-    e.preventDefault();pointer=e.pointerId;stick.setPointerCapture(pointer);readPointer(e);
-  });
-  stick.addEventListener("pointermove",e=>{if(e.pointerId===pointer)readPointer(e);});
-  for(const event of ["pointerup","pointercancel","lostpointercapture"])
-    stick.addEventListener(event,e=>{if(e.pointerId===pointer)release();});
   const mapping={KeyW:[0,-1],ArrowUp:[0,-1],KeyS:[0,1],ArrowDown:[0,1],KeyA:[-1,0],ArrowLeft:[-1,0],KeyD:[1,0],ArrowRight:[1,0]};
   window.addEventListener("keydown",e=>{
     shift=e.shiftKey;
@@ -133,8 +119,8 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
     e.preventDefault();pickups.interruptApproach();keys.add(e.code);
   });
   window.addEventListener("keyup",e=>{keys.delete(e.code);shift=e.shiftKey;});
-  window.addEventListener("blur",release);
-  document.addEventListener("visibilitychange",()=>{if(document.hidden)release();});
+  for(const event of ["blur","pagehide","pageshow","orientationchange"])window.addEventListener(event,release);
+  document.addEventListener("visibilitychange",release);
   for(const input of inputs) input.addEventListener("input",()=>{
     options[input.dataset.walk]=Number(input.value)/100;
     walk.configure(options);
@@ -167,17 +153,17 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
     if(!active){client.stop();return;}
     let direction=zero;
     if(outdoors){
-      let nx=x,ny=y;
+      let nx=touch.x,ny=touch.y;
       for(const k of keys){nx+=mapping[k][0];ny+=mapping[k][1];}
       const magnitude=Math.hypot(nx,ny);
-      if(magnitude>(pointer!==null?thumbstickDeadZone:.10)){
-        const strength=pointer!==null?thumbstickStrength(magnitude):shift?1:.44;
+      if(magnitude>(touch.active?thumbstickDeadZone:.10)){
+        const strength=touch.active?thumbstickStrength(magnitude):shift?1:.44;
         camera.target.subtractToRef(camera.position,forward);forward.y=0;forward.normalize();
         B.Vector3.CrossToRef(B.Axis.Y,forward,right);
         right.scaleToRef(nx/magnitude*strength,drive);forward.scaleAndAddToRef(-ny/magnitude*strength,drive);
         const traversal=client.motion().traversal;
         if(traversal?.kind==="rope"){
-          const d=ropeScreenDrive(traversal,nx,ny,strength,forward,right,camera.beta,pointer===null);
+          const d=ropeScreenDrive(traversal,nx,ny,strength,forward,right,camera.beta,!touch.active);
           drive.set(d.x,0,d.z);
         }
         direction=drive;

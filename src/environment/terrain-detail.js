@@ -4,6 +4,7 @@ import {landforms,bermPaintProfile,regionalRelief} from "./terrain-relief.js";
 import { rockGeometry } from "./rock-geometry.js";
 import { woodFamilies } from "./wood-geometry.js";
 import { rgb, createStonePigment } from "./surface-pigment.js";
+import {grassNear} from "./grass-catalog.js";
 import { nearbyHulls,around } from "../game/spatial.js";
 
 // Broad hand-composed stone planes under the same curved mineral
@@ -188,7 +189,7 @@ const downhill=(x,z)=>{
 export function reliefDetails(layout,mask,cells){
   const rng=randomStream((layout.seed^0x2ca15e)>>>0),range=(a,b)=>a+(b-a)*rng(),
     roots=[],rocks=[],grass=[],used=footprintIndex([]),
-    grassIndex=footprintIndex(layout.grass.tufts.filter(t=>t.rootY==null).map(t=>[t.x,t.z,.12])),
+    grassIndex=footprintIndex([]),
     props=layout.solidHulls;
   const clear=(x,z,r)=>clearOfWater(x,z,r)&&clearOfTrails(x,z,r)&&!nearbyHulls(props,around(x,z,r)).some(h=>Math.hypot(h.x-x,h.z-z)<h.radius+r*.7);
   const enoughSpace=(x,z,r)=>!used.near(x,z,r).some(([a,b,rr])=>Math.hypot(a-x,b-z)<r+rr);
@@ -223,7 +224,7 @@ export function reliefDetails(layout,mask,cells){
     const count=2+Math.floor(rng()*2);
     for(let i=0;i<count;i++){
       const across=(i-(count-1)*.5)*.17+range(-.07,.07),forward=range(-.20,.10),a=lip.x+dz*across+dx*forward,b=lip.z-dx*across+dz*forward;
-      if(cover(a,b)>.63||!clear(a,b,.10)||grassIndex.near(a,b,.13).some(([gx,gz])=>Math.hypot(gx-a,gz-b)<.15))continue;
+      if(cover(a,b)>.63||!clear(a,b,.10)||grassIndex.near(a,b,.13).some(([gx,gz])=>Math.hypot(gx-a,gz-b)<.15)||grassNear(layout.grass,around(a,b,.15),true).some(t=>Math.hypot(t.x-a,t.z-b)<.15))continue;
       const height=range(.24,.41),width=height*range(1.12,1.45),tone=range(.94,1.09);
       grass.push({x:a,z:b,height,width,bend:range(-.065,.065),lean:range(-.045,.045),cell:cells[Math.floor(rng()*cells.length)],color:[tone,tone*1.01,tone*.96,1],habitat:"reliefLip"});
       grassIndex.reserve([a,b,.12]);

@@ -2,7 +2,8 @@ import {ropeContactAt} from "../game/rope.js";
 import { createQuality } from "../environment/streaming/render-quality.js";
 import { createLighting } from "../environment/lighting.js";
 import { createDetailManager,descriptorBounds } from "../environment/streaming/lod.js";
-import { partitionRegions,sceneResources,regionMesh } from "../environment/streaming/regions.js";
+import {grassSources,grassSource,grassCatalogMetrics} from "../environment/grass-catalog.js";
+import { partitionRegions,sceneResources,regionMesh,renderRegionAt,renderRegionSize } from "../environment/streaming/regions.js";
 import { createPlantMotionSystem,plantBatchLimit,grassBatchLimit } from "../environment/plant-render.js";
 import { createWaterRenderer } from "../environment/water-render.js";
 import {reliefDetails,createReliefBatch,continuousReliefPaint} from "../environment/terrain-detail.js";
@@ -81,14 +82,14 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
   const resources=sceneResources(),plants=createPlantMotionSystem();
   let grassMaterial,tuftColor,desiredGrassTint=BABYLON.Color3.White(),outdoor,shadow,referenceShadow;
   const referenceSpot=new BABYLON.Vector3(spawn.x,surfaceAt(spawn.x,spawn.z).y,spawn.z);
-  function batches(rows,create,size,extent,cellBatches=false){
+  function batches(rows,create,size,extent,cellBatches=false,register=lods.registerDescriptor){
     const limit=cellBatches?grassBatchLimit(engine):plantBatchLimit;
     for(const [key,list] of partitionRegions(rows)){
       const groups=new Map();
       for(const row of list){const cell=cellBatches?chunkAt(row.x,row.z):key;let batch=groups.get(cell);if(!batch)groups.set(cell,batch=[]);batch.push(row);}
       for(const group of groups.values())for(let i=0;i<group.length;i+=limit){
         const batch=group.slice(i,i+limit),make=detail=>regionMesh(create(batch,detail),key);
-        lods.registerDescriptor(descriptorBounds(batch,extent),make,{size,key,onBuild:(mesh,detail)=>{cutaway.attach(mesh,detail===0&&!!mesh.metadata?.cutawayRanges);lighting.registerShadowMesh(mesh,!cellBatches,true);}});
+        register(descriptorBounds(batch,extent),make,{size,key,onBuild:(mesh,detail)=>{cutaway.attach(mesh,detail===0&&!!mesh.metadata?.cutawayRanges);lighting.registerShadowMesh(mesh,!cellBatches,true);}});
       }
     }
   }
@@ -98,33 +99,64 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     for(const b of layout.bushes)contacts.push([b.x,b.z,b.width*.56,b.depth*.56,.53,b.yaw]);
     batches([...layout.bushes,...layout.treeCrowns],(rows,detail)=>createBushPatches(scene,groundY,rows,wind,resources,plants,detail,lighting),.10,
       b=>({x:b.x,z:b.z,y:b.y??surfaceAt(b.x,b.z).y,rx:Math.max(b.width,b.depth)*.85+.5,rz:Math.max(b.width,b.depth)*.85+.5,ry:b.height+1}));
-    contacts.push(...layout.grass.contacts);
     const relief=reliefDetails(layout,painted.dirt,cells),reliefMaterial=new BABYLON.StandardMaterial("shared exposed roots and stone chips",scene);
     reliefMaterial.diffuseColor=BABYLON.Color3.White();reliefMaterial.specularColor=BABYLON.Color3.Black();reliefMaterial.backFaceCulling=false;
     for(const [key,rows] of partitionRegions([...relief.roots,...relief.rocks])){
       lods.registerDescriptor(descriptorBounds(rows,r=>({x:r.x,z:r.z,y:surfaceAt(r.x,r.z).y,rx:2.2,rz:2.2,ry:3.6})),level=>
         level?null:regionMesh(createReliefBatch(scene,rows,reliefMaterial),key),{size:.06,protect:7,max:1,key});
     }
-    // Cosmetic blades should agree with freshly painted bare faces,
-    // while retaining plants on true tops, banks and elevated props.
-    const groundTufts=layout.grass.tufts.filter(t=>t.rootY!=null||dirtCoverage(t.x,t.z,painted.dirt)<.84||dirtCoverage(t.x,t.z,dirtMask)>=.5);
-    batches([...groundTufts,...outdoor.mossTufts,...relief.grass],(rows,detail)=>{
-      const mesh=createGrassPatches(scene,groundY,rows,wind,resources,plants,detail);
-      if(mesh){grassMaterial=mesh.material;tuftColor??=grassMaterial.diffuseColor.clone();grassMaterial.diffuseColor=tuftColor.multiply(desiredGrassTint);}return mesh;
-    },.055,t=>({x:t.x,z:t.z,y:t.rootY??surfaceAt(t.x,t.z).y,rx:t.width+t.height,rz:t.width+t.height,ry:t.height+.2}),true);
+    // Ground grass comes from a source recipe; mesh batches still use
+    // the exact old footprint, uniform budget and LOD policy.
+    function grassBatches(rows,register=lods.registerDescriptor){
+      batches(rows,(rows,detail)=>{
+        const mesh=createGrassPatches(scene,groundY,rows,wind,resources,plants,detail);
+        if(mesh){grassMaterial=mesh.material;tuftColor??=grassMaterial.diffuseColor.clone();grassMaterial.diffuseColor=tuftColor.multiply(desiredGrassTint);}return mesh;
+      },.055,t=>({x:t.x,z:t.z,y:t.rootY??surfaceAt(t.x,t.z).y,rx:t.width+t.height,rz:t.width+t.height,ry:t.height+.2}),true,register);
+    }
+    const groundTufts=rows=>rows.filter(t=>t.rootY!=null||dirtCoverage(t.x,t.z,painted.dirt)<.84||dirtCoverage(t.x,t.z,dirtMask)>=.5);
     const receivers=new Map(layout.solidHulls.map(h=>[h.id,h]));
     const receiver=(x,z,c)=>c[6]&&c[6]!==groundSupport?climbContact(receivers.get(c[6]),x,z,.15):surfaceAt(x,z);
     const dynamic=new Set(collectibles.map(item=>item.contact)),shadowMaterial=createContactMaterial(scene);
     lighting.registerContact(shadowMaterial);
     shadow=createRegionalContactShadows(scene,receiver,[...dynamic],shadowMaterial);
     items.initialize(outdoor,shadow,assets.basket?.animate);
-    const staticContacts=[...contacts,...propContacts,...outdoor.contacts].filter(c=>!dynamic.has(c));
-    for(const [key,rows] of partitionRegions(staticContacts,c=>({x:c[0],z:c[1]}))){
+    const groundContact=(rows,key,register=lods.registerDescriptor)=>{
+      if(!rows.length)return;
       const make=detail=>{
         const selected=detail?rows.filter(c=>Math.max(c[2],c[3])>=(detail===1?.22:.50)):rows;
         return selected.length?regionMesh(createContactShadows(scene,receiver,selected,shadowMaterial,selected.length,detail),key):null;
       };
-      lods.registerDescriptor(descriptorBounds(rows,c=>({x:c[0],z:c[1],y:c[7]??surfaceAt(c[0],c[1]).y,rx:Math.max(c[2],c[3]),rz:Math.max(c[2],c[3]),ry:1})),make,{size:.06,protect:9,key});
+      register(descriptorBounds(rows,c=>({x:c[0],z:c[1],y:c[7]??surfaceAt(c[0],c[1]).y,rx:Math.max(c[2],c[3]),rz:Math.max(c[2],c[3]),ry:1})),make,{size:.06,protect:9,key});
+    };
+    // A 2x2 render region can combine its independent logical recipes
+    // with existing moss, relief and prop contacts in the original batches.
+    const groups=new Map();
+    function group(key){let g=groups.get(key);if(!g)groups.set(key,g={sources:[],tufts:[],extraTufts:[],contacts:[],extraContacts:[]});return g;}
+    const base=grassSource(layout.grass,"camp");
+    for(const [key,rows] of partitionRegions(groundTufts(base.tufts)))group(key).tufts.push(...rows);
+    for(const [key,rows] of partitionRegions([...outdoor.mossTufts,...relief.grass]))group(key).extraTufts.push(...rows);
+    for(const [key,rows] of partitionRegions([...contacts,...base.contacts].filter(c=>!dynamic.has(c)),c=>({x:c[0],z:c[1]})))group(key).contacts.push(...rows);
+    for(const [key,rows] of partitionRegions([...propContacts,...outdoor.contacts].filter(c=>!dynamic.has(c)),c=>({x:c[0],z:c[1]})))group(key).extraContacts.push(...rows);
+    for(const source of grassSources(layout.grass)){
+      if(source.key==="camp")continue;
+      const b=source.bounds,key=renderRegionAt((b.minX+b.maxX)*.5,(b.minZ+b.maxZ)*.5);
+      group(key).sources.push(source);
+    }
+    for(const [key,g] of groups){
+      if(!g.sources.length){grassBatches([...g.tufts,...g.extraTufts]);groundContact([...g.contacts,...g.extraContacts],key);continue;}
+      const [rx,rz]=key.split(":").map(Number),regionSize=renderRegionSize;
+      const region={minX:rx*regionSize-regionSize*.5,minZ:rz*regionSize-regionSize*.5,maxX:rx*regionSize+regionSize*.5,maxZ:rz*regionSize+regionSize*.5};
+      const bounds=descriptorBounds([region,...g.sources.map(s=>s.bounds)],b=>({x:(b.minX+b.maxX)*.5,z:(b.minZ+b.maxZ)*.5,y:0,rx:(b.maxX-b.minX)*.5+2,rz:(b.maxZ-b.minZ)*.5+2,ry:12}));
+      lods.registerSource(bounds,function*(register){
+        const tufts=g.tufts.slice(),contacts=g.contacts.slice();
+        for(const source of g.sources){
+          const data=grassSource(layout.grass,source.key);
+          tufts.push(...groundTufts(data.tufts));contacts.push(...data.contacts);
+          yield;
+        }
+        tufts.push(...g.extraTufts);contacts.push(...g.extraContacts);
+        grassBatches(tufts,register);groundContact(contacts,key,register);
+      },{key});
     }
     if(referenceFootprint){
       referenceShadow=createContactShadows(scene,0,[[0,0,...referenceFootprint]],shadow.material);
@@ -137,7 +169,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     const all=scene.meshes.filter(m=>m.metadata?.renderRegion!=null),active=scene.getActiveMeshes();
     return {resident:new Set(all.map(m=>m.metadata.renderRegion)).size,
       visible:new Set(active.data.slice(0,active.length).filter(m=>m.metadata?.renderRegion!=null).map(m=>m.metadata.renderRegion)).size,
-      batches:all.length,resources:resources.size,detail:lods.metrics()};
+      batches:all.length,resources:resources.size,detail:lods.metrics(),grass:grassCatalogMetrics(layout.grass)};
   }
   function setEnvironment(active, groundColor, skyColor, dirtColor = "#D4BA8E", characterStudy = false) {
     terrain.setEnabled(active);waterways.setEnabled(active);

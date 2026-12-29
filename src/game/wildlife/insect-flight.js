@@ -1,4 +1,5 @@
 // Shared physical flight contacts, flight curves, spacing, and insect decisions.
+import {grassNear} from "../../environment/grass-catalog.js";
 import {waterAt,terrainHeight} from "../../environment/terrain.js";
 import {indexHulls,around,nearbyHulls,sweptBounds,createSpatialIndex} from "../spatial.js";
 import {hullContains} from "../collision.js";
@@ -13,8 +14,8 @@ const cache=new WeakMap();
 export const dist3=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 export function insectHabitat(layout){
   let h=cache.get(layout);if(h)return h;
-  const hulls=indexHulls(layout.solidHulls),grass=createSpatialIndex(2),bushes=createSpatialIndex(3);
-  for(const t of layout.grass?.tufts??[])if(t.rootY==null&&t.x>1&&t.x<26&&t.z>-18&&t.z<49)grass.set(t,t,around(t.x,t.z,.05));
+  const hulls=indexHulls(layout.solidHulls),bushes=createSpatialIndex(3);
+  const grass={query(b){return grassNear(layout.grass,{minX:b.minX-.05,minZ:b.minZ-.05,maxX:b.maxX+.05,maxZ:b.maxZ+.05},true).filter(t=>t.x>1&&t.x<26&&t.z>-18&&t.z<49);}};
   for(const b of layout.bushes??[])bushes.set(b,b,around(b.x,b.z,bushRadius(b)));
   h={hulls,grass,bushes,perches:birdHabitat(layout).perches};cache.set(layout,h);return h;
 }
