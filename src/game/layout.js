@@ -1,3 +1,4 @@
+import {addCaveDiscoveries} from "./dungeon-layout.js";
 import {addForkedSticks,addDiscoveries,addWoodlandLitter} from "./dowsing.js";
 import { addCrossingAnchors } from "./rope.js";
 import { addCampsites } from "../environment/campsites.js";
@@ -15,7 +16,7 @@ import {featherKinds, stickSize, potSize, stonePalette, rockShapes, blackberryBu
 
 import { groundY,clearingSize,clearingEdge,surfaceAt,campExtent,playableExtent,clearOfTrails,clearOfSteepTerrain,sampleTrail,sampleLocalTrail,trailsInBounds,waterAt,waterProfile,clearOfWater } from "../environment/terrain.js";
 export { groundY,clearingSize,clearingLift,clearingCoverage,surfaceAt } from "../environment/terrain.js";
-export const layoutVersion=42,defaultSeed=0;
+export const layoutVersion=43,defaultSeed=0;
 export const spawn={x:-1.55,z:-.2,yaw:0};
 export const firepitId="campfire-0",firepitScale=.66,firepitRadius=1.15*firepitScale;
 const terrain={kindAt:(x,z)=>surfaceAt(x,z).kind,edgeAt:a=>(clearingEdge(a)-.085)*clearingSize/2,edgeRadius:clearingSize/2,sampleTrail,sampleEdge:(r,max)=>sampleLocalTrail(r,trailsInBounds({minX:-max,maxX:max,minZ:-max,maxZ:max}),true)};
@@ -574,5 +575,6 @@ export function replaceMatureTreeSticks(layout){
 export function generateLayout(seed=defaultSeed,version=layoutVersion){
   const core=addCrossingAnchors(generateCampLayout(seed,version));
   const layout=replaceMatureTreeSticks(addCampsites(addBaskets(addForage(inheritLooseColors(expandLandscape(seed,core,{generateScatter,generateGrass,profiles}))))));
-  layout.version=version;return addWoodlandLitter(version>=40?addDiscoveries(addForkedSticks(layout)):layout);
+  layout.version=version;addWoodlandLitter(version>=40?addDiscoveries(addForkedSticks(layout)):layout);
+  return version>=43?addCaveDiscoveries(layout):layout;
 }

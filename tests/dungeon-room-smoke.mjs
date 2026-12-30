@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import {CloseCode} from "@colyseus/sdk";
 import {matchMaker} from "@colyseus/core";
 import {startServer} from "../server/index.js";
-import {connectRoom,reconnectRoom} from "../src/network/room-client.js";
+import {connectRoom} from "../src/network/room-client.js";
 import {layoutForWorld} from "../src/game/world.js";
 import {dungeonLayout} from "../src/game/dungeon-layout.js";
 import {createMotion} from "../src/game/motor.js";
@@ -22,13 +23,27 @@ try{
   await until(()=>b.state().players.get(a.id).spaceId===caveSpace);
   assert.equal(tick().spaceSerial,1);assert.equal(b.state().players.get(b.id).spaceId,forestSpace);
   assert.equal(tick().slots[0],stick.id);
-  const token=a.room.reconnectionToken,id=a.id;await a.room.leave(false);await sleep(150);
-  a=await reconnectRoom("http://127.0.0.1:25742",token);const cp=await a.checkpoint();
+  const relic=w.items["cave:relic"];assert(relic);
+  p.motion=createMotion(relic.x,relic.z,0);p.motion.position.y=relic.surfaceY;p.motion.supportId=relic.supportId;host.project();
+  assert((await a.command({type:"pickup",id:relic.id})).ok);
+  await until(()=>b.state().items.get(relic.id)?.location==="inventory");
+  assert(!(await b.command({type:"pickup",id:relic.id})).ok);
+  // Test the same-room SDK reconnect without racing a second connection.
+  const id=a.id;let recovered=false;
+  a.room.reconnection.minUptime=0;
+  a.room.onReconnect(()=>{recovered=true;});
+  a.room.connection.close(CloseCode.MAY_TRY_RECONNECT);
+  await until(()=>recovered&&w.players[id].connected);
+  const cp=await a.checkpoint();
   assert.equal(a.id,id);assert.equal(pointSpace(cp.players[id].motion.position),caveSpace);
   assert.equal(cp.items[stick.id].location.playerId,id);
+  assert.equal(cp.items[relic.id].location.playerId,id);
+  assert.equal(Object.values(cp.items).filter(i=>i.id===relic.id).length,1);
+  p.motion=createMotion(108.77,0,Math.PI/2);p.motion.spaceId=caveSpace;p.motion.spaceSerial=1;
+  host.project();
   for(let i=0;i<125&&tick().spaceId!==forestSpace;i++){a.input({x:.44,z:0});await sleep(65);}
   a.input({x:0,z:0});
   await until(()=>b.state().players.get(id).spaceId===forestSpace);
   assert.equal(tick().spaceSerial,2);assert.equal(tick().slots[0],stick.id);
-  console.log("Two clients saw a genuine cave entry/exit with retained inventory and reconnect.");
+  console.log("Two clients saw a genuine cave entry/exit with the same collected relic, retained inventory and reconnect.");
 }finally{await a?.leave();await b?.leave();await server?.gracefullyShutdown(false);}

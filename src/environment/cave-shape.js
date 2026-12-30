@@ -1,9 +1,15 @@
 import {caveSections,caveOrigin,caveSection,caveFloor} from "../game/spaces.js";
+import {caveWetSeams} from "../game/dungeon-layout.js";
 import {clamp,lerp,smooth} from "../math.js";
 import {terrainExtent,dirtMaskSize,terrainHeight} from "./terrain.js";
 // Surface recipes only. The same authoritative cave cross sections and
 // hulls own contacts; sculpted overhangs stay above the usable body space.
 export const caveDepthLight=x=>smooth((x-(caveOrigin+8.1))/5.5);
+// Mineral stains follow two seepage seams, widening at their feet.
+export const caveWetness=(x,z)=> {
+  const s=caveSection(x),edge=s.center+s.width;
+  return Math.max(...caveWetSeams.map(u=>1-smooth(Math.hypot((x-u)/1.05,(z-edge)/1.40))));
+};
 const bands=[[-.10,0],[.12,.015],[.40,.025],[.69,.018],[1.12,.065],[1.58,.115],[2.02,.13],[2.45,.10],[2.87,-.13],[3.23,-.30]];
 const capLevel=2;
 export const caveCutHeight=.40;
@@ -27,7 +33,13 @@ function wallPoint(x,side,row){
 }
 function wallColor(x,side,row){
   const h=bands[row][0],u=x-caveOrigin,shape=.94+.055*Math.sin(u*.88+side*.7)+.045*Math.cos(u*1.86+row*.42);
-  return tone(x,smooth((h+.1)/2.9),shape);
+  const c=tone(x,smooth((h+.1)/2.9),shape);
+  if(side>0){
+    const streak=Math.max(...caveWetSeams.map(u=>1-smooth(Math.abs(x-u-.09*Math.sin(h*2.4))/.68)));
+    const blend=streak*(.42+.25*smooth(h/1.8));
+    for(let i=0;i<3;i++)c[i]=lerp(c[i],[.88,.84,.72][i],blend);
+  }
+  return c;
 }
 function wallStations(min=caveOrigin,max=caveOrigin+14){
   const stations=[min];
@@ -88,7 +100,7 @@ export function floorShape(){
     const x=caveOrigin+u,s=caveSection(x),near=caveDepthLight(x);
     for(let j=0;j<=columns;j++){
       const f=j/columns*2-1,z=s.center+f*s.width,edge=smooth(Math.abs(f)),patch=.04*Math.sin(x*1.23+z*1.8)+.035*Math.cos(x*.81-z*2.2);
-      const value=.84+.12*near-.25*edge+patch;
+      const value=.84+.12*near-.25*edge+patch-.17*caveWetness(x,z);
       b.point([x,s.y,z],[value+.03+.03*near,value-.015,value+.035*(1-near),1],[x*.24,z*.24]);
     }
   }
@@ -326,17 +338,33 @@ export function floorSeal(){
 }
 // Flowstone lips and blunt stalactites on the far wall, attached to its
 // own rock. They occupy overhead/nonwalkable space and are visual only.
+export function caveDripContact(x){
+  const sec=caveSection(x);
+  return {x,z:sec.center+sec.width-.23,y:sec.y+1.76,floor:sec.y};
+}
 export function wallFormations(h){
-  const b=builder();if(!h.face||h.x>104.5||h.x<98.0)return b;
-  const side=h.face,u=h.x;
-  if(Math.sin(u*1.9+side)<-.05)return b;
-  for(let k=0;k<2;k++){
-    const x=u+(k-.5)*.37,s=caveSection(x),edge=s.center+side*s.width,
-      start=b.positions.length/3,n=7,base=s.y+2.86+.08*Math.sin(x*4),tip=base-.72-.18*Math.cos(x*5);
-    const rings=[[base+.15,.29],[base-.06,.26],[lerp(base,tip,.57),.17],[tip,.065]];
-    for(let j=0;j<rings.length;j++){const [y,r]=rings[j];for(let i=0;i<n;i++){const a=i/n*Math.PI*2,p=[x+Math.cos(a)*r,y+.026*Math.sin(i*2),edge+side*(.12+.09*j)+Math.sin(a)*r*.7],v=.69+.055*Math.cos(i*1.7)+j*.03;b.point(p,[v*1.07,v*.99,v*.92,1],[p[0]*.29,p[1]*.29]);}}
-    for(let j=1;j<rings.length;j++)for(let i=0;i<n;i++){const a=start+(j-1)*n+i,bj=start+(j-1)*n+(i+1)%n;b.quad(a,bj,bj+n,a+n);}
-    const last=start+(rings.length-1)*n;for(let i=1;i<n-1;i++)b.indices.push(last,last+i+1,last+i);
+  const b=builder();if(h.face!==1)return b;
+  for(const u of caveWetSeams){
+    if(u<h.minX||u>=h.maxX)continue;
+    // A ribbed tongue of limestone at each seepage seam, irregular but
+    // contiguous and attached to the actual rock instead of floating cones.
+    for(let k=0;k<3;k++){
+      const x=u+(k-1)*.30,s=caveSection(x),edge=s.center+s.width,
+        start=b.positions.length/3,n=7,base=s.y+2.82,tip=s.y+(k===1?1.76:2.08+.12*k);
+      const rings=[[base+.20,.28],[base-.11,.27],[lerp(base,tip,.52),.19],[tip,.045]];
+      for(let j=0;j<rings.length;j++){
+        const [y,r]=rings[j];
+        for(let i=0;i<n;i++){
+          const a=i/n*Math.PI*2,p=[x+Math.cos(a)*r,y+.018*Math.sin(i*2),edge+.03-.11*j+Math.sin(a)*r*.72],
+            v=.82+.045*Math.cos(i*1.7)+j*.025;
+          b.point(p,[v*1.05,v*.99,v*.88,1],[p[0]*.29,p[1]*.29]);
+        }
+      }
+      for(let j=1;j<rings.length;j++)for(let i=0;i<n;i++){
+        const a=start+(j-1)*n+i,bj=start+(j-1)*n+(i+1)%n;b.quad(a,bj,bj+n,a+n);
+      }
+      const last=start+(rings.length-1)*n;for(let i=1;i<n-1;i++)b.indices.push(last,last+i+1,last+i);
+    }
   }
   return b;
 }

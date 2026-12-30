@@ -22,7 +22,7 @@ test("expanded seeded world keeps the original camp and unique stable chunk iden
     assert.equal(new Set(world.solidHulls.map(h=>h.id)).size,world.solidHulls.length);
     assert.equal(world.rockHulls.length,world.placements.boulder.length);
     for(const [i,p] of world.placements.boulder.entries())assert.equal(world.rockHulls[i].id,p.id??"rock-"+i);
-    for(const i of world.items.filter(i=>i.id.includes(":")&&i.supportId==="ground")){
+    for(const i of world.items.filter(i=>i.id.includes(":")&&!i.id.startsWith("cave:")&&i.supportId==="ground")){
       const [kind,cx,cz]=i.id.split(":");assert.equal(i.kind,kind);
       assert.equal(chunkAt(i.x,i.z),cx+":"+cz);
     }

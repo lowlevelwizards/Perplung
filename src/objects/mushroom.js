@@ -7,13 +7,17 @@ const capProfiles = [
   { height: 1.05, color: "#D98B7D" },
   { height: .82, color: "#E29A72" },
   { height: 1.24, color: "#CF8490" },
-  { height: .98, color: "#C58B96" }
+  { height: .98, color: "#C58B96" },
+  { height: 1.12, color: "#E8D6B6" },
+  { height: .88, color: "#DAC9B8" }
 ];
 const profileIndex = id => {
   const key=String(id??"");
+  const cave=key.startsWith("cave:mushroom:");
+  if(cave)return 4+(Number(key.split("~")[0].split(":").at(-1))%2||0);
   let n=Number(key.split("-").at(-1));
   if(key.includes(":")){n=0;for(const c of key)n=(Math.imul(n,31)+c.charCodeAt(0))>>>0;}
-  return Number.isInteger(n)&&n>=0 ? n%capProfiles.length : 0;
+  return Number.isInteger(n)&&n>=0 ? n%4 : 0;
 };
 
 function createVariant(scene, {height, color}, material, index) {

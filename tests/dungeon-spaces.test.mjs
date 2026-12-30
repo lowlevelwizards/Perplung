@@ -7,7 +7,7 @@ import {createWorld,createSession,restoreWorld,persistentCheckpoint,protocolVers
 import {createMotion} from "../src/game/motor.js";
 import {surfaceAt,terrainHeight} from "../src/environment/terrain.js";
 import {resolveItemSurface,pickupReachable} from "../src/game/item-surfaces.js";
-import {hullContains,supportBelow,ceilingLimit} from "../src/game/collision.js";
+import {hullContains,supportBelow,ceilingLimit,bodyRadius,climbContact} from "../src/game/collision.js";
 const layout=generateLayout(0),d=dungeonLayout(layout),o=d.portal.out;
 const move=(s,p,x,z,count,stop=()=>false)=>{for(let i=0;i<count&&!stop();i++){s.input(p.id,{x,z});s.tick();}};
 const place=(p,x,z,yaw)=>p.motion=createMotion(x,z,yaw);
@@ -15,7 +15,7 @@ const fixture=()=>{const w=createWorld(0,layout),s=createSession(w),p=s.join("p"
 const command=(s,p,cmd)=>s.command(p.id,p.lastSequence+1,cmd);
 test("cave geometry is a separate chart; outdoor layout and item facts remain unchanged",()=>{
   assert.equal(dungeonLayout(layout),d);
-  assert.equal(layout.solidHulls.length,381);assert.equal(layout.items.length,165);
+  assert.equal(layout.solidHulls.length,381);assert.equal(layout.items.filter(i=>pointSpace(i)===forestSpace).length,165);assert.equal(layout.items.filter(i=>pointSpace(i)===caveSpace).length,6);
   assert.equal(d.outdoor.length,4);assert(d.interior.length>12);
   assert.equal(pointSpace(o),forestSpace);assert.equal(pointSpace(d.portal.inside),caveSpace);
   assert(!sameSpace(o,d.portal.inside));assert.equal(surfaceAt(104,0).y,caveFloor(104));
@@ -81,4 +81,38 @@ test("legacy E4 checkpoint still loads without moving outdoor belongings",()=>{
   const {w}=fixture(),save=persistentCheckpoint(w);save.version=83;
   const copy=restoreWorld(save);assert.equal(copy.version,protocolVersion);
   assert.deepEqual(copy.items,w.items);assert.deepEqual(copy.players,w.players);
+});
+
+test("D3 adds only the authored cave finds; legacy saves migrate without changing forest facts",()=>{
+  const old=generateLayout(0,42),next=layout;
+  assert.deepEqual(next.items.filter(i=>pointSpace(i)===forestSpace),old.items);
+  assert.deepEqual(next.placements,old.placements);
+  const before=createWorld(0,old),session=createSession(before),p=session.join("old");
+  const stick=before.items["stick-0"];place(p,stick.x,stick.z,0);
+  assert(command(session,p,{type:"pickup",id:stick.id}).ok);
+  place(p,103,0,0);
+  for(const save of [persistentCheckpoint(before),session.snapshot()]){
+    save.version=84;
+    const migrated=restoreWorld(save);assert.equal(migrated.layoutVersion,next.version);
+    for(const [id,item] of Object.entries(before.items))assert.deepEqual(migrated.items[id],item);
+    assert.deepEqual(migrated.players,before.players);
+    assert.equal(Object.keys(migrated.items).length,Object.keys(before.items).length+6);
+    assert.equal(migrated.items["cave:relic"].location.type,"ground");
+  }
+});
+test("the shelf keepsake is reachable on the actual climbable surface, never from the floor or through rock",()=>{
+  const {w,s,p,q}=fixture(),item=w.items["cave:relic"],h=d.interior.find(h=>h.id===item.supportId);
+  assert.equal(resolveItemSurface(d.hulls,item,item.kind).surfaceY,h.maxY);
+  for(let x=item.x-1.1;x<=item.x+1.1;x+=.08)for(let z=item.z-1.1;z<=item.z+1.1;z+=.08){
+    if(caveContains(x,z,bodyRadius)&&!d.interior.some(h=>!h.overhead&&hullContains(h,x,z,bodyRadius)))
+      assert(!pickupReachable({x,z,y:caveFloor(x)},item,d.hulls),"pickup from floor "+x+","+z);
+  }
+  place(p,100.2,-.7,0);assert(!command(s,p,{type:"pickup",id:item.id}).ok);
+  move(s,p,0,-.44,180,()=>p.motion.supportId===h.id);assert.equal(p.motion.supportId,h.id);
+  move(s,p,-.2,-.2,50,()=>pickupReachable(p.motion.position,item,d.hulls));
+  assert(pickupReachable(p.motion.position,item,d.hulls),JSON.stringify(p.motion.position));
+  assert(command(s,p,{type:"pickup",id:item.id}).ok);
+  assert(!command(s,q,{type:"pickup",id:item.id}).ok);
+  const copy=restoreWorld(persistentCheckpoint(w));assert.equal(copy.items[item.id].location.playerId,p.id);
+  assert.equal(Object.values(copy.items).filter(i=>i.id===item.id).length,1);
 });

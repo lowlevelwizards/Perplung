@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {generateLayout} from "../src/game/layout.js";
 import {dungeonLayout} from "../src/game/dungeon-layout.js";
 import {caveSection,caveOrigin,caveFloor,caveContains} from "../src/game/spaces.js";
-import {floorShape,sideWall,sideRim,endWall,endRim,mouthShapes,exitTunnelShape,continuousRockApron,floorSeal,wallFormations,caveExitX,visibleThroughExit,foregroundWall,foregroundWallAmount,caveSideCoverage,caveCutHeight,caveCutawayTarget,caveDepthLight,paintCaveApproach,rootShape} from "../src/environment/cave-shape.js";
+import {floorShape,sideWall,sideRim,endWall,endRim,mouthShapes,exitTunnelShape,continuousRockApron,floorSeal,wallFormations,caveExitX,visibleThroughExit,foregroundWall,foregroundWallAmount,caveSideCoverage,caveCutHeight,caveCutawayTarget,caveDepthLight,caveWetness,caveDripContact,paintCaveApproach,rootShape} from "../src/environment/cave-shape.js";
 import {dirtMaskForLayout,rockMask,dirtMaskSize,terrainExtent,terrainHeight} from "../src/environment/terrain.js";
 const layout=generateLayout(0),d=dungeonLayout(layout);
 function valid(g){
@@ -113,4 +113,13 @@ test("entrance loft sinks its rear ring and feet into actual terrain",()=>{
   for(const i of [0,n-1])for(let j=0;j<cols;j++){
     const [x,y,z]=shell.positions.slice((i*cols+j)*3,(i*cols+j)*3+3);assert(y<terrainHeight(x,z)-.15);
   }
+});
+
+test("seepage is localized on actual cave walls; dry shelf is not a wet habitat",()=>{
+  const drip=caveDripContact(98.7);assert(caveContains(drip.x,drip.z));
+  assert(drip.y>drip.floor+1.7);
+  assert(caveWetness(drip.x,drip.z)>.8);
+  assert.equal(caveWetness(99.9,-2.35),0);
+  const decorated=d.interior.filter(h=>wallFormations(h).indices.length);
+  assert.equal(decorated.length,2);assert(decorated.every(h=>h.face===1));
 });

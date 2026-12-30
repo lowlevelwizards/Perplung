@@ -1,6 +1,7 @@
 import {sceneMeshBounds} from "./streaming/mesh-bounds.js";
 import {caveOrigin,caveSpace,caveSection,caveFloor} from "../game/spaces.js";
-import {sideWall,sideRim,endWall,endRim,floorShape,mouthShapes,exitTunnelShape,continuousRockApron,floorSeal,wallFormations,caveExitX,exitAperture,foregroundWallAmount,caveSideCoverage,caveCutHeight,caveCutawayTarget,hullObstructsBody,rootShape} from "./cave-shape.js";
+import {sideWall,sideRim,endWall,endRim,floorShape,mouthShapes,exitTunnelShape,continuousRockApron,floorSeal,wallFormations,caveExitX,exitAperture,foregroundWallAmount,caveSideCoverage,caveCutHeight,caveCutawayTarget,hullObstructsBody,rootShape,caveDripContact,builder} from "./cave-shape.js";
+import {caveWetSeams,caveRestShelf} from "../game/dungeon-layout.js";
 import {caveVista} from "./cave-vista.js";
 import {rockGeometry,rockWorldVertices} from "./rock-geometry.js";
 import {randomStream} from "./generation.js";
@@ -8,7 +9,7 @@ import {clamp,lerp} from "../math.js";
 // One scene, one existing mineral atlas, static geometry. The render
 // cutaway is purely presentation and never changes authoritative contacts.
 export function createCaveView(scene,dungeon,cliffTexture,layout){
-  let bore=null,mouthShade=null;
+  let bore=null,mouthShade=null,drip=null,dripTime=0;
   const B=BABYLON,root=new B.TransformNode("limestone cavern",scene),entrance=new B.TransformNode("limestone entrance",scene),walls=[],floors=[],mouthRoots=[];let mouthShell=null,mouthAlpha=1,mouthBlocked=false,mouthHold=0;
   function material(name,color,texture=null){
     const m=new B.StandardMaterial(name,scene);m.diffuseColor.set(...color);m.diffuseTexture=texture;m.specularColor.set(.08,.075,.082);m.backFaceCulling=false;return m;
@@ -98,16 +99,41 @@ export function createCaveView(scene,dungeon,cliffTexture,layout){
   }
   function chips(){
     const rng=randomStream(67131),all=[];
-    for(let group=0;group<8;group++){
-      const x=caveOrigin+1.7+group*1.35,s=caveSection(x),side=group%2?-1:1;
-      for(let j=0;j<3;j++){
-        const xx=x+(rng()-.5)*.50,z=s.center+side*(s.width-.30-rng()*.42);
-        const size=.10+rng()*.20,r={x:xx,z,scale:[size*1.2,size*.55,size],rotation:[0,rng()*Math.PI*2,0],shape:"slab",burial:.34};
-        const g=rockGeometry[r.shape],pts=rockWorldVertices(r,caveFloor(xx)),shade=.70+rng()*.21;
-        all.push({positions:pts.flatMap(p=>[p.x,p.y,p.z]),indices:g.indices,colors:pts.flatMap(()=>[shade,shade*.99,shade*1.05,1]),uvs:pts.flatMap(p=>[p.x*.38,p.z*.38])});
-      }
+    // Fragments collect at the two wet wall feet and the sheltered edge
+    // of the entrance, rather than lining both walls at regular intervals.
+    const clusters=[{x:97.55,side:1,n:4},{x:98.95,side:1,n:3},{x:103.65,side:1,n:4},{x:108.7,side:-1,n:3}];
+    for(const {x,side,n} of clusters)for(let j=0;j<n;j++){
+      const xx=x+(rng()-.5)*.62,s=caveSection(xx),z=s.center+side*(s.width-.16-rng()*.16);
+      const size=.09+rng()*.13,r={x:xx,z,scale:[size*1.2,size*.55,size],rotation:[0,rng()*Math.PI*2,0],shape:"slab",burial:.34};
+      const g=rockGeometry[r.shape],pts=rockWorldVertices(r,caveFloor(xx)),shade=.74+rng()*.17;
+      all.push({positions:pts.flatMap(p=>[p.x,p.y,p.z]),indices:g.indices,colors:pts.flatMap(()=>[shade,shade*.99,shade*1.05,1]),uvs:pts.flatMap(p=>[p.x*.38,p.z*.38])});
     }
     return combine(...all);
+  }
+  function dampRoots(){
+    return rootShape(caveWetSeams.flatMap(x=>{
+      const s=caveSection(x),z=s.center+s.width,y=s.y;
+      return [[[x+.30,y+.10,z+.01,.07],[x+.06,y+.045,z-.28,.062],[x-.20,y+.028,z-.52,.038],[x-.44,y+.018,z-.71,.009]],
+        [[x+.06,y+.045,z-.28,.041],[x+.33,y+.024,z-.50,.025],[x+.48,y+.016,z-.57,.006]]];
+    }));
+  }
+  function restTrace(h){
+    // An old, cold soot mark and a few small flat stones at the sheltered
+    // back edge. Not another active firepit or an obstacle on the ledge.
+    const b=builder(),x=caveRestShelf.x+.38,z=caveRestShelf.z-.04,y=h.maxY+.007;
+    const center=b.point([x,y,z],[.32,.34,.38,1],[x*.27,z*.27]),n=10;
+    for(let i=0;i<n;i++){
+      const a=i*2*Math.PI/n,xx=x+Math.cos(a)*(.18+.025*Math.sin(i*1.7)),zz=z+Math.sin(a)*.13;
+      b.point([xx,y,zz],[.67,.66,.73,1],[xx*.27,zz*.27]);
+    }
+    for(let i=0;i<n;i++)b.indices.push(center,1+i,1+(i+1)%n);
+    const traces=[b];
+    for(const [dx,dz,size,yaw] of [[.32,-.18,.095,.5],[.55,-.10,.12,1.2]]){
+      const r={x:caveRestShelf.x+dx,z:caveRestShelf.z+dz,scale:[size*1.3,size*.42,size],rotation:[0,yaw,0],shape:"slab",burial:.25};
+      const g=rockGeometry.slab,pts=rockWorldVertices(r,h.maxY);
+      traces.push({positions:pts.flatMap(p=>[p.x,p.y,p.z]),indices:g.indices,colors:pts.flatMap(()=>[.82,.79,.75,1]),uvs:pts.flatMap(p=>[p.x*.38,p.z*.38])});
+    }
+    return combine(...traces);
   }
   if(dungeon.mouth){
     const mouth=dungeon.mouth,geo=mouthShapes(mouth);
@@ -121,6 +147,12 @@ export function createCaveView(scene,dungeon,cliffTexture,layout){
     mouthRoots.push(mesh("roots holding the cave mouth",roots,wood,entrance));
     const floor=mesh("textured limestone floor",floorShape(),stone,root,true);floor.metadata={caveFloor:true};floors.push(floor);
     mesh("weathered limestone chips",chips(),stone,root);
+    mesh("damp root debris",dampRoots(),wood,root);
+    // One tiny recurring drop on the deep seam. Visual only, no water
+    // simulation, collision or individual particle lights.
+    drip=B.MeshBuilder.CreateSphere("limestone seepage drop",{diameter:1,segments:4},scene);
+    drip.material=material("seepage water",[.52,.68,.77]);drip.material.emissiveColor.set(.035,.048,.065);
+    drip.parent=root;drip.isPickable=false;drip.scaling.set(.042,.080,.042);drip.setEnabled(false);drip.metadata={noShadow:true};
     const lowerGeos=[continuousRockApron(),floorSeal()];
     // Two continuous side ridges, plus the back and the real exit arch.
     // Physics still uses its original segmented hulls. Rendering no longer
@@ -140,7 +172,7 @@ export function createCaveView(scene,dungeon,cliffTexture,layout){
     }
     for(const h of dungeon.interior){
       if(!h.render||h.face)continue;
-      if(h.traversable){mesh("weathered cave shelf",ledgeGeometry(h),stone,root);continue;}
+      if(h.traversable){mesh("weathered cave shelf",combine(ledgeGeometry(h),restTrace(h)),stone,root);continue;}
       if(h.id==="cave:threshold-back"){
         const tunnel=exitTunnelShape(),upper=mesh("open limestone exit throat",tunnel.arch,stone,root);
         mesh("exit vestibule continuation",tunnel.floor,stone,root);
@@ -166,6 +198,11 @@ export function createCaveView(scene,dungeon,cliffTexture,layout){
   const vistaEye=new B.Vector3(),vistaTint=new B.Vector3();
   function cutaway(eye,actor,dt=1/60,day=.8){
     if(!actor)return;
+    if(drip){
+      dripTime=(dripTime+dt)%3.8;const p=caveDripContact(caveWetSeams[0]),fall=dripTime-.35;
+      const y=p.y-4.9*fall*fall,active=fall>=0&&y>p.floor+.035;
+      set(drip,active);if(active)drip.position.set(p.x,y,p.z);
+    }
     scan-=dt;
     const moved=!previous||Math.hypot(actor.x-previous.x,actor.y-previous.y,actor.z-previous.z,eye.x-previous.ex,eye.z-previous.ez,eye.y-previous.ey)>.035;
     if(scan<=0&&moved){
@@ -207,5 +244,5 @@ export function createCaveView(scene,dungeon,cliffTexture,layout){
     if(!h?.dungeon)return true;if(!h.render)return false;const wall=walls.find(w=>w.hulls.includes(h));
     if(wall)return wall.amount<.58||y<=caveFloor(h.x)+caveCutHeight+.04;
     return !dungeon.outdoor.includes(h)||mouthAlpha>.40;
-  },setSpace(id,world){root.setEnabled(world&&id===caveSpace);entrance.setEnabled(world&&id!==caveSpace);previous=mouthLast=null;scan=mouthScan=0;}};
+  },setSpace(id,world){root.setEnabled(world&&id===caveSpace);entrance.setEnabled(world&&id!==caveSpace);if(drip&&!root.isEnabled())drip.setEnabled(false);previous=mouthLast=null;scan=mouthScan=0;}};
 }

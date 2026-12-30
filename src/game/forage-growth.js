@@ -1,6 +1,8 @@
 // Renewable sources are authored locations, not player possessions. The
 // item journal detects depletion; one staggered queue owns replenishment in
 // every world. No camera, renderer, elapsed wall time or per-item timer.
+import {caveForageContacts,caveGroundReachable,dungeonLayout} from "./dungeon-layout.js";
+import {caveContains,caveSpace,pointSpace} from "./spaces.js";
 import {tickRate} from "./day-clock.js";
 import {consuming} from "./actions.js";
 import {itemsChanged,itemIndex,changedItemIdsSince,resourceSource} from "./item-index.js";
@@ -30,6 +32,8 @@ const natural=i=>i&&i.location.type==="ground"&&!i.cooked&&!i.location.container
 const visible=(state,p)=>Object.values(state.players).some(a=>a.connected&&dist(a.motion.position,p)<renewalRules.playerDistance);
 const increment=(map,key,n=1)=>map.set(key,(map.get(key)??0)+n);
 const regionKey=(group,p)=>group+":"+chunkAt(p.x,p.z);
+const caveSource=id=>id.startsWith("cave:");
+const populationKey=(group,cave)=>cave?"cave:"+group:group;
 
 export function renewableSources(layout){
   let catalog=catalogs.get(layout);if(catalog)return catalog;
@@ -39,13 +43,14 @@ export function renewableSources(layout){
   for(const [kind,rows] of Object.entries(layout.placements))if(renewableGroup(kind))for(const [i,p] of rows.entries())placements.set(p.id??kind+"-"+i,p);
   function add(template,dormant=false){
     const group=template.kind==="basket"?"basket":renewableGroup(template.kind);if(!group)return;
-    const p=placements.get(template.id),source={id:template.id,group,template,anchor:anchors.get(p?.anchorId),habitat:p?.habitat,region:chunkAt(template.x,template.z),dormant};
+    const cave=pointSpace(template)===caveSpace;if(cave&&group!=="mushroom")return;
+    const p=placements.get(template.id),source={cave,id:template.id,group,template,anchor:anchors.get(p?.anchorId),habitat:p?.habitat,region:chunkAt(template.x,template.z),dormant};
     sources.set(source.id,source);
-    if(!dormant&&group!=="basket"){increment(targets,regionKey(group,template));increment(totals,group);}
+    if(!dormant&&group!=="basket"){increment(targets,regionKey(group,template));increment(totals,populationKey(group,cave));}
   }
   for(const item of layout.items)add(item);
   for(const item of dormantBerryTemplates(layout))add(item,true);
-  catalog={sources,targets,totals,ecology,hulls:layout.solidHulls,mask:dirtMaskForLayout(layout)};
+  catalog={sources,targets,totals,ecology,hulls:layout.solidHulls,caveHulls:dungeonLayout(layout).interior,mask:dirtMaskForLayout(layout)};
   catalogs.set(layout,catalog);return catalog;
 }
 function setDue(state,s,range=renewalRules[s.group]){
@@ -121,6 +126,16 @@ function groundClear(catalog,p){
 function choosePoint(state,catalog,s){
   const base=s.template,random=rngFor(state,s.id),angle=s.anchor?Math.atan2(base.z-s.anchor.z,base.x-s.anchor.x):random()*Math.PI*2,
     gap=habitatRules[s.group==="wood"?"stick":s.group]?.gap??[.02,.16];
+  if(s.cave){
+    for(const candidate of caveForageContacts(base)){
+      if(!caveContains(candidate.x,candidate.z,.22)||visible(state,candidate))continue;
+      const contact=resolveItemSurface(catalog.caveHulls,candidate,base.kind);
+      if(!contact||contact.supportId!==groundSupport)continue;
+      const {normal,...point}=contact,p={...base,...point};
+      if(caveGroundReachable(catalog.caveHulls,p)&&uncrowded(state,p,s.group))return p;
+    }
+    return null;
+  }
   if(s.group==="berry")return !visible(state,base)&&uncrowded(state,base,s.group)?base:null;
   for(let i=0;i<19;i++){
     const turn=(random()-.5)*2.8,a=angle+turn,groundFallback=i>=13&&base.kind==="mushroom"&&s.anchor&&base.supportId!==groundSupport;
@@ -153,7 +168,7 @@ const groupKinds={wood:["stick","branch","forkedStick"],stone:["stone"],mushroom
 function hasRoom(state,catalog,s){
   const index=itemIndex(state),family=index.resourceFamily(s.id);
   if(family.filter(live).length>=renewalRules.livePerSource)return false;
-  const group=s.group,rows=groupKinds[group].flatMap(k=>index.kind(k)),total=catalog.totals.get(group)??0;
+  const group=s.group,rows=groupKinds[group].flatMap(k=>index.kind(k)).filter(i=>caveSource(i.id)===s.cave),total=catalog.totals.get(populationKey(group,s.cave))??0;
   if(rows.filter(live).length>=Math.max(3,Math.ceil(total*2)))return false;
   const onGround=rows.filter(i=>i.location.type==="ground");
   if(onGround.length>=Math.max(2,Math.ceil(total*1.15)+1))return false;

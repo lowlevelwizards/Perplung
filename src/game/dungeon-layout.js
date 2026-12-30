@@ -1,7 +1,41 @@
-import {caveSpace,forestSpace,caveOrigin,caveSections,caveFloor,pointSpace,sameSpace} from "./spaces.js";
-import {solidHull,hullContains} from "./collision.js";
+import {caveSpace,forestSpace,caveOrigin,caveSections,caveFloor,caveContains,pointSpace,sameSpace} from "./spaces.js";
+import {solidHull,hullContains,bodyRadius} from "./collision.js";
 import {surfaceAt,terrainHeight,terrainSlope,steepTerrain,waterAt} from "../environment/terrain.js";
+import {resolveItemSurface,pickupReachable,groundSupport} from "./item-surfaces.js";
 const layouts=new WeakMap();
+// These two seams collect seepage and organic debris, not random loot.
+// Position the shelf still on the existing physical slab.
+export const caveWetSeams=Object.freeze([98.7,103.3]);
+export const caveRestShelf=Object.freeze({x:99.9,z:-2.35,supportId:"cave:shelf"});
+export function caveForageContacts(item){
+  // Small local alternatives around the same patch, never across a wall
+  // or onto the dry shelf. The shared renewal queue checks clearance.
+  return [[0,0],[.16,-.14],[-.16,-.16],[.22,.02],[-.20,.04]].map(([dx,dz])=>({x:item.x+dx,z:item.z+dz,supportId:item.supportId}));
+}
+export function caveGroundReachable(hulls,p){
+  return [.32,.47,.63,.78].some(r=>Array.from({length:8},(_,i)=>i*Math.PI/4).some(a=>{
+    const x=p.x+Math.cos(a)*r,z=p.z+Math.sin(a)*r;
+    return caveContains(x,z,bodyRadius)&&!hulls.some(h=>!h.overhead&&hullContains(h,x,z,bodyRadius))&&pickupReachable({x,z,y:caveFloor(x)},p,hulls);
+  }));
+}
+export function addCaveDiscoveries(layout){
+  const d=dungeonLayout(layout);if(!d.mouth)return layout;
+  const specs=[
+    ["mushroom:0","mushroom",98.35,.95,.32,.4,.055],
+    ["mushroom:1","mushroom",98.78,1.30,.24,2.3,.045],
+    ["mushroom:2","mushroom",103.3,2.36,.35,1.4,.055],
+    ["stone:0","stone",97.8,.45,.29,.8,.16],
+    ["stone:1","stone",104.5,2.0,.31,2.1,.16],
+    ["relic","relic",caveRestShelf.x,caveRestShelf.z,.34,.15,.008,caveRestShelf.supportId]
+  ];
+  for(const [name,kind,x,z,scale,yaw,burial,supportId=groundSupport] of specs){
+    const q=resolveItemSurface(d.hulls,{x,z,supportId},kind);
+    if(!q||q.supportId!==supportId||supportId===groundSupport&&!caveGroundReachable(d.interior,{...q,kind}))throw Error("Invalid authored cave contact: "+name);
+    const {normal,...contact}=q;
+    layout.items.push({...contact,id:"cave:"+name,kind,scale:[scale,scale,scale],rotation:[0,yaw,0],burial,...(kind==="stone"?{color:"#A8A6A4"}:{})});
+  }
+  return layout;
+}
 // Closed authored prism with the same faces for physics and presentation.
 // A roof is an explicit overhead hull, and sheer boundaries aren't mantleable.
 const prismIndices=[0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7];

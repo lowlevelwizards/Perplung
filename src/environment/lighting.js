@@ -1,4 +1,4 @@
-import {caveDepthLight} from "./cave-shape.js";
+import {caveOrigin,caveFloor} from "../game/spaces.js";
 import { daySettings,worldHour,wrapHour } from "../game/day-clock.js";
 import { sampleDay } from "./day-palette.js";
 import { createSky } from "./sky.js";
@@ -17,11 +17,15 @@ export function shadowFocus(target,previous){
 export function createLighting(scene,seed,camera=null,quality=null,desktop=true,wind=null){
   const B=BABYLON,fill=new B.HemisphericLight("fill",B.Vector3.Up(),scene),
     key=new B.DirectionalLight("key",new B.Vector3(-1,-2,-1),scene),sky=createSky(scene,seed);
+  // A localized mouth light: the room does not brighten when the viewer
+  // walks toward the entrance. It is disabled in every other space.
+  const mouthX=caveOrigin+13.6,entranceLight=new B.PointLight("cave daylight spill",new B.Vector3(mouthX,caveFloor(mouthX)+1.1,0),scene);
+  entranceLight.range=5.8;entranceLight.specular.set(.10,.10,.08);entranceLight.setEnabled(false);
   const neutral=B.Color3.White(),dark=B.Color3.Black(),characterBounce=B.Color3.FromHexString("#A8A8A8");
   const studioColor=new B.Color4(.20,.20,.20,1),baseSky=B.Color3.FromHexString("#7FD4E9");
   const contact=new Set(),characters=new Map(),dayBounce=new Map(),frame=sampleDay(daySettings.startHour);
   const effectTint=new B.Color3(1,1,1);
-  let active=false,study=false,cave=false,tick=0,override=null,elapsed=0,tint=B.Color3.White(),dirty=true,caveX=109, caveNear=1;
+  let active=false,study=false,cave=false,tick=0,override=null,elapsed=0,tint=B.Color3.White(),dirty=true;
   // High-only presentation. A single local directional shadow atlas and
   // one inexpensive color pass; no new per-object lights, SSAO or bloom.
   const casters=new Set();
@@ -189,14 +193,15 @@ export function createLighting(scene,seed,camera=null,quality=null,desktop=true,
   }
   function applyCave(){
     dirty=false;sampleDay(override??worldHour(tick),frame);
-    const d=frame.daylight,near=caveNear,day=d*near;
+    const day=frame.daylight;
     // Cool readable ambient even without a torch. Daylight spills into the
     // entrance, but the warm local torch still provides real contrast below.
     scene.clearColor.set(.028,.036,.051,1);
-    fill.intensity=.46+.17*day;fill.diffuse.set(.62+.12*day,.70+.06*day,.91);
+    fill.intensity=.32;fill.diffuse.set(.65,.73,.96);
     fill.specular.set(.28,.32,.46);fill.groundColor.set(.27,.28,.39);
-    key.direction.set(-.76,-.63,.13);key.intensity=.16+.40*day;key.diffuse.set(.68+.30*day,.75+.10*day,.89-.23*day);key.specular.set(.28,.26,.22);
-    effectTint.set(.59+.22*day,.66+.15*day,.82+.09*day);
+    key.direction.set(-.76,-.63,.13);key.intensity=.12;key.diffuse.set(.66,.75,.92);key.specular.set(.28,.26,.22);
+    entranceLight.intensity=.82*day;entranceLight.diffuse.set(.95,.91,.75);
+    effectTint.set(.59,.66,.82);
     for(const m of contact){m.emissiveColor.set(.12,.13,.18);m.alpha=.75;}for(const [m,tone] of dayBounce)styleDayBounce(m,tone);
   }
   function setEnvironment(outdoors,characterStudy,skyColor,underground=false){
@@ -207,9 +212,9 @@ export function createLighting(scene,seed,camera=null,quality=null,desktop=true,
       sky.setEnabled(active);scene.fogMode=active?B.Scene.FOGMODE_LINEAR:B.Scene.FOGMODE_NONE;
       for(const [m,original] of characters)styleCharacter(m,original);
     }
-    syncQuality();
+    entranceLight.setEnabled(cave);syncQuality();
     if(active)apply();
-    else if(cave){caveNear=caveDepthLight(caveX);applyCave();
+    else if(cave){applyCave();
     }else{
       scene.clearColor.copyFrom(studioColor);fill.intensity=.65;fill.diffuse.copyFrom(neutral);fill.specular.copyFrom(neutral);
       fill.groundColor.copyFrom(study?characterBounce:dark);
@@ -220,6 +225,6 @@ export function createLighting(scene,seed,camera=null,quality=null,desktop=true,
   return {frame,effectTint,registerCharacter,registerContact,registerDayBounce,registerShadowMesh,detailReady,detailChanged,keepShadow,updateShadow,setEnvironment,isOutdoor:()=>active,isWorld:()=>active||cave,
     hour:()=>override??worldHour(tick),previewing:()=>override!==null,
     setPreview(hour){override=hour===null?null:wrapHour(hour);dirty=true;if(active)apply();else if(cave)applyCave();},
-    update(dt,worldTick,actor=null){tick=worldTick;syncQuality();elapsed-=dt;if(cave){if(actor)caveX=actor.x;caveNear+=(caveDepthLight(caveX)-caveNear)*(1-Math.exp(-dt*5));if(dirty||elapsed<=0){elapsed=.065;applyCave();}}else if(active&&(dirty||elapsed<=0)){elapsed=.065;if(dirty||frame.hour!==(override??worldHour(tick)))apply();else sky.drift(tick/daySettings.tickRate);}}
+    update(dt,worldTick,actor=null){tick=worldTick;syncQuality();elapsed-=dt;if(cave){if(dirty||elapsed<=0){elapsed=.065;applyCave();}}else if(active&&(dirty||elapsed<=0)){elapsed=.065;if(dirty||frame.hour!==(override??worldHour(tick)))apply();else sky.drift(tick/daySettings.tickRate);}}
   };
 }
