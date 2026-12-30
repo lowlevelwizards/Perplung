@@ -23,7 +23,7 @@ export function mirrorState(world,state,localId,dirtyIds=null){
     let p=world.players[id];if(!p)p=world.players[id]={id,slots:Array(slotCount).fill(null)};
     Object.assign(p,{selected:row.selected,equipped:row.equipped,connected:row.connected,lastSequence:row.sequence});
     Object.assign(p.vitality??={}, {current:row.vitalCurrent,cap:row.vitalCap,reserve:row.vitalReserve,exhausted:row.vitalExhausted,resting:row.resting});
-    p.resting=row.resting;if(id!==localId)p.motion={position:{x:row.x,y:row.y,z:row.z},yaw:row.yaw};
+    p.resting=row.resting;if(id!==localId)p.motion={position:{x:row.x,y:row.y,z:row.z},yaw:row.yaw,spaceId:row.spaceId,spaceSerial:row.spaceSerial};
     for(let i=0;i<slotCount;i++)p.slots[i]=row.slots[i]||null;
     if(row.foodKind&&p.foodAction?.startTick!==row.foodTick)p.foodAction={kind:row.foodKind,id:row.foodId||null,hand:row.foodHand||"R",startTick:row.foodTick};
     const fishing=row.fishing||"";if(p._fishingText!==fishing){p._fishingText=fishing;p.fishing=fishing?JSON.parse(fishing):null;}

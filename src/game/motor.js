@@ -1,3 +1,4 @@
+import {insidePlayable} from "./spaces.js";
 // Shared locomotion entry point. The motor arbitrates reservations and
 // owns time advancement; specialized traversal modules operate on the
 // same plain state and existing pose/footfall callbacks.
@@ -12,7 +13,7 @@ import {planLowStep,sampleLowStep} from "./low-step.js";
 import {planHandTraversal,planAirGrab,canQueueTraversalJump,planLower,handTraversalSample,isHandTraversal} from "./mantle.js";
 export {planMantle,planHandTraversal,isHandTraversal} from "./mantle.js";
 import {nearRock,resolveMove,supportOn,walkingObstacles,bodyRadius,sweepContact} from "./collision.js";
-import {surfaceAt,playableExtent,terrainSlope,reliefAt,steepTerrain,limitTerrainWalk} from "../environment/terrain.js";
+import {surfaceAt,terrainSlope,reliefAt,steepTerrain,limitTerrainWalk} from "../environment/terrain.js";
 import {clamp,lerp,smooth,angleDelta} from "../math.js";
 
 // Narrow support gets progressively more arm balance as the stride speeds up.
@@ -121,7 +122,7 @@ function planRunPivot(m,change,obstacles){
     let previous=sampleRunPivot(s,0),valid=true;
     for(let i=1;i<=16;i++){
       const q=sampleRunPivot(s,i/16);
-      if(Math.abs(q.position.x)>playableExtent||Math.abs(q.position.z)>playableExtent||
+      if(!insidePlayable(q.position)||
         steepTerrain(q.position.x,q.position.z)||limitTerrainWalk(previous.position,q.position)!==q.position||
         sweepContact(obstacles,previous.position,q.position,bodyRadius)||
         ["L","R"].some(side=>{const f=q.feet[side].point;return steepTerrain(f.x,f.z)||Math.abs(f.y-q.position.y)>.12||

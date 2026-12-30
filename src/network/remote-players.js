@@ -1,3 +1,4 @@
+import {sameSpace} from "../game/spaces.js";
 import {createDowsingPresenter} from "../character/dowsing-view.js";
 import {createFishingPresenter} from "../character/fishing-view.js";
 import {heldSlots,leftSlot} from "../game/items.js";
@@ -133,15 +134,16 @@ export function createRemotePlayers(viewport,client,assets,campfire,surfaceEffec
     a.transfer=s;
     return s;
   }
-  function update(dt,now,visible){
+  function update(dt,now,gameVisible){
     for(const [id,a] of actors){
       const p=client.world().players[id];if(!p)continue;
+      const frame=a.track.sample(now),visible=!!(gameVisible&&frame&&sameSpace(p.motion.position,client.motion().position)&&sameSpace(frame.motion.position,client.motion().position));
       if(a.visible!==visible){
         a.visible=visible;a.character.root.setEnabled(visible);a.shadow.setEnabled(visible);
         if(!visible){a.eating.clear();a.fishing.clear();clearTransfer(a);}
       }
       if(!visible){viewport.ropeActors.delete(id);continue;}
-      const frame=a.track.sample(now);if(!frame)continue;
+      if(!frame)continue;
       const transfer=p.transfer,h=heldSlots(client.world(),p);
       if(consuming(p.foodAction,frame.tick)&&h[p.foodAction?.hand??"R"]<leftSlot)h[p.foodAction?.hand??"R"]=-1;
       const leftId=p.slots[h.L]??null,heldId=p.slots[h.R]??null,

@@ -1,3 +1,4 @@
+import {pointSpace,forestSpace} from "./spaces.js";
 import {stanceDimensions} from "./stance.js";
 import {nearRock,supportOn} from "./collision.js";
 import {hullById} from "./spatial.js";
@@ -43,7 +44,7 @@ export function createMotion(x=0,z=0,yaw=0){
     const point=absoluteFoot(position,yaw,side);point.y=surfaceAt(point.x,point.z).y;
     feet[side]={point,supportId:"ground",yaw,lift:0,pitch:0,heel:0,grounded:true};
   }
-  return {position,yaw,feet,supportId:"ground",velocityY:0,traversal:null,traversalSerial:0,lastJumpId:0,jumpBuffer:0,
+  return {position,yaw,feet, ...(pointSpace(position)!==forestSpace&&pointSpace(position)?{spaceId:pointSpace(position)}:{}),supportId:"ground",velocityY:0,traversal:null,traversalSerial:0,lastJumpId:0,jumpBuffer:0,
     step:null,next:"L",walking:false,edgeTime:0,edgeDir:null,logTravel:0,pace:0,slopeMomentum:0,runGrade:0,lastSpeed:0,lastFlight:0,lastEnergy:0,lastTurn:0,lastVelocity:v(),idleTime:0,idleShift:0};
 }
 // Reserve once, then commit. The motor remains the sole movement owner.

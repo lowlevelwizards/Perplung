@@ -1,3 +1,6 @@
+import {dungeonLayout} from "../game/dungeon-layout.js";
+import {pointSpace,caveSpace,forestSpace} from "../game/spaces.js";
+import {createCaveView} from "../environment/cave-render.js";
 import {ropeContactAt} from "../game/rope.js";
 import { createQuality } from "../environment/streaming/render-quality.js";
 import { createLighting } from "../environment/lighting.js";
@@ -26,11 +29,12 @@ import { createWorldItemView } from "./scene/world-items.js";
 import { createScenePicking } from "./scene/picking.js";
 
 export function createViewport(canvas,layout=generateLayout(),start=spawn,startTick=0) {
-  indexHulls(layout.solidHulls);
+  const dungeon=dungeonLayout(layout),colliders=dungeon.hulls;indexHulls(colliders);
   const dirtMask=dirtMaskForLayout(layout),surfaceAt=(x,z)=>baseSurfaceAt(x,z,dirtMask);
   const desktop=globalThis.matchMedia?.("(pointer:fine) and (hover:hover)")?.matches??false;
   const engine = new BABYLON.Engine(canvas, true),quality=createQuality(engine,undefined,undefined,desktop?"high":"balanced");
   const scene = new BABYLON.Scene(engine);
+  const cave=createCaveView(scene,dungeon);let space=pointSpace(start)??forestSpace,worldEnabled=false,displaySpace=forestSpace,forestRadius=null,appearance=["#AAED71","#7FD4E9","#D4BA8E",true];
   const wind=createWind(layout.seed);
   const outlines=createOutlines(scene);
   scene.skipPointerMovePicking=true; // Only explicit taps need collectible picking.
@@ -68,7 +72,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
   const cutaway=createCutaway(scene,camera);
 
   const lighting=createLighting(scene,layout.seed,camera,quality,desktop,wind),windTrails=createWindTrails(scene,wind,layout.seed,lighting),fireflies=createFireflyEffects(scene,camera,layout,lighting);
-  lighting.update(0,startTick);
+  lighting.update(0,startTick);for(const mesh of cave.entrance.getChildMeshes())lighting.registerShadowMesh(mesh,true);
   // Default controls leave the painted colors intact; other values tint relative to them.
   function terrainTint(value, baseline) {
     const color = BABYLON.Color3.FromHexString(value);
@@ -77,8 +81,9 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
   }
   const painted=continuousReliefPaint(layout),lods=createDetailManager(scene,camera,start,quality.profile,{ready:lighting.detailReady,keepShadow:lighting.keepShadow,changed(mesh){lighting.detailChanged(mesh);if(mesh.metadata?.cutawayRanges)cutaway.invalidate();}}),terrain=createTerrainRenderer(scene,lods,painted.dirt,painted.rock),waterways=createWaterRenderer(scene,lighting,layout);
   const contacts = [];
-  const items=createWorldItemView(scene,terrain);
-  const picking=createScenePicking({canvas,scene,engine,camera,terrain,layout,cutaway,items});
+  const playableTerrain={isMesh:m=>terrain.isMesh(m)||cave.isFloor(m),isEnabled:()=>worldEnabled};
+  const items=createWorldItemView(scene,playableTerrain);
+  const picking=createScenePicking({canvas,scene,engine,camera,terrain:playableTerrain,layout:{...layout,solidHulls:colliders},cutaway:{visible:(x,y,z,h)=>h?.dungeon?cave.visible(h,y):cutaway.visible(x,y,z)},items});
   const resources=sceneResources(),plants=createPlantMotionSystem();
   let grassMaterial,tuftColor,desiredGrassTint=BABYLON.Color3.White(),outdoor,shadow,referenceShadow;
   const referenceSpot=new BABYLON.Vector3(spawn.x,surfaceAt(spawn.x,spawn.z).y,spawn.z);
@@ -94,7 +99,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     }
   }
   function buildOutdoorDetails(assets, propContacts, referenceFootprint) {
-    outdoor=createOutdoorScatter(scene,assets,layout.placements,surfaceAt,[...layout.deadwood,...layout.trees],layout.solidHulls,wind,resources,lods,(mesh,detail)=>{cutaway.attach(mesh,detail===0);lighting.registerShadowMesh(mesh,true);},layout.bushes,plants,layout.ruins??[]);
+    outdoor=createOutdoorScatter(scene,assets,layout.placements,surfaceAt,[...layout.deadwood,...layout.trees],colliders,wind,resources,lods,(mesh,detail)=>{cutaway.attach(mesh,detail===0);lighting.registerShadowMesh(mesh,true);},layout.bushes,plants,layout.ruins??[]);
     const collectibles=outdoor.collectibles;
     for(const b of layout.bushes)contacts.push([b.x,b.z,b.width*.56,b.depth*.56,.53,b.yaw]);
     batches([...layout.bushes,...layout.treeCrowns],(rows,detail)=>createBushPatches(scene,groundY,rows,wind,resources,plants,detail,lighting),.10,
@@ -113,8 +118,8 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
         if(mesh){grassMaterial=mesh.material;tuftColor??=grassMaterial.diffuseColor.clone();grassMaterial.diffuseColor=tuftColor.multiply(desiredGrassTint);}return mesh;
       },.055,t=>({x:t.x,z:t.z,y:t.rootY??surfaceAt(t.x,t.z).y,rx:t.width+t.height,rz:t.width+t.height,ry:t.height+.2}),true,register);
     }
-    const groundTufts=rows=>rows.filter(t=>t.rootY!=null||dirtCoverage(t.x,t.z,painted.dirt)<.84||dirtCoverage(t.x,t.z,dirtMask)>=.5);
-    const receivers=new Map(layout.solidHulls.map(h=>[h.id,h]));
+    const groundTufts=rows=>rows.filter(t=>!(dungeon.mouth&&t.rootY==null&&t.x>dungeon.mouth.x-.45&&t.x<dungeon.mouth.x+2.25&&Math.abs(t.z-dungeon.mouth.z)<1.10)&&(t.rootY!=null||dirtCoverage(t.x,t.z,painted.dirt)<.84||dirtCoverage(t.x,t.z,dirtMask)>=.5));
+    const receivers=new Map(colliders.map(h=>[h.id,h]));
     const receiver=(x,z,c)=>c[6]&&c[6]!==groundSupport?climbContact(receivers.get(c[6]),x,z,.15):surfaceAt(x,z);
     const dynamic=new Set(collectibles.map(item=>item.contact)),shadowMaterial=createContactMaterial(scene);
     lighting.registerContact(shadowMaterial);
@@ -172,16 +177,19 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
       batches:all.length,resources:resources.size,detail:lods.metrics(),grass:grassCatalogMetrics(layout.grass)};
   }
   function setEnvironment(active, groundColor, skyColor, dirtColor = "#D4BA8E", characterStudy = false) {
-    terrain.setEnabled(active);waterways.setEnabled(active);
-    if(!active){windTrails.clear();fireflies.clear();}
+    worldEnabled=active;appearance=[groundColor,skyColor,dirtColor,characterStudy];
+    displaySpace=characterStudy?space:forestSpace;
+    const outside=active&&displaySpace!==caveSpace;
+    terrain.setEnabled(outside);waterways.setEnabled(outside);cave.setSpace(displaySpace,active);
+    if(!outside){windTrails.clear();fireflies.clear();}
     shadow?.setEnabled(active);
     if (!active) referenceShadow?.setEnabled(false);
-    outdoor?.setEnabled(active);lods.setEnabled(active);
-    lighting.setEnvironment(active,characterStudy,skyColor);
+    outdoor?.setEnabled(active);lods.setEnabled(outside);
+    lighting.setEnvironment(outside,characterStudy,skyColor,active&&displaySpace===caveSpace);
     const grassTint=terrainTint(groundColor, "#AAED71");desiredGrassTint=grassTint;
     terrain.setTint(grassTint,terrainTint(dirtColor, "#D4BA8E"));
     if(grassMaterial)grassMaterial.diffuseColor = tuftColor.multiply(grassTint);
-    zoomTarget=null;camera.upperRadiusLimit=desktop&&active?23:12;
+    zoomTarget=null;camera.upperRadiusLimit=displaySpace===caveSpace&&active?7.5:desktop&&active?23:12;
     camera.upperBetaLimit = active ? Math.PI / 2 - 0.025 : null;
     if (active) camera.beta = Math.min(camera.beta, camera.upperBetaLimit);
   }
@@ -210,7 +218,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
   function visualSupport(point){
     const {x,y,z}=point;
     if(supportCache&&x===supportCache.x&&y===supportCache.y&&z===supportCache.z)return supportCache.result;
-    const result=supportBelow(layout.solidHulls,x,z,y+.065,false,.25);
+    const result=supportBelow(colliders,x,z,y+.065,false,.25);
     supportCache={x,y,z,result};return result;
   }
   function movePlayerShadow(mesh,point){
@@ -225,14 +233,30 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     mesh.position.set(x,y,z);
     mesh.rotationQuaternion=axis.lengthSquared()>1e-8?BABYLON.Quaternion.RotationAxis(axis,Math.acos(normal[1])):BABYLON.Quaternion.Identity();
   }
+  const veil=document.createElement("div");veil.style.cssText="position:fixed;inset:0;z-index:20;pointer-events:none;background:#11131a;opacity:0;transition:opacity 300ms ease-out";document.body.append(veil);
+  let fadeFrame=0;
+  function syncSpace(actor,game=true){
+    const next=pointSpace(actor);
+    if(!game||!next||next===space)return false;
+    cancelAnimationFrame(fadeFrame);
+    veil.style.transition="none";veil.style.opacity="1";
+    if(next===caveSpace){forestRadius=camera.radius;camera.radius=Math.min(camera.radius,5.2);}
+    else if(forestRadius!=null){camera.radius=forestRadius;forestRadius=null;}
+    space=next;orbitCache=null;supportCache=null;
+    setEnvironment(worldEnabled,...appearance);camera.target.set(actor.x,actor.y+.63,actor.z);
+    camera.inertialAlphaOffset=camera.inertialBetaOffset=camera.inertialRadiusOffset=0;
+    fadeFrame=requestAnimationFrame(()=>{fadeFrame=requestAnimationFrame(()=>{veil.style.transition="opacity 300ms ease-out";veil.style.opacity="0";});});
+    return true;
+  }
   setEnvironment(false, "#AAED71", "#7FD4E9");
   const {initialize:_,...itemAPI}=items;
-  return { engine, scene, camera, desktop, quality, wind, lighting,terrain,sceneryMetrics,fireflyMetrics:fireflies.metrics, colliders:layout.solidHulls, surfaceAt,outlines,setEnvironment, buildOutdoorDetails, referenceSpot,
+  return { engine, scene, camera, desktop, quality, wind, lighting,terrain,sceneryMetrics,fireflyMetrics:fireflies.metrics, colliders,space:()=>space,syncSpace, surfaceAt,outlines,setEnvironment, buildOutdoorDetails, referenceSpot,
     ...picking,...itemAPI,waterEntryRipple:waterways.entry,
     reactVegetation(dt,actors,tick,traversal=null,wildlifeContacts=[]){
       wind.update(dt,tick);lighting.update(dt,tick);waterways.update(dt,actors[0],terrain.isEnabled());
-      cutaway.focus(actors[0]??null,dt);
+      cutaway.focus(displaySpace===caveSpace?null:actors[0]??null,dt);
       const active=terrain.isEnabled();
+      if(worldEnabled&&displaySpace===caveSpace){cave.cutaway(camera.globalPosition,actors[0]);outdoor?.updateVisibility(dt,camera.globalPosition,actors);shadow?.updateVisibility(dt,camera.globalPosition,actors);}
       if(active){if(actors.length)protectTerrainView(actors[0],traversal);lods.update(dt,actors);outdoor?.updateVisibility(dt,camera.globalPosition,actors);shadow?.updateVisibility(dt,camera.globalPosition,actors);plants.react(dt,wildlifeContacts.length?actors.concat(wildlifeContacts):actors);outdoor?.swayFruit();}
       // Snapshot shadow casters after regional LOD construction/disposal,
       // so the depth pass sees the same resident geometry as the main pass.

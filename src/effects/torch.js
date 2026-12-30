@@ -12,7 +12,7 @@ export function createTorchEffects(scene,viewport,particles,world,actor){
   const B=BABYLON,models=visibleTorchModels(scene),tip=new B.Vector3(.64,0,0),p=new B.Vector3(),towardCamera=new B.Vector3();
   const light=new B.PointLight("portable torch light",B.Vector3.Zero(),scene);
   light.diffuse=B.Color3.FromHexString("#FF742C");light.specular=light.diffuse.scale(.18);light.range=4.5;light.intensity=0;light.setEnabled(false);
-  const receivers=createLocalReceivers(scene,light,null,[],()=>viewport.lighting.isOutdoor());
+  const receivers=createLocalReceivers(scene,light,null,[],()=>viewport.lighting.isWorld());
   function emitter(name,capacity,lifetime,smoke){
     const s=particles.fireParticles(name,capacity,0,0,0,lifetime,[[-.10,.58,-.1],[.10,.9,.10]]);
     s.particleTexture=smoke?particles.circle:particles.flameCircle;s.renderingGroupId=1;
@@ -81,7 +81,7 @@ export function createTorchEffects(scene,viewport,particles,world,actor){
       if(mesh.metadata.charTint!==tint){mesh.metadata.charTint=tint;mesh.material.diffuseColor.set(tint,tint,tint);}
     }
     const sources=activeTorches(w);if(!sources.length&&!light.isEnabled()&&!seen.size&&!smolder.size)return;const active=[];let changedTint=false;
-    if(visible&&viewport.lighting.isOutdoor())for(const item of sources){
+    if(visible&&viewport.lighting.isWorld())for(const item of sources){
       if(item.burnUntil<=w.tick)continue;
       const record=viewport.getRecord(item.id);
       if(record?.active){const tint=torchDisplayTint(item,w.tick);if(record.charTint!==tint){record.charTint=tint;record.tint(new B.Color3(tint,tint,tint));changedTint=true;}}
@@ -92,7 +92,7 @@ export function createTorchEffects(scene,viewport,particles,world,actor){
     }
     if(changedTint)viewport.flushItems();
     active.sort((a,b)=>a.d-b.d);
-    updateSmolder(w,dt,visible&&viewport.lighting.isOutdoor(),active);
+    updateSmolder(w,dt,visible&&viewport.lighting.isWorld(),active);
     const nearest=active[0];
     if(nearest){
       light.position.set(nearest.x,nearest.y+.06,nearest.z);light.intensity=1.75*nearest.strength*(1+.045*Math.sin(w.tick*.123));light.range=4.5;

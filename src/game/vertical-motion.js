@@ -1,9 +1,10 @@
+import {clampInSpace} from "./spaces.js";
 // Ballistic, hand-assisted and landing contacts. These operate on the
 // motor's existing serializable plan; they never own a second clock.
 import {v,add,sub,scale,length,distance,dot,mix,other,forward,lateral,absoluteFoot,width,gaitAt,beginHand,shouldProbe,supportedEnd,settleFeet,takeoffFeet} from "./motor-state.js";
 import {planAirGrab,probeAirGrab,airGrabLimits,handTraversalSample,isHandTraversal} from "./mantle.js";
 import {resolveMove,supportOn,supportBelow,walkingObstacles,resolveAirMove,clearLanding,hullContains,bodyRadius,canCrossInFlight,sweepContact,ceilingLimit,clearUnder} from "./collision.js";
-import {surfaceAt,playableExtent,terrainSlope,terrainNormal,steepTerrain,limitTerrainWalk,limitTerrainAir} from "../environment/terrain.js";
+import {surfaceAt,terrainSlope,terrainNormal,steepTerrain,limitTerrainWalk,limitTerrainAir} from "../environment/terrain.js";
 import {hullById,nearbyHulls,around} from "./spatial.js";
 import {clamp,lerp,smooth,angleDelta} from "../math.js";
 
@@ -279,7 +280,7 @@ export function advanceVerticalTraversal(m,dt,direction,strength,settings,view,o
   }
   const old={...m.position},vy=m.velocityY;
   m.velocityY-=jumpSettings.gravity*dt;
-  const end={x:clamp(old.x+a.velocityX*dt,-playableExtent,playableExtent),y:old.y+vy*dt-.5*jumpSettings.gravity*dt*dt,z:clamp(old.z+a.velocityZ*dt,-playableExtent,playableExtent)};
+  const end=clampInSpace(old,{x:old.x+a.velocityX*dt,y:old.y+vy*dt-.5*jumpSettings.gravity*dt*dt,z:old.z+a.velocityZ*dt});
   const ceiling=ceilingLimit(obstacles,old,end);
   if(ceiling<end.y){end.y=ceiling;m.velocityY=Math.min(0,m.velocityY);}
   // Only ignore the prop we actually launched from until leaving its hull.

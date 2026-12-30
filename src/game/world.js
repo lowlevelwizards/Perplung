@@ -1,3 +1,5 @@
+import {dungeonLayout,portalCrossing} from "./dungeon-layout.js";
+import {pointSpace,sameSpace,clampInSpace,forestSpace} from "./spaces.js";
 import {createWildlife,advanceWildlife,restoreWildlife,wildlifeCheckpoint} from "./wildlife/index.js";
 import {markWildlifeOffers,revokeWildlifeOffer,pruneWildlifeOffers} from "./wildlife/feeding.js";
 import {dowsingItem,isDiscovery,uncoverDiscovery} from "./dowsing.js";
@@ -12,7 +14,7 @@ import { dropProfile, consuming, pitReach } from "./actions.js";
 import { createMotion, advanceMotion, walkDefaults, isTraversing, landingInjuryImpact,beginRopeTraversal } from "./motor.js";
 import { generateLayout, layoutVersion, spawn, firepitId, firepitRadius } from "./layout.js";
 import { vegetationForLayout,terrainPace } from "../environment/vegetation-query.js";
-import { surfaceAt,terrainExtent,playableExtent } from "../environment/terrain.js";
+import { surfaceAt } from "../environment/terrain.js";
 import { angleDelta } from "../math.js";
 import { resolveItemSurface,pickupReachable,groundSupport } from "./item-surfaces.js";
 import { rockColliders } from "./collision.js";
@@ -24,10 +26,10 @@ import { tickRate } from "./day-clock.js";
 import { forgetWaterDrift,advanceFloatingItems } from "./floating-items.js";
 import { initializeResourceGrowth,scheduleResourceGrowth,advanceResourceGrowth } from "./forage-growth.js";
 export { tickRate };
-export const tickSeconds=1/tickRate,protocolVersion=83;
+export const tickSeconds=1/tickRate,protocolVersion=84;
 const clone=value=>JSON.parse(JSON.stringify(value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
-const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=terrainExtent&&Math.abs(p.z)<=terrainExtent;
+const finitePoint=p=>!!pointSpace(p);
 const slotNumber=i=>Number.isInteger(i)&&i>=0&&i<slotCount;
 const reject=reason=>({ok:false,reason});
 const accept=(extra={})=>({ok:true,...extra});
@@ -40,12 +42,12 @@ export function layoutForWorld(state){
   return layout;
 }
 function obstacles(state){
-  if(!collisionCache.has(state))collisionCache.set(state,indexHulls(layoutForWorld(state).solidHulls));
+  if(!collisionCache.has(state))collisionCache.set(state,indexHulls(dungeonLayout(layoutForWorld(state)).hulls));
   return collisionCache.get(state);
 }
 export function createWorld(seed=0,layout=generateLayout(seed)){
   const state={version:protocolVersion,layoutVersion:layout.version??layoutVersion,seed,tick:0,itemRevision:0,floatingItems:{},fishStocks:{},wildlifeOffers:{},featherFalls:[],wildlife:createWildlife(layout),players:{},items:Object.fromEntries(layout.items.map(item=>[item.id,{...clone(item),location:{type:"ground"}}])),campfire:{...fire.createCampfireState(),id:firepitId,x:0,z:0},campfires:Object.fromEntries((layout.campsites??[]).map(site=>[site.id,{...site,...fire.createCampfireState(site.stones)}]))};
-  layoutCache.set(state,layout);rememberSeededItems(state,layout);collisionCache.set(state,indexHulls(layout.solidHulls??layout.rockHulls??rockColliders(layout.placements.boulder)));initializeResourceGrowth(state,layout);return state;
+  layoutCache.set(state,layout);rememberSeededItems(state,layout);collisionCache.set(state,indexHulls(layout.solidHulls||layout.rockHulls?dungeonLayout(layout).hulls:rockColliders(layout.placements.boulder)));initializeResourceGrowth(state,layout);return state;
 }
 export function joinPlayer(state,id){
   if(typeof id!=="string"||!id||id.length>128||["__proto__","constructor","prototype"].includes(id))throw Error("Invalid player identifier");
@@ -153,7 +155,7 @@ function beginDrop(state,p,cmd){
   const hand=handForSlot(state,p,cmd.slot,item);if(!hand)return reject("Free a hand first");
   if(ropeAttached(item))return beginTetherDrop(state,p,cmd,item);
   if(cmd.pitId!=null&&!camp)return reject("Unknown firepit");
-  if(!finitePoint(requested))return reject("Aim at the ground");
+  if(!finitePoint(requested)||!sameSpace(p.motion.position,requested))return reject("Aim at nearby ground");
   const pos=p.motion.position,pot=item.kind==="pot",pit=!!camp;
   const members=slotItems(state,p,cmd.slot),chosen=!pot&&cmd.all===true?members:[item],ids=chosen.map(i=>i.id);
   const hulls=obstacles(state),drop=pit?null:planItemDrop(state,ids,pos,p.motion.yaw,requested,hulls);
@@ -386,11 +388,12 @@ function catchRopes(state,position,releasedId){
 export function movementMode(state,p,tick=state.tick){
   const kind=potInHands(state,p)?"pot":p.transfer&&tick<p.transfer.releaseTick?state.items[p.transfer.id].kind:null;
   const rope=handItem(state,p)?.rope;
-  return {kind,rope,dowsing:!!dowsingItem(state,p),catchRopes:canUseHands(state,p,2)&&!p.transfer&&!consuming(p.foodAction,tick)?(position,released)=>catchRopes(state,position,released):null,obstacles:obstacles(state),vegetation:vegetationForLayout(layoutForWorld(state)),exhausted:!!p.vitality?.exhausted,locked:!!p.transfer?.pitId&&kind==="pot",jumpAllowed:!branchInHands(state,p)&&!rope&&!p.transfer&&!consuming(p.foodAction,tick)&&kind!=="pot",lowStepAllowed:!rope&&!p.transfer&&!consuming(p.foodAction,tick)};
+  return {portal:!rope&&!p.transfer&&!consuming(p.foodAction,tick)?dungeonLayout(layoutForWorld(state)).portal:null,kind,rope,dowsing:!!dowsingItem(state,p),catchRopes:canUseHands(state,p,2)&&!p.transfer&&!consuming(p.foodAction,tick)?(position,released)=>catchRopes(state,position,released):null,obstacles:obstacles(state),vegetation:vegetationForLayout(layoutForWorld(state)),exhausted:!!p.vitality?.exhausted,locked:!!p.transfer?.pitId&&kind==="pot",jumpAllowed:!branchInHands(state,p)&&!rope&&!p.transfer&&!consuming(p.foodAction,tick)&&kind!=="pot",lowStepAllowed:!rope&&!p.transfer&&!consuming(p.foodAction,tick)};
 }
 export function advancePlayerMotion(motion,dt,input,mode,settings=walkDefaults,view=null){
+  const before={...motion.position},space=pointSpace(before);
   const strength=Math.hypot(input.x,input.z),
-    local=mode.vegetation?.motionAt(motion.position,motion.supportId),pace=terrainPace(local??{}),
+    local=space===forestSpace?mode.vegetation?.motionAt(motion.position,motion.supportId):null,pace=terrainPace(local??{}),
     cap=Math.min(mode.dowsing?.48:1,mode.exhausted?.73:1,pace.cap),factor=strength>cap?cap/strength:1;
   const drive=ropeLimitDrive(mode.rope,motion.position,factor===1?input:{...input,x:input.x*factor,z:input.z*factor},mode.obstacles,motion);
   // The already-planted stride finishes normally. The next stride obeys
@@ -407,8 +410,14 @@ export function advancePlayerMotion(motion,dt,input,mode,settings=walkDefaults,v
       }
     }
   }
-  const {x,z}=motion.position;
-  if(Math.abs(x)>playableExtent||Math.abs(z)>playableExtent)Object.assign(motion,createMotion(Math.max(-playableExtent,Math.min(playableExtent,x)),Math.max(-playableExtent,Math.min(playableExtent,z)),motion.yaw));
+  const clamped=clampInSpace(before,motion.position);
+  if(clamped!==motion.position)Object.assign(motion,createMotion(clamped.x,clamped.z,motion.yaw));
+  const arrival=portalCrossing(mode.portal,before,motion.position,motion);
+  if(arrival){
+    const serial=(motion.spaceSerial??0)+1,lastJumpId=motion.lastJumpId,traversalSerial=motion.traversalSerial;
+    Object.assign(motion,createMotion(arrival.x,arrival.z,motion.yaw),{spaceId:arrival.spaceId,spaceSerial:serial,lastJumpId,traversalSerial});
+    view?.idle?.(dt,motion);return true;
+  }
   return changed;
 }
 export function movePlayer(state,p,view=null){
@@ -417,7 +426,7 @@ export function movePlayer(state,p,view=null){
   if(Math.hypot(input.x,input.z)>.06||input.jumpId>(m.lastJumpId??0)){p.resting=false;if(p.fishing)cancelFishing(state,p);}
   const changed=advancePlayerMotion(m,tickSeconds,input,movementMode(state,p),p.settings??walkDefaults,view);
   if(m.traversal?.kind==="rope"&&prior?.kind!=="rope")p.equipped=false;
-  const speed=Math.hypot(m.position.x-old.x,m.position.z-old.z)/tickSeconds,near=fire.allCampfires(state).find(c=>(c.lit||c.ember>0)&&distance(m.position,c)<2.8);
+  const speed=sameSpace(m.position,old)?Math.hypot(m.position.x-old.x,m.position.z-old.z)/tickSeconds:0,near=fire.allCampfires(state).find(c=>(c.lit||c.ember>0)&&distance(m.position,c)<2.8);
   const rest=p.resting&&!m.step&&!m.traversal&&!m.walking&&!p.transfer&&!consuming(p.foodAction,state.tick);
   updateVitality(p.vitality??=createVitality(),{tick:state.tick,dt:tickSeconds,speed,runEffort:Math.max(0,Math.min(1,(m.pace-.80)/.20)),traversal:m.traversal,
     started:m.traversalSerial!==serial,landingImpact:m.traversal?.kind==="landing"&&prior?.kind==="air"?landingInjuryImpact(m.traversal.impact,prior.jump):0,
@@ -453,7 +462,7 @@ export function persistentCheckpoint(state){layoutForWorld(state);return compact
 export function persistentItemChanges(state){layoutForWorld(state);return changedSeededItems(state);}
 const compatibleWildlife=(changes,version)=>version>=68?changes:Object.fromEntries(Object.entries(changes??{}).filter(([id])=>!id.startsWith("bird:")));
 export function restoreWorld(data){
-  if(![56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,protocolVersion].includes(data?.version)||![39,40,41,layoutVersion].includes(data.layoutVersion))throw Error("Incompatible world version");
+  if(![56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,protocolVersion].includes(data?.version)||![39,40,41,layoutVersion].includes(data.layoutVersion))throw Error("Incompatible world version");
   if(data.format==="seed+changes"){
     const state=createWorld(data.seed,generateLayout(data.seed,data.layoutVersion));
     applyWorldChanges(state,data.changes);
@@ -465,7 +474,7 @@ export function restoreWorld(data){
 function upgradeWorld(state,version,wildlifeReady=false){
   if(!state.wildlife){state.wildlife=createWildlife(layoutForWorld(state));wildlifeReady=true;}state.wildlifeOffers??={};state.featherFalls??=[];
   initializeResourceGrowth(state,layoutForWorld(state));delete state.berryGrowth;
-  if(version===protocolVersion||version===80||version===81||version===82){state.version=protocolVersion;return state;}
+  if(version===protocolVersion||version===80||version===81||version===82||version===83){state.version=protocolVersion;return state;}
   state.fishStocks??={};for(const p of Object.values(state.players))p.fishing??=null;
   if(version===58){for(const p of Object.values(state.players))if(p.fishing)cancelFishing(state,p);state.version=protocolVersion;return state;}
   if(version===61||version===62||version===63||version===64||version===65||version===66||version===67||version===68||version===69||version===70||version===71||version===72||version===73||version===74||version===75||version===76||version===77||version===78||version===79){if(!wildlifeReady)state.wildlife=restoreWildlife(createWildlife(layoutForWorld(state)),compatibleWildlife(wildlifeCheckpoint(state.wildlife),version));state.version=protocolVersion;return state;}

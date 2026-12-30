@@ -110,12 +110,13 @@ try {
     }
     const simEnd=perf?performance.now():0;
     controls.presentMovement();
+    viewport.syncSpace(character.root.position,controls.gameVisible());
     remotes?.update(dt,now,controls.gameVisible());controls.presentRopes();roomUI.update(remotes?.count()??0);
     const presentEnd=perf?performance.now():0;
     vegetationActors.length=0;
     if(controls.gameVisible()){vegetationActors.push(character.root.position);remotes?.appendPositions(vegetationActors);}
-    wildlife.update(dt,client.world(),vegetationActors,controls.gameVisible(),!!online,accumulator/tickSeconds);controls.updateWildlifeStudy(dt);
-    viewport.reactVegetation(dt,vegetationActors,client.world().tick,client.motion().traversal,wildlife.contacts);leaves.update(dt,vegetationActors);surfaceEffects.update(dt,vegetationActors);
+    wildlife.update(dt,client.world(),vegetationActors,controls.gameVisible()&&viewport.lighting.isOutdoor(),!!online,accumulator/tickSeconds);controls.updateWildlifeStudy(dt);
+    viewport.reactVegetation(dt,vegetationActors,client.world().tick,client.motion().traversal,wildlife.contacts);if(viewport.lighting.isOutdoor())leaves.update(dt,vegetationActors);surfaceEffects.update(dt,vegetationActors);
     controls.updateTime(dt);particles.updateAmbient();
     updateCamps(dt,controls.gameVisible(),vegetationActors);controls.updateFireState(dt);
     fire.update(dt,vegetationActors);torches.update(dt,controls.gameVisible());

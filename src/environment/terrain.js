@@ -1,3 +1,4 @@
+import {isCaveChart,forestExtent,caveFloor} from "../game/spaces.js";
 import { createWatershed } from "./watershed.js";
 import {localRelief,regionalRelief,regionalCrossings} from "./terrain-relief.js";
 import { outerHill } from "./landscape.js";
@@ -7,7 +8,7 @@ import { clamp,smooth,lerp } from "../math.js";
 // One renderer-independent height field. Keep the current camp level and
 // the distant backdrop flat; future chunks can use the same samples.
 export const groundY=-.225,clearingLift=.007,clearingSize=4.4*Math.sqrt(3);
-export const campExtent=24,terrainExtent=48,terrainStep=.75,terrainCells=terrainExtent*2/terrainStep;
+export const campExtent=24,terrainExtent=forestExtent,terrainStep=.75,terrainCells=terrainExtent*2/terrainStep;
 export const playableExtent=terrainExtent-.25;
 const stride=terrainCells+1,heights=new Float64Array(stride*stride),reliefSamples=new Float32Array(stride*stride);
 function hill(x,z){
@@ -28,6 +29,7 @@ function latticeSample(x,z,field){
   return u>=v?a+(b-a)*u+(d-b)*v:a+(d-c)*u+(c-a)*v;
 }
 export function terrainHeight(x,z){
+  if(isCaveChart(x,z))return caveFloor(x);
   if(Math.abs(x)>=terrainExtent||Math.abs(z)>=terrainExtent)return groundY;
   return latticeSample(x,z,heights);
 }
@@ -307,6 +309,7 @@ export function dirtCoverage(x,z,mask=dirtMask){
   return lerp(lerp(mask[j*dirtMaskSize+i],mask[j*dirtMaskSize+ii],u),lerp(mask[jj*dirtMaskSize+i],mask[jj*dirtMaskSize+ii],u),v)/255;
 }
 export function surfaceAt(x,z,mask=dirtMask){
+  if(isCaveChart(x,z))return {kind:"dirt",y:caveFloor(x)};
   const originalDirt=dirtCoverage(x,z)>=.5,dirt=mask===dirtMask?originalDirt:dirtCoverage(x,z,mask)>=.5;
   const water=waterAt(x,z);
   return water?{kind:"water",y:terrainHeight(x,z),waterY:water.y,depth:water.depth,flow:[water.dx,water.dz]}:

@@ -108,7 +108,7 @@ export function hullContains(h,x,z,margin=0){
 // walkable crown. It shares the exact same cached exterior triangles.
 export function climbContact(h,x,z,minSlope=.44){
   const p=crownAt(h,x,z,minSlope);
-  return p?{id:h.id,y:p.y,normal:p.normal,slope:p.slope}:null;
+  return p&&!(h.dungeon&&h.traversable===false)?{id:h.id,y:p.y,normal:p.normal,slope:p.slope}:null;
 }
 export function supportOn(colliders,id,x,z,stable=false){
   if(id==="ground"||!id)return {id:"ground",y:surfaceAt(x,z).y,normal:terrainNormal(x,z)};

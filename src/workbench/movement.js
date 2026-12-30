@@ -178,6 +178,7 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
     const beforeX=character.root.position.x,beforeY=character.root.position.y,beforeZ=character.root.position.z;
     if(pickups.busy()?pickups.advance(dt,direction):walk.update(dt,direction,false,jumpId)){
       const dx=character.root.position.x-beforeX,dy=character.root.position.y-beforeY,dz=character.root.position.z-beforeZ;
+      if(Math.hypot(dx,dz)>40)cameraHeight=character.root.position.y;
       camera.target.x+=dx;camera.target.z+=dz;
       if(outdoors){
         const m=client.motion(),sliding=!!m.traversal?.slopeSlide,target=m.traversal?.kind==="air"&&!sliding?viewport.cameraSupportHeight(m.position):m.position.y;
@@ -217,7 +218,7 @@ export function bindMovement(viewport,character,poseWorkbench,assets,firepit,sur
     const pose=client.presentation();if(!pose){pickups.presentStaff(dt);return;}
     const r=character.root,dx=pose.x-r.position.x,dz=pose.z-r.position.z,newY=pose.y??client.motion().position.y,dy=newY-r.position.y;
     r.position.x=pose.x;r.position.z=pose.z;r.position.y=newY;r.rotation.y=pose.yaw;
-    if(dx||dy||dz){camera.target.x+=dx;camera.target.z+=dz;viewport.moveReferenceShadow(r.position);}
+    if(dx||dy||dz){if(Math.hypot(dx,dz)>40)cameraHeight=r.position.y;camera.target.x+=dx;camera.target.z+=dz;viewport.moveReferenceShadow(r.position);}
     pickups.presentStaff(dt);
   }
   return {setActive,update,reset,present,presentRopes:pickups.presentRopes,setTraversalPreview};

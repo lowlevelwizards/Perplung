@@ -1,8 +1,9 @@
+import {validGroundPoint,sameSpace} from "./spaces.js";
 import {featherKinds} from "./catalog.js";
 import { nearbyHulls,hullById,around,sweptBounds } from "./spatial.js";
 // One support contract for collectible generation, drop previews and authority.
 // The renderer can decorate a contact, but never choose a different landing.
-import { surfaceAt,terrainNormal,terrainExtent,waterAt,clearOfSteepTerrain } from "../environment/terrain.js";
+import { surfaceAt,terrainNormal,waterAt,clearOfSteepTerrain } from "../environment/terrain.js";
 import { climbContact,hullContains,clearUnder } from "./collision.js";
 import { pickupReach,throwReach,throwArc,isBasket,basketUse,basketContact } from "./actions.js";
 
@@ -52,7 +53,7 @@ function exactSurface(colliders,p,kind,id){
   return contact(p.x,p.z,id,q.y,q.normal);
 }
 export function resolveItemSurface(colliders,p,kind,snap=false){
-  if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.z)||Math.abs(p.x)>terrainExtent||Math.abs(p.z)>terrainExtent)return null;
+  if(!validGroundPoint(p))return null;
   let id=p.supportId;
   if(id==null){
     // Legacy callers that supplied only XZ get the visible upper surface.
@@ -61,6 +62,7 @@ export function resolveItemSurface(colliders,p,kind,snap=false){
     id=top?.id??groundSupport;
   }
   const attempt=q=>{
+    if(!validGroundPoint(q))return null;
     const found=exactSurface(colliders,q,kind,id);
     const match=!Number.isFinite(p.surfaceY)||Math.abs((found?.surfaceY??Infinity)-p.surfaceY)<=.32||
       (id===groundSupport&&found?.supportId===waterSupport&&Math.abs(surfaceAt(q.x,q.z).y-p.surfaceY)<=.32);
@@ -117,7 +119,7 @@ export function rayItemSurface(colliders,o,d,max=Infinity,visible=null){
       const tx=o.x-a.x,ty=o.y-a.y,tz=o.z-a.z,u=(tx*px+ty*py+tz*pz)/det;if(u<0||u>1)continue;
       const qx=ty*uz-tz*uy,qy=tz*ux-tx*uz,qz=tx*uy-ty*ux,v=(d.x*qx+d.y*qy+d.z*qz)/det;if(v<0||u+v>1)continue;
       const t=(vx*qx+vy*qy+vz*qz)/det;
-      if(t<0||t>=max||visible&&!visible(o.x+d.x*t,o.y+d.y*t,o.z+d.z*t))continue;
+      if(t<0||t>=max||visible&&!visible(o.x+d.x*t,o.y+d.y*t,o.z+d.z*t,h))continue;
       max=t;best={x:o.x+d.x*t,z:o.z+d.z*t,surfaceY:o.y+d.y*t,supportId:h.id,distance:t};
     }
   }
@@ -125,6 +127,7 @@ export function rayItemSurface(colliders,o,d,max=Infinity,visible=null){
 }
 
 export function pickupReachable(position,item,colliders=[]){
+  if(!sameSpace(position,item))return false;
   const y=itemSurfaceY(item),dy=y-position.y,d=dist(position,item),pot=item.kind==="pot";
   if(!Number.isFinite(dy)||dy<(pot?-.23:-.36)||dy>(pot?(itemSupport(item)===waterSupport?.60:.36):.83))return false;
   const basket=isBasket(item.kind),range=basket?basketUse.reach:pot?.62:pickupReach;
