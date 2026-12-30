@@ -1,3 +1,4 @@
+import {paintCaveApproach} from "../environment/cave-shape.js";
 import {dungeonLayout} from "../game/dungeon-layout.js";
 import {pointSpace,caveSpace,forestSpace} from "../game/spaces.js";
 import {createCaveView} from "../environment/cave-render.js";
@@ -34,7 +35,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
   const desktop=globalThis.matchMedia?.("(pointer:fine) and (hover:hover)")?.matches??false;
   const engine = new BABYLON.Engine(canvas, true),quality=createQuality(engine,undefined,undefined,desktop?"high":"balanced");
   const scene = new BABYLON.Scene(engine);
-  const cave=createCaveView(scene,dungeon);let space=pointSpace(start)??forestSpace,worldEnabled=false,displaySpace=forestSpace,forestRadius=null,appearance=["#AAED71","#7FD4E9","#D4BA8E",true];
+  let space=pointSpace(start)??forestSpace,worldEnabled=false,displaySpace=forestSpace,forestView=null,appearance=["#AAED71","#7FD4E9","#D4BA8E",true];
   const wind=createWind(layout.seed);
   const outlines=createOutlines(scene);
   scene.skipPointerMovePicking=true; // Only explicit taps need collectible picking.
@@ -44,6 +45,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     "inspection", -Math.PI / 3, Math.PI / 3, 5,
     BABYLON.Vector3.Zero(), scene
   );
+  const defaultLowerBeta=camera.lowerBetaLimit;
   camera.lowerRadiusLimit = 1.5;
   camera.upperRadiusLimit = desktop?23:12;
   let zoomTarget=null;
@@ -72,14 +74,16 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
   const cutaway=createCutaway(scene,camera);
 
   const lighting=createLighting(scene,layout.seed,camera,quality,desktop,wind),windTrails=createWindTrails(scene,wind,layout.seed,lighting),fireflies=createFireflyEffects(scene,camera,layout,lighting);
-  lighting.update(0,startTick);for(const mesh of cave.entrance.getChildMeshes())lighting.registerShadowMesh(mesh,true);
+  lighting.update(0,startTick);
   // Default controls leave the painted colors intact; other values tint relative to them.
   function terrainTint(value, baseline) {
     const color = BABYLON.Color3.FromHexString(value);
     const base = BABYLON.Color3.FromHexString(baseline);
     return new BABYLON.Color3(color.r / base.r, color.g / base.g, color.b / base.b);
   }
-  const painted=continuousReliefPaint(layout),lods=createDetailManager(scene,camera,start,quality.profile,{ready:lighting.detailReady,keepShadow:lighting.keepShadow,changed(mesh){lighting.detailChanged(mesh);if(mesh.metadata?.cutawayRanges)cutaway.invalidate();}}),terrain=createTerrainRenderer(scene,lods,painted.dirt,painted.rock),waterways=createWaterRenderer(scene,lighting,layout);
+  const painted=paintCaveApproach(continuousReliefPaint(layout),dungeon.mouth),lods=createDetailManager(scene,camera,start,quality.profile,{ready:lighting.detailReady,keepShadow:lighting.keepShadow,changed(mesh){lighting.detailChanged(mesh);if(mesh.metadata?.cutawayRanges)cutaway.invalidate();}}),terrain=createTerrainRenderer(scene,lods,painted.dirt,painted.rock),waterways=createWaterRenderer(scene,lighting,layout);
+  const cave=createCaveView(scene,dungeon,terrain.cliffTexture);
+  for(const mesh of cave.entrance.getChildMeshes())lighting.registerShadowMesh(mesh,true);
   const contacts = [];
   const playableTerrain={isMesh:m=>terrain.isMesh(m)||cave.isFloor(m),isEnabled:()=>worldEnabled};
   const items=createWorldItemView(scene,playableTerrain);
@@ -189,8 +193,9 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     const grassTint=terrainTint(groundColor, "#AAED71");desiredGrassTint=grassTint;
     terrain.setTint(grassTint,terrainTint(dirtColor, "#D4BA8E"));
     if(grassMaterial)grassMaterial.diffuseColor = tuftColor.multiply(grassTint);
-    zoomTarget=null;camera.upperRadiusLimit=displaySpace===caveSpace&&active?7.5:desktop&&active?23:12;
-    camera.upperBetaLimit = active ? Math.PI / 2 - 0.025 : null;
+    zoomTarget=null;const underground=displaySpace===caveSpace&&active;
+    camera.lowerRadiusLimit=underground?2.75:1.5;camera.upperRadiusLimit=underground?8.5:desktop&&active?23:12;
+    camera.lowerBetaLimit=underground?.30:defaultLowerBeta;camera.upperBetaLimit=underground?.94:active?Math.PI/2-.025:null;
     if (active) camera.beta = Math.min(camera.beta, camera.upperBetaLimit);
   }
   let orbitCache=null;
@@ -240,8 +245,8 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     if(!game||!next||next===space)return false;
     cancelAnimationFrame(fadeFrame);
     veil.style.transition="none";veil.style.opacity="1";
-    if(next===caveSpace){forestRadius=camera.radius;camera.radius=Math.min(camera.radius,5.2);}
-    else if(forestRadius!=null){camera.radius=forestRadius;forestRadius=null;}
+    if(next===caveSpace){forestView={radius:camera.radius,beta:camera.beta};camera.radius=Math.max(4.9,Math.min(camera.radius,6.1));camera.beta=Math.min(.81,camera.beta);}
+    else if(forestView){camera.radius=forestView.radius;camera.beta=forestView.beta;forestView=null;}
     space=next;orbitCache=null;supportCache=null;
     setEnvironment(worldEnabled,...appearance);camera.target.set(actor.x,actor.y+.63,actor.z);
     camera.inertialAlphaOffset=camera.inertialBetaOffset=camera.inertialRadiusOffset=0;
@@ -253,11 +258,11 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
   return { engine, scene, camera, desktop, quality, wind, lighting,terrain,sceneryMetrics,fireflyMetrics:fireflies.metrics, colliders,space:()=>space,syncSpace, surfaceAt,outlines,setEnvironment, buildOutdoorDetails, referenceSpot,
     ...picking,...itemAPI,waterEntryRipple:waterways.entry,
     reactVegetation(dt,actors,tick,traversal=null,wildlifeContacts=[]){
-      wind.update(dt,tick);lighting.update(dt,tick);waterways.update(dt,actors[0],terrain.isEnabled());
+      wind.update(dt,tick);lighting.update(dt,tick,actors[0]);waterways.update(dt,actors[0],terrain.isEnabled());
       cutaway.focus(displaySpace===caveSpace?null:actors[0]??null,dt);
       const active=terrain.isEnabled();
-      if(worldEnabled&&displaySpace===caveSpace){cave.cutaway(camera.globalPosition,actors[0]);outdoor?.updateVisibility(dt,camera.globalPosition,actors);shadow?.updateVisibility(dt,camera.globalPosition,actors);}
-      if(active){if(actors.length)protectTerrainView(actors[0],traversal);lods.update(dt,actors);outdoor?.updateVisibility(dt,camera.globalPosition,actors);shadow?.updateVisibility(dt,camera.globalPosition,actors);plants.react(dt,wildlifeContacts.length?actors.concat(wildlifeContacts):actors);outdoor?.swayFruit();}
+      if(worldEnabled&&displaySpace===caveSpace){cave.cutaway(camera.globalPosition,actors[0],Math.min(.25,Math.max(dt,engine.getDeltaTime()/1000)),lighting.frame.daylight);outdoor?.updateVisibility(dt,camera.globalPosition,actors);shadow?.updateVisibility(dt,camera.globalPosition,actors);}
+      if(active){if(actors.length){protectTerrainView(actors[0],traversal);cave.exteriorCutaway(camera.globalPosition,actors[0],Math.min(.25,Math.max(dt,engine.getDeltaTime()/1000)));}lods.update(dt,actors);outdoor?.updateVisibility(dt,camera.globalPosition,actors);shadow?.updateVisibility(dt,camera.globalPosition,actors);plants.react(dt,wildlifeContacts.length?actors.concat(wildlifeContacts):actors);outdoor?.swayFruit();}
       // Snapshot shadow casters after regional LOD construction/disposal,
       // so the depth pass sees the same resident geometry as the main pass.
       lighting.updateShadow(dt);

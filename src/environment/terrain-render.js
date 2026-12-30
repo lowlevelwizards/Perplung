@@ -122,7 +122,7 @@ export function createTerrainRenderer(scene,lods,coverageMask=dirtMask,mineralMa
   const backdrop=make("terrain horizon",terrainBackdropData());backdrop.metadata.horizon=true;
   // Keep terrain geometry and appearance ownership here. Gameplay's plain
   // height/surface functions remain independent of camera and rendering.
-  return {meshes,tiles,material,isMesh:m=>m?.metadata?.terrain===true,isEnabled:()=>active,
+  return {meshes,tiles,material,cliffTexture:cliff,isMesh:m=>m?.metadata?.terrain===true,isEnabled:()=>active,
     setEnabled(value){active=value;backdrop.setEnabled(value);for(const t of tiles)if(t.entry.mesh===t.entry.fallback&&t.entry.level==null)t.entry.mesh.setEnabled(value);},
     setTint(grassColor,dirtColor){grassTint=grassColor;dirtTint=dirtColor;},
     metrics:()=>({resident:tiles.filter(t=>t.entry.mesh!==t.entry.fallback).length,baseline:tiles.length,total:tiles.length,visible:tiles.filter(t=>t.entry.mesh&&scene.getActiveMeshes().contains(t.entry.mesh)).length})};
