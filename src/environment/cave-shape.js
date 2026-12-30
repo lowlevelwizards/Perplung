@@ -176,23 +176,32 @@ export function paintCaveApproach(painted,mouth){
 }
 // Camera-space classification: unlike a narrow line cutout, a whole near
 // section recedes while the floor silhouette and far rock remain readable.
-export function foregroundWall(h,eye,actor){
-  if(!actor)return false;
+export function foregroundWallAmount(h,eye,actor){
+  if(!actor)return 0;
   const dx=eye.x-actor.x,dz=eye.z-actor.z,d=Math.hypot(dx,dz),wx=h.x-actor.x,wz=h.z-actor.z,r=Math.hypot(wx,wz);
-  if(d<.03||r>Math.max(3.0,d+1.6))return false;
+  if(d<.03||r>Math.max(3.4,d+2.0))return 0;
   const forward=(wx*dx+wz*dz)/d,side=Math.abs(wx*dz-wz*dx)/d;
-  if(forward>-.12&&side<1.55+Math.max(0,forward)*.75&&r<d+1.5)return true;
-  // Exact central silhouette ray catches the less common steep orbit.
-  let enter=0,exit=1;
-  for(const e of h.edges){const n=e.nx*dx+e.nz*dz,v=e.offset-actor.x*e.nx-actor.z*e.nz;if(Math.abs(n)<1e-7){if(v<0)return false;continue;}const t=v/n;if(n>0)exit=Math.min(exit,t);else enter=Math.max(enter,t);if(enter>exit)return false;}
-  return enter<1&&exit>=0&&actor.y+.65+(eye.y-actor.y-.65)*Math.max(0,enter)<h.maxY+.15;
+  // Feather across adjacent sections as the player moves. No on/off
+  // classification at the edge of the camera-facing half of the cave.
+  const width=1.55+Math.max(0,forward)*.75;
+  const coverage=smooth((forward+.42)/.64)*(1-smooth((side-width+.24)/.75))*(1-smooth((r-d-1.1)/.9));
+  // The exact body intersection guarantees clearance even on a steep orbit.
+  return Math.max(coverage,hullObstructsBody(h,eye,actor)?1:0);
+}
+// Use a dead band so a player hovering near a panel boundary cannot
+// repeatedly reverse its fade. Settled walls are fully opaque or hidden.
+export const caveCutawayTarget=(coverage,hidden=false)=>hidden?Number(coverage>.30):Number(coverage>=.68);
+export const foregroundWall=(h,eye,actor)=>foregroundWallAmount(h,eye,actor)>.5;
+function endWallPoint(x,side,s,f,row){
+  const z=s.center+f*(s.width+.18),[height,offset]=bands[row];
+  return [x+side*(offset+.065*Math.abs(Math.sin(z*2.7+row*.62))),s.y+height+.12*Math.sin(f*3.4)*smooth(height/2),z];
 }
 export function endWall(h,upper){
   const back=h.id==="cave:back",x=caveOrigin+(back?0:14),s=caveSection(x),side=back?-1:1,b=builder(),first=upper?capLevel:0,last=upper?bands.length-1:capLevel,cols=last-first+1,n=8;
   for(let i=0;i<=n;i++){
     const f=i/n*2-1,z=s.center+f*(s.width+.18);
     for(let row=first;row<=last;row++){
-      const [height,offset]=bands[row],p=[x+side*(offset+.065*Math.abs(Math.sin(z*2.7+row*.62))),s.y+height+.12*Math.sin(f*3.4)*smooth(height/2),z];
+      const [height]=bands[row],p=endWallPoint(x,side,s,f,row);
       b.point(p,tone(x,smooth(height/3),.88+.08*Math.cos(z*2.1+row*.63)),[z*.31,p[1]*.31]);
     }
   }
@@ -202,7 +211,7 @@ export function endWall(h,upper){
 export function endRim(h,upper){
   const back=h.id==="cave:back",x=caveOrigin+(back?0:14),s=caveSection(x),side=back?-1:1,b=builder(),row=upper?bands.length-1:capLevel,n=8;
   for(let i=0;i<=n;i++){
-    const f=i/n*2-1,z=s.center+f*(s.width+.18),[height,offset]=bands[row],p=[x+side*(offset+.065*Math.abs(Math.sin(z*2.7+row*.62))),s.y+height+.12*Math.sin(f*3.4)*smooth(height/2),z];
+    const f=i/n*2-1,z=s.center+f*(s.width+.18),p=endWallPoint(x,side,s,f,row);
     const q=[p[0]+side*.75,p[1]+.04,z],r=[q[0]+side*.7,q[1]-.3,z];
     b.point(p,tone(x,.3,upper?.53:.68),[p[0]*.3,z*.3]);b.point(q,tone(x,.25,.43),[q[0]*.3,z*.3]);b.point(r,[.17,.18,.24,1],[r[0]*.3,z*.3]);
   }
@@ -251,14 +260,16 @@ export function continuousRockApron(){
   // finish on the other side. The continuous strip intentionally stays
   // open across the threshold so the vestibule floor joins the chamber.
   for(const side of [-1,1]){
-    const uvs=side<0?Array.from({length:57},(_,i)=>14-i*.25):Array.from({length:57},(_,i)=>i*.25);
+    const stations=[caveSections[0][0]];
+    for(let i=1;i<caveSections.length;i++){const a=caveSections[i-1][0],z=caveSections[i][0],n=Math.max(2,Math.ceil((z-a)/.35));for(let j=1;j<=n;j++)stations.push(lerp(a,z,j/n));}
+    const uvs=side<0?stations.reverse():stations;
     for(const u of uvs){
       const x=caveOrigin+u,p=wallPoint(x,side,capLevel),d=[0,side];
       path.push({p,d});
     }
     if(side<0){
       const s=caveSection(caveOrigin);
-      for(let i=1;i<8;i++){const t=i/8,a=-Math.PI/2+t*Math.PI,p=[caveOrigin-.08-.13*Math.sin(t*Math.PI),s.y+.69,s.center+s.width*Math.sin(a)];path.push({p,d:[-Math.cos(a),Math.sin(a)]});}
+      for(let i=0;i<=8;i++){const f=i/8*2-1,p=endWallPoint(caveOrigin,-1,s,f,capLevel);path.push({p,d:[-1,0]});}
     }
   }
   const rings=4;
@@ -270,6 +281,23 @@ export function continuousRockApron(){
     }
   }
   for(let i=1;i<path.length;i++)for(let j=0;j<rings-1;j++){const a=(i-1)*rings+j,c=i*rings+j;b.quad(a,c,c+1,a+1);}
+  return b;
+}
+// An opaque recessed skirt closes the sub-centimetre gaps between the
+// walkable floor and irregular wall feet, including the cave back.
+// It is not a second walk surface: it starts just underneath floor level.
+export function floorSeal(){
+  const b=builder();
+  for(const side of [-1,1]){
+    const stations=[caveSections[0][0]];
+    for(let i=1;i<caveSections.length;i++){const a=caveSections[i-1][0],z=caveSections[i][0],n=Math.max(2,Math.ceil((z-a)/.35));for(let j=1;j<=n;j++)stations.push(lerp(a,z,j/n));}
+    const start=b.positions.length/3;
+    for(const u of stations){const x=caveOrigin+u,s=caveSection(x),edge=s.center+side*s.width;for(const r of [-.055,.25]){const z=edge+side*r;b.point([x,s.y-.018,z],tone(x,.05,.79),[x*.24,z*.24]);}}
+    for(let i=1;i<stations.length;i++){const a=start+(i-1)*2,c=a+2;b.quad(a,c,c+1,a+1,side<0);}
+  }
+  const start=b.positions.length/3,s=caveSection(caveOrigin);
+  for(const x of [caveOrigin-.26,caveOrigin+.055])for(const z of [s.center-s.width-.23,s.center+s.width+.23])b.point([x,s.y-.018,z],tone(x,.05,.79),[x*.24,z*.24]);
+  b.quad(start,start+2,start+3,start+1);
   return b;
 }
 export function wallEndCaps(h){

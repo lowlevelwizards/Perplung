@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {generateLayout} from "../src/game/layout.js";
 import {dungeonLayout} from "../src/game/dungeon-layout.js";
 import {caveSection,caveOrigin,caveFloor,caveContains} from "../src/game/spaces.js";
-import {floorShape,sideWall,sideRim,endWall,endRim,mouthShapes,exitTunnelShape,continuousRockApron,wallEndCaps,wallFormations,caveExitX,visibleThroughExit,foregroundWall,caveDepthLight,paintCaveApproach,rootShape} from "../src/environment/cave-shape.js";
+import {floorShape,sideWall,sideRim,endWall,endRim,mouthShapes,exitTunnelShape,continuousRockApron,floorSeal,wallEndCaps,wallFormations,caveExitX,visibleThroughExit,foregroundWall,foregroundWallAmount,caveCutawayTarget,caveDepthLight,paintCaveApproach,rootShape} from "../src/environment/cave-shape.js";
 import {dirtMaskForLayout,rockMask,dirtMaskSize,terrainExtent} from "../src/environment/terrain.js";
 const layout=generateLayout(0),d=dungeonLayout(layout);
 function valid(g){
@@ -17,7 +17,7 @@ test("the dressed cave has a bounded static mesh budget and exact physical floor
   const floor=floorShape();valid(floor);
   for(let i=0;i<floor.positions.length;i+=3){const [x,y,z]=floor.positions.slice(i,i+3);assert(Math.abs(y-caveFloor(x))<1e-8);assert(caveContains(x,z, -1e-7));}
   const arch=mouthShapes(d.mouth),exit=exitTunnelShape(),vista=caveVista(layout,d.mouth);let count=0;
-  for(const g of [floor,exit.arch,exit.floor,vista,continuousRockApron(),arch.dark,arch.shade,arch.rear,...arch.groups.map(g=>g.mesh)]){valid(g);count+=g.indices.length/3;}
+  for(const g of [floor,exit.arch,exit.floor,vista,continuousRockApron(),floorSeal(),arch.dark,arch.shade,arch.rear,...arch.groups.map(g=>g.mesh)]){valid(g);count+=g.indices.length/3;}
   for(const h of d.interior.filter(h=>h.render&&!h.traversable))for(const up of [false,true]){
     const body=(h.face?sideWall:endWall)(h,up),rim=(h.face?sideRim:endRim)(h,up);valid(body);valid(rim);count+=(body.indices.length+rim.indices.length)/3;
     if(up)for(const geo of [wallEndCaps(h),wallFormations(h)])if(geo.indices.length){valid(geo);count+=geo.indices.length/3;}
@@ -58,4 +58,22 @@ test("vista ray aperture hides side views and scenery beyond solid upper rock",(
   assert(!visibleThroughExit(eye,{x:caveExitX+6,y:y+1.1,z:4.5}));
   assert(!visibleThroughExit(eye,{x:caveExitX+6,y:y+7,z:0}));
   assert(!visibleThroughExit({x:caveExitX+.3,y:y+2,z:0},{x:caveExitX+6,y:y+1,z:0}));
+});
+
+
+test("cutaway has a stable dead band and settles at opaque endpoints",()=>{
+  let hidden=0;
+  for(const amount of [.40,.60,.50,.65,.54])hidden=caveCutawayTarget(amount,hidden);
+  assert.equal(hidden,0);
+  hidden=caveCutawayTarget(.75,hidden);assert.equal(hidden,1);
+  for(const amount of [.50,.35,.60,.43])hidden=caveCutawayTarget(amount,hidden);
+  assert.equal(hidden,1);assert.equal(caveCutawayTarget(.20,hidden),0);
+  const actor={x:101,y:caveFloor(101),z:0},wall=d.interior.find(h=>h.face===-1&&h.x>100&&h.x<102);
+  assert.equal(foregroundWallAmount(wall,{x:101,y:3.1,z:-5},actor),1);
+  assert.equal(foregroundWallAmount(wall,{x:101,y:3.1,z:5},actor),0);
+});
+test("recessed rock seals the floor without raising the playable surface",()=>{
+  const seal=floorSeal();valid(seal);
+  for(let i=0;i<seal.positions.length;i+=3){const [x,y]=seal.positions.slice(i,i+3);assert(y<caveFloor(x));}
+  assert(Math.min(...seal.positions.filter((_,i)=>i%3===0))<caveOrigin-.2);
 });
