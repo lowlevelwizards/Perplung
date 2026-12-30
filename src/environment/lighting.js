@@ -1,4 +1,4 @@
-import {caveOrigin,caveFloor} from "../game/spaces.js";
+import {caveOrigin,caveFloor,hollowOrigin,hollowLength,hollowSection,hollowSpace,caveSpace} from "../game/spaces.js";
 import { daySettings,worldHour,wrapHour } from "../game/day-clock.js";
 import { sampleDay } from "./day-palette.js";
 import { createSky } from "./sky.js";
@@ -201,6 +201,7 @@ export function createLighting(scene,seed,camera=null,quality=null,desktop=true,
     fill.specular.set(.28,.32,.46);fill.groundColor.set(.27,.28,.39);
     key.direction.set(-.76,-.63,.13);key.intensity=.12;key.diffuse.set(.66,.75,.92);key.specular.set(.28,.26,.22);
     entranceLight.intensity=.82*day;entranceLight.diffuse.set(.95,.91,.75);
+    if(cave===hollowSpace){fill.intensity=.42;fill.diffuse.set(.88,.83,.94);fill.groundColor.set(.35,.29,.39);key.diffuse.set(.87,.77,.83);scene.clearColor.set(.032,.026,.034,1);}
     effectTint.set(.59,.66,.82);
     for(const m of contact){m.emissiveColor.set(.12,.13,.18);m.alpha=.75;}for(const [m,tone] of dayBounce)styleDayBounce(m,tone);
   }
@@ -212,7 +213,8 @@ export function createLighting(scene,seed,camera=null,quality=null,desktop=true,
       sky.setEnabled(active);scene.fogMode=active?B.Scene.FOGMODE_LINEAR:B.Scene.FOGMODE_NONE;
       for(const [m,original] of characters)styleCharacter(m,original);
     }
-    entranceLight.setEnabled(cave);syncQuality();
+    const root=cave===hollowSpace;entranceLight.position.set(root?hollowOrigin+hollowLength-.4:mouthX,root?hollowSection(hollowOrigin+hollowLength).y+1.1:caveFloor(mouthX)+1.1,0);
+    entranceLight.setEnabled(!!cave);syncQuality();
     if(active)apply();
     else if(cave){applyCave();
     }else{
@@ -222,9 +224,15 @@ export function createLighting(scene,seed,camera=null,quality=null,desktop=true,
       effectTint.set(1,1,1);for(const m of contact)styleContact(m);for(const [m,tone] of dayBounce)styleDayBounce(m,tone);
     }
   }
-  return {frame,effectTint,registerCharacter,registerContact,registerDayBounce,registerShadowMesh,detailReady,detailChanged,keepShadow,updateShadow,setEnvironment,isOutdoor:()=>active,isWorld:()=>active||cave,
+  return {frame,effectTint,registerCharacter,registerContact,registerDayBounce,registerShadowMesh,detailReady,detailChanged,keepShadow,updateShadow,setEnvironment,isOutdoor:()=>active,isWorld:()=>active||!!cave,
     hour:()=>override??worldHour(tick),previewing:()=>override!==null,
     setPreview(hour){override=hour===null?null:wrapHour(hour);dirty=true;if(active)apply();else if(cave)applyCave();},
-    update(dt,worldTick,actor=null){tick=worldTick;syncQuality();elapsed-=dt;if(cave){if(dirty||elapsed<=0){elapsed=.065;applyCave();}}else if(active&&(dirty||elapsed<=0)){elapsed=.065;if(dirty||frame.hour!==(override??worldHour(tick)))apply();else sky.drift(tick/daySettings.tickRate);}}
+    update(dt,worldTick,actor=null){tick=worldTick;syncQuality();
+      // A single spotlight-sized spill serves the two hollow mouths. The
+      // midpoint is beyond both attenuation ranges, so there is no visible
+      // switch or fifth overlapping light displacing a carried torch.
+      if(cave===hollowSpace&&actor){const x=actor.x<hollowOrigin+hollowLength/2?hollowOrigin+.4:hollowOrigin+hollowLength-.4;
+        if(entranceLight.position.x!==x)entranceLight.position.set(x,hollowSection(x).y+1.1,0);}
+      elapsed-=dt;if(cave){if(dirty||elapsed<=0){elapsed=.065;applyCave();}}else if(active&&(dirty||elapsed<=0)){elapsed=.065;if(dirty||frame.hour!==(override??worldHour(tick)))apply();else sky.drift(tick/daySettings.tickRate);}}
   };
 }

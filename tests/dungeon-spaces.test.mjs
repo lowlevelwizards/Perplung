@@ -96,7 +96,7 @@ test("D3 adds only the authored cave finds; legacy saves migrate without changin
     const migrated=restoreWorld(save);assert.equal(migrated.layoutVersion,next.version);
     for(const [id,item] of Object.entries(before.items))assert.deepEqual(migrated.items[id],item);
     assert.deepEqual(migrated.players,before.players);
-    assert.equal(Object.keys(migrated.items).length,Object.keys(before.items).length+6);
+    assert.equal(Object.keys(migrated.items).length,next.items.length);
     assert.equal(migrated.items["cave:relic"].location.type,"ground");
   }
 });

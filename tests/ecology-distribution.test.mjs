@@ -1,3 +1,4 @@
+import {pointSpace,forestSpace} from "../src/game/spaces.js";
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {createHash} from "node:crypto";
@@ -9,7 +10,7 @@ import {bodyRadius,hullContains} from "../src/game/collision.js";
 import {grassCatalogMetrics} from "../src/environment/grass-catalog.js";
 import {around,nearbyHulls} from "../src/game/spatial.js";
 const band=p=>Math.min(3,Math.floor(Math.max(Math.abs(p.x),Math.abs(p.z))/12));
-const loose=l=>l.items.filter(i=>!i.id.startsWith("cave:")&&["stick","branch","forkedStick","stone","mushroom"].includes(i.kind));
+const loose=l=>l.items.filter(i=>pointSpace(i)===forestSpace&&["stick","branch","forkedStick","stone","mushroom"].includes(i.kind));
 const hash=o=>createHash("sha256").update(JSON.stringify(o)).digest("hex");
 test("natural habitat distribution fills the missing woodland band without multiplying populations",()=>{
   let oldCentral=0,newCentral=0;

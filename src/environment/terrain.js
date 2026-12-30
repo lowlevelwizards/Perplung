@@ -1,4 +1,4 @@
-import {isCaveChart,forestExtent,caveFloor} from "../game/spaces.js";
+import {chartAt,chartSection,forestExtent} from "../game/spaces.js";
 import { createWatershed } from "./watershed.js";
 import {localRelief,regionalRelief,regionalCrossings} from "./terrain-relief.js";
 import { outerHill } from "./landscape.js";
@@ -29,7 +29,7 @@ function latticeSample(x,z,field){
   return u>=v?a+(b-a)*u+(d-b)*v:a+(d-c)*u+(c-a)*v;
 }
 export function terrainHeight(x,z){
-  if(isCaveChart(x,z))return caveFloor(x);
+  const chart=chartAt(x,z);if(chart)return chartSection(chart,x).y;
   if(Math.abs(x)>=terrainExtent||Math.abs(z)>=terrainExtent)return groundY;
   return latticeSample(x,z,heights);
 }
@@ -309,7 +309,7 @@ export function dirtCoverage(x,z,mask=dirtMask){
   return lerp(lerp(mask[j*dirtMaskSize+i],mask[j*dirtMaskSize+ii],u),lerp(mask[jj*dirtMaskSize+i],mask[jj*dirtMaskSize+ii],u),v)/255;
 }
 export function surfaceAt(x,z,mask=dirtMask){
-  if(isCaveChart(x,z))return {kind:"dirt",y:caveFloor(x)};
+  const chart=chartAt(x,z);if(chart)return {kind:"dirt",y:chartSection(chart,x).y};
   const originalDirt=dirtCoverage(x,z)>=.5,dirt=mask===dirtMask?originalDirt:dirtCoverage(x,z,mask)>=.5;
   const water=waterAt(x,z);
   return water?{kind:"water",y:terrainHeight(x,z),waterY:water.y,depth:water.depth,flow:[water.dx,water.dz]}:

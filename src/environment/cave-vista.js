@@ -10,9 +10,9 @@ const color=(c,scale=1)=>[...c.map(v=>clamp(v*scale,0,1)),1];
 // and bush placements. It is NOT another simulated or rendered forest:
 // one static vertex-colored batch behind the aperture, with parallax as
 // the player moves. No portal render texture, duplicate actors or shadows.
-export function caveVista(layout,mouth){
-  const b=builder(),rng=randomStream((layout.seed^0x39eaa559)>>>0),origin=caveExitX+1.15,base=caveFloor(caveExitX)+.035,worldStart=mouth.x+1.65,datum=terrainHeight(worldStart,mouth.z);
-  const height=(x,z)=>base+(terrainHeight(worldStart+x,mouth.z+z)-datum)*smooth(x/.85);
+export function caveVista(layout,mouth,options={}){
+  const b=builder(),rng=randomStream((layout.seed^0x39eaa559)>>>0),origin=options.origin??caveExitX+1.15,base=options.base??caveFloor(caveExitX)+.035,dir=options.direction??1,worldStart=mouth.x+dir*1.65,datum=terrainHeight(worldStart,mouth.z);
+  const height=(x,z)=>base+(terrainHeight(worldStart+x*dir,mouth.z+z)-datum)*smooth(x/.85);
   const grass=rgb("#9CDF76"),dirt=rgb("#B5AA78"),sky=rgb("#7FD4E9"),distant=rgb("#78BDA6");
   const rows=14,cols=14,length=13.5,wide=8.6;
   for(let i=0;i<=rows;i++){
@@ -46,20 +46,20 @@ export function caveVista(layout,mouth){
     }
     for(let i=0;i<n;i++)b.indices.push(center,indices[(i+1)%n],indices[i]);
   }
-  const near=(x,z)=>x>=worldStart+.35&&x<worldStart+length&&Math.abs(z-mouth.z)<wide;
+  const near=(x,z)=>(x-worldStart)*dir>=.35&&(x-worldStart)*dir<length&&Math.abs(z-mouth.z)<wide;
   const trees=layout.trees.filter(t=>near(t.x,t.z)).sort((a,b)=>Math.hypot(a.x-worldStart,(a.z-mouth.z)*1.4)-Math.hypot(b.x-worldStart,(b.z-mouth.z)*1.4)).slice(0,6);
   for(const t of trees){
-    const u=t.x-worldStart,z=t.z-mouth.z,x=origin+u,y=height(u,z),family=woodFamilies[t.species]??woodFamilies.oak,spec=treeSpecies[t.species]??treeSpecies.oak,bark=rgb(family.bark),leaf=rgb(spec.leaf);
+    const u=(t.x-worldStart)*dir,z=t.z-mouth.z,x=origin+u,y=height(u,z),family=woodFamilies[t.species]??woodFamilies.oak,spec=treeSpecies[t.species]??treeSpecies.oak,bark=rgb(family.bark),leaf=rgb(spec.leaf);
     const h=t.height*.80,r=t.diameter*.35;
     taperedTrunk(x,z,y,h,r,bark,(rng()-.5)*.42);
     const crowns=(layout.treeCrowns??[]).filter(c=>Math.hypot(c.windTree.x-t.x,c.windTree.z-t.z)<.02).sort((a,b)=>a.y-b.y).slice(0,2);
     if(!crowns.length){for(let j=0;j<3;j++)leaves(x-.08*j,y+h*(.64+j*.12),z,h*(.30-.04*j),h*.21,leaf,j+.5,j*.42);}
-    else for(const c of crowns){const xx=origin+c.x-worldStart,zz=c.z-mouth.z,yy=y+(c.y-terrainHeight(t.x,t.z))*.82;
+    else for(const c of crowns){const xx=origin+(c.x-worldStart)*dir,zz=c.z-mouth.z,yy=y+(c.y-terrainHeight(t.x,t.z))*.82;
       for(let j=0;j<3;j++){const palette=rgb(spec.leafColors[(j+1)%spec.leafColors.length]);leaves(xx+(j-1)*.17,yy+(j-1)*c.height*.23,zz+(j-1)*c.width*.06,c.width*.50*(1-.08*j),c.height*.36,palette,c.seed+j,j*.26);}
     }
   }
   const bushes=(layout.bushes??[]).filter(t=>near(t.x,t.z)).sort((a,b)=>Math.abs(a.z-mouth.z)-Math.abs(b.z-mouth.z)).slice(0,7);
-  for(const t of bushes){const u=t.x-worldStart,z=t.z-mouth.z,x=origin+u,y=height(u,z),c=rgb(t.width>1.2?"#5DAE87":"#8DBA58");
+  for(const t of bushes){const u=(t.x-worldStart)*dir,z=t.z-mouth.z,x=origin+u,y=height(u,z),c=rgb(t.width>1.2?"#5DAE87":"#8DBA58");
     leaves(x,y+t.height*.52,z,t.width*.52,t.height*.55,c,t.seed,.1);
     leaves(x+.12,y+t.height*.67,z+.08,t.width*.40,t.height*.44,c,t.seed+1,-.5);
   }
@@ -70,6 +70,6 @@ export function caveVista(layout,mouth){
   }
   // Keep every vista vertex behind the vestibule seam. A close model
   // canopy may otherwise project a few centimetres into the arch.
-  for(let i=0;i<b.positions.length;i+=3)b.positions[i]=Math.max(origin,b.positions[i]);
+  for(let i=0;i<b.positions.length;i+=3)b.positions[i]=origin+dir*(Math.max(origin,b.positions[i])-origin);
   return b;
 }

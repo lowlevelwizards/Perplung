@@ -1,3 +1,4 @@
+import {pointSpace,forestSpace} from "../src/game/spaces.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {generateLayout,surfaceAt} from "../src/game/layout.js";
@@ -85,10 +86,10 @@ test("previously empty brambles can grow, but the total crop and same-source cou
 test("four depleted seeded forests refill at least 94% of each original loose-resource family without accumulating identities",()=>{
   for(const seed of [0,7,42,123]){
     const l=seed===0?layout:generateLayout(seed),w=createWorld(seed,l),catalog=renewableSources(l),count0=Object.keys(w.items).length;
-    const ids=[];for(const i of Object.values(w.items))if(renewableGroup(i.kind)&&i.kind!=="berry"&&!i.id.startsWith("cave:")){i.location={type:"consumed"};ids.push(i.id);}itemsChanged(w,ids);
+    const ids=[];for(const i of Object.values(w.items))if(renewableGroup(i.kind)&&i.kind!=="berry"&&pointSpace(i)===forestSpace){i.location={type:"consumed"};ids.push(i.id);}itemsChanged(w,ids);
     for(let t=60;t<=600*tickRate;t+=60){w.tick=t;advanceResourceGrowth(w,l);}
     for(const group of ["wood","stone","mushroom"]){
-      const n=Object.values(w.items).filter(i=>renewableGroup(i.kind)===group&&i.location.type==="ground"&&!i.id.startsWith("cave:")).length;
+      const n=Object.values(w.items).filter(i=>renewableGroup(i.kind)===group&&i.location.type==="ground"&&pointSpace(i)===forestSpace).length;
       assert(n>=catalog.totals.get(group)*.94,seed+" "+group+" "+n);assert(n<=catalog.totals.get(group));
     }
     assert(Object.keys(w.items).length<=count0+6);
@@ -111,15 +112,15 @@ test("casts at different depths within the same reach cannot change its capacity
   assert(reaches.size>=7);
 });
 
-test("cave fungi renew through the same bounded queue, with cave contacts and no relic or stone respawn",()=>{
-  const w=createWorld(0,layout),p=joinPlayer(w,"forager"),source=w.items["cave:mushroom:1"];
+for(const id of ["cave:mushroom:1","hollow:mushroom:1"])test(id+" renews through the shared bounded queue with underground contacts",()=>{
+  const w=createWorld(0,layout),p=joinPlayer(w,"forager"),source=w.items[id];
   assert(source&&sources.get(source.id).cave);
   assert(!sources.has("cave:stone:0")&&!sources.has("cave:relic"));
   move(p,source);assert(command(w,p,{type:"pickup",id:source.id}).ok);
   runDue(w,source.id);assert.equal(groundFamily(w,source.id).length,0);
   move(p,{x:0,z:0});runDue(w,source.id);
   const fresh=groundFamily(w,source.id)[0];assert(fresh&&fresh.id!==source.id);
-  assert(fresh.x>96&&fresh.x<110&&Math.hypot(fresh.x-source.x,fresh.z-source.z)<.4);
+  assert.equal(pointSpace(fresh),pointSpace(source));assert(Math.hypot(fresh.x-source.x,fresh.z-source.z)<.4);
   assert.equal(source.location.type,"inventory");
   assert.deepEqual(restoreWorld(persistentCheckpoint(w)).items,w.items);
 });

@@ -13,7 +13,7 @@ const capProfiles = [
 ];
 const profileIndex = id => {
   const key=String(id??"");
-  const cave=key.startsWith("cave:mushroom:");
+  const cave=key.startsWith("cave:mushroom:")||key.startsWith("hollow:mushroom:");
   if(cave)return 4+(Number(key.split("~")[0].split(":").at(-1))%2||0);
   let n=Number(key.split("-").at(-1));
   if(key.includes(":")){n=0;for(const c of key)n=(Math.imul(n,31)+c.charCodeAt(0))>>>0;}

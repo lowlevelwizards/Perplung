@@ -8,20 +8,8 @@ import {randomStream} from "./generation.js";
 import {clamp,lerp} from "../math.js";
 // One scene, one existing mineral atlas, static geometry. The render
 // cutaway is purely presentation and never changes authoritative contacts.
-export function createCaveView(scene,dungeon,cliffTexture,layout){
-  let bore=null,mouthShade=null,drip=null,dripTime=0;
-  const B=BABYLON,root=new B.TransformNode("limestone cavern",scene),entrance=new B.TransformNode("limestone entrance",scene),walls=[],floors=[],mouthRoots=[];let mouthShell=null,mouthAlpha=1,mouthBlocked=false,mouthHold=0;
-  function material(name,color,texture=null){
-    const m=new B.StandardMaterial(name,scene);m.diffuseColor.set(...color);m.diffuseTexture=texture;m.specularColor.set(.08,.075,.082);m.backFaceCulling=false;return m;
-  }
-  const stone=material("underground mineral", [.95,.93,.99],cliffTexture),outsideStone=material("exposed cave rock",[1.12,1.05,.98],cliffTexture),wood=material("cave exposed roots",[1,1,1]);
-  stone.emissiveColor.set(.022,.023,.032);
-  const boreStone=material("deeply shaded bore",[.48,.55,.64],cliffTexture),shadeStone=material("grounded tunnel shade",[.48,.55,.64],cliffTexture);
-  // Keep rock in the opaque depth pass. Mesh.visibility used to move every
-  // partially faded panel into the transparent queue, where adjacent
-  // double-sided sections and their caps were sorted as entire objects.
-  // A depth-writing ordered fade avoids the sudden reordering and holes.
-  function opaqueCutaway(mat){
+export function opaqueCutaway(mat){
+    const B=BABYLON;
     class CaveCutaway extends B.MaterialPluginBase{
       constructor(){super(mat,"cave rock cutaway",231,{},true,false);this.registerForExtraEvents=true;this._enable(true);}
       getClassName(){return "CaveCutaway";}
@@ -43,6 +31,20 @@ export function createCaveView(scene,dungeon,cliffTexture,layout){
     }
     new CaveCutaway();
   }
+
+export function createCaveView(scene,dungeon,cliffTexture,layout){
+  let bore=null,mouthShade=null,drip=null,dripTime=0;
+  const B=BABYLON,root=new B.TransformNode("limestone cavern",scene),entrance=new B.TransformNode("limestone entrance",scene),walls=[],floors=[],mouthRoots=[];let mouthShell=null,mouthAlpha=1,mouthBlocked=false,mouthHold=0;
+  function material(name,color,texture=null){
+    const m=new B.StandardMaterial(name,scene);m.diffuseColor.set(...color);m.diffuseTexture=texture;m.specularColor.set(.08,.075,.082);m.backFaceCulling=false;return m;
+  }
+  const stone=material("underground mineral", [.95,.93,.99],cliffTexture),outsideStone=material("exposed cave rock",[1.12,1.05,.98],cliffTexture),wood=material("cave exposed roots",[1,1,1]);
+  stone.emissiveColor.set(.022,.023,.032);
+  const boreStone=material("deeply shaded bore",[.48,.55,.64],cliffTexture),shadeStone=material("grounded tunnel shade",[.48,.55,.64],cliffTexture);
+  // Keep rock in the opaque depth pass. Mesh.visibility used to move every
+  // partially faded panel into the transparent queue, where adjacent
+  // double-sided sections and their caps were sorted as entire objects.
+  // A depth-writing ordered fade avoids the sudden reordering and holes.
   for(const m of [stone,outsideStone,wood,boreStone])opaqueCutaway(m);
   // This one small, unlit vertex-colored batch is projected through the
   // aperture. Clip fragments along the camera ray, rather than render a
@@ -244,5 +246,5 @@ export function createCaveView(scene,dungeon,cliffTexture,layout){
     if(!h?.dungeon)return true;if(!h.render)return false;const wall=walls.find(w=>w.hulls.includes(h));
     if(wall)return wall.amount<.58||y<=caveFloor(h.x)+caveCutHeight+.04;
     return !dungeon.outdoor.includes(h)||mouthAlpha>.40;
-  },setSpace(id,world){root.setEnabled(world&&id===caveSpace);entrance.setEnabled(world&&id!==caveSpace);if(drip&&!root.isEnabled())drip.setEnabled(false);previous=mouthLast=null;scan=mouthScan=0;}};
+  },setSpace(id,world){root.setEnabled(world&&id===caveSpace);entrance.setEnabled(world&&id==="forest");if(drip&&!root.isEnabled())drip.setEnabled(false);previous=mouthLast=null;scan=mouthScan=0;}};
 }
