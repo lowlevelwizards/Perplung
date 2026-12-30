@@ -222,10 +222,10 @@ export function foregroundWallAmount(h,eye,actor){
 export const caveCutawayTarget=(coverage,hidden=false)=>hidden?Number(coverage>.30):Number(coverage>=.68);
 // A continuous side is the unit of presentation, never individual hulls.
 // Only its actual obstruction or a camera on that side opens the ridge.
-export function caveSideCoverage(hulls,eye,actor){
+export function caveSideCoverage(hulls,eye,actor,section=caveSection){
   if(!hulls.length)return 0;
   if(hulls.some(h=>hullObstructsBody(h,eye,actor)))return 1;
-  const side=hulls[0].face,sec=caveSection(eye.x);
+  const side=hulls[0].face,sec=section(eye.x);
   if(side*(eye.z-sec.center)<sec.width*.72)return 0;
   return Math.max(...hulls.map(h=>foregroundWallAmount(h,eye,actor)));
 }
@@ -323,14 +323,17 @@ export function continuousRockApron(){
 // An opaque recessed skirt closes the sub-centimetre gaps between the
 // walkable floor and irregular wall feet, including the cave back.
 // It is not a second walk surface: it starts just underneath floor level.
-export function floorSeal(){
+export function passageFloorSeal(stations,section,color=x=>tone(x,.05,.79)){
   const b=builder();
   for(const side of [-1,1]){
-    const stations=wallStations();
     const start=b.positions.length/3;
-    for(const x of stations){const s=caveSection(x),edge=s.center+side*s.width;for(const r of [-.055,.25]){const z=edge+side*r;b.point([x,s.y-.018,z],tone(x,.05,.79),[x*.24,z*.24]);}}
+    for(const x of stations){const s=section(x),edge=s.center+side*s.width;for(const r of [-.055,.25]){const z=edge+side*r;b.point([x,s.y-.018,z],color(x),[x*.24,z*.24]);}}
     for(let i=1;i<stations.length;i++){const a=start+(i-1)*2,c=a+2;b.quad(a,c,c+1,a+1,side<0);}
   }
+  return b;
+}
+export function floorSeal(){
+  const b=passageFloorSeal(wallStations(),caveSection);
   const start=b.positions.length/3,s=caveSection(caveOrigin);
   for(const x of [caveOrigin-.26,caveOrigin+.055])for(const z of [s.center-s.width-.23,s.center+s.width+.23])b.point([x,s.y-.018,z],tone(x,.05,.79),[x*.24,z*.24]);
   b.quad(start,start+2,start+3,start+1);

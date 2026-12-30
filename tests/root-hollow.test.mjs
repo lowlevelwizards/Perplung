@@ -5,7 +5,7 @@ import {dungeonLayout,portalCrossing} from "../src/game/dungeon-layout.js";
 import {forestSpace,hollowSpace,pointSpace,hollowSection,hollowOrigin,hollowLength,chartAt,chartContains} from "../src/game/spaces.js";
 import {createWorld,createSession,restoreWorld,persistentCheckpoint,advancePlayerMotion,movementMode} from "../src/game/world.js";
 import {createMotion} from "../src/game/motor.js";
-import {hollowFloorShape,entranceGeometry,bankMoss} from "../src/environment/hollow-render.js";
+import {hollowFloorShape,entranceGeometry,hollowVaultShape} from "../src/environment/hollow-render.js";
 import {resolveItemSurface,pickupReachable} from "../src/game/item-surfaces.js";
 import {renewableSources} from "../src/game/forage-growth.js";
 import {terrainHeight} from "../src/environment/terrain.js";
@@ -64,7 +64,10 @@ test("root mouths use a continuous grounded bank and mineral cliff instead of cl
     const art=entranceGeometry(m,dir),geo=art.shell;
     assert.equal(Boolean(art.cliff),dir===-1);
     assert(geo.indices.length/3<400);
-    for(const g of [geo,dir===1?bankMoss(art.rows):art.recess]){
+    assert(art.recess.indices.length>0);
+    // The exposed crown should face the sky in Babylon left-handed winding.
+    let ny=0;for(let i=0;i<geo.indices.length;i+=3){const [a,b,c]=geo.indices.slice(i,i+3).map(k=>geo.positions.slice(k*3,k*3+3));if(Math.min(a[1],b[1],c[1])<m.y+1.7)continue;ny+=(b[0]-a[0])*(c[2]-a[2])-(b[2]-a[2])*(c[0]-a[0]);}assert(ny>0);
+    for(const g of [geo,art.recess]){
       assert(g.positions.every(Number.isFinite));assert(g.colors.every(Number.isFinite));
       assert.equal(g.colors.length,g.positions.length/3*4);
       assert(g.indices.every(i=>Number.isInteger(i)&&i>=0&&i<g.positions.length/3));
@@ -72,8 +75,33 @@ test("root mouths use a continuous grounded bank and mineral cliff instead of cl
     for(const row of art.rows){const [x,y,z]=row.at(-1)[0];assert(y<=terrainHeight(x,z)-.025);}
     // Side feet are grounded too. The top arch must not be a standing
     // rectangular slab: the bank is buried around the entire far rim.
-    if(dir===1)for(const row of [art.rows[0],art.rows.at(-1)])for(const [p] of row){
+    for(const row of [art.rows[0],art.rows.at(-1)])for(const [p] of row){
       assert(p[1]<=terrainHeight(p[0],p[2])-.025);
     }
+  }
+});
+
+test("vault joins the passage, spans every walkable station and does not alter the physical floor",()=>{
+  const g=hollowVaultShape(),floor=hollowFloorShape();
+  assert.equal(g.positions.length,floor.positions.length);
+  assert(g.indices.length<3000);
+  for(let i=0;i<g.positions.length;i+=3){
+    const [x,y,z]=g.positions.slice(i,i+3),section=hollowSection(x);
+    assert.equal(x,floor.positions[i]);assert(y>section.y+2.25);
+    assert(Math.abs(z-section.center)<=section.width+.4);
+  }
+  // Shared physical chart remains independent of the cutaway roof.
+  assert.equal(hollowSection(hollowOrigin+5).y,1.2);
+});
+test("both mouth profiles are terrain matched and have a fully capped curved recess",()=>{
+  for(const [x,z,dir,treeX,treeZ] of [[-27.3196,8.1300,1,-23.9196,6.13],[-19.5,19.5,-1,undefined,undefined],[-34.2030,15.5960,1,-30.8030,13.596],[-20,23.5,-1,undefined,undefined]]){
+    const y=terrainHeight(x,z),g=entranceGeometry({x,z,y,treeX,treeZ},dir);
+    assert(g.rows.every(row=>row.at(-1)[0][1]<terrainHeight(row.at(-1)[0][0],row.at(-1)[0][2])));
+    for(let i=0;i<g.shell.positions.length/3;i++){
+      assert.equal(g.shell.uvs[i*2],(g.shell.positions[i*3]+100)/200);
+      assert.equal(g.shell.uvs[i*2+1],(g.shell.positions[i*3+2]+100)/200);
+    }
+    assert(g.recess.positions.every(Number.isFinite));
+    assert(g.recess.indices.every(i=>i>=0&&i<g.recess.positions.length/3));
   }
 });

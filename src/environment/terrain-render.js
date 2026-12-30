@@ -30,16 +30,13 @@ export function createTerrainRenderer(scene,lods,coverageMask=dirtMask,mineralMa
   const mask=rg?generatedRG(pixels,dirtMaskSize,dirtMaskSize,scene,true,false,B.Texture.BILINEAR_SAMPLINGMODE,true):
     generatedRGBA(pixels,dirtMaskSize,dirtMaskSize,scene,true,false,B.Texture.BILINEAR_SAMPLINGMODE,true);
   mask.wrapU=mask.wrapV=B.Texture.CLAMP_ADDRESSMODE;
-  const material=new B.StandardMaterial("shared terrain surface",scene);
-  material.diffuseTexture=grass;material.specularColor=B.Color3.Black();material.backFaceCulling=false;
-  material.transparencyMode=B.Material.MATERIAL_OPAQUE;
   let grassTint=B.Color3.White(),dirtTint=B.Color3.White(),active=false;
   class TerrainSurface extends B.MaterialPluginBase{
-    constructor(){super(material,"terrain surface",220,{},true,true);}
+    constructor(material,bankMode){super(material,"terrain surface",220,{},true,true);this.bankMode=bankMode;}
     getClassName(){return "TerrainSurface";}
     isReadyForSubMesh(){return dirt.isReady()&&mask.isReady()&&cliff.isReady();}
     getSamplers(names){names.push("terrainDirt","terrainMask","terrainCliff");}
-    getUniforms(){return {externalUniforms:["terrainGrassTint","terrainDirtTint"]};}
+    getUniforms(){return {externalUniforms:["terrainGrassTint","terrainDirtTint","terrainBank"]};}
     getActiveTextures(textures){textures.push(dirt,mask,cliff);}
     hasTexture(texture){return texture===dirt||texture===mask||texture===cliff;}
     getCustomCode(stage){
@@ -50,17 +47,27 @@ export function createTerrainRenderer(scene,lods,coverageMask=dirtMask,mineralMa
         uniform sampler2D terrainCliff;
         uniform vec3 terrainGrassTint;
         uniform vec3 terrainDirtTint;
+        uniform float terrainBank;
       `,CUSTOM_FRAGMENT_UPDATE_DIFFUSE:`
         vec2 terrainUV=(vPositionW.xz+vec2(${terrainExtent.toFixed(1)}))/${(terrainExtent*2).toFixed(1)};
         vec2 exposure=vec2(0.0);
         if(all(greaterThanEqual(terrainUV,vec2(0.0))) && all(lessThan(terrainUV,vec2(1.0)))){
           exposure=TEXRD(terrainMask,terrainUV).rg;
         }
+        // Terrain-connected dungeon banks use the identical pigment but
+        // reserve grass for upward-facing slopes, not vertical lips.
+        // Ordinary terrain keeps the original mask unchanged.
+        if(terrainBank>0.5){
+          float upward=smoothstep(.32,.86,normalW.y);
+          if(terrainBank<1.5){exposure.r=mix(1.,exposure.r*.18,upward);exposure.g=0.;}
+          else {exposure.r=max(exposure.r,.97);exposure.g=max(exposure.g,.94);}
+        }
         // Render-only relief continuity, based on the original surface mask.
         if(exposure.r>0.0){
           vec2 earthUV=(vPositionW.xz+vec2(${campExtent.toFixed(1)}))*(0.25/4.4);
           float face=clamp(exposure.g/max(exposure.r,.001),0.0,1.0);
           vec3 earth=TEXRD(terrainDirt,earthUV).rgb*terrainDirtTint;
+          if(terrainBank>.5&&terrainBank<1.5)earth*=vec3(.80,.70,.66);
           if(face>.001){
             // Rock art is projected vertically, not stretched out of a
             // horizontal dirt tile. Blend projections only near diagonal
@@ -94,10 +101,23 @@ export function createTerrainRenderer(scene,lods,coverageMask=dirtMask,mineralMa
     bindForSubMesh(ubo,scene,engine,subMesh){
       const effect=subMesh.effect;
       effect?.setTexture("terrainDirt",dirt);effect?.setTexture("terrainMask",mask);effect?.setTexture("terrainCliff",cliff);
+      effect?.setFloat("terrainBank",this.bankMode);
       effect?.setColor3("terrainGrassTint",grassTint);effect?.setColor3("terrainDirtTint",dirtTint);
     }
   }
-  new TerrainSurface();
+  // Small surface variants share the exact same texture objects, shader
+  // recipe and tint. The ordinary terrain never receives a cutaway plugin
+  // or per-mesh material state from a dungeon entrance.
+  function surfaceMaterial(name,mode=0){
+    const m=new B.StandardMaterial(name,scene);m.diffuseTexture=grass;
+    m.specularColor=B.Color3.Black();m.backFaceCulling=false;m.transparencyMode=B.Material.MATERIAL_OPAQUE;
+    new TerrainSurface(m,mode);return m;
+  }
+  const material=surfaceMaterial("shared terrain surface"),banks=new Map();
+  function bankMaterial(mode){
+    if(!banks.has(mode))banks.set(mode,surfaceMaterial(mode===1?"terrain earthen bank":"terrain mineral bank",mode));
+    return banks.get(mode);
+  }
   const meshes=[];
   function make(name,data){
     const mesh=new B.Mesh(name,scene),vertexData=new B.VertexData();
@@ -122,7 +142,7 @@ export function createTerrainRenderer(scene,lods,coverageMask=dirtMask,mineralMa
   const backdrop=make("terrain horizon",terrainBackdropData());backdrop.metadata.horizon=true;
   // Keep terrain geometry and appearance ownership here. Gameplay's plain
   // height/surface functions remain independent of camera and rendering.
-  return {meshes,tiles,material,cliffTexture:cliff,dirtTexture:dirt,isMesh:m=>m?.metadata?.terrain===true,isEnabled:()=>active,
+  return {meshes,tiles,material,bankMaterial,cliffTexture:cliff,dirtTexture:dirt,isMesh:m=>m?.metadata?.terrain===true,isEnabled:()=>active,
     setEnabled(value){active=value;backdrop.setEnabled(value);for(const t of tiles)if(t.entry.mesh===t.entry.fallback&&t.entry.level==null)t.entry.mesh.setEnabled(value);},
     setTint(grassColor,dirtColor){grassTint=grassColor;dirtTint=dirtColor;},
     metrics:()=>({resident:tiles.filter(t=>t.entry.mesh!==t.entry.fallback).length,baseline:tiles.length,total:tiles.length,visible:tiles.filter(t=>t.entry.mesh&&scene.getActiveMeshes().contains(t.entry.mesh)).length})};

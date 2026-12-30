@@ -1,5 +1,6 @@
 import {hollowSpace,forestSpace,hollowOrigin,hollowLength,hollowSections,hollowSection} from "../game/spaces.js";
-import {builder,rootShape,hullObstructsBody,caveCutawayTarget,mouthShapes} from "./cave-shape.js";
+import {builder,rootShape,caveCutawayTarget,caveSideCoverage,foregroundWallAmount,passageFloorSeal} from "./cave-shape.js";
+import {occlusionRanges,playerObstructed} from "./cutaway.js";
 import {opaqueCutaway} from "./cave-render.js";
 import {caveVista} from "./cave-vista.js";
 import {sceneMeshBounds} from "./streaming/mesh-bounds.js";
@@ -20,7 +21,7 @@ const soil=(x,h,variation=1)=>{
   return [base*variation,(base*(.75+.15*a)-.015*d)*variation,(base*(.81+.02*a)+.13*d)*variation,1];
 };
 const mixColor=(a,b,t)=>a.map((v,i)=>lerp(v,b[i],t));
-const moss=[.62,.97,.57,1],shade=[.37,.30,.39,1];
+const shade=[.24,.19,.27,1];
 function ribbon(b,rows,flip=false){
   const n=rows[0].length,base=b.positions.length/3;
   for(const row of rows)for(const [p,c] of row)b.point(p,c,[p[0]*.32,(p[1]+p[2])*.32]);
@@ -44,8 +45,8 @@ export function hollowFloorShape(){
 // A continuous dark earth mass, rather than the outside faces of physics
 // boxes. Keep the low skirt permanently visible; upper ridges open together.
 function sideRows(side,upper){
-  const bands=upper?[[cut,.015],[.77,.075],[1.06,.12],[1.35,.17],[1.67,.13],[2.02,.10],[2.37,.07],[2.76,-.10],[3.06,-.30],[3.02,.48],[2.47,1.15],[1.32,1.69],[cut-.13,2.15]]:
-    [[-.08,-.015],[.12,.015],[cut,.015],[cut-.075,.52],[cut-.22,1.21],[cut-.55,2.2],[cut-.82,2.9]];
+  const bands=upper?[[cut,.015],[.77,.075],[1.06,.13],[1.39,.18],[1.76,.18],[2.05,.12],[2.34,-.05],[2.57,-.26],[2.82,-.49],[2.92,.20],[2.70,.78],[1.76,1.39],[cut-.10,1.98]]:
+    [[-.10,-.08],[.10,.005],[cut,.015],[cut-.035,.48],[cut-.14,1.04],[cut-.33,1.78],[cut-.64,2.45],[cut-.96,3.05]];
   return stations.map(x=>{
     const s=hollowSection(x),u=x-start;
     return bands.map(([h,w],i)=>{
@@ -53,76 +54,108 @@ function sideRows(side,upper){
       const offset=w+f*ripple, rise=h<=cut?0:f*(.27*Math.sin(u*.68+side*.8)+.11*Math.cos(u*1.4));
       const seam=.95+.065*Math.sin(u*.68+side*.55),layer=.5+.5*Math.cos((h+.14*Math.sin(u*.82))*8.5);
       let c=soil(x,clamp(.24+h*.20,0,1),seam*(.87+.18*layer));
-      if(i>=bands.length-4)c=mixColor(c,shade,smooth((offset-.32)/1.85)*.88);
+      if(i>=bands.length-4)c=mixColor(c,shade,smooth((offset-.20)/1.80)*.93);
       return [[x,s.y+h+rise,s.center+side*(s.width+offset)],c];
     });
   });
 }
 function sideShape(side,upper){const b=builder();ribbon(b,sideRows(side,upper),side<0);return b;}
-// Rounded, deliberately asymmetric cross section. The shoulder stays clear
-// of the actor up to head height, while the crown meets the actual roof.
-const opening=[[-.88,-.16],[-.91,.48],[-.90,1.18],[-.85,1.66],[-.60,2.01],[-.21,2.19],[.17,2.23],[.51,2.10],[.78,1.79],[.92,1.35],[.94,.65],[.91,-.16]];
-export function entranceGeometry(m,dir,interior=false){
-  // A lower cliff mouth should be continuous with existing limestone
-  // geology, not a tall sheet of turf plastered onto the cliff.
-  if(!interior&&!Number.isFinite(m.treeX)){
-    const {shell,dark}=mouthShapes(m),rows=[];
-    for(let i=0;i<11;i++){
-      const row=[];for(let j=0;j<7;j++){const k=i*7+j;row.push([shell.positions.slice(k*3,k*3+3),shell.colors.slice(k*4,k*4+4)]);}
-      rows.push(row);
-    }
-    return {shell,rows,recess:dark,cliff:true};
+export function hollowVaultShape(){
+  const b=builder(),left=sideRows(-1,true),right=sideRows(1,true);
+  ribbon(b,stations.map((x,i)=>{
+    const a=left[i][8][0],c=right[i][8][0],s=hollowSection(x);
+    return Array.from({length:9},(_,j)=>{
+      const t=j/8,h=Math.sin(t*Math.PI),z=lerp(a[2],c[2],t),
+        y=lerp(a[1],c[1],t)+h*(.23+.12*Math.sin((x-start)*.52));
+      return [[x,y,z],mixColor(soil(x,.52,.80),shade,.10+.12*h)];
+    });
+  }),true);return b;
+}
+// The outer mantle, lip and bore share an actual aperture. Grounded
+// shell vertices are sampled from the same heightfield and terrain material
+// as the surrounding world. No separate turf sheet or dark facade.
+const opening=[[-.88,-.16],[-.88,.40],[-.85,.88],[-.79,1.39],[-.66,1.78],[-.40,1.98],[-.06,2.13],[.39,2.04],[.70,1.79],[.86,1.28],[.90,.52],[.89,-.15]];
+const outerProfile=[0,.12,.27,.45,.63,.82,1];
+const arcHint=(i,inside=false)=>{const a=opening[i],b=opening[i+1],v=[0,(b[1]-a[1])*.18+Math.abs(b[0]-a[0]),(a[0]+b[0])*.55];return inside?v.map(x=>-x):v;};
+// Babylon's left handed normals oppose the usual cross product. Orient
+// the faces against the intended surface instead of relying on which end
+// of the passage the player approaches from.
+function facingQuad(b,a,c,d,e,hint){
+  const p=b.positions,dx=p[c*3]-p[a*3],dy=p[c*3+1]-p[a*3+1],dz=p[c*3+2]-p[a*3+2],
+    ex=p[e*3]-p[a*3],ey=p[e*3+1]-p[a*3+1],ez=p[e*3+2]-p[a*3+2];
+  const dot=(dz*ey-dy*ez)*hint[0]+(dx*ez-dz*ex)*hint[1]+(dy*ex-dx*ey)*hint[2];
+  b.quad(a,c,d,e,dot<0);
+}
+function loft(rows,hint,terrainUV=false){
+  const b=builder(),n=rows[0].length;
+  for(const row of rows)for(const [p,c] of row)b.point(p,c,terrainUV?[(p[0]+100)/200,(p[2]+100)/200]:[p[2]*.27+p[0]*.14,p[1]*.28]);
+  for(let i=0;i<rows.length-1;i++)for(let j=0;j<n-1;j++){
+    const a=i*n+j,c=a+n;facingQuad(b,a,c,c+1,a+1,hint(i,j));
   }
-  const b=builder(),at=(u,y,z)=>[m.x-dir*u,m.y+y,m.z+z];
-  const ground=(u,v)=>interior?-.12:terrainHeight(m.x-dir*u,m.z+v)-m.y-.10;
-  const bankEnd=interior?-.33:-1.48;
-  const rows=[]; // cross section progresses around the aperture
+  return b;
+}
+function localOpening(m,dir,i,depth,scale=1,raise=0){
+  const [z,y]=opening[i];
+  return [m.x-dir*depth,m.y+y*scale+raise,m.z+z*scale];
+}
+export function entranceGeometry(m,dir,interior=false){
+  const cliff=!interior&&!Number.isFinite(m.treeX),outer=[],throat=[];
+  const ground=(x,z)=>terrainHeight(x,z)-.13;
+  // The upper bank spreads toward the real tree base across a low soil
+  // shoulder. The lower bank rolls into the existing escarpment.
+  const rear=cliff?-2.1:-Math.max(2.5,Math.min(3.85,(m.treeX-m.x)*dir+.15));
+  const treeShift=cliff?0:clamp(m.treeZ-m.z,-1.6,1.6);
   for(let i=0;i<opening.length;i++){
-    const [z,y]=opening[i],t=i/(opening.length-1),crown=Math.sin(t*Math.PI),edge=Math.abs(Math.cos(t*Math.PI)),sgn=z<0?-1:1;
-    const sway=.09*Math.sin(i*.87+.45),front=interior?-.08:1.13+sway;
-    const rimZ=z*(1.03+.04*Math.sin(i*1.38)),rimY=y+.04*Math.sin(i*1.17),
-      wide=z*(1.45+.36*edge)+.16*Math.sin(t*Math.PI*2),outerY=y+(.47+.14*Math.sin(i*1.14))*crown-.18*edge,
-      rearZ=z*(1.67+.10*Math.sin(i*.95)),rearY=ground(bankEnd,rearZ);
-    let rowspec;
+    const [v,h0]=opening[i],h=h0,t=i/(opening.length-1),crown=Math.sin(t*Math.PI),foot=i===0||i===opening.length-1,
+      front=interior?-.04:1.07+.15*Math.sin(i*.93+.4),lip=localOpening(m,dir,i,front),
+      spread=cliff?2.12:2.34;
     if(interior){
-      rowspec=[[-.70,z*.96,y*.98,.82,0],[-.32,z,y,.88,0],[front,rimZ,rimY,.99,0],
-        [.02,wide,outerY,.92,0],[-.24,rearZ,Math.max(rearY,outerY*.80),.70,0]];
-    }else{
-      // No flat back plane. The bank rolls down and out into the existing
-      // terrain, including the uphill cliff at the lower mouth.
-      const shoulderU=.45+sway+.10*edge,bankU=-.37+sway*.5,backU=lerp(bankU,bankEnd,.55);
-      const shoulderY=Math.max(ground(shoulderU,wide),outerY),bankY=Math.max(ground(bankU,wide),outerY+.13*crown),
-        blendY=Math.max(ground(backU,rearZ),lerp(bankY,rearY,.64));
-      rowspec=[[-.09,z*.98,y*.98,.49,0],[.48,z*.99,y,.66,0],[front,rimZ,rimY,.91,0],
-        [.98+sway*.5,lerp(rimZ,wide,.48),lerp(rimY,shoulderY,.54),.97,.15],
-        [shoulderU,wide,shoulderY,1,.42],[bankU,wide*1.05,bankY,.96,.72],
-        [backU,rearZ,blendY,.93,.84],[bankEnd,rearZ*1.12,ground(bankEnd,rearZ*1.12),.92,.80]];
+      // Short continuously lined vestibule outside the chart. The inner
+      // row is exactly the passage boundary, not a separate floating arch.
+      throat.push([0,.34,.70,1.12].map(u=>{
+        const p=localOpening(m,dir,i,-u,1.16+.025*u);
+        return [p,soil(m.x,.30+h*.20,.88+.09*u)];
+      }));
+      continue;
     }
-    rows.push(rowspec.map(([u,v,h,light,cover],j)=>{
-      if(i===0||i===opening.length-1){
-        if(j<=2)h=Math.min(h,ground(u,v)-.06);
-        else {v=sgn*(Math.abs(v)+.36+.40*(j/(rowspec.length-1)));h=ground(u,v)-.11;}
-      }
-      const pigment=soil(interior?m.x:start,clamp(.29+.20*h,0,1),light);
-      const patch=.48+.48*Math.sin(i*.83+j*.77+.9)**2;
-      const green=interior?0:cover*patch*.52*smooth((h-ground(u,v)+.25)/1.25);
-      return [at(u,h,v),mixColor(pigment,moss,green)];
+    lip[1]=foot?ground(lip[0],lip[2]):lip[1];
+    const row=outerProfile.map((f,j)=>{
+      if(!j)return [lip,[.96,.95,.93,1]];
+      const u=lerp(front,rear,f),x=m.x-dir*u,
+        z=m.z+v*(1+(spread-1)*Math.sin(f*Math.PI*.78))+(cliff?0:Math.sign(v)*(.72*(foot?1:Math.max(0,1-h/.9)))*Math.sin(f*Math.PI))+treeShift*smooth(f)*.70,
+        g=ground(x,z),rise=(h+(.33+.14*Math.sin(i*1.31))*crown)*(1-smooth((f-.17)/.83)),
+        // The cliff rises behind this opening, so terminate against that
+        // exact surface rather than extruding a taller independent slab.
+        y=foot||j===outerProfile.length-1?g:Math.max(g,m.y+rise+.16*crown*Math.sin(f*Math.PI));
+      return [[x,y,z],[.96+.04*crown,.95+.045*crown,.94+.045*crown,1]];
+    });
+    outer.push(row);
+    throat.push([front,.48,-.12,-.52].map((u,j)=>{
+      const p=localOpening(m,dir,i,u,[1,.99,.94,.80][j]);
+      if(foot)p[1]=ground(p[0],p[2]);
+      const c=cliff?[.95,.90,.84,1]:soil(start,.25+h*.15);
+      return [p,c.map((v,k)=>k===3?v:v*[.93,.80,.58,.32][j])];
     }));
   }
-  ribbon(b,rows,dir<0);
-  return {shell:b,rows};
-}
-// A truly recessed shaded bore: bent rings, tapered sides and rounded end.
-// Geometry follows the same passage clearance until the portal plane.
-function tunnelRecess(m,dir){
-  const b=builder(),rings=[[-.09,1,1,.61,0],[-.29,.91,.93,.43,.045],[-.48,.72,.78,.27,.10],[-.69,.44,.51,.14,.15]];
-  const rows=rings.map(([u,w,h,t,shift])=>opening.map(([v,y])=>{
-    const z=v*w+shift,p=[m.x-dir*u,m.y+y*h,m.z+z];return [p,[t*.75,t*.66,t*.74,1]];
-  }));
-  ribbon(b,rows,dir<0);
-  const endRow=rows.at(-1),center=b.point([m.x+dir*.75,m.y+.55,m.z+.15],[.043,.037,.048,1],[.5,.5]);
-  const n=b.positions.length/3-1-endRow.length;for(let i=0;i<endRow.length;i++)b.indices.push(center,n+i,n+(i+1)%endRow.length);
-  return b;
+  if(interior){
+    const cap=throat.map((row,i)=>{
+      const p=row[0][0],t=i/(opening.length-1),z=p[2],h=p[1]-m.y;
+      return [[p,soil(m.x,.38,.87)],[[p[0]-dir*.19,m.y+h+.25*Math.sin(t*Math.PI),m.z+(z-m.z)*1.43],soil(m.x,.48,.86)],
+        [[p[0]-dir*.44,m.y+h+.42*Math.sin(t*Math.PI),m.z+(z-m.z)*1.87],soil(m.x,.32,.72)]];
+    });
+    return {shell:combine(loft(throat,i=>arcHint(i,true)),loft(cap,()=>[dir,0,0])),rows:throat};
+  }
+  const shell=loft(outer,(i,j)=>{const n=arcHint(i);return [-dir*(j===0?.95:.05),Math.max(.40,n[1]),n[2]];},true),
+    recess=loft(throat,i=>arcHint(i,true));
+  // Close the far aperture with a rounded, underlit bore. It is safely
+  // beyond the portal, while the surrounding lip remains normally lit.
+  const center=recess.point([m.x+dir*.71,m.y+.80,m.z+.06],[.15,.135,.16,1],[.5,.5]),n=throat[0].length;
+  for(let i=0;i<opening.length;i++){const a=i*n+n-1,c=((i+1)%opening.length)*n+n-1;recess.indices.push(center,a,c);}
+  // Retain a solid curved end below the terrain surface even when the
+  // receding bore crosses a steep terrain triangle.
+  const base=recess.point([m.x+dir*.52,m.y-.42,m.z],[.12,.11,.12,1],[.5,.0]);
+  recess.indices.push(center,n-1,base,center,base,(opening.length-1)*n+n-1);
+  return {shell,rows:outer,recess,cliff};
 }
 function hullGeo(h,color){
   const b=builder(),pts=h.surface.points;
@@ -137,24 +170,55 @@ function combine(...rows){
 // Reuse the tapered root loft. Its ends are buried in soil or adjoining
 // wood; cap the small exposed tips rather than leaving open section faces.
 function bark(paths){
+  // Smooth a small number of authored control points into broad continuous
+  // roots; the six-sided tube keeps its chunky silhouette. Clamp curved
+  // segments at their endpoints so no loop or unsupported tip is created.
+  paths=paths.map(path=>{
+    const out=[path[0]];
+    for(let i=1;i<path.length;i++){
+      const a=path[Math.max(0,i-2)],b=path[i-1],c=path[i],d=path[Math.min(path.length-1,i+1)],n=Math.min(4,Math.max(1,Math.ceil(Math.hypot(c[0]-b[0],c[1]-b[1],c[2]-b[2])/.42)));
+      for(let j=1;j<=n;j++){
+        const t=j/n,f=t*t,k=t*f;
+        out.push(b.map((v,q)=>q===3?lerp(v,c[q],smooth(t)):.5*((2*v)+(-a[q]+c[q])*t+(2*a[q]-5*v+4*c[q]-d[q])*f+(-a[q]+3*v-3*c[q]+d[q])*k)));
+      }
+    }
+    return out;
+  });
   const g=rootShape(paths);let base=0;
+  // rootShape's six-sided ring winds the opposite direction of the
+  // rock loft; correct the tube winding before adding outward caps.
+  for(let i=0;i<g.indices.length;i+=3)[g.indices[i+1],g.indices[i+2]]=[g.indices[i+2],g.indices[i+1]];
   for(const path of paths){
     for(let k=0;k<path.length;k++)for(let j=0;j<6;j++){
-      const i=(base+k*6+j)*4,l=.92+.10*Math.sin(j*1.65+k*.72);
-      g.colors[i]=Math.min(1,g.colors[i]*1.76*l);
-      g.colors[i+1]*=1.69*l;g.colors[i+2]*=1.63*l;
+      const i=(base+k*6+j)*4,l=.84+.14*Math.sin(j*1.65+k*.72);
+      g.colors[i]=Math.min(1,.84*l);g.colors[i+1]=.51*l;g.colors[i+2]=.32*l;
     }
-    for(let j=1;j<5;j++)g.indices.push(base,base+j+1,base+j,base+(path.length-1)*6,base+(path.length-1)*6+j,base+(path.length-1)*6+j+1);
+    for(let j=1;j<5;j++)g.indices.push(base,base+j,base+j+1,base+(path.length-1)*6,base+(path.length-1)*6+j+1,base+(path.length-1)*6+j);
     base+=path.length*6;
   }
-  for(let i=0;i<g.indices.length;i+=3)[g.indices[i+1],g.indices[i+2]]=[g.indices[i+2],g.indices[i+1]];
   return g;
 }
 function sideRoots(side){
-  const paths=[],runners=[];
+  const paths=[],runners=[],wall=sideRows(side,true);
+  function wallContact(x,height){
+    let i=1;while(i<stations.length-1&&stations[i]<x)i++;
+    const t=clamp((x-stations[i-1])/(stations[i]-stations[i-1]),0,1),
+      at=j=>wall[i-1][j][0].map((v,k)=>lerp(v,wall[i][j][0][k],t)),y=hollowSection(x).y+height;
+    if(height<=cut)return [x,y,hollowSection(x).center+side*(hollowSection(x).width+.015)];
+    let j=1;while(j<8&&at(j)[1]<y)j++;
+    const a=at(j-1),b=at(j),f=clamp((y-a[1])/Math.max(.001,b[1]-a[1]),0,1);
+    return a.map((v,k)=>lerp(v,b[k],f));
+  }
   // A handful of root systems, rather than evenly spaced decorative ribs.
   for(const [x,r,bend] of side<0?[[163.6,.22,1],[166.15,.31,-1],[172.3,.25,1],[175.45,.17,-1]]:[[162.45,.20,1],[166.8,.28,1],[170.9,.23,-1],[174.1,.29,1]]){
-    const p=(xx,h,offset,r)=>{const s=hollowSection(xx);return [xx,s.y+h,s.center+side*(s.width+offset),r];};
+    const p=(xx,h,offset,r)=>{
+      const s=hollowSection(xx);
+      if(h<=.25)return [xx,s.y+h,s.center+side*(s.width+offset),r];
+      const contact=wallContact(xx,h);
+      // Half of each root is embedded in the actual inner surface. The
+      // ends taper into the earth, without disconnected sharp root caps.
+      return [xx,contact[1],contact[2]+side*(offset*.36-r*.12),r];
+    };
     const q=(dx,h,o,rr)=>p(clamp(x+dx*bend,start+.12,end-.12),h,o,rr);
     paths.push([q(-1.14,2.99,.50,r*.65),q(-.84,2.58,.06,r),q(-.50,2.02,.045,r*.88),q(-.04,1.49,.065,r*.79),
       q(.39,1.13,.025,r*.68),q(.86,.65,-.01,r*.50),q(1.23,.25,.035,r*.28),q(1.67,.03,.18,.012)]);
@@ -179,95 +243,62 @@ function bankRoot(rows,knots){
     const p=bankPoint(rows,i,j),a=bankPoint(rows,i-.04,j),b=bankPoint(rows,i+.04,j),
       c=bankPoint(rows,i,j-.04),d=bankPoint(rows,i,j+.04),u=b.map((x,k)=>x-a[k]),v=d.map((x,k)=>x-c[k]);
     let n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
-    if(n[1]<0)n=n.map(x=>-x);
-    const len=Math.hypot(...n)||1;
-    return [...p.map((x,k)=>x+n[k]/len*r*(.20+lift)),r];
+    const sign=i<5.5?-1:1;
+    if(n[1]+n[2]*sign*.8<0)n=n.map(x=>-x);
+    const len=Math.hypot(...n)||1,offset=r*(.28+lift*.55);
+    return [...p.map((x,k)=>x+n[k]/len*offset),r];
   });
 }
 function exteriorRoots(m,dir,rows){
-  const paths=[];
-  for(const side of [-1,1]){
-    const idx=a=>side<0?a:11-a,t=side<0?1:.84;
-    const root=knots=>bankRoot(rows,knots.map(([i,j,r,lift])=>[idx(i),j,r*t,lift]));
-    // Broad roots loop out from under the turf then branch and taper to
-    // soil. The shape hugs the bank at every sample, never bridges air.
-    paths.push(root([[4.8,6.75,.07,-.65],[4.5,5.85,.20],[4.05,5.1,.24],[3.45,4.45,.23],
-      [2.85,4.15,.22],[2.2,3.80,.18],[1.55,3.72,.14],[.86,4.6,.079],[.10,4.93,.012,-.85]]));
-    paths.push(root([[3.45,4.45,.16],[3.0,5.1,.15],[2.5,5.75,.12],[1.76,6.27,.07],[.62,6.72,.033],[.12,6.95,.008,-.85]]));
-    paths.push(root([[2.2,3.8,.12],[1.72,3.30,.10],[1.30,3.05,.063],[.34,2.95,.009,-.85]]));
-  }
-  // One crooked crown root helps the mouth read as an eroded tree
-  // hollow, not an earthen tunnel with two decorative pillars.
-  if(Number.isFinite(m.treeX))paths.push(bankRoot(rows,[
-    [4.25,5.7,.075,-.60],[4.65,4.88,.19,.15],[5.48,3.96,.22,.20],
-    [6.31,3.55,.19,.28],[7.0,3.40,.15,.22],[7.74,3.50,.12,.15],
-    [8.53,3.73,.09],[9.51,4.36,.047],[10.72,5.10,.012,-.60]
-  ]));
-  const ground=(x,z)=>terrainHeight(x,z);
+  const paths=[],ground=(x,z)=>terrainHeight(x,z);
   if(Number.isFinite(m.treeX)){
-    const tx=m.treeX,tz=m.treeZ,ty=ground(tx,tz),end=bankPoint(rows,4.6,6.95),
-      path=[[tx,ty+.21,tz,.31]];
-    for(const [t,r,offset] of [[.22,.24,.03],[.43,.18,.12],[.64,.14,-.06],[.83,.11,-.10]]){
-      const x=lerp(tx,end[0],t),z=lerp(tz,end[2],t)+offset;path.push([x,ground(x,z)+r*.20,z,r]);
+    // Two actual buttress roots begin inside the living trunk, spread
+    // across the bank and taper into the soil on opposite sides.
+    const tx=m.treeX,tz=m.treeZ,ty=ground(tx,tz);
+    for(const side of [-1,1]){
+      const L=i=>side<0?i:11-i;
+      const branch=bankRoot(rows,[[L(4.9),6.1,.27,.16],[L(4.55),4.35,.26,.25],[L(4.05),2.65,.24,.33],
+        [L(3.25),.55,.22,.35],[L(2.23),.65,.18,.30],[L(1.27),1.45,.11,.23],[L(.35),4.2,.018,-.75]]);
+      const first=branch[0],bridge=[];
+      // Connect to the true oak rather than making a free-standing crown.
+      for(const [t,r] of [[0,.35],[.25,.30],[.52,.27],[.77,.26]]){
+        const x=lerp(tx,first[0],t),z=lerp(tz+side*.24,first[2],t),
+          y=lerp(ty+.22,first[1],smooth(t));
+        bridge.push([x,Math.max(ground(x,z)-r*.12,y),z,r]);
+      }
+      paths.push([...bridge,...branch]);
+      paths.push(bankRoot(rows,[[L(4.55),4.35,.16,.28],[L(3.5),4.7,.13,.22],[L(2.6),5.5,.08,.20],[L(1.2),6.35,.055,.12],[L(.25),6.9,.012,-.75]]));
     }
-    path.push([end[0],end[1]-.06,end[2],.045]);paths.push(path);
-    const [x,y,z,r]=path[2];paths.push([[x,y,z,r*.61],[x-.27,ground(x-.27,z-.26)+.04,z-.26,.08],[x-.49,ground(x-.49,z-.45)-.02,z-.45,.014]]);
   }else{
-    for(const i of [4.5,6.6]){
-      const p=bankPoint(rows,i,6.86),q=bankPoint(rows,i+.23,7);
-      const x=q[0]+dir*.28,z=q[2]-.09;
-      paths.push([[x,ground(x,z)-.11,z,.10],[q[0],q[1]+.04,q[2],.14],[p[0],p[1]+.035,p[2],.11],
-        ...bankRoot(rows,[[i-.1,6.1,.11],[i-.18,5.75,.08]])]);
-    }
+    // Roots run down the actual rocky shoulder, not across the doorway.
+    paths.push(bankRoot(rows,[[4.6,5.0,.14,-.75],[3.85,4.4,.21,.20],[3.15,3.45,.18,.28],[2.65,2.4,.13,.28],[1.62,2.6,.075,.02],[.34,4.7,.009,-.75]]));
+    paths.push(bankRoot(rows,[[7.9,5.2,.13,-.75],[8.6,4.45,.17,.15],[8.85,3.55,.15,.24],[9.6,2.8,.08,.12],[10.65,4.1,.008,-.7]]));
   }
   return bark(paths);
 }
-// Large contiguous turf clusters, seated directly on the same bank mesh.
-// No second terrain, transparent cards, or simulated vegetation.
-function patchMoss(rows,pockets,palettes,displace){
+function patchMoss(rows,pockets,palettes,displace,normal){
   const b=builder();
-  for(const [i,j,ri,rj] of pockets){
-    for(let k=0;k<5;k++){
-      const angle=k*2.4,ii=i+Math.cos(angle)*ri*(k?.48:0),jj=j+Math.sin(angle)*rj*(k?.46:0),rad=k?.39:.59;
-      const n=b.positions.length/3,col=palettes[k%palettes.length],point=(u,v,offset,c)=>{
-        const p=bankPoint(rows,u,v);displace(p,offset);b.point(p,c,[0,0]);
-      };
-      point(ii,jj,.035,col);
-      for(let t=0;t<10;t++){const a=t*Math.PI/5;point(ii+Math.cos(a)*ri*rad*(.89+.11*Math.cos(3*a+k)),jj+Math.sin(a)*rj*rad,.027,mixColor(col,palettes[0],.3));}
-      for(let t=0;t<10;t++)b.indices.push(n,n+1+t,n+1+(t+1)%10);
+  for(const [i,j,ri,rj] of pockets)for(let k=0;k<4;k++){
+    const angle=k*2.4,ii=i+Math.cos(angle)*ri*(k?.45:0),jj=j+Math.sin(angle)*rj*(k?.42:0),rad=k?.37:.58;
+    const n=b.positions.length/3,col=palettes[k%palettes.length],point=(u,v,offset,c)=>{
+      const p=bankPoint(rows,u,v);displace(p,offset);b.point(p,c,[0,0]);
+    };
+    point(ii,jj,.025,col);
+    for(let t=0;t<9;t++){const a=t*Math.PI*2/9;point(ii+Math.cos(a)*ri*rad*(.90+.10*Math.cos(3*a+k)),jj+Math.sin(a)*rj*rad,.016,mixColor(col,palettes[0],.3));}
+    for(let t=0;t<9;t++){
+      const a=n+1+t,c=n+1+(t+1)%9,p=b.positions,dx=p[a*3]-p[n*3],dy=p[a*3+1]-p[n*3+1],dz=p[a*3+2]-p[n*3+2],ex=p[c*3]-p[n*3],ey=p[c*3+1]-p[n*3+1],ez=p[c*3+2]-p[n*3+2];
+      const dot=(dz*ey-dy*ez)*normal[0]+(dx*ez-dz*ex)*normal[1]+(dy*ex-dx*ey)*normal[2];
+      b.indices.push(n,dot<0?c:a,dot<0?a:c);
     }
   }
   return b;
-}
-export function bankMoss(rows){
-  const cover=builder(),n=20,k=9;
-  // Keep the soil mouth exposed; crown turf flows over the high shoulder
-  // and rolls down to the original ground. Sample the shell closely so the
-  // green cap does not turn into a separate floating grass card.
-  const turfRows=[];
-  for(let i=0;i<=n;i++){
-    const u=lerp(2.7,8.4,i/n),edge=Math.sin(i/n*Math.PI),front=5.65-.99*edge+.22*Math.sin(i*.94)+.12*Math.cos(i*1.64);
-    const row=[];
-    for(let j=0;j<=k;j++){
-      const v=lerp(front,7,j/k),p=bankPoint(rows,u,v),t=smooth(j/k),variation=.94+.07*Math.sin(u*2.2+v*.71)*Math.cos(v*2.2);
-      p[1]+=.018+.017*edge;
-      const c=mixColor([.43,.72,.35,1],[.56,.84,.40,1],t).map((c,i)=>i===3?1:c*variation);
-      row.push([p,c]);
-    }
-    turfRows.push(row);
-  }
-  ribbon(cover,turfRows,true);
-  const clusters=patchMoss(rows,[[4.9,5.6,1.12,1.05],[6.25,5.65,.95,.95],[3.65,5.95,.86,.77],[7.55,5.9,.82,.85],
-    [5.7,4.85,.83,.66],[2.7,6.15,.53,.60],[8.2,6.2,.53,.56]],
-    [[.31,.62,.35,1],[.40,.72,.38,1],[.49,.79,.40,1],[.39,.71,.41,1]],(p,d)=>p[1]+=d+.025);
-  return combine(cover,clusters);
 }
 function wallMoss(side){
   // Patchy darker growth around damp root contacts, principally within
   // reach of either doorway. Project onto the already sculpted wall.
   return patchMoss(sideRows(side,true),side<0?[[1.55,1.12,.53,.48],[3.4,.74,.40,.35],[9.32,.93,.56,.44]]:
     [[1.22,.67,.50,.45],[4.8,.72,.35,.30],[8.7,1.05,.50,.47],[10.14,.65,.42,.34]],
-    [[.25,.43,.28,1],[.37,.58,.37,1],[.47,.64,.37,1]],(p,d)=>p[2]-=side*d);
+    [[.29,.46,.32,1],[.39,.57,.37,1],[.49,.64,.40,1]],(p,d)=>p[2]-=side*d,[0,0,-side]);
 }
 // Share the painted terrain mask; the mouth sits in the forest rather
 // than on a floating ground patch. No authoritative terrain changes.
@@ -275,10 +306,12 @@ export function paintHollowApproaches(painted,hollow){
   if(!hollow)return painted;
   const step=terrainExtent*2/dirtMaskSize,index=v=>Math.max(0,Math.min(dirtMaskSize-1,Math.floor((v+terrainExtent)/step)));
   for(const [m,dir] of [[hollow.upper,1],[hollow.lower,-1]]){
-    for(let j=index(m.z-2.2);j<=index(m.z+2.2);j++)for(let i=index(m.x-2.9);i<=index(m.x+2.9);i++){
+    for(let j=index(m.z-2.8);j<=index(m.z+2.8);j++)for(let i=index(m.x-3.1);i<=index(m.x+3.1);i++){
       const u=((i+.5)*step-terrainExtent-m.x)*dir,v=(j+.5)*step-terrainExtent-m.z;
-      const d=Math.hypot((u+.64)/1.95,v/1.38)+.085*Math.sin(u*3.1+v*3.3),amount=.86*(1-smooth((d-.53)/.48));
-      const k=j*dirtMaskSize+i;painted.dirt[k]=Math.max(painted.dirt[k],Math.round(amount*255));
+      const d=Math.hypot((u+.65)/1.96,v/1.47)+.07*Math.sin(u*3.1+v*3.3),amount=.94*(1-smooth((d-.53)/.48)),k=j*dirtMaskSize+i;
+      const rock=dir===-1?(1-smooth((Math.hypot((u-1.12)/2.25,v/2.45)-.55)/.44))*.99:0;
+      painted.dirt[k]=Math.max(painted.dirt[k],Math.round(255*Math.max(amount,rock)));
+      if(dir===-1)painted.rock[k]=Math.min(painted.dirt[k],Math.max(painted.rock[k],Math.round(rock*255)));
     }
   }
   return painted;
@@ -327,15 +360,16 @@ function earthFragments(){
   }
   return combine(...rows);
 }
-export function createHollowView(scene,hollow,dirtTexture,layout,cliffTexture){
+export function createHollowView(scene,hollow,dirtTexture,layout,cliffTexture,terrainBankMaterial){
   const B=BABYLON,root=new B.TransformNode("root hollow",scene),entrance=new B.TransformNode("root hollow mouths",scene),floors=new Set(),groups=[],mouths=[],vistas=[];
   root.setEnabled(false);entrance.setEnabled(false);
   if(!hollow)return {root,entrance,isFloor:()=>false,setSpace(){},cutaway(){},exteriorCutaway(){},visible:()=>true};
   function material(name,texture=null){
     const m=new B.StandardMaterial(name,scene);m.diffuseColor.set(1,1,1);m.diffuseTexture=texture;m.specularColor.set(.045,.038,.035);m.backFaceCulling=false;opaqueCutaway(m);return m;
   }
-  const earth=material("root hollow earth",dirtTexture),wood=material("root hollow bark"),cliff=material("root hollow exposed cliff",cliffTexture);
-  earth.emissiveColor.set(.018,.014,.023);
+  const earth=material("root hollow earth",dirtTexture),wood=material("root hollow bark"),cliff=material("root hollow recessed rock",cliffTexture);
+
+  earth.emissiveColor.set(.018,.014,.023);wood.emissiveColor.set(.025,.016,.020);
   function mesh(name,geo,mat,parent,pick=false){
     const m=new B.Mesh(name,scene),data=new B.VertexData(),normals=[];
     B.VertexData.ComputeNormals(geo.positions,geo.indices,normals);
@@ -344,17 +378,20 @@ export function createHollowView(scene,hollow,dirtTexture,layout,cliffTexture){
   }
   for(const [name,m,dir] of [["upper",hollow.upper,1],["lower",hollow.lower,-1]]){
     const hs=hollow.outdoor.filter(h=>h.id.startsWith("hollow:"+name+":"));
-    const bank=entranceGeometry(m,dir),surface=bank.cliff?cliff:earth,shell=mesh(name+" sculpted earthen bank",bank.shell,surface,entrance),
-      rootGeo=exteriorRoots(m,dir,bank.rows),
-      roots=mesh(name+" branching grounded roots and turf",bank.cliff?rootGeo:combine(rootGeo,bankMoss(bank.rows)),wood,entrance);
-    const recess=mesh(name+" shaded curved bore",bank.recess??tunnelRecess(m,dir),surface,entrance);recess.metadata={noShadow:true};
-    mouths.push({m,hs,meshes:[shell,roots,recess],amount:0,target:0});
+    const bank=entranceGeometry(m,dir),surface=bank.cliff?cliff:earth,bankMaterial=terrainBankMaterial?.(bank.cliff?2:1)??surface;
+    if(bankMaterial!==surface)opaqueCutaway(bankMaterial);
+    const shell=mesh(name+" terrain-matched bank",bank.shell,bankMaterial,entrance),
+      rootGeo=exteriorRoots(m,dir,bank.rows),roots=mesh(name+" embedded buttress roots",rootGeo,wood,entrance),
+      recess=mesh(name+" shaded curved bore",bank.recess,surface,entrance);
+    recess.metadata={noShadow:true};
+    const geo=[bank.shell,rootGeo,bank.recess],probes=geo.flatMap(g=>occlusionRanges(g.positions,g.indices,[[0,g.indices.length]]));
+    mouths.push({m,hs,meshes:[shell,roots,recess],probes,amount:0,target:0,scan:0,hold:0});
   }
   let built=false;
   function build(){
     if(built)return;built=true;
     floors.add(mesh("root hollow physical floor",hollowFloorShape(),earth,root,true));
-    const lowEarth=[],lowDetails=[organicDebris(),mossCushions(),earthFragments()];
+    const lowEarth=[passageFloorSeal(stations,hollowSection,x=>soil(x,.14,.78))],lowDetails=[organicDebris(),mossCushions(),earthFragments()];
     for(const side of [-1,1]){
       lowEarth.push(sideShape(side,false));
       const upper=mesh("continuous earth wall "+side,sideShape(side,true),earth,root);
@@ -363,6 +400,10 @@ export function createHollowView(scene,hollow,dirtTexture,layout,cliffTexture){
       groups.push({hs:hollow.interior.filter(h=>h.face===side),meshes:[upper,roots],amount:0,target:0,side});
     }
     mesh("continuous soil apron",combine(...lowEarth),earth,root);
+    const vault=hollowVaultShape();
+    const roof=mesh("continuous vaulted ceiling",vault,earth,root);
+    roof.metadata={caveOpacity:0};
+    groups.push({roof:true,hs:[],meshes:[roof],amount:1,target:1,probes:occlusionRanges(vault.positions,vault.indices,[[0,vault.indices.length]])});
     mesh("root runners, litter, stones and moss",combine(...lowDetails),wood,root);
     for(const h of hollow.interior.filter(h=>h.traversable)){
       const bridge=mesh("broad root crossing",hullGeo(h,[.77,.52,.36,1]),wood,root,true);floors.add(bridge);
@@ -380,8 +421,8 @@ export function createHollowView(scene,hollow,dirtTexture,layout,cliffTexture){
       void main(){float plane=aperture.x,base=aperture.y,dir=aperture.z,dx=vp.x-eye.x;
         if((eye.x-plane)*dir>=0.||dx*dir<=.0001)discard;
         vec3 hit=mix(eye,vp,(plane-eye.x)/dx);float h=hit.y-base;
-        float w=mix(.87,.12,smoothstep(1.65,2.23,h));
-        if(h<-.05||h>2.23||abs(hit.z)>w)discard;
+        float w=mix(.95,.12,smoothstep(1.66,2.40,h));
+        if(h<-.05||h>2.40||abs(hit.z)>w)discard;
         gl_FragColor=vec4(vc.rgb*tint,1.);
       }
     `;
@@ -391,9 +432,17 @@ export function createHollowView(scene,hollow,dirtTexture,layout,cliffTexture){
       const eye=new B.Vector3(x-dir*3,y+2,0),tint=new B.Vector3(.9,.9,.82);mat.setVector3("eye",eye);mat.setVector3("tint",tint);
       mesh(name+" woodland beyond opening",caveVista(layout,m,{origin:x+dir*.65,base:y+.025,direction:dir}),mat,root,false);
       const shell=mesh(name+" sculpted root vestibule",entranceGeometry(local,dir,true).shell,earth,root);
-      const throat=builder();
-      ribbon(throat,[[x,y-.009],[x+dir*.69,y+.015]].map(([xx,yy])=>[-.86,.86].map(z=>[[xx,yy,z],soil(xx,.35)])),dir<0);
-      mesh(name+" continuous earth threshold",throat,earth,root);
+      // Overlap the existing physical floor by .045m, then extend a dark
+      // rounded foundation beneath the vestibule so no floating platform
+      // is exposed when its upper half cuts away.
+      const throat=builder(),rows=[[-.045,1.02,0],[.30,1.04,.01],[.76,1.08,.015],[1.12,1.10,.025]].map(([u,w,h])=>
+        [-1,-.76,0,.76,1].map(t=>[[x+dir*u,y+h-(Math.abs(t)>.9?.055:0),t*w],soil(x,.35,.92)]));
+      ribbon(throat,rows,dir<0);
+      const apron=builder();
+      for(const side of [-1,1])ribbon(apron,rows.map(row=>{
+        const p=row[side<0?0:row.length-1][0];return [[[p[0],p[1]-.025,p[2]-side*.10],shade],[[p[0],p[1]-.07,p[2]+side*.62],shade],[[p[0],p[1]-.49,p[2]+side*1.55],[.12,.10,.14,1]]];
+      }),side*dir<0);
+      mesh(name+" continuous earth threshold",combine(throat,apron),earth,root);
       const hs=hollow.interior.filter(h=>h.id==="hollow:ceiling:"+name||h.id==="hollow:back:"+name);
       groups.push({hs,meshes:[shell],amount:0,target:0});
       vistas.push({mat,eye,tint});
@@ -409,14 +458,25 @@ export function createHollowView(scene,hollow,dirtTexture,layout,cliffTexture){
     cutaway(eye,actor,dt,day){
       if(!actor||!built)return;
       for(const g of groups){
-        const blocks=g.hs.some(h=>hullObstructsBody(h,eye,actor));
-        fade(g,Number(blocks),dt);
+        g.scan=(g.scan??0)-dt;
+        if(g.scan<=0){g.scan=.055;
+          g.coverage=g.roof?Number(eye.y>hollowSection(eye.x).y+2.62||playerObstructed(g.probes,eye,actor)):
+            g.side?caveSideCoverage(g.hs,eye,actor,hollowSection):Math.max(0,...g.hs.map(h=>foregroundWallAmount(h,eye,actor)));
+        }
+        fade(g,g.coverage??0,dt);
       }
       for(const v of vistas){v.eye.set(eye.x,eye.y,eye.z);v.tint.set(.13+.87*day,.16+.84*day,.22+.78*day);v.mat.setVector3("eye",v.eye);v.mat.setVector3("tint",v.tint);}
     },
     exteriorCutaway(eye,actor,dt){
       if(!actor)return;
-      for(const g of mouths)fade(g,Number(Math.hypot(actor.x-g.m.x,actor.z-g.m.z)<3.6&&g.hs.some(h=>hullObstructsBody(h,eye,actor))),dt);
+      for(const g of mouths){
+        g.scan-=dt;
+        if(g.scan<=0){
+          g.scan=.055;g.blocked=Math.hypot(actor.x-g.m.x,actor.z-g.m.z)<3.6&&playerObstructed(g.probes,eye,actor);
+        }
+        g.hold=g.blocked?.16:Math.max(0,g.hold-dt);
+        fade(g,Number(g.hold>0),dt);
+      }
     },
     visible(h,y){if(!h.render)return false;const g=[...groups,...mouths].find(g=>g.hs.includes(h));return !g||g.amount<.58||y<=hollowSection(h.x).y+cut+.04;}
   };
