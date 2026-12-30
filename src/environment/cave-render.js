@@ -1,6 +1,6 @@
 import {sceneMeshBounds} from "./streaming/mesh-bounds.js";
 import {caveOrigin,caveSpace,caveSection,caveFloor} from "../game/spaces.js";
-import {sideWall,sideRim,endWall,endRim,floorShape,mouthShapes,exitTunnelShape,continuousRockApron,floorSeal,wallEndCaps,wallFormations,caveExitX,exitAperture,foregroundWallAmount,caveCutawayTarget,hullObstructsBody,rootShape} from "./cave-shape.js";
+import {sideWall,sideRim,endWall,endRim,floorShape,mouthShapes,exitTunnelShape,continuousRockApron,floorSeal,wallFormations,caveExitX,exitAperture,foregroundWallAmount,caveSideCoverage,caveCutHeight,caveCutawayTarget,hullObstructsBody,rootShape} from "./cave-shape.js";
 import {caveVista} from "./cave-vista.js";
 import {rockGeometry,rockWorldVertices} from "./rock-geometry.js";
 import {randomStream} from "./generation.js";
@@ -9,7 +9,7 @@ import {clamp,lerp} from "../math.js";
 // cutaway is purely presentation and never changes authoritative contacts.
 export function createCaveView(scene,dungeon,cliffTexture,layout){
   let bore=null,mouthShade=null;
-  const B=BABYLON,root=new B.TransformNode("limestone cavern",scene),entrance=new B.TransformNode("limestone entrance",scene),walls=[],mouthParts=[],floors=[],mouthRoots=[];
+  const B=BABYLON,root=new B.TransformNode("limestone cavern",scene),entrance=new B.TransformNode("limestone entrance",scene),walls=[],floors=[],mouthRoots=[];let mouthShell=null,mouthAlpha=1,mouthBlocked=false,mouthHold=0;
   function material(name,color,texture=null){
     const m=new B.StandardMaterial(name,scene);m.diffuseColor.set(...color);m.diffuseTexture=texture;m.specularColor.set(.08,.075,.082);m.backFaceCulling=false;return m;
   }
@@ -111,11 +111,10 @@ export function createCaveView(scene,dungeon,cliffTexture,layout){
   }
   if(dungeon.mouth){
     const mouth=dungeon.mouth,geo=mouthShapes(mouth);
-    for(const group of geo.groups){const m=mesh("natural cave mouth "+group.part,group.mesh,outsideStone,entrance);mouthParts.push({m,part:group.part,alpha:1,blocked:false});}
+    mouthShell=mesh("continuous cave mouth rock",geo.shell,outsideStone,entrance);
     bore=mesh("sculpted dark tunnel bore",geo.dark,boreStone,entrance);
     bore.metadata={noShadow:true};
     mouthShade=mesh("soft grounded tunnel shade",geo.shade,shadeStone,entrance);mouthShade.hasVertexAlpha=true;mouthShade.metadata={noShadow:true};
-    const rear=mesh("cave rock merging with bank",geo.rear,outsideStone,entrance);mouthParts.push({m:rear,part:"back",alpha:1,blocked:false});
     const {x,y,z}=mouth;
     const roots=rootShape([[[x+.2,y+3.13,z-1.22,.14],[x+.75,y+2.82,z-1.37,.11],[x+1.20,y+2.26,z-1.40,.09],[x+1.39,y+1.62,z-1.48,.05],[x+1.34,y+1.02,z-1.45,.012]],
       [[x-.1,y+3.17,z+.97,.13],[x+.52,y+2.91,z+1.25,.10],[x+1.17,y+2.63,z+1.48,.069],[x+1.34,y+1.98,z+1.47,.012]]]);
@@ -123,27 +122,34 @@ export function createCaveView(scene,dungeon,cliffTexture,layout){
     const floor=mesh("textured limestone floor",floorShape(),stone,root,true);floor.metadata={caveFloor:true};floors.push(floor);
     mesh("weathered limestone chips",chips(),stone,root);
     const lowerGeos=[continuousRockApron(),floorSeal()];
+    // Two continuous side ridges, plus the back and the real exit arch.
+    // Physics still uses its original segmented hulls. Rendering no longer
+    // exposes the end faces of individual collision segments.
+    for(const side of [-1,1]){
+      const hulls=dungeon.interior.filter(h=>h.render&&h.face===side),span={face:side,minX:caveOrigin,maxX:caveExitX},rootGeos=[];
+      lowerGeos.push(sideWall(span,false));
+      for(const h of hulls){
+        if(h.x>105.8&&h.x<109.4&&((side>0&&h.x<107.4)||(side<0&&h.x>107.4))){
+          const u=h.x,sec=caveSection(u),edge=sec.center+side*sec.width;
+          rootGeos.push(rootShape([[[u-.25,sec.y+3.05,edge+side*.12,.12],[u-.06,sec.y+2.49,edge+side*.07,.11],[u+.14,sec.y+1.96,edge+side*.035,.08],[u+.04,sec.y+1.28,edge+side*.035,.045],[u+.20,sec.y+.83,edge+side*.035,.012]]]));
+        }
+      }
+      const upper=mesh("continuous cave ridge "+side,combine(sideWall(span,true),sideRim(span,true),...hulls.map(wallFormations)),stone,root);
+      const roots=rootGeos.length?mesh("continuous ridge roots "+side,combine(...rootGeos),wood,root):null;
+      walls.push({hulls,upper,amount:0,target:0,roots,side});
+    }
     for(const h of dungeon.interior){
-      if(!h.render)continue;
+      if(!h.render||h.face)continue;
       if(h.traversable){mesh("weathered cave shelf",ledgeGeometry(h),stone,root);continue;}
       if(h.id==="cave:threshold-back"){
-        const tunnel=exitTunnelShape();
-        const upper=mesh("open limestone exit throat",tunnel.arch,stone,root);
+        const tunnel=exitTunnelShape(),upper=mesh("open limestone exit throat",tunnel.arch,stone,root);
         mesh("exit vestibule continuation",tunnel.floor,stone,root);
         mesh("nearby real woodland vista",caveVista(layout,mouth),exitLight,root);
-        walls.push({h,upper,amount:0,target:0,roots:null});continue;
+        walls.push({hulls:[h],upper,amount:0,target:0,roots:null});continue;
       }
-      const profile=h.face?sideWall:endWall,rim=h.face?sideRim:endRim;
-      lowerGeos.push(profile(h,false));
-      const upper=mesh(h.id+":upper",combine(profile(h,true),rim(h,true),wallEndCaps(h),wallFormations(h)),stone,root);
-      walls.push({h,upper,amount:0,target:0,roots:null});
-      // A couple of roots in the entrance chamber, following the rock
-      // rather than hovering in the playable passage.
-      if(h.face&&h.x>105.8&&h.x<109.4&&((h.face>0&&h.x<107.4)||(h.face<0&&h.x>107.4))){
-        const u=h.x,s=caveSection(u),edge=s.center+h.face*s.width,side=h.face;
-        const paths=[[[u-.25,s.y+3.05,edge+side*.12,.12],[u-.06,s.y+2.49,edge+side*.07,.11],[u+.14,s.y+1.96,edge+side*.035,.08],[u+.04,s.y+1.28,edge+side*.035,.045],[u+.20,s.y+.83,edge+side*.035,.012]]];
-        walls.at(-1).roots=mesh(h.id+":roots",rootShape(paths),wood,root);
-      }
+      lowerGeos.push(endWall(h,false));
+      const upper=mesh("continuous cave back",combine(endWall(h,true),endRim(h,true)),stone,root);
+      walls.push({hulls:[h],upper,amount:0,target:0,roots:null});
     }
     mesh("continuous cave wall foot",combine(...lowerGeos),stone,root);
 
@@ -164,7 +170,7 @@ export function createCaveView(scene,dungeon,cliffTexture,layout){
     const moved=!previous||Math.hypot(actor.x-previous.x,actor.y-previous.y,actor.z-previous.z,eye.x-previous.ex,eye.z-previous.ez,eye.y-previous.ey)>.035;
     if(scan<=0&&moved){
       scan=.055;previous={x:actor.x,y:actor.y,z:actor.z,ex:eye.x,ez:eye.z,ey:eye.y};
-      for(const w of walls)w.target=caveCutawayTarget(foregroundWallAmount(w.h,eye,actor),w.target);
+      for(const w of walls)w.target=caveCutawayTarget(w.side?caveSideCoverage(w.hulls,eye,actor):foregroundWallAmount(w.hulls[0],eye,actor),w.target);
     }
     for(const w of walls){
       const target=w.target??0,prior=w.amount;
@@ -183,27 +189,23 @@ export function createCaveView(scene,dungeon,cliffTexture,layout){
     const moved=!mouthLast||Math.hypot(actor.x-mouthLast.x,actor.z-mouthLast.z,eye.x-mouthLast.ex,eye.z-mouthLast.ez,eye.y-mouthLast.ey)>.04;
     if(mouthScan<=0&&moved){
       mouthScan=.055;mouthLast={x:actor.x,z:actor.z,ex:eye.x,ez:eye.z,ey:eye.y};
-      for(const part of mouthParts){
-        const h=dungeon.outdoor.find(h=>part.part==="hood"?h.id.endsWith(":lintel"):part.part==="back"?h.id.endsWith(":dark"):h.id.endsWith(":"+part.part));
-        // Far from the entrance keep its complete silhouette. Close to it,
-        // clear an entire foreground section, not a little stippled window.
-        const blocked=near&&h&&hullObstructsBody(h,eye,actor)&&Math.hypot(actor.x-h.x,actor.z-h.z)<2.7;
-        part.blocked=!!blocked;
-      }
+      mouthBlocked=near&&dungeon.outdoor.some(h=>hullObstructsBody(h,eye,actor)&&Math.hypot(actor.x-h.x,actor.z-h.z)<2.7);
     }
-    for(const part of mouthParts){part.hold=part.blocked?.16:Math.max(0,(part.hold??0)-dt);const target=part.hold>0?0:1,old=part.alpha;part.alpha=target+(old-target)*Math.exp(-dt/.12);if(Math.abs(part.alpha-target)<.01)part.alpha=target;if(part.alpha!==old)fade(part.m,part.alpha);}
-    const hood=mouthParts.find(p=>p.part==="hood");if(hood)for(const m of mouthRoots)fade(m,hood.alpha);
+    mouthHold=mouthBlocked?.16:Math.max(0,mouthHold-dt);
+    const mouthTarget=mouthHold>0?0:1;
+    mouthAlpha=mouthTarget+(mouthAlpha-mouthTarget)*Math.exp(-dt/.12);if(Math.abs(mouthAlpha-mouthTarget)<.01)mouthAlpha=mouthTarget;
+    fade(mouthShell,mouthAlpha);for(const m of mouthRoots)fade(m,mouthAlpha);
     // When viewing the cutaway from the bank side, the tunnel is buried;
     // do not reveal an artificial closure from the side/back of the rock.
     const forward=eye.x-x,side=Math.abs(eye.z-z),coverage=clamp((forward-.02)/.45,0,1)*clamp((Math.max(.95,(forward+.75)*1.35)-side+.25)/.6,0,1);
     boreVisible=!!caveCutawayTarget(coverage,boreVisible);const target=boreVisible?1:0;
     boreAlpha=target+(boreAlpha-target)*Math.exp(-dt/.10);if(Math.abs(boreAlpha-target)<.01)boreAlpha=target;
-    if(bore){fade(bore,boreAlpha);mouthShade.visibility=boreAlpha;set(mouthShade,boreAlpha>.015);}
+    if(bore){fade(bore,boreAlpha*mouthAlpha);mouthShade.visibility=boreAlpha*mouthAlpha;set(mouthShade,mouthShade.visibility>.015);}
 
   }
   return {root,entrance,isFloor:m=>floors.includes(m),cutaway,exteriorCutaway,visible(h,y){
-    if(!h?.dungeon)return true;if(!h.render)return false;const wall=walls.find(w=>w.h===h);
-    if(wall)return wall.amount<.58||y<=h.minY+.82;
-    const part=mouthParts.find(p=>h.id.endsWith(p.part==="hood"?":lintel":p.part==="back"?":dark":":"+p.part));return !part||part.alpha>.40;
+    if(!h?.dungeon)return true;if(!h.render)return false;const wall=walls.find(w=>w.hulls.includes(h));
+    if(wall)return wall.amount<.58||y<=caveFloor(h.x)+caveCutHeight+.04;
+    return !dungeon.outdoor.includes(h)||mouthAlpha>.40;
   },setSpace(id,world){root.setEnabled(world&&id===caveSpace);entrance.setEnabled(world&&id!==caveSpace);previous=mouthLast=null;scan=mouthScan=0;}};
 }

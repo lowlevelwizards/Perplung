@@ -5,7 +5,8 @@ import {terrainExtent,dirtMaskSize,terrainHeight} from "./terrain.js";
 // hulls own contacts; sculpted overhangs stay above the usable body space.
 export const caveDepthLight=x=>smooth((x-(caveOrigin+8.1))/5.5);
 const bands=[[-.10,0],[.12,.015],[.40,.025],[.69,.018],[1.12,.065],[1.58,.115],[2.02,.13],[2.45,.10],[2.87,-.13],[3.23,-.30]];
-const capLevel=3;
+const capLevel=2;
+export const caveCutHeight=.40;
 const tone=(x,t,shade=1)=>{
   const entrance=caveDepthLight(x),base=.79+.12*entrance,low=1-.24*(1-t),warm=.055*t+.045*entrance;
   return [(base*low+warm)*shade,(base*low+.005+warm*.33)*shade,(base*low+.095*(1-t)-warm*.26)*shade,1];
@@ -28,10 +29,20 @@ function wallColor(x,side,row){
   const h=bands[row][0],u=x-caveOrigin,shape=.94+.055*Math.sin(u*.88+side*.7)+.045*Math.cos(u*1.86+row*.42);
   return tone(x,smooth((h+.1)/2.9),shape);
 }
+function wallStations(min=caveOrigin,max=caveOrigin+14){
+  const stations=[min];
+  for(let i=1;i<caveSections.length;i++){
+    const a=Math.max(min,caveOrigin+caveSections[i-1][0]),b=Math.min(max,caveOrigin+caveSections[i][0]);
+    if(b<=a)continue;
+    const n=Math.max(2,Math.ceil((b-a)/.35));
+    for(let j=1;j<=n;j++)stations.push(lerp(a,b,j/n));
+  }
+  return stations;
+}
 export function sideWall(h,upper){
-  const side=h.face,min=h.minX,max=h.maxX,n=Math.max(2,Math.ceil((max-min)/.35)),first=upper?capLevel:0,last=upper?bands.length-1:capLevel,b=builder(),cols=last-first+1;
+  const side=h.face,stations=wallStations(h.minX,h.maxX),n=stations.length-1,first=upper?capLevel:0,last=upper?bands.length-1:capLevel,b=builder(),cols=last-first+1;
   for(let i=0;i<=n;i++){
-    const x=lerp(min,max,i/n);
+    const x=stations[i];
     for(let row=first;row<=last;row++){
       const p=wallPoint(x,side,row);b.point(p,wallColor(x,side,row),[x*.29,p[1]*.29+side*.23]);
     }
@@ -41,17 +52,29 @@ export function sideWall(h,upper){
   }
   return b;
 }
+// The outside of a side wall is a real thick ridge, closing all the
+// way down into the low continuous apron instead of a hanging top strip.
+function sideRidge(x,side,upper){
+  const p=wallPoint(x,side,upper?bands.length-1:capLevel),base=wallPoint(x,side,capLevel);
+  return [p,
+    [x,p[1]-.08+.05*Math.sin(x*2.7),p[2]+side*.72],
+    [x,lerp(p[1],base[1],.53),base[2]+side*1.35],
+    [x,base[1]-.36,base[2]+side*1.70]];
+}
 export function sideRim(h,upper){
-  const side=h.face,min=h.minX,max=h.maxX,n=Math.max(2,Math.ceil((max-min)/.35)),row=upper?bands.length-1:capLevel,b=builder();
-  for(let i=0;i<=n;i++){
-    const x=lerp(min,max,i/n),p=wallPoint(x,side,row),width=upper?1.00:.68;
-    const q=[x,p[1]+(upper?.12:-.04)+.04*Math.sin(x*2.7),p[2]+side*width];
-    const r=[x,q[1]-(upper?.40:.14),q[2]+side*.65];
-    b.point(p,tone(x,.37,upper?.54:.68),[x*.28,p[2]*.28]);
-    b.point(q,tone(x,.26,upper?.37:.49),[x*.28,q[2]*.28]);
-    b.point(r,[.17,.18,.24,1],[x*.28,r[2]*.28]);
+  const side=h.face,stations=wallStations(h.minX,h.maxX),b=builder(),cols=4;
+  for(const x of stations){
+    const points=sideRidge(x,side,upper);
+    for(let j=0;j<cols;j++){const p=points[j];b.point(p,tone(x,.34-j*.07,.69-j*.11),[x*.28,p[2]*.28]);}
   }
-  for(let i=0;i<n;i++)for(let j=0;j<2;j++){const a=i*3+j,c=(i+1)*3+j;b.quad(a,c,c+1,a+1,side<0);}
+  for(let i=1;i<stations.length;i++)for(let j=0;j<cols-1;j++){const a=(i-1)*cols+j,c=i*cols+j;b.quad(a,c,c+1,a+1,side<0);}
+  if(upper)for(const x of [stations[0],stations.at(-1)]){
+    const outline=[];for(let row=capLevel;row<bands.length;row++)outline.push(wallPoint(x,side,row));
+    outline.push(...sideRidge(x,side,true).slice(1));
+    const start=b.positions.length/3;
+    for(const p of outline)b.point(p,tone(x,.25,.56),[p[2]*.28,p[1]*.28]);
+    for(let i=1;i<outline.length-1;i++)b.indices.push(start,start+i,start+i+1);
+  }
   return b;
 }
 export function floorShape(){
@@ -76,30 +99,30 @@ export function floorShape(){
 // side/roof hulls surround this opening, preserving the tested passage.
 const arch=[[-.88,-.13],[-.98,.58],[-.94,1.35],[-.76,2.02],[-.46,2.44],[-.10,2.59],[.34,2.47],[.70,2.13],[.94,1.50],[.99,.64],[.88,-.13]];
 export function mouthShapes(mouth){
-  const {x,z,y}=mouth,n=arch.length,inner=[],outer=[],back=[];
+  const {x,z,y}=mouth,n=arch.length,shell=builder(),columns=7;
   for(let i=0;i<n;i++){
-    const [u,v]=arch[i],t=i/(n-1),bulge=.11*Math.sin(i*1.51+.7);
-    inner.push([x+1.48+.10*Math.sin(i*1.7),y+v,z+u]);
+    const [u,v]=arch[i],t=i/(n-1),bulge=.11*Math.sin(i*1.51+.7),sign=Math.sign(u||.01);
     const widen=.38+.19*Math.abs(Math.cos(t*Math.PI)),raise=.50*Math.sin(t*Math.PI)+.08*Math.sin(i*2.3);
-    outer.push([x+1.31+bulge,y+v+raise-.45*Math.abs(Math.cos(t*Math.PI))**3,z+u+Math.sign(u||.01)*widen]);
-    back.push([x-.88+.18*Math.sin(i*.81),y+v+raise+.15*Math.sin(t*Math.PI)-.52*Math.abs(Math.cos(t*Math.PI))**3,z+u+Math.sign(u||.01)*(widen+.10)]);
-  }
-  // Three coarse cutaway bands are continuous at their boundaries.
-  const groups=[];
-  for(const [from,to,part] of [[0,4,"left"],[4,7,"hood"],[7,10,"right"]]){
-    const b=builder(),points=[];
-    for(let i=from;i<=to;i++){
-      const [ix,iy,iz]=inner[i],[ox,oy,oz]=outer[i],mid=[lerp(ix,ox,.45)-.07,lerp(iy,oy,.47),lerp(iz,oz,.47)];
-      const rear=[x-.56,y+arch[i][1]*.98,z+arch[i][0]*.93];
-      for(const [p,shade,coating] of [[rear,.34,0],[inner[i],.72,0],[mid,.93,.15],[outer[i],.99,.43],[back[i],.84,.60]]){
-        const groundTint=smooth((p[1]-y+.2)/1.3),top=smooth((p[1]-y-1.7)/1.1),moss=.14*(1-groundTint)+coating*top*(.45+.40*Math.sin(i*1.65+.5)**2),v=shade*(.96+.045*Math.sin(i*1.64));
-        b.point(p,[lerp(v,v*.48,moss),lerp(v,v*.92,moss),lerp(v,v*.60,moss),1],[p[2]*.43,p[1]*.43+(p[0]-x)*.20]);points.push(p);
-      }
+    const front=[x+1.48+.10*Math.sin(i*1.7),y+v,z+u],
+      outer=[x+1.31+bulge,y+v+raise-.45*Math.abs(Math.cos(t*Math.PI))**3,z+u+sign*widen],
+      shoulder=[x-.35+bulge*.55,y+v+raise+.12*Math.sin(t*Math.PI)-.44*Math.abs(Math.cos(t*Math.PI))**3,z+u+sign*(widen+.21)],
+      bankZ=z+u+sign*(widen+.10),bankX=x-2.75+.14*Math.cos(i*.8),
+      bank=[bankX,terrainHeight(bankX,bankZ)-.23,bankZ],
+      transitionX=x-1.53+.12*Math.sin(i*1.3),transitionZ=lerp(shoulder[2],bankZ,.55),
+      transition=[transitionX,Math.max(terrainHeight(transitionX,transitionZ)-.10,lerp(shoulder[1],bank[1],.47)),transitionZ];
+    const inner=[x-.56,y+v*.98,z+u*.93],lip=[lerp(front[0],outer[0],.45)-.07,lerp(front[1],outer[1],.47),lerp(front[2],outer[2],.47)];
+    // One arch loft with continuous normals. Its outside extends into the
+    // actual hillside, so there is no separate visible rear closure card.
+    const rows=[[inner,.34,0],[front,.72,0],[lip,.93,.15],[outer,.99,.43],[shoulder,.91,.60],[transition,.86,.55],[bank,.78,.40]];
+    for(let j=0;j<columns;j++){
+      const [p,shade,coating]=rows[j];
+      // The two feet remain embedded in terrain at every depth.
+      if(i===0||i===n-1)p[1]=Math.min(p[1],terrainHeight(p[0],p[2])-.23);
+      const groundTint=smooth((p[1]-y+.2)/1.3),top=smooth((p[1]-y-1.7)/1.1),moss=.14*(1-groundTint)+coating*top*(.45+.40*Math.sin(i*1.65+.5)**2),value=shade*(.96+.045*Math.sin(i*1.64));
+      shell.point(p,[lerp(value,value*.48,moss),lerp(value,value*.92,moss),lerp(value,value*.60,moss),1],[p[2]*.43+(p[0]-x)*.24,p[1]*.43]);
     }
-    for(let i=0;i<to-from;i++)for(let j=0;j<4;j++){const a=i*5+j,c=(i+1)*5+j;b.quad(a,c,c+1,a+1,true);}
-    // The interior dark wall and outer back wrap into the existing terrain.
-    groups.push({part,mesh:b,points});
   }
+  for(let i=0;i<n-1;i++)for(let j=0;j<columns-1;j++){const a=i*columns+j,c=(i+1)*columns+j;shell.quad(a,c,c+1,a+1,true);}
   // The recess is a closed curved bore extending *behind* the threshold,
   // not a black card in front of the mouth. Rings taper into the bank;
   // the inside is still rock, but pigment darkens progressively.
@@ -122,13 +145,7 @@ export function mouthShapes(mouth){
     }
   }
   for(let i=0;i<rows;i++)for(let j=0;j<cols;j++){const a=i*(cols+1)+j,b=a+cols+1;shade.quad(a,b,b+1,a+1);}
-  // A solid rocky rear blends into the existing bank. Looking around the
-  // facade never exposes the painted dark tunnel closure from behind.
-  const rear=builder();
-  for(const p of back)rear.point(p,[.76,.80,.76,1],[p[2]*.38,p[1]*.38]);
-  const c=rear.point([x-1.12,y+.99,z],[.63,.68,.64,1],[z*.38,(y+.99)*.38]);
-  for(let i=0;i<back.length-1;i++)rear.indices.push(c,i+1,i);rear.indices.push(c,0,back.length-1);
-  return {groups,dark,rear,shade};
+  return {shell,dark,shade};
 }
 export const caveExitX=caveOrigin+14;
 export const exitAperture=Object.freeze({bottom:-.07,top:2.64,shoulder:1.35,width:1.035,tip:.12,lean:.04});
@@ -191,6 +208,15 @@ export function foregroundWallAmount(h,eye,actor){
 // Use a dead band so a player hovering near a panel boundary cannot
 // repeatedly reverse its fade. Settled walls are fully opaque or hidden.
 export const caveCutawayTarget=(coverage,hidden=false)=>hidden?Number(coverage>.30):Number(coverage>=.68);
+// A continuous side is the unit of presentation, never individual hulls.
+// Only its actual obstruction or a camera on that side opens the ridge.
+export function caveSideCoverage(hulls,eye,actor){
+  if(!hulls.length)return 0;
+  if(hulls.some(h=>hullObstructsBody(h,eye,actor)))return 1;
+  const side=hulls[0].face,sec=caveSection(eye.x);
+  if(side*(eye.z-sec.center)<sec.width*.72)return 0;
+  return Math.max(...hulls.map(h=>foregroundWallAmount(h,eye,actor)));
+}
 export const foregroundWall=(h,eye,actor)=>foregroundWallAmount(h,eye,actor)>.5;
 function endWallPoint(x,side,s,f,row){
   const z=s.center+f*(s.width+.18),[height,offset]=bands[row];
@@ -209,13 +235,13 @@ export function endWall(h,upper){
   return b;
 }
 export function endRim(h,upper){
-  const back=h.id==="cave:back",x=caveOrigin+(back?0:14),s=caveSection(x),side=back?-1:1,b=builder(),row=upper?bands.length-1:capLevel,n=8;
+  const back=h.id==="cave:back",x=caveOrigin+(back?0:14),s=caveSection(x),side=back?-1:1,b=builder(),row=upper?bands.length-1:capLevel,n=8,cols=4;
   for(let i=0;i<=n;i++){
-    const f=i/n*2-1,z=s.center+f*(s.width+.18),p=endWallPoint(x,side,s,f,row);
-    const q=[p[0]+side*.75,p[1]+.04,z],r=[q[0]+side*.7,q[1]-.3,z];
-    b.point(p,tone(x,.3,upper?.53:.68),[p[0]*.3,z*.3]);b.point(q,tone(x,.25,.43),[q[0]*.3,z*.3]);b.point(r,[.17,.18,.24,1],[r[0]*.3,z*.3]);
+    const f=i/n*2-1,p=endWallPoint(x,side,s,f,row),base=endWallPoint(x,side,s,f,capLevel),z=p[2];
+    for(const [j,q] of [[0,p],[1,[p[0]+side*.65,p[1]-.05,z]],[2,[base[0]+side*1.35,lerp(p[1],base[1],.55),z]],[3,[base[0]+side*1.70,base[1]-.36,z]]])
+      b.point(q,tone(x,.34-j*.07,.69-j*.11),[q[0]*.30,q[2]*.30]);
   }
-  for(let i=0;i<n;i++)for(let j=0;j<2;j++){const a=i*3+j,c=(i+1)*3+j;b.quad(a,c,c+1,a+1,!back);}
+  for(let i=0;i<n;i++)for(let j=0;j<cols-1;j++){const a=i*cols+j,c=(i+1)*cols+j;b.quad(a,c,c+1,a+1,!back);}
   return b;
 }
 // Deliberate, chunky tapered roots in one batch, unlit pigment detail
@@ -260,11 +286,10 @@ export function continuousRockApron(){
   // finish on the other side. The continuous strip intentionally stays
   // open across the threshold so the vestibule floor joins the chamber.
   for(const side of [-1,1]){
-    const stations=[caveSections[0][0]];
-    for(let i=1;i<caveSections.length;i++){const a=caveSections[i-1][0],z=caveSections[i][0],n=Math.max(2,Math.ceil((z-a)/.35));for(let j=1;j<=n;j++)stations.push(lerp(a,z,j/n));}
+    const stations=wallStations();
     const uvs=side<0?stations.reverse():stations;
-    for(const u of uvs){
-      const x=caveOrigin+u,p=wallPoint(x,side,capLevel),d=[0,side];
+    for(const x of uvs){
+      const p=wallPoint(x,side,capLevel),d=[0,side];
       path.push({p,d});
     }
     if(side<0){
@@ -289,30 +314,14 @@ export function continuousRockApron(){
 export function floorSeal(){
   const b=builder();
   for(const side of [-1,1]){
-    const stations=[caveSections[0][0]];
-    for(let i=1;i<caveSections.length;i++){const a=caveSections[i-1][0],z=caveSections[i][0],n=Math.max(2,Math.ceil((z-a)/.35));for(let j=1;j<=n;j++)stations.push(lerp(a,z,j/n));}
+    const stations=wallStations();
     const start=b.positions.length/3;
-    for(const u of stations){const x=caveOrigin+u,s=caveSection(x),edge=s.center+side*s.width;for(const r of [-.055,.25]){const z=edge+side*r;b.point([x,s.y-.018,z],tone(x,.05,.79),[x*.24,z*.24]);}}
+    for(const x of stations){const s=caveSection(x),edge=s.center+side*s.width;for(const r of [-.055,.25]){const z=edge+side*r;b.point([x,s.y-.018,z],tone(x,.05,.79),[x*.24,z*.24]);}}
     for(let i=1;i<stations.length;i++){const a=start+(i-1)*2,c=a+2;b.quad(a,c,c+1,a+1,side<0);}
   }
   const start=b.positions.length/3,s=caveSection(caveOrigin);
   for(const x of [caveOrigin-.26,caveOrigin+.055])for(const z of [s.center-s.width-.23,s.center+s.width+.23])b.point([x,s.y-.018,z],tone(x,.05,.79),[x*.24,z*.24]);
   b.quad(start,start+2,start+3,start+1);
-  return b;
-}
-export function wallEndCaps(h){
-  const b=builder();
-  if(!h.face)return b;
-  const side=h.face;
-  for(const x of [h.minX,h.maxX]){
-    const start=b.positions.length/3;
-    for(let row=capLevel;row<bands.length;row++){
-      const p=wallPoint(x,side,row);p[0]+=x===h.minX?.008:-.008;p[2]+=side*.025;
-      const out=[p[0],p[1]-.04,p[2]+side*(.70+.20*smooth(row/(bands.length-1)))];
-      b.point(p,tone(x,.25,.58),[p[2]*.27,p[1]*.27]);b.point(out,tone(x,.18,.38),[out[2]*.27,out[1]*.27]);
-    }
-    for(let i=1;i<bands.length-capLevel;i++){const a=start+(i-1)*2;b.quad(a,a+2,a+3,a+1,x===h.minX);}
-  }
   return b;
 }
 // Flowstone lips and blunt stalactites on the far wall, attached to its
