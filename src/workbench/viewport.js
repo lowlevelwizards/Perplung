@@ -82,8 +82,8 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     return new BABYLON.Color3(color.r / base.r, color.g / base.g, color.b / base.b);
   }
   const painted=paintCaveApproach(continuousReliefPaint(layout),dungeon.mouth),lods=createDetailManager(scene,camera,start,quality.profile,{ready:lighting.detailReady,keepShadow:lighting.keepShadow,changed(mesh){lighting.detailChanged(mesh);if(mesh.metadata?.cutawayRanges)cutaway.invalidate();}}),terrain=createTerrainRenderer(scene,lods,painted.dirt,painted.rock),waterways=createWaterRenderer(scene,lighting,layout);
-  const cave=createCaveView(scene,dungeon,terrain.cliffTexture);
-  for(const mesh of cave.entrance.getChildMeshes())lighting.registerShadowMesh(mesh,true);
+  const cave=createCaveView(scene,dungeon,terrain.cliffTexture,layout);
+  for(const mesh of cave.entrance.getChildMeshes())if(!mesh.metadata?.noShadow)lighting.registerShadowMesh(mesh,true);
   const contacts = [];
   const playableTerrain={isMesh:m=>terrain.isMesh(m)||cave.isFloor(m),isEnabled:()=>worldEnabled};
   const items=createWorldItemView(scene,playableTerrain);

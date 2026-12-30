@@ -1,9 +1,10 @@
+import {caveVista} from "../src/environment/cave-vista.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {generateLayout} from "../src/game/layout.js";
 import {dungeonLayout} from "../src/game/dungeon-layout.js";
 import {caveSection,caveOrigin,caveFloor,caveContains} from "../src/game/spaces.js";
-import {floorShape,sideWall,sideRim,endWall,endRim,mouthShapes,exitShape,foregroundWall,caveDepthLight,paintCaveApproach,rootShape} from "../src/environment/cave-shape.js";
+import {floorShape,sideWall,sideRim,endWall,endRim,mouthShapes,exitTunnelShape,continuousRockApron,wallEndCaps,wallFormations,caveExitX,visibleThroughExit,foregroundWall,caveDepthLight,paintCaveApproach,rootShape} from "../src/environment/cave-shape.js";
 import {dirtMaskForLayout,rockMask,dirtMaskSize,terrainExtent} from "../src/environment/terrain.js";
 const layout=generateLayout(0),d=dungeonLayout(layout);
 function valid(g){
@@ -15,13 +16,14 @@ function valid(g){
 test("the dressed cave has a bounded static mesh budget and exact physical floor contacts",()=>{
   const floor=floorShape();valid(floor);
   for(let i=0;i<floor.positions.length;i+=3){const [x,y,z]=floor.positions.slice(i,i+3);assert(Math.abs(y-caveFloor(x))<1e-8);assert(caveContains(x,z, -1e-7));}
-  const arch=mouthShapes(d.mouth);let count=0;
-  for(const g of [floor,exitShape(),arch.dark,arch.rear,...arch.groups.map(g=>g.mesh)]){valid(g);count+=g.indices.length/3;}
+  const arch=mouthShapes(d.mouth),exit=exitTunnelShape(),vista=caveVista(layout,d.mouth);let count=0;
+  for(const g of [floor,exit.arch,exit.floor,vista,continuousRockApron(),arch.dark,arch.shade,arch.rear,...arch.groups.map(g=>g.mesh)]){valid(g);count+=g.indices.length/3;}
   for(const h of d.interior.filter(h=>h.render&&!h.traversable))for(const up of [false,true]){
     const body=(h.face?sideWall:endWall)(h,up),rim=(h.face?sideRim:endRim)(h,up);valid(body);valid(rim);count+=(body.indices.length+rim.indices.length)/3;
+    if(up)for(const geo of [wallEndCaps(h),wallFormations(h)])if(geo.indices.length){valid(geo);count+=geo.indices.length/3;}
     if(h.face&&!up){for(let i=0;i<body.positions.length;i+=3){const [x,y,z]=body.positions.slice(i,i+3);if(y>caveFloor(x)+.8)continue;const sec=caveSection(x);assert(h.face*(z-sec.center)>=sec.width-.001,"lower rock must not intrude into the walkable floor");}}
   }
-  assert(count<7000,`static architecture triangle count ${count}`);
+  assert(count<10000,`static architecture triangle count ${count}`);
   const roots=rootShape([[[0,3,0,.1],[.2,2,.1,.07],[.3,1,.3,.01]]]);valid(roots);
 });
 test("entrance dirt and mineral stamp is localized, deterministic and leaves authoritative terrain unchanged",()=>{
@@ -38,4 +40,22 @@ test("cutaway selects the foreground wall instead of the whole chamber and dayli
   const west=d.interior.find(h=>h.face===-1&&h.x>100&&h.x<102),east=d.interior.find(h=>h.face===1&&h.x>100&&h.x<102),actor={x:101,y:caveFloor(101),z:0},eye={x:101,y:3.1,z:-5};
   assert(foregroundWall(west,eye,actor));assert(!foregroundWall(east,eye,actor));
   assert.equal(caveDepthLight(caveOrigin+2),0);assert(caveDepthLight(caveOrigin+11)>0&&caveDepthLight(caveOrigin+11)<1);assert.equal(caveDepthLight(caveOrigin+14),1);
+});
+
+test("exit is an open three-dimensional vestibule and a deterministic glimpse of the seeded forest",()=>{
+  const exit=exitTunnelShape(),vista=caveVista(layout,d.mouth),again=caveVista(layout,d.mouth),bore=mouthShapes(d.mouth).dark;
+  for(const key of ["positions","indices","colors","uvs"])assert.deepEqual(vista[key],again[key]);assert(vista.indices.length/3<2200);
+  const depths=g=>new Set(g.positions.filter((_,i)=>i%3===0).map(x=>Math.round(x*100)));
+  assert(depths(exit.arch).size>=3);assert(depths(bore).size>=4);assert(depths(vista).size>20);
+  for(let i=0;i<vista.positions.length;i+=3)assert(vista.positions[i]>=caveExitX+1.15-.001);
+  // A visual torso-height opening stays in front of the solid chart cap.
+  for(let i=0;i<exit.arch.positions.length;i+=3){const [x,y,z]=exit.arch.positions.slice(i,i+3);if(x<caveExitX+.2&&y>caveFloor(caveExitX)+.4&&y<caveFloor(caveExitX)+1.72)assert(Math.abs(z)>.70);}
+});
+
+test("vista ray aperture hides side views and scenery beyond solid upper rock",()=>{
+  const y=caveFloor(caveExitX),eye={x:caveExitX-4,y:y+1.1,z:0};
+  assert(visibleThroughExit(eye,{x:caveExitX+6,y:y+1.1,z:.35}));
+  assert(!visibleThroughExit(eye,{x:caveExitX+6,y:y+1.1,z:4.5}));
+  assert(!visibleThroughExit(eye,{x:caveExitX+6,y:y+7,z:0}));
+  assert(!visibleThroughExit({x:caveExitX+.3,y:y+2,z:0},{x:caveExitX+6,y:y+1,z:0}));
 });
