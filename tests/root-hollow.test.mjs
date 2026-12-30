@@ -5,9 +5,10 @@ import {dungeonLayout,portalCrossing} from "../src/game/dungeon-layout.js";
 import {forestSpace,hollowSpace,pointSpace,hollowSection,hollowOrigin,hollowLength,chartAt,chartContains} from "../src/game/spaces.js";
 import {createWorld,createSession,restoreWorld,persistentCheckpoint,advancePlayerMotion,movementMode} from "../src/game/world.js";
 import {createMotion} from "../src/game/motor.js";
-import {hollowFloorShape} from "../src/environment/hollow-render.js";
+import {hollowFloorShape,entranceGeometry,bankMoss} from "../src/environment/hollow-render.js";
 import {resolveItemSurface,pickupReachable} from "../src/game/item-surfaces.js";
 import {renewableSources} from "../src/game/forage-growth.js";
+import {terrainHeight} from "../src/environment/terrain.js";
 import {supportBelow} from "../src/game/collision.js";
 const layout=generateLayout(0),d=dungeonLayout(layout),h=d.hollow;
 test("root hollow is an actual shortcut with two checked forest anchors and exact physical floor",()=>{
@@ -56,4 +57,23 @@ test("new mushrooms use shared renewal source budget and preserve existing cave 
   for(const item of items){assert.equal(c.sources.get(item.id).space,hollowSpace);assert.equal(resolveItemSurface(d.hulls,item,item.kind).supportId,"ground");}
   assert.equal(c.totals.get("root-hollow:mushroom"),2);
   assert.equal(c.totals.get("limestone-cave:mushroom"),3);
+});
+
+test("root mouths use a continuous grounded bank and mineral cliff instead of closure boxes",()=>{
+  for(const [m,dir] of [[h.upper,1],[h.lower,-1]]){
+    const art=entranceGeometry(m,dir),geo=art.shell;
+    assert.equal(Boolean(art.cliff),dir===-1);
+    assert(geo.indices.length/3<400);
+    for(const g of [geo,dir===1?bankMoss(art.rows):art.recess]){
+      assert(g.positions.every(Number.isFinite));assert(g.colors.every(Number.isFinite));
+      assert.equal(g.colors.length,g.positions.length/3*4);
+      assert(g.indices.every(i=>Number.isInteger(i)&&i>=0&&i<g.positions.length/3));
+    }
+    for(const row of art.rows){const [x,y,z]=row.at(-1)[0];assert(y<=terrainHeight(x,z)-.025);}
+    // Side feet are grounded too. The top arch must not be a standing
+    // rectangular slab: the bank is buried around the entire far rim.
+    if(dir===1)for(const row of [art.rows[0],art.rows.at(-1)])for(const [p] of row){
+      assert(p[1]<=terrainHeight(p[0],p[2])-.025);
+    }
+  }
 });

@@ -83,7 +83,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     return new BABYLON.Color3(color.r / base.r, color.g / base.g, color.b / base.b);
   }
   const painted=paintHollowApproaches(paintCaveApproach(continuousReliefPaint(layout),dungeon.mouth),dungeon.hollow),lods=createDetailManager(scene,camera,start,quality.profile,{ready:lighting.detailReady,keepShadow:lighting.keepShadow,changed(mesh){lighting.detailChanged(mesh);if(mesh.metadata?.cutawayRanges)cutaway.invalidate();}}),terrain=createTerrainRenderer(scene,lods,painted.dirt,painted.rock),waterways=createWaterRenderer(scene,lighting,layout);
-  const cave=createCaveView(scene,dungeon,terrain.cliffTexture,layout),hollow=createHollowView(scene,dungeon.hollow,terrain.dirtTexture,layout);
+  const cave=createCaveView(scene,dungeon,terrain.cliffTexture,layout),hollow=createHollowView(scene,dungeon.hollow,terrain.dirtTexture,layout,terrain.cliffTexture);
   const interiors=new Map([[caveSpace,cave],[hollowSpace,hollow]]),views=[...interiors.values()];
   for(const mesh of views.flatMap(v=>v.entrance.getChildMeshes()))if(!mesh.metadata?.noShadow)lighting.registerShadowMesh(mesh,true);
   const contacts = [];

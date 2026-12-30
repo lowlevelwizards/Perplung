@@ -201,7 +201,11 @@ export function createLighting(scene,seed,camera=null,quality=null,desktop=true,
     fill.specular.set(.28,.32,.46);fill.groundColor.set(.27,.28,.39);
     key.direction.set(-.76,-.63,.13);key.intensity=.12;key.diffuse.set(.66,.75,.92);key.specular.set(.28,.26,.22);
     entranceLight.intensity=.82*day;entranceLight.diffuse.set(.95,.91,.75);
-    if(cave===hollowSpace){fill.intensity=.42;fill.diffuse.set(.88,.83,.94);fill.groundColor.set(.35,.29,.39);key.diffuse.set(.87,.77,.83);scene.clearColor.set(.032,.026,.034,1);}
+    if(cave===hollowSpace){
+      fill.intensity=.34;fill.diffuse.set(.78,.83,.98);fill.groundColor.set(.31,.25,.39);
+      key.diffuse.set(.83,.79,.94);scene.clearColor.set(.025,.026,.036,1);
+      entranceLight.intensity=1.02*day;entranceLight.diffuse.set(1,.86,.60);
+    }
     effectTint.set(.59,.66,.82);
     for(const m of contact){m.emissiveColor.set(.12,.13,.18);m.alpha=.75;}for(const [m,tone] of dayBounce)styleDayBounce(m,tone);
   }
