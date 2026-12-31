@@ -19,7 +19,8 @@ export function caveVista(layout,mouth,options={}){
     const u=i/rows*length,w=lerp(1.10,wide,smooth(u/2.65));
     for(let j=0;j<=cols;j++){
       const z=(j/cols*2-1)*w,y=height(u,z),path=(1-smooth((Math.abs(z)-.68)/.46))*(1-smooth((u-.4)/3.6)),patch=.90+.10*Math.sin(u*1.7+z*2.2),fog=smooth((u-6)/5)*.29;
-      const c=grass.map((v,k)=>lerp(lerp(v*patch,dirt[k],path),distant[k],fog));
+      const shade=options.entranceShade?lerp(.52,1,smooth(u/2.35)):1;
+      const c=grass.map((v,k)=>lerp(lerp(v*patch,dirt[k],path),distant[k],fog)*shade);
       b.point([origin+u,y,z],color(c),[u*.15,z*.15]);
     }
   }

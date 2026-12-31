@@ -1,6 +1,7 @@
 import {caveSpace,forestSpace,caveOrigin,caveSections,caveFloor,caveContains,pointSpace,sameSpace,hollowSpace,hollowOrigin,hollowLength,hollowSections,hollowSection,chartAt,chartContains,chartSection} from "./spaces.js";
 import {indexHulls,nearbyHulls,around} from "./spatial.js";
 import {solidHull,hullContains,bodyRadius} from "./collision.js";
+import {hollowBankEnvelopes} from "../environment/hollow-bank.js";
 import {surfaceAt,terrainHeight,terrainSlope,steepTerrain,waterAt} from "../environment/terrain.js";
 import {resolveItemSurface,pickupReachable,groundSupport} from "./item-surfaces.js";
 const layouts=new WeakMap();
@@ -177,11 +178,15 @@ function findHollow(layout,caveMouth){
 function hollowMouthHulls(m,name,dir){
   const {x,z,y}=m,at=(u,v)=>[x-dir*u,z+v],
     hull=(suffix,u0,u1,v0,v1,bottom,top,options)=>prism("hollow:"+name+":"+suffix,[at(u0,v0),at(u1,v0),at(u1,v1),at(u0,v1)],y+bottom,y+top,options);
+  const bank=hollowBankEnvelopes(m,dir).map(e=>{
+    const body=solidHull(e.points,e.x,e.z,{id:"hollow:"+name+":bank:"+e.i,indices:e.indices});
+    return Object.assign(body,{overhead:false,traversable:false,dungeon:true,render:false});
+  });
   return [
     hull("left",-.65,1.25,-1.42,-.80,-.55,2.38),
     hull("right",-.65,1.25,.80,1.42,-.55,2.38),
     hull("roof",-.65,1.22,-1.42,1.42,2.04,2.63,{overhead:true}),
-    hull("back",-.78,-.58,-.82,.82,-.55,2.38,{render:false})
+    hull("back",-.78,-.58,-.82,.82,-.55,2.38,{render:false}),...bank
   ];
 }
 function buildHollow(site){

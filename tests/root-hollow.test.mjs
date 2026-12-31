@@ -8,7 +8,9 @@ import {createMotion} from "../src/game/motor.js";
 import {hollowFloorShape,entranceGeometry,hollowVaultShape} from "../src/environment/hollow-render.js";
 import {resolveItemSurface,pickupReachable} from "../src/game/item-surfaces.js";
 import {renewableSources} from "../src/game/forage-growth.js";
-import {terrainHeight} from "../src/environment/terrain.js";
+import {terrainHeight,terrainStep,terrainTileDescriptors,terrainTileData} from "../src/environment/terrain.js";
+import {hollowBankProfile,hollowBankEnvelopes} from "../src/environment/hollow-bank.js";
+import {hullContains} from "../src/game/collision.js";
 import {supportBelow} from "../src/game/collision.js";
 const layout=generateLayout(0),d=dungeonLayout(layout),h=d.hollow;
 test("root hollow is an actual shortcut with two checked forest anchors and exact physical floor",()=>{
@@ -59,25 +61,40 @@ test("new mushrooms use shared renewal source budget and preserve existing cave 
   assert.equal(c.totals.get("limestone-cave:mushroom"),3);
 });
 
-test("root mouths use a continuous grounded bank and mineral cliff instead of closure boxes",()=>{
+test("root mouths replace only lattice-aligned terrain cells and join all outside edges",()=>{
+  const tiles=terrainTileDescriptors();
   for(const [m,dir] of [[h.upper,1],[h.lower,-1]]){
-    const art=entranceGeometry(m,dir),geo=art.shell;
+    const art=entranceGeometry(m,dir),geo=art.shell,b=art.bounds;
     assert.equal(Boolean(art.cliff),dir===-1);
-    assert(geo.indices.length/3<400);
-    assert(art.recess.indices.length>0);
-    // The exposed crown should face the sky in Babylon left-handed winding.
-    let ny=0;for(let i=0;i<geo.indices.length;i+=3){const [a,b,c]=geo.indices.slice(i,i+3).map(k=>geo.positions.slice(k*3,k*3+3));if(Math.min(a[1],b[1],c[1])<m.y+1.7)continue;ny+=(b[0]-a[0])*(c[2]-a[2])-(b[2]-a[2])*(c[0]-a[0]);}assert(ny>0);
-    for(const g of [geo,art.recess]){
+    assert(geo.indices.length/3<1600);
+    assert(art.recess.indices.length>0&&art.boreFloor.indices.length>0);
+    // The entire dark liner stays under the terrain crown. It may not
+    // intersect the visible roof and create black polygons from behind.
+    for(let i=0;i<art.recess.positions.length;i+=3){
+      const [x,y,z]=art.recess.positions.slice(i,i+3);
+      assert(art.contact(x,z)>=y-.025);
+    }
+    for(const k of ["minX","maxX","minZ","maxZ"])assert(Math.abs(b[k]/terrainStep-Math.round(b[k]/terrainStep))<1e-8);
+    let removed=0;
+    for(const tile of tiles.filter(t=>t.bounds.maxX>b.minX&&t.bounds.minX<b.maxX&&t.bounds.maxZ>b.minZ&&t.bounds.minZ<b.maxZ)){
+      removed+=(terrainTileData(tile,1).indices.length-terrainTileData(tile,1,[b]).indices.length)/6;
+    }
+    assert.equal(removed,(b.maxX-b.minX)*(b.maxZ-b.minZ)/terrainStep**2);
+    for(const g of [geo,art.recess,art.face,art.foundation,art.boreFloor]){
       assert(g.positions.every(Number.isFinite));assert(g.colors.every(Number.isFinite));
       assert.equal(g.colors.length,g.positions.length/3*4);
       assert(g.indices.every(i=>Number.isInteger(i)&&i>=0&&i<g.positions.length/3));
     }
-    for(const row of art.rows){const [x,y,z]=row.at(-1)[0];assert(y<=terrainHeight(x,z)-.025);}
-    // Side feet are grounded too. The top arch must not be a standing
-    // rectangular slab: the bank is buried around the entire far rim.
-    for(const row of [art.rows[0],art.rows.at(-1)])for(const [p] of row){
-      assert(p[1]<=terrainHeight(p[0],p[2])-.025);
+    for(const row of [...art.rows,...art.apronRows]){
+      for(const [x,y,z] of [row[0][0],row.at(-1)[0]])assert(Math.abs(y-terrainHeight(x,z))<1e-7);
     }
+    for(const [p] of [...art.rows.at(-1),...art.apronRows[0]])assert(Math.abs(p[1]-terrainHeight(p[0],p[2]))<1e-7);
+    // On the centerline the original walkable approach stays level until
+    // the aperture plane; the roof is high, and the bore floor is present.
+    assert.equal(art.apronRows[0].length,art.rows[0].length);
+    assert(Math.abs(art.contact(art.approach,m.z)-terrainHeight(art.approach,m.z))<1e-6);
+    assert(art.contact(art.front,m.z)>m.y+1.9);
+    assert(art.aperture.some(q=>Math.abs(q.v)<1e-5&&q.p[1]>m.y+1.7));
   }
 });
 
@@ -93,15 +110,32 @@ test("vault joins the passage, spans every walkable station and does not alter t
   // Shared physical chart remains independent of the cutaway roof.
   assert.equal(hollowSection(hollowOrigin+5).y,1.2);
 });
-test("both mouth profiles are terrain matched and have a fully capped curved recess",()=>{
+test("both mouths remain grounded on other seeded entrance locations",()=>{
   for(const [x,z,dir,treeX,treeZ] of [[-27.3196,8.1300,1,-23.9196,6.13],[-19.5,19.5,-1,undefined,undefined],[-34.2030,15.5960,1,-30.8030,13.596],[-20,23.5,-1,undefined,undefined]]){
-    const y=terrainHeight(x,z),g=entranceGeometry({x,z,y,treeX,treeZ},dir);
-    assert(g.rows.every(row=>row.at(-1)[0][1]<terrainHeight(row.at(-1)[0][0],row.at(-1)[0][2])));
+    const y=terrainHeight(x,z),m={x,z,y,treeX,treeZ},p=hollowBankProfile(m,dir),g=entranceGeometry(m,dir,p);
+    assert(g.rows.at(-1).every(([q])=>Math.abs(q[1]-terrainHeight(q[0],q[2]))<1e-7));
     for(let i=0;i<g.shell.positions.length/3;i++){
       assert.equal(g.shell.uvs[i*2],(g.shell.positions[i*3]+100)/200);
       assert.equal(g.shell.uvs[i*2+1],(g.shell.positions[i*3+2]+100)/200);
     }
     assert(g.recess.positions.every(Number.isFinite));
     assert(g.recess.indices.every(i=>i>=0&&i<g.recess.positions.length/3));
+    assert(hollowBankEnvelopes(m,dir,p).length<=3);
   }
+});
+test("root bank collision envelopes avoid the portal approach and remain bounded",()=>{
+  for(const [name,m,dir] of [["upper",h.upper,1],["lower",h.lower,-1]]){
+    const bank=h.outdoor.filter(q=>q.id.startsWith("hollow:"+name+":bank:"));
+    assert(bank.length>0&&bank.length<=3);
+    for(const q of bank){
+      assert(!q.traversable&&!q.render);
+      for(const u of [0,.5,1,1.5,2])assert(!hullContains(q,m.x-dir*u,m.z,.25));
+    }
+  }
+});
+test("a cliff mouth does not lift unrelated lower ground or bury its nearby loose stone",()=>{
+  const m={x:-20,z:-18.5,y:terrainHeight(-20,-18.5)},x=-18.524171554483473,z=-15.823910929262638,
+    p=hollowBankProfile(m,-1);
+  assert(Math.abs(p.contact(x,z)-terrainHeight(x,z))<.02);
+  assert(p.rows.at(-1).every(([q])=>Math.abs(q[1]-terrainHeight(q[0],q[2]))<1e-7));
 });

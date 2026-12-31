@@ -6,7 +6,7 @@ import {createCliffTexture} from "./terrain-detail.js";
 
 // One opaque StandardMaterial and one mask. World-space UVs preserve the
 // existing textures/painted trails across tiles and future LOD swaps.
-export function createTerrainRenderer(scene,lods,coverageMask=dirtMask,mineralMask=rockMask){
+export function createTerrainRenderer(scene,lods,coverageMask=dirtMask,mineralMask=rockMask,cutouts=[]){
   const B=BABYLON;
   function asset(name){
     const url=new URL("../../assets/textures/"+name+".webp",import.meta.url),fresh=new URL(import.meta.url).searchParams.get("_fresh");
@@ -59,15 +59,15 @@ export function createTerrainRenderer(scene,lods,coverageMask=dirtMask,mineralMa
         // Ordinary terrain keeps the original mask unchanged.
         if(terrainBank>0.5){
           float upward=smoothstep(.32,.86,normalW.y);
-          if(terrainBank<1.5){exposure.r=mix(1.,exposure.r*.18,upward);exposure.g=0.;}
-          else {exposure.r=max(exposure.r,.97);exposure.g=max(exposure.g,.94);}
+          if(terrainBank<1.5){exposure.r=max(exposure.r,1.-upward);}
+          else {exposure.r=max(exposure.r,(1.-upward)*.96);exposure.g=max(exposure.g,(1.-upward)*.94);}
         }
         // Render-only relief continuity, based on the original surface mask.
         if(exposure.r>0.0){
           vec2 earthUV=(vPositionW.xz+vec2(${campExtent.toFixed(1)}))*(0.25/4.4);
           float face=clamp(exposure.g/max(exposure.r,.001),0.0,1.0);
           vec3 earth=TEXRD(terrainDirt,earthUV).rgb*terrainDirtTint;
-          if(terrainBank>.5&&terrainBank<1.5)earth*=vec3(.80,.70,.66);
+          if(terrainBank>.5&&terrainBank<1.5)earth*=mix(vec3(.84,.75,.69),vec3(1.),smoothstep(.30,.88,normalW.y));
           if(face>.001){
             // Rock art is projected vertically, not stretched out of a
             // horizontal dirt tile. Blend projections only near diagonal
@@ -133,8 +133,9 @@ export function createTerrainRenderer(scene,lods,coverageMask=dirtMask,mineralMa
     const b=tile.bounds;
     // Water and prominent relief retain exact lattice geometry even at
     // distance, so coarse approximations never erase cliffs or shorelines.
-    const exact=waterTileHasWater(tile)||terrainTileHasRelief(tile);
-    const fallback=make("terrain "+tile.key+" distant",terrainTileData(tile,exact?1:8));
+    const cuts=cutouts.filter(c=>b.maxX>c.minX&&b.minX<c.maxX&&b.maxZ>c.minZ&&b.minZ<c.maxZ);
+    const exact=cuts.length>0||waterTileHasWater(tile)||terrainTileHasRelief(tile);
+    const fallback=make("terrain "+tile.key+" distant",terrainTileData(tile,exact?1:8,cuts));
     const entry=exact?{mesh:fallback,fallback}:lods.registerDescriptor({min:[b.minX,tile.minY,b.minZ],max:[b.maxX,tile.maxY,b.maxZ]},
       level=>make("terrain "+tile.key+(level?" L"+level:""),terrainTileData(tile,2**level)),{size:.07,protect:9,fallback});
     return {tile,entry};

@@ -360,12 +360,15 @@ function meshBuilder(){
   }
   return {vertex,quad,indices,finish:()=>({positions,normals,uvs,indices})};
 }
-export function terrainTileData(tile,lod=1){
+export function terrainTileData(tile,lod=1,cutouts=[]){
   if(![1,2,4,8].includes(lod))throw RangeError("Terrain LOD must divide the shared lattice");
   const {minX,minZ}=tile.bounds,mesh=meshBuilder(),n=terrainTileCells;
   const at=(i,j)=>mesh.vertex(minX+i*terrainStep,minZ+j*terrainStep);
   for(let j=0;j<n;j+=lod)for(let i=0;i<n;i+=lod){
     const x=i+lod,z=j+lod;
+    // Entrance replacement meshes share the original lattice boundary.
+    const cx=minX+(i+lod/2)*terrainStep,cz=minZ+(j+lod/2)*terrainStep;
+    if(cutouts.length&&cutouts.some(b=>cx>b.minX&&cx<b.maxX&&cz>b.minZ&&cz<b.maxZ))continue;
     // Edge cells of coarse tiles share every detailed boundary point.
     const border=lod>1&&(i===0||j===0||x===n||z===n);
     if(!border){const a=at(i,j),b=at(x,j),c=at(i,z),d=at(x,z);mesh.indices.push(a,b,d,a,d,c);continue;}

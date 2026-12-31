@@ -204,7 +204,7 @@ export function createLighting(scene,seed,camera=null,quality=null,desktop=true,
     if(cave===hollowSpace){
       fill.intensity=.34;fill.diffuse.set(.78,.83,.98);fill.groundColor.set(.31,.25,.39);
       key.diffuse.set(.83,.79,.94);scene.clearColor.set(.025,.026,.036,1);
-      entranceLight.intensity=1.02*day;entranceLight.diffuse.set(1,.86,.60);
+      entranceLight.intensity=.69*day;entranceLight.diffuse.set(.94,.93,.84);
     }
     effectTint.set(.59,.66,.82);
     for(const m of contact){m.emissiveColor.set(.12,.13,.18);m.alpha=.75;}for(const [m,tone] of dayBounce)styleDayBounce(m,tone);

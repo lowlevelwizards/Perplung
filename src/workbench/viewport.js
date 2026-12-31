@@ -1,7 +1,7 @@
 import {paintCaveApproach} from "../environment/cave-shape.js";
 import {dungeonLayout} from "../game/dungeon-layout.js";
 import {pointSpace,caveSpace,forestSpace,hollowSpace,isUnderground} from "../game/spaces.js";
-import {createHollowView,paintHollowApproaches} from "../environment/hollow-render.js";
+import {createHollowView,paintHollowApproaches,hollowTerrainPatches} from "../environment/hollow-render.js";
 import {createCaveView} from "../environment/cave-render.js";
 import {ropeContactAt} from "../game/rope.js";
 import { createQuality } from "../environment/streaming/render-quality.js";
@@ -82,8 +82,8 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     const base = BABYLON.Color3.FromHexString(baseline);
     return new BABYLON.Color3(color.r / base.r, color.g / base.g, color.b / base.b);
   }
-  const painted=paintHollowApproaches(paintCaveApproach(continuousReliefPaint(layout),dungeon.mouth),dungeon.hollow),lods=createDetailManager(scene,camera,start,quality.profile,{ready:lighting.detailReady,keepShadow:lighting.keepShadow,changed(mesh){lighting.detailChanged(mesh);if(mesh.metadata?.cutawayRanges)cutaway.invalidate();}}),terrain=createTerrainRenderer(scene,lods,painted.dirt,painted.rock),waterways=createWaterRenderer(scene,lighting,layout);
-  const cave=createCaveView(scene,dungeon,terrain.cliffTexture,layout),hollow=createHollowView(scene,dungeon.hollow,terrain.dirtTexture,layout,terrain.cliffTexture,terrain.bankMaterial);
+  const hollowPatches=hollowTerrainPatches(dungeon.hollow),painted=paintHollowApproaches(paintCaveApproach(continuousReliefPaint(layout),dungeon.mouth),dungeon.hollow,hollowPatches),lods=createDetailManager(scene,camera,start,quality.profile,{ready:lighting.detailReady,keepShadow:lighting.keepShadow,changed(mesh){lighting.detailChanged(mesh);if(mesh.metadata?.cutawayRanges)cutaway.invalidate();}}),terrain=createTerrainRenderer(scene,lods,painted.dirt,painted.rock,hollowPatches.map(p=>p.bounds)),waterways=createWaterRenderer(scene,lighting,layout);
+  const cave=createCaveView(scene,dungeon,terrain.cliffTexture,layout),hollow=createHollowView(scene,dungeon.hollow,terrain.dirtTexture,layout,terrain.cliffTexture,terrain.bankMaterial,hollowPatches,terrain.material);
   const interiors=new Map([[caveSpace,cave],[hollowSpace,hollow]]),views=[...interiors.values()];
   for(const mesh of views.flatMap(v=>v.entrance.getChildMeshes()))if(!mesh.metadata?.noShadow)lighting.registerShadowMesh(mesh,true);
   const contacts = [];
@@ -124,7 +124,14 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
         if(mesh){grassMaterial=mesh.material;tuftColor??=grassMaterial.diffuseColor.clone();grassMaterial.diffuseColor=tuftColor.multiply(desiredGrassTint);}return mesh;
       },.055,t=>({x:t.x,z:t.z,y:t.rootY??surfaceAt(t.x,t.z).y,rx:t.width+t.height,rz:t.width+t.height,ry:t.height+.2}),true,register);
     }
-    const groundTufts=rows=>rows.filter(t=>!(dungeon.mouth&&t.rootY==null&&t.x>dungeon.mouth.x-.45&&t.x<dungeon.mouth.x+2.25&&Math.abs(t.z-dungeon.mouth.z)<1.10)&&(t.rootY!=null||dirtCoverage(t.x,t.z,painted.dirt)<.84||dirtCoverage(t.x,t.z,dirtMask)>=.5));
+    const groundTufts=rows=>rows.filter(t=>{
+      if(t.rootY!=null)return true;
+      if(dungeon.mouth&&t.x>dungeon.mouth.x-.45&&t.x<dungeon.mouth.x+2.25&&Math.abs(t.z-dungeon.mouth.z)<1.10)return false;
+      if(dungeon.hollow&&[dungeon.hollow.upper,dungeon.hollow.lower].some((m,i)=>{
+        const dir=i?-1:1,u=(t.x-m.x)*dir;return u>-1.35&&u<.9&&Math.abs(t.z-m.z)<.98;
+      }))return false;
+      return dirtCoverage(t.x,t.z,painted.dirt)<.84||dirtCoverage(t.x,t.z,dirtMask)>=.5;
+    });
     const receivers=new Map(colliders.map(h=>[h.id,h]));
     const receiver=(x,z,c)=>c[6]&&c[6]!==groundSupport?climbContact(receivers.get(c[6]),x,z,.15):surfaceAt(x,z);
     const dynamic=new Set(collectibles.map(item=>item.contact)),shadowMaterial=createContactMaterial(scene);
