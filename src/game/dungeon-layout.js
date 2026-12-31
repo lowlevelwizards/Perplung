@@ -171,7 +171,19 @@ function findHollow(layout,caveMouth){
   }
   for(const {a,b} of pairs.slice(0,80)){
     const surfaceDistance=route(a,b);
-    if(surfaceDistance>=28)return {upper:a,lower:b,surfaceDistance};
+    if(surfaceDistance>=28){
+      // The original candidate is a safe approach at the foot of the
+      // escarpment. Recess the actual threshold as far towards the rock
+      // face as the checked foothold allows instead of putting a tube on
+      // the flat meadow. Identity and the interior chart stay unchanged.
+      const setback=[.75,.50,.25].find(o=>Math.hypot(...terrainSlope(b.x-o,b.z))<.43&&
+        Math.abs(terrainHeight(b.x-o,b.z)-b.y)<.42&&
+        [-.56,0,.56].every(v=>free(b.x-o,b.z+v,.30))&&
+        !layout.items.some(i=>Math.hypot(i.x-b.x+o,i.z-b.z)<.65)&&
+        !layout.bushes.some(i=>Math.hypot(i.x-b.x+o,i.z-b.z)<Math.max(i.width,i.depth)*.40+.30))??0;
+      const x=b.x-setback;
+      return {upper:a,lower:{...b,x,y:terrainHeight(x,b.z)},surfaceDistance};
+    }
   }
   return null;
 }

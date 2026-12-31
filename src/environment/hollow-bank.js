@@ -28,22 +28,29 @@ export function hollowBankProfile(m,dir){
   function floor(x,z){
     const u=(x-m.x)*dir,v=z-m.z,base=terrainHeight(x,z),
       forward=smooth((x-approach)*dir/Math.max(.1,(m.x-approach)*dir)),
-      side=1-smooth((Math.abs(v)-.67)/1.24),
+      side=1-smooth((Math.abs(v)-.67)/.94),
       tail=1-smooth((u-.62)/Math.max(.2,Math.abs(rear-m.x)-.62)),
       edge=smooth(Math.min(z-z0,z1-z)/.52);
     return base-1.10*forward*side*tail*edge;
   }
   function crown(x,z){
     const dist=(x-front)*dir,v=z-m.z,base=terrainHeight(x,z),g=floor(x,z),
-      lip=1-smooth((Math.abs(v)-halfWidth)/.34),
-      // At the mouth the roof is only the thin arched lip. Shoulders
-      // return to the sunken approach at identical vertices; no vertical
-      // dirt wings or broad freestanding mound. Behind it the original
-      // hillside gradually becomes the roof again.
+      // A broad earthen shoulder encloses the bore. Its height follows
+      // the original hillside behind the lip rather than shrinking to a
+      // detached tube and then growing again at the cliff.
+      center=floor(front,m.z)+2.13,
+      join=cliff?smooth((dist-1.30)/1.55):smooth((dist-.48)/2.12),
+      shoulder=1-smooth((Math.abs(v)-.66)/(cliff?1.62:1.37)),
+      bankHeight=lerp(center,terrainHeight(x,m.z),join),
+      fade=smooth(Math.min(z-z0,z1-z)/.60)*smooth(Math.abs(rear-x)/.65),
+      mass=Math.max(0,bankHeight-base)*shoulder*fade,
       cover=1-smooth((dist-1.20)/.85),
-      arch=(mouthRise(v)+.23*lip)*cover,
+      arch=(mouthRise(v)+.32*(1-smooth((Math.abs(v)-halfWidth)/.55)))*cover,
       earth=Math.max(0,base-g)*smooth(dist/1.15);
-    return g+Math.max(arch,earth);
+    // The face and roof use the very same ridge; a broad transition
+    // into untouched terrain leaves no narrow freestanding border.
+    return Math.max(g+Math.max(arch,earth),base+mass);
+
   }
   const rows=xs.map(x=>zs.map(z=>[[x,crown(x,z),z],white])),
     apronRows=approachXs.map(x=>zs.map(z=>[[x,floor(x,z),z],white])),

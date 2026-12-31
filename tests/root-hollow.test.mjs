@@ -156,3 +156,28 @@ test("entrance is a real descent shared by both authoritative feet and rendering
     }
   }
 });
+
+test("both banks have substantial shoulders and the cliff crown connects to rising ground without a tube-like dip",()=>{
+  for(const [m,dir] of [[h.upper,1],[h.lower,-1]]){
+    const p=hollowBankProfile(m,dir),f=p.front;
+    // Material thickness beside the bore; the arch no longer ends in
+    // a thin free-standing edge at its feet.
+    for(const side of [-1,1]){
+      const z=m.z+side*1.20;
+      assert(p.contact(f,z)-p.ground(f,z)>.35);
+      assert(p.contact(f,z)-terrainHeight(f,z)>.14);
+    }
+    if(dir<0){
+      const crest=Array.from({length:9},(_,i)=>p.contact(f+dir*i*.25,m.z));
+      assert(Math.min(...crest)>=crest[0]-.18);
+    }
+    const art=entranceGeometry(m,dir,p);
+    // The dark bore floor is welded; every position has a single vertex
+    // rather than four independently lit copies at cell boundaries.
+    const keys=new Set();
+    for(let i=0;i<art.boreFloor.positions.length;i+=3){
+      const key=art.boreFloor.positions.slice(i,i+3).join(":");
+      assert(!keys.has(key));keys.add(key);
+    }
+  }
+});
