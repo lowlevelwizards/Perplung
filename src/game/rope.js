@@ -1,7 +1,7 @@
 // One persistent coil owns its attachments. Routes are bounded sampled
 // curves over the real terrain, not a collection of simulated rigid bodies.
 import { surfaceAt,groundSurface,terrainSlope,terrainNormal,groundNormal,clearOfSteepTerrain,playableExtent,waterAt } from "../environment/terrain.js";
-import { regionalCrossings } from "../environment/terrain-relief.js";
+import {definitionForLayout} from "./world-definition.js";
 import { rockColliders,hullContains,bodyRadius,sweepContact,climbContact,clearUnder } from "./collision.js";
 import { nearbyHulls,hullById,around } from "./spatial.js";
 import { resolveItemSurface,groundSupport } from "./item-surfaces.js";
@@ -16,7 +16,7 @@ const ground=(p,hulls)=>({...p,y:groundSurface(hulls,p.x,p.z).y});
 const eligible=h=>h?.id&&(h.id.startsWith("rope-anchor:")||h.id.startsWith("tree")&&h.radius>=.23&&h.radius<1.25||
   h.id.startsWith("rock")&&h.kind!=="stepping"&&h.maxY-h.minY>.55&&h.radius<1.40||h.kind==="ruin"&&h.radius<.90&&h.maxY-h.minY>.65);
 export function addCrossingAnchors(layout){
-  const {upper,lower}=regionalCrossings.escarpment,{north,south}=regionalCrossings.gorge;
+  const {geography}=definitionForLayout(layout),{upper,lower}=geography.crossings.escarpment,{north,south}=geography.crossings.gorge;
   // Reserve natural upright stones just beside the established trailheads,
   // before the outer ecology competes for their space.
   for(const [key,base,dx,dz] of [["high",upper,-1.1,1.25],["low",lower,1.25,1.2],["north",north,-1.4,0],["south",south,-1.4,0]]){
@@ -27,7 +27,7 @@ export function addCrossingAnchors(layout){
   }
   // A single abandoned starter coil makes the first traversal tool
   // discoverable without changing the weighted basket loot.
-  for(const [x,z] of [[-2.1,.65],[-1.0,-2.2],[-2.8,.8]]){
+  for(const [x,z] of geography.home.ropeCandidates){
     const p=resolveItemSurface(layout.solidHulls,{x,z,supportId:groundSupport},"rope");
     if(!p||layout.items.some(i=>dist(i,p)<.48))continue;
     const item={id:"rope-0",kind:"rope",x,z,supportId:p.supportId,surfaceY:p.surfaceY,scale:[.22,.22,.22],rotation:[0,.6,0],burial:.025};

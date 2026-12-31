@@ -12,7 +12,8 @@ import { itemsChanged,changedItemIdsSince } from "./item-index.js";
 import { indexHulls } from "./spatial.js";
 import { dropProfile, consuming, pitReach } from "./actions.js";
 import { createMotion, advanceMotion, walkDefaults, isTraversing, landingInjuryImpact,beginRopeTraversal } from "./motor.js";
-import { generateLayout, layoutVersion, spawn, firepitId, firepitRadius } from "./layout.js";
+import { generateLayout, firepitId, firepitRadius } from "./layout.js";
+import {definitionForLayout,checkpointLayoutVersion,supportedLayoutVersions} from "./world-definition.js";
 import { vegetationForLayout,terrainPace } from "../environment/vegetation-query.js";
 import { groundSurface,localGroundProfile,surfaceAt } from "../environment/terrain.js";
 import { angleDelta } from "../math.js";
@@ -46,14 +47,16 @@ function obstacles(state){
   return collisionCache.get(state);
 }
 export function createWorld(seed=0,layout=generateLayout(seed)){
-  const state={version:protocolVersion,layoutVersion:layout.version??layoutVersion,seed,tick:0,itemRevision:0,floatingItems:{},fishStocks:{},wildlifeOffers:{},featherFalls:[],wildlife:createWildlife(layout),players:{},items:Object.fromEntries(layout.items.map(item=>[item.id,{...clone(item),location:{type:"ground"}}])),campfire:{...fire.createCampfireState(),id:firepitId,x:0,z:0},campfires:Object.fromEntries((layout.campsites??[]).map(site=>[site.id,{...site,...fire.createCampfireState(site.stones)}]))};
+  const definition=definitionForLayout(layout);
+  if(definition.seed!==seed)throw Error("World seed does not match its layout");
+  const state={version:protocolVersion,layoutVersion:definition.version,seed:definition.seed,tick:0,itemRevision:0,floatingItems:{},fishStocks:{},wildlifeOffers:{},featherFalls:[],wildlife:createWildlife(layout),players:{},items:Object.fromEntries(layout.items.map(item=>[item.id,{...clone(item),location:{type:"ground"}}])),campfire:{...fire.createCampfireState(),id:firepitId,x:definition.geography.home.x,z:definition.geography.home.z},campfires:Object.fromEntries((layout.campsites??[]).map(site=>[site.id,{...site,...fire.createCampfireState(site.stones)}]))};
   layoutCache.set(state,layout);rememberSeededItems(state,layout);collisionCache.set(state,indexHulls(layout.solidHulls||layout.rockHulls?dungeonLayout(layout).hulls:rockColliders(layout.placements.boulder)));initializeResourceGrowth(state,layout);return state;
 }
 export function joinPlayer(state,id){
   if(typeof id!=="string"||!id||id.length>128||["__proto__","constructor","prototype"].includes(id))throw Error("Invalid player identifier");
   if(Object.hasOwn(state.players,id))return state.players[id];
-  const n=Object.keys(state.players).length;
-  return state.players[id]={id,motion:createMotion(spawn.x,spawn.z+n*.55,spawn.yaw),slots:Array(slotCount).fill(null),settings:{...walkDefaults},selected:0,equipped:false,lastPocket:0,
+  const n=Object.keys(state.players).length,{spawn:homeSpawn}=definitionForLayout(layoutForWorld(state)).geography.home;
+  return state.players[id]={id,motion:createMotion(homeSpawn.x,homeSpawn.z+n*.55,homeSpawn.yaw),slots:Array(slotCount).fill(null),settings:{...walkDefaults},selected:0,equipped:false,lastPocket:0,
     vitality:createVitality(),resting:false,transfer:null,foodAction:null,fishing:null,lastSequence:0,input:{x:0,z:0,faceOnly:false,jumpId:0,tick:state.tick},connected:true};
 }
 function receive(state,p,item,slot){
@@ -462,9 +465,9 @@ export function persistentCheckpoint(state){layoutForWorld(state);return compact
 export function persistentItemChanges(state){layoutForWorld(state);return changedSeededItems(state);}
 const compatibleWildlife=(changes,version)=>version>=68?changes:Object.fromEntries(Object.entries(changes??{}).filter(([id])=>!id.startsWith("bird:")));
 export function restoreWorld(data){
-  if(![56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,protocolVersion].includes(data?.version)||![39,40,41,42,43,layoutVersion].includes(data.layoutVersion))throw Error("Incompatible world version");
+  if(![56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,protocolVersion].includes(data?.version)||!supportedLayoutVersions.includes(data.layoutVersion))throw Error("Incompatible world version");
   if(data.format==="seed+changes"){
-    const state=createWorld(data.seed,generateLayout(data.seed,data.layoutVersion>=42?layoutVersion:data.layoutVersion));
+    const state=createWorld(data.seed,generateLayout(data.seed,checkpointLayoutVersion(data.layoutVersion)));
     applyWorldChanges(state,data.changes);
     Object.assign(state,{tick:data.tick,itemRevision:data.itemRevision,resourceGrowth:clone(data.resourceGrowth??null),berryGrowth:clone(data.berryGrowth??{}),floatingItems:clone(data.floatingItems??{}),fishStocks:clone(data.fishStocks??{}),wildlifeOffers:clone(data.wildlifeOffers??{}),featherFalls:clone(data.featherFalls??[]),wildlife:restoreWildlife(state.wildlife,compatibleWildlife(clone(data.wildlife??{}),data.version)),players:clone(data.players),campfire:clone(data.campfire),campfires:clone(data.campfires??{})});
     return upgradeWorld(state,data.version,true);
@@ -472,7 +475,7 @@ export function restoreWorld(data){
   const state=clone(data);
   if(state.layoutVersion===42||state.layoutVersion===43){
     const prior=state.layoutVersion;
-    state.layoutVersion=layoutVersion;
+    state.layoutVersion=checkpointLayoutVersion(prior);
     for(const item of layoutForWorld(state).items)if((item.id.startsWith("hollow:")||prior===42&&item.id.startsWith("cave:"))&&!state.items[item.id])state.items[item.id]={...clone(item),location:{type:"ground"}};
   }
   return upgradeWorld(state,data.version);
@@ -553,7 +556,7 @@ export function retirePlayer(state,id){
     let plan=null;
     for(const q of [{x,z,supportId},{...position,supportId},...Array.from({length:24},(_,j)=>{
       const a=angle+j*Math.PI/4,r=.65+Math.floor(j/8)*.65;return {x:position.x+Math.sin(a)*r,z:position.z+Math.cos(a)*r,supportId:groundSupport};
-    }),{...spawn,supportId:groundSupport}]){
+    }),{...definitionForLayout(layoutForWorld(state)).geography.home.spawn,supportId:groundSupport}]){
       const point=resolveItemSurface(hulls,q,members[0].kind,true);
       if(point&&(plan=planGroundDrop(state,ids,point,angle,hulls)))break;
     }

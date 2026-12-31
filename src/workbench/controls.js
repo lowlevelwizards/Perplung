@@ -5,6 +5,7 @@ import { characterHeight } from "../character/rig.js";
 import { bindPoseWorkbench } from "./pose.js";
 import { bindMovement } from "./movement.js";
 import { bindFirepit } from "./firepit.js";
+import {bindWorldSeedControl} from "./world-seed.js";
 
 export function bindControls(viewport, models) {
   const { engine, camera } = viewport;
@@ -18,6 +19,7 @@ export function bindControls(viewport, models) {
     trayToggle.setAttribute("aria-label", tray.hidden ? "Show controls" : "Hide controls");
     engine.resize();
   });
+  const seedControl=bindWorldSeedControl(client);
   const qualitySelect=document.getElementById("graphics-quality");
   qualitySelect.value=viewport.quality.name();
   qualitySelect.addEventListener("change",()=>viewport.quality.set(qualitySelect.value));
@@ -123,6 +125,7 @@ export function bindControls(viewport, models) {
     const camp = model.value === "campfire", person = model.value === "character";
     const active = (camp || person) && environment.value === "outdoors";
     const reference = person && active;
+    seedControl.hidden=!active;
     document.getElementById("environment-control").hidden = !(camp || person);
     document.getElementById("ground-control").hidden = !active;
     document.getElementById("sky-control").hidden = !active;timeControl.hidden=!active;

@@ -97,6 +97,7 @@
       "./src/environment/wind.js",
       "./src/environment/wood-geometry.js",
       "./src/environment/woodland-shadow.js",
+      "./src/environment/world-geography.js",
       "./src/game/actions.js",
       "./src/game/campfire-state.js",
       "./src/game/catalog.js",
@@ -139,6 +140,7 @@
       "./src/game/wildlife/rabbit.js",
       "./src/game/wildlife/roosts.js",
       "./src/game/world-checkpoint.js",
+      "./src/game/world-definition.js",
       "./src/game/world.js",
       "./src/geometry.js",
       "./src/main.js",
@@ -177,6 +179,7 @@
       "./src/workbench/thumbstick.js",
       "./src/workbench/viewport.js",
       "./src/workbench/vitality.js",
+      "./src/workbench/world-seed.js",
       // END GENERATED MODULE MAP
     ]) {
       const url = new URL(path, document.baseURI);
@@ -369,6 +372,13 @@
       <label for="environment">Setting</label>
       <select id="environment"><option value="studio">Studio</option><option value="outdoors" selected>Outdoors</option></select>
     </div>
+    <form class="control" id="world-seed-control" hidden>
+      <label for="world-seed">World seed <output id="world-seed-version"></output></label>
+      <input id="world-seed" type="text" inputmode="numeric" maxlength="10" pattern="[0-9]{1,10}" autocomplete="off" spellcheck="false" required>
+      <div class="seed-actions"><button type="button" id="world-seed-random">Random</button><button type="button" id="world-seed-reference">Reference</button></div>
+      <button type="submit" id="world-seed-open">Open fresh test world</button>
+      <small id="world-seed-help">Starts a new local test session.</small>
+    </form>
     <div class="control" id="ground-control" hidden>
       <label for="ground-color">Ground color</label>
       <input type="color" id="ground-color" value="#AAED71">

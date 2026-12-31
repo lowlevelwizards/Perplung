@@ -1,25 +1,9 @@
 import {smooth} from "../math.js";
+import {referenceGeography} from "./world-geography.js";
 
 // Canonical landforms determine connectivity before ecology is placed.
 // The high western shelf and its cross-cut are regional terrain, not bumps
 // smoothed away by paths. Only the smaller local landforms yield to trails.
-export const landforms=Object.freeze([
-  {id:"west-ravine",kind:"ravine",x:-17,z:-9,yaw:.19,length:9.5,width:3.8,depth:2.55,floor:.95,bank:1.35},
-  {id:"woodland-bluff",kind:"bluff",x:-17,z:10,yaw:-.16,length:9.5,width:9.0,height:2.9,top:1.65,west:6.5,east:1.25},
-  {id:"north-berm",kind:"berm",x:-15,z:-25,yaw:1.04,length:6.8,width:4.0,height:.82,depth:.66},
-  {id:"south-valley",kind:"valley",x:-20,z:35,yaw:.48,length:10.5,width:7.2,depth:1.8},
-  {id:"east-cut",kind:"ravine",x:27,z:-17,yaw:-.42,length:6.8,width:3.8,depth:1.85,floor:.8,bank:1.55},
-  {id:"western-highwoods",kind:"shelf",regional:true,x:-32,z:0,yaw:0,length:44,width:16,height:5.8,top:9.2,westTop:13.6,west:2.4,east:2.25},
-  {id:"highwoods-gorge",kind:"ravine",regional:true,x:-30.6,z:-6.0,yaw:Math.PI/2,length:14.5,westLength:10.8,width:6.2,depth:5.1,floor:1.40,bank:2.0},
-  {id:"southern-hollow",kind:"valley",regional:true,x:-8,z:29,yaw:-.16,length:15,width:12,depth:2.7}
-].map(f=>Object.freeze({...f,c:Math.cos(f.yaw),s:Math.sin(f.yaw),radius:Math.hypot(f.width,f.length)})));
-
-// Real terrain trailheads, not interaction objects. Both ends are on
-// safe ground and can later be used by installed traversal equipment.
-export const regionalCrossings=Object.freeze({
-  escarpment:Object.freeze({lower:Object.freeze([-19.65,20]),upper:Object.freeze([-23.6,20])}),
-  gorge:Object.freeze({north:Object.freeze([-32.6,-11.15]),south:Object.freeze([-32.6,-1])})
-});
 export function reliefLocal(feature,x,z){
   const dx=x-feature.x,dz=z-feature.z;
   return {u:dx*feature.c-dz*feature.s,v:dx*feature.s+dz*feature.c};
@@ -79,18 +63,24 @@ export function reliefProfile(f,x,z){
   }
   return -f.depth*(1-smooth(Math.abs(u)/f.width))*taper;
 }
-const localForms=landforms.filter(f=>!f.regional);
-const shelf=landforms.find(f=>f.id==="western-highwoods");
-const gorge=landforms.find(f=>f.id==="highwoods-gorge");
-const hollow=landforms.find(f=>f.id==="southern-hollow");
-export function localRelief(x,z){
-  let height=0;for(const f of localForms)height+=reliefProfile(f,x,z);return height;
+// Prepared transforms and related landforms belong to a single recipe.
+export function compileRelief(geography){
+  const landforms=Object.freeze(geography.landforms.map(f=>Object.freeze({...f,c:Math.cos(f.yaw),s:Math.sin(f.yaw),radius:Math.hypot(f.width,f.length)})));
+  const byId=new Map(landforms.map(f=>[f.id,f])),localForms=landforms.filter(f=>!f.regional);
+  const groups=geography.regionalGroups.map(g=>({base:byId.get(g.base),cut:byId.get(g.cut),outlet:g.outlet??0}));
+  function localRelief(x,z){
+    let height=0;for(const f of localForms)height+=reliefProfile(f,x,z);return height;
+  }
+  function regionalRelief(x,z){
+    let total=0;
+    for(const {base,cut,outlet} of groups){
+      const h=reliefProfile(base,x,z);
+      // Paired ravines cut a raised form down toward its drainage outlet.
+      total+=cut?h+Math.max(0,h-outlet)*reliefProfile(cut,x,z)/cut.depth:h;
+    }
+    return total;
+  }
+  return {landforms,localRelief,regionalRelief,terrainRelief:(x,z)=>localRelief(x,z)+regionalRelief(x,z)};
 }
-export function regionalRelief(x,z){
-  const height=reliefProfile(shelf,x,z);
-  // The gorge cuts the shelf down to the underlying lowland, rather
-  // than digging a closed pit at its mouth. Its east end drains out.
-  const cut=Math.max(0,height-.40)*reliefProfile(gorge,x,z)/gorge.depth;
-  return height+cut+reliefProfile(hollow,x,z);
-}
-export function terrainRelief(x,z){return localRelief(x,z)+regionalRelief(x,z);}
+export const {landforms,localRelief,regionalRelief,terrainRelief}=compileRelief(referenceGeography);
+export const regionalCrossings=referenceGeography.crossings;

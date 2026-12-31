@@ -5,7 +5,7 @@ import {dungeonLayout,portalCrossing} from "../src/game/dungeon-layout.js";
 import {caveSpace,forestSpace,pointSpace,caveFloor,caveContains,sameSpace} from "../src/game/spaces.js";
 import {createWorld,createSession,restoreWorld,persistentCheckpoint,protocolVersion,movementMode,advancePlayerMotion} from "../src/game/world.js";
 import {createMotion} from "../src/game/motor.js";
-import {surfaceAt,terrainHeight} from "../src/environment/terrain.js";
+import {surfaceAt,terrainHeight,localGroundProfile,groundSurface} from "../src/environment/terrain.js";
 import {resolveItemSurface,pickupReachable} from "../src/game/item-surfaces.js";
 import {hullContains,supportBelow,ceilingLimit,bodyRadius,climbContact} from "../src/game/collision.js";
 const layout=generateLayout(0),d=dungeonLayout(layout),o=d.portal.out;
@@ -84,9 +84,11 @@ test("legacy E4 checkpoint still loads without moving outdoor belongings",()=>{
 });
 
 test("D3 adds only the authored cave finds; legacy saves migrate without changing forest facts",()=>{
-  const old=generateLayout(0,42),next=layout;
-  assert.deepEqual(next.items.filter(i=>pointSpace(i)===forestSpace),old.items);
-  assert.deepEqual(next.placements,old.placements);
+  const old=generateLayout(0,42),caveOnly=generateLayout(0,43),next=layout;
+  // Compare the cave release itself: the subsequent hollow release seats
+  // nearby exterior items on its real sculpted entrance terrain.
+  assert.deepEqual(caveOnly.items.filter(i=>pointSpace(i)===forestSpace),old.items);
+  assert.deepEqual(caveOnly.placements,old.placements);
   const before=createWorld(0,old),session=createSession(before),p=session.join("old");
   const stick=before.items["stick-0"];place(p,stick.x,stick.z,0);
   assert(command(session,p,{type:"pickup",id:stick.id}).ok);
@@ -94,7 +96,13 @@ test("D3 adds only the authored cave finds; legacy saves migrate without changin
   for(const save of [persistentCheckpoint(before),session.snapshot()]){
     save.version=84;
     const migrated=restoreWorld(save);assert.equal(migrated.layoutVersion,next.version);
-    for(const [id,item] of Object.entries(before.items))assert.deepEqual(migrated.items[id],item);
+    for(const [id,item] of Object.entries(before.items)){
+      const y=groundSurface(d.hulls,item.x,item.z).y;
+      const reseat=item.supportId==="ground"&&item.location.type==="ground"&&localGroundProfile(d.hulls,item.x,item.z)&&
+        (save.format==="seed+changes"||Math.abs(y-item.surfaceY)>.001);
+      const expected=reseat?{...item,surfaceY:y}:item;
+      assert.deepEqual(migrated.items[id],expected);
+    }
     assert.deepEqual(migrated.players,before.players);
     assert.equal(Object.keys(migrated.items).length,next.items.length);
     assert.equal(migrated.items["cave:relic"].location.type,"ground");

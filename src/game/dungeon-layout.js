@@ -1,5 +1,6 @@
 import {caveSpace,forestSpace,caveOrigin,caveSections,caveFloor,caveContains,pointSpace,sameSpace,hollowSpace,hollowOrigin,hollowLength,hollowSections,hollowSection,chartAt,chartContains,chartSection} from "./spaces.js";
 import {indexHulls,nearbyHulls,around,setGroundProfiles} from "./spatial.js";
+import {definitionForLayout} from "./world-definition.js";
 import {solidHull,hullContains,bodyRadius} from "./collision.js";
 import {hollowBankEnvelopes,hollowBankProfile} from "../environment/hollow-bank.js";
 import {surfaceAt,groundSurface,localGroundProfile,terrainHeight,terrainSlope,steepTerrain,waterAt} from "../environment/terrain.js";
@@ -63,10 +64,10 @@ function mouthRock(id,corners,bottom,top,{overhead=false}={}){
   const h=solidHull(points,cx,cz,{id,indices});Object.assign(h,{overhead,traversable:false,dungeon:true,render:true,faces,stoneMouth:true});return h;
 }
 function findMouth(layout){
-  const candidates=[];
+  const candidates=[],site=definitionForLayout(layout).geography.dungeonSites.cave;
   // Anchor against the actual eastern escarpment. Only add an entrance
   // when the mouth, side stones and approach do not consume existing props.
-  for(let z=-24;z<=24;z+=.5)for(let x=-24;x<=-18;x+=.25){
+  for(let z=site.minZ;z<=site.maxZ;z+=.5)for(let x=site.minX;x<=site.maxX;x+=.25){
     if(steepTerrain(x,z)||waterAt(x,z)||Math.hypot(...terrainSlope(x,z))>.40)continue;
     const y=terrainHeight(x,z),rise=terrainHeight(x-2,z)-y;
     if(rise<2.6||Math.abs(terrainHeight(x+1.5,z)-y)>.50)continue;
@@ -74,7 +75,7 @@ function findMouth(layout){
     if(points.some(([a,b])=>layout.solidHulls.some(h=>hullContains(h,a,b,.56))))continue;
     if(points.some(([a,b])=>layout.items.some(i=>Math.hypot(i.x-a,i.z-b)<.45)))continue;
     if(points.slice(0,3).some(([a,b])=>steepTerrain(a,b)||Math.abs(terrainHeight(a,b)-y)>.48))continue;
-    candidates.push({x,z,y,score:Math.abs(z-9)+Math.abs(rise-3.2)});
+    candidates.push({x,z,y,score:Math.abs(z-site.preferredZ)+Math.abs(rise-3.2)});
   }
   candidates.sort((a,b)=>a.score-b.score);return candidates[0]??null;
 }
@@ -118,14 +119,14 @@ function findHollow(layout,caveMouth){
     }
     return true;
   };
-  const upper=[],lower=[];
-  for(const t of layout.trees.filter(t=>t.species==="oak"&&["adult","elder"].includes(t.age)&&t.x<-24&&t.z>-30&&t.z<34)){
+  const upper=[],lower=[],site=definitionForLayout(layout).geography.dungeonSites.hollow;
+  for(const t of layout.trees.filter(t=>t.species==="oak"&&["adult","elder"].includes(t.age)&&t.x<site.treeMaxX&&t.z>site.treeMinZ&&t.z<site.treeMaxZ)){
     for(const dx of [-2.8,-3.4,-4])for(const dz of [-2,-1,0,1,2]){
       const x=t.x+dx,z=t.z+dz;
       if(candidate(x,z,1))upper.push({x,z,y:terrainHeight(x,z),treeX:t.x,treeZ:t.z});
     }
   }
-  for(let z=-31;z<=33;z+=.5)for(let x=-21;x<=-17;x+=.5){
+  for(let z=site.lower.minZ;z<=site.lower.maxZ;z+=.5)for(let x=site.lower.minX;x<=site.lower.maxX;x+=.5){
     if(caveMouth&&Math.hypot(caveMouth.x-x,caveMouth.z-z)<6)continue;
     const y=terrainHeight(x,z);
     if(terrainHeight(x-2,z)-y>=2.6&&candidate(x,z,-1))lower.push({x,z,y});

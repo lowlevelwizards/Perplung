@@ -2,35 +2,16 @@
 // spring-fed branch and two natural basin reaches before ecology is placed.
 // These are broad drainage constraints, not independently scattered ponds.
 import { clamp,lerp,smooth } from "../math.js";
+import {referenceGeography} from "./world-geography.js";
 
 // x/z guide, water level, half-width, centre depth. All levels fall
 // downstream; the widened reaches flatten into quiet, connected pools.
-const reaches=[
-  [11.0,-13.5,.32,0,.19],
-  [12.2,-12,.29,1.05,.25],
-  [14.4,-9,.17,1.25,.29],
-  [16.3,-5,-.13,1.16,.32],
-  [16.8,-1,-.49,1.38,.35],
-  [14.7,3,-.54,1.24,.30],
-  [12.1,6,-.58,1.14,.28],
-  [9.8,9,-.65,1.65,.34],
-  [8.8,12,-.68,2.75,.52],
-  [9.8,15,-.70,1.62,.37],
-  [11.9,18,-.76,1.13,.28],
-  [13.3,22,-.81,1.20,.29],
-  [12.1,26,-.86,1.38,.31],
-  [10.1,30,-.94,1.32,.35],
-  [8.7,34,-1.09,1.52,.35],
-  [7.8,38,-1.28,2.32,.44],
-  [6.9,41,-1.32,2.85,.50],
-  [7.4,44,-1.32,0,.20]
-];
-const minZ=reaches[0][1],maxZ=reaches.at(-1)[1],step=.375;
+const step=.375;
 // Choose a low-cost corridor in each cross-section, then damp the offsets.
 // This uses the actual underlying hills and keeps a coherent winding axis,
 // while the nominal drainage profile guarantees no uphill water flow.
-export function createWatershed(baseHeight){
-  const rows=[];
+export function createWatershed(baseHeight,watercourse=referenceGeography.watercourse){
+  const {reaches,bounds}=watercourse,minZ=reaches[0][1],maxZ=reaches.at(-1)[1],rows=[];
   function guide(z){
     let i=0;while(i<reaches.length-2&&z>reaches[i+1][1])i++;
     const a=reaches[i],b=reaches[i+1],t=clamp((z-a[1])/(b[1]-a[1]),0,1),u=smooth(t);
@@ -77,7 +58,7 @@ export function createWatershed(baseHeight){
     return {height,level,dx:p.dx,dz:p.dz,speed:p.speed,bank:inside?1:1-smooth(near/.95)};
   }
   function clear(x,z,radius=0){
-    if(z+radius<minZ||z-radius>maxZ||x+radius<3||x-radius>23)return true;
+    if(z+radius<minZ||z-radius>maxZ||x+radius<bounds.minX||x-radius>bounds.maxX)return true;
     // A conservative swept footprint, allowing plants against (not in) banks.
     const n=Math.max(1,Math.ceil(radius*2/.6));
     for(let i=0;i<=n;i++){const q=z-radius+2*radius*i/n,p=profile(q);

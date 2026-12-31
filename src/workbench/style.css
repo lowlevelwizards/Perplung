@@ -136,3 +136,9 @@ input[type="range"] { width: 100%; margin: 0; accent-color: #c5c5c5; }
   filter:drop-shadow(0 1px 2px #53422d);
 }
 .craft-progress[hidden]{display:none}
+
+/* Seed controls live only in the collapsed-by-default workbench tray. */
+.seed-actions { display:flex; gap:6px; }
+#world-seed { box-sizing:border-box; width:100%; min-width:0; background:#333; border:1px solid #666; border-radius:4px; padding:4px 8px; font-size:16px; color:inherit; }
+#world-seed-version { float:right; color:#bcbcbc; font-size:12px; }
+#world-seed-help { color:#bcbcbc; font-size:12px; }

@@ -1,4 +1,4 @@
-import { terrainTileDescriptors,waterTileData,waterAt } from "./terrain.js";
+import {definitionForLayout} from "../game/world-definition.js";
 import { vegetationForLayout } from "./vegetation-query.js";
 
 // One inexpensive illustrated surface shader. The real riverbed shows
@@ -120,6 +120,7 @@ void main(){
 }`;
 
 export function createWaterRenderer(scene,lighting,layout){
+  const {terrainTileDescriptors,waterTileData,waterAt}=definitionForLayout(layout).terrain;
   const B=BABYLON;
   const material=new B.ShaderMaterial("woodland water",scene,{vertexSource:vertex,fragmentSource:fragment},{
     attributes:["position","uv","color"],uniforms:["worldViewProjection","time","eye","daylight","fog","fogRange","sky","wakes","wakeDirections","entries"],needAlphaBlending:true

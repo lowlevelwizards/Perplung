@@ -8,7 +8,7 @@ import {nearbyHulls,around} from "../src/game/spatial.js";
 import {createMotion,advanceMotion} from "../src/game/motor.js";
 
 const {escarpment,gorge}=regionalCrossings;
-const layouts=[0,7,42].map(generateLayout);
+const layouts=[0,7,42].map(seed=>generateLayout(seed));
 const horizontal=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 
 // Conservative walk-only route measurement on the actual heightfield and

@@ -1,6 +1,7 @@
 // Permanent, discoverable destinations. Select valid courtyard clearings
 // first, then a well-separated woodland gap; never stamp rings on demand.
 import { randomStream } from "./generation.js";
+import {definitionForLayout} from "../game/world-definition.js";
 import { terrainHeight,terrainSlope,clearOfTrails,clearOfWater,trailSegments,playableExtent } from "./terrain.js";
 import {excludeCampGrass} from "./grass-catalog.js";
 import { bushRadius } from "./ecology.js";
@@ -8,10 +9,10 @@ import { hullContains,sweepContact,clearUnder } from "../game/collision.js";
 
 export const ringSlots=8;
 export const campsiteSpacing=40;
-const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),home={x:0,z:0};
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const countLimit=2;
 export function addCampsites(layout){
-  const random=randomStream((layout.seed^0x8ca515e)>>>0),sites=[],candidates=[];
+  const {geography:{home}}=definitionForLayout(layout),random=randomStream((layout.seed^0x8ca515e)>>>0),sites=[],candidates=[];
   const separated=p=>distance(p,home)>=campsiteSpacing&&sites.every(s=>distance(p,s)>=campsiteSpacing);
   const dryLevel=(p,r,slope)=>clearOfWater(p.x,p.z,r)&&Math.hypot(...terrainSlope(p.x,p.z))<=slope&&
     [-1,1].every(i=>Math.abs(terrainHeight(p.x+i*.8,p.z)-p.y)<=.12&&Math.abs(terrainHeight(p.x,p.z+i*.8)-p.y)<=.12);

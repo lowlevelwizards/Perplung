@@ -16,11 +16,13 @@ import {featherKinds, stickSize, potSize, stonePalette, rockShapes, blackberryBu
 
 import { groundY,clearingSize,clearingEdge,surfaceAt,campExtent,playableExtent,clearOfTrails,clearOfSteepTerrain,sampleTrail,sampleLocalTrail,trailsInBounds,waterAt,waterProfile,clearOfWater } from "../environment/terrain.js";
 export { groundY,clearingSize,clearingLift,clearingCoverage,surfaceAt } from "../environment/terrain.js";
-export const layoutVersion=44,defaultSeed=0;
-export const spawn={x:-1.55,z:-.2,yaw:0};
+import {worldDefinition,layoutVersion,defaultSeed} from "./world-definition.js";
+import {referenceGeography} from "../environment/world-geography.js";
+export {layoutVersion,defaultSeed};
+export const spawn=referenceGeography.home.spawn;
 export const firepitId="campfire-0",firepitScale=.66,firepitRadius=1.15*firepitScale;
 const terrain={kindAt:(x,z)=>surfaceAt(x,z).kind,edgeAt:a=>(clearingEdge(a)-.085)*clearingSize/2,edgeRadius:clearingSize/2,sampleTrail,sampleEdge:(r,max)=>sampleLocalTrail(r,trailsInBounds({minX:-max,maxX:max,minZ:-max,maxZ:max}),true)};
-const potSpot=[-2.25,2.75];
+const potSpot=referenceGeography.home.pot;
 const dryTrail=(x,z,r)=>clearOfTrails(x,z,r)&&clearOfWater(x,z,r)&&clearOfSteepTerrain(x,z,r);
 
 // Atlas pixel bounds include a small transparent margin; the lower edge anchors each tuft.
@@ -322,7 +324,7 @@ export function generateBushes(clearingRadius,rockHulls,seed=0,trees=[],rocks=[]
 }
 // Larger permanent stones use the same mineral palette and grounding as loose stones,
 // but occupy a separate static batch and are not inventory items.
-export function generateBoulders(clearingRadius,seed=0){
+export function generateBoulders(clearingRadius,seed=0,geography=referenceGeography){
   const random=randomStream((96319^seed)>>>0),range=(a,b)=>a+(b-a)*random();
   const occupied=[[...potSpot,.62]];
   const rocks=[],shoreRocks=[],rockAnchors=[];
@@ -352,11 +354,11 @@ export function generateBoulders(clearingRadius,seed=0){
   };
   // A short staggered crossing, wide enough for both feet; leave a small
   // visible gap between adjacent tops instead of isolated uprights.
-  const crossing=waterProfile(3);
+  const steppingZ=geography.watercourse.steppingZ,crossing=waterProfile(steppingZ);
   for(const [offset,dz] of [[-1.04,-.12],[0,.18],[1.04,-.10]]){
-    shoreStone(crossing.x+offset,3+dz,true);
+    if(crossing)shoreStone(crossing.x+offset,steppingZ+dz,true);
   }
-  for(const z of [9.7,12.8,14.7]){
+  for(const z of geography.watercourse.shoreStoneZ){
     const q=waterProfile(z);if(!q)continue;
     for(const side of [-1,1])shoreStone(q.x+side*(q.width/q.side+.12),z+side*.20,false);
   }
@@ -381,14 +383,15 @@ export function generateBoulders(clearingRadius,seed=0){
 
 // Deadwood has its own seeded stream, authored forms and species palette.
 // Place the large landmarks first; smaller plants use their actual hulls.
-function generateDeadwood(rocks,seed){
+function generateDeadwood(rocks,seed,geography){
   const random=randomStream((83261^seed)>>>0),range=(a,b)=>a+random()*(b-a);
   const occupied=[...rocks.map(r=>[r.x,r.z,r.radius]),[...potSpot,.62]];
   const specs=[],hulls=[],families=["oak","hazel","elder"];
   // A naturally fallen trunk across a narrow reach. Its ends are seated
   // on the actual dry banks; it uses the same hull and balancing motor.
-  for(const z of [-2,1,5,17,19]){
-    const p=waterProfile(z),length=2*p.width+.95,yaw=Math.atan2(p.dz,-p.dx);
+  for(const z of geography.watercourse.logBridgeZ){
+    const p=waterProfile(z);if(!p)continue;
+    const length=2*p.width+.95,yaw=Math.atan2(p.dz,-p.dx);
     const x=p.x,dx=Math.sin(yaw)*length*.49,dz=Math.cos(yaw)*length*.49;
     if(waterAt(x+dx,z+dz)||waterAt(x-dx,z-dz))continue;
     const diameter=.64,spec={bridge:true,form:"fallen",family:families[seed%3],seed:(0x3719^seed)>>>0,x,z,diameter,height:diameter,length,yaw,roll:0};
@@ -512,10 +515,11 @@ export function inheritLooseColors(layout){
 }
 
 export function generateCampLayout(seed=defaultSeed,version=layoutVersion){
-  const rocks=generateBoulders(clearingSize/2,seed);
+  const {geography}=worldDefinition(seed,version);
+  const rocks=generateBoulders(clearingSize/2,seed,geography);
   const rockHulls=rockColliders(rocks);
   // Reserve matched deadwood groves before filling their gaps with bushes.
-  const wood=generateDeadwood(rockHulls,seed);
+  const wood=generateDeadwood(rockHulls,seed,geography);
   const trees=generateTrees(rockHulls,wood,seed);
   const bushes=generateBushes(clearingSize/2,[...rockHulls,...wood.hulls,...trees.hulls],seed,trees.hulls,rockHulls,version);
   const anchors=ecologyAnchors(rocks,bushes,rockHulls,wood.hulls,trees.hulls);
@@ -572,10 +576,21 @@ export function replaceMatureTreeSticks(layout){
   layout.placements.stick=retained;layout.placements.branch=branches;return layout;
 }
 
+// Ordered generation passes. Each owns its existing independent random
+// streams and consumes the resolved output of the previous pass. The
+// reference ordering is a compatibility contract for old checkpoints.
 export function generateLayout(seed=defaultSeed,version=layoutVersion){
-  const core=addCrossingAnchors(generateCampLayout(seed,version));
-  const layout=replaceMatureTreeSticks(addCampsites(addBaskets(addForage(inheritLooseColors(expandLandscape(seed,core,{generateScatter,generateGrass,profiles}))))));
-  layout.version=version;addWoodlandLitter(version>=40?addDiscoveries(addForkedSticks(layout)):layout);
+  const core=generateCampLayout(seed,version);
+  addCrossingAnchors(core);
+  const layout=expandLandscape(seed,core,{generateScatter,generateGrass,profiles});
+  inheritLooseColors(layout);
+  addForage(layout);
+  addBaskets(layout);
+  addCampsites(layout);
+  replaceMatureTreeSticks(layout);
+  layout.version=version;
+  if(version>=40){addForkedSticks(layout);addDiscoveries(layout);}
+  addWoodlandLitter(layout);
   if(version>=43)addCaveDiscoveries(layout);
   if(version>=44)addHollowDiscoveries(layout);
   return layout;

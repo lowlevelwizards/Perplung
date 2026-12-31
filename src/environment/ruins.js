@@ -8,6 +8,7 @@ import { coordinateSeed } from "./landscape.js";
 import { terrainHeight,terrainSlope,clearOfTrails,clearOfWater,trailSegments,campExtent,playableExtent } from "./terrain.js";
 import { solidHull } from "../game/collision.js";
 import { chunkAt } from "../game/spatial.js";
+import {referenceGeography} from "./world-geography.js";
 
 export const ruinKinds=["fieldstone","hewn","megalithic"];
 // Each precinct reads as one local stone source. Individual blocks vary
@@ -15,11 +16,9 @@ export const ruinKinds=["fieldstone","hewn","megalithic"];
 const palettes={fieldstone:stonePalette.gray,hewn:stonePalette.dustyTan,megalithic:stonePalette.slate};
 // Deliberate destinations: the gorge divides two elevated precincts,
 // while the megalithic clearing stays in the lower eastern woodland.
-const precincts={
-  fieldstone:{hint:[-34,-23],radius:4.75,region:(x,z,y)=>z<=-12&&y>=4.3},
-  hewn:{hint:[-34,27],radius:5.25,region:(x,z,y)=>z>=12&&y>=4.3},
-  megalithic:{hint:[28.7,27.3],radius:4.25,region:(x,z)=>x>=23&&Math.hypot(x,z)>=39.4}
-};
+const suitable=(rule,x,z,y)=>(rule.minX==null||x>=rule.minX)&&
+  (rule.minZ==null||z>=rule.minZ)&&(rule.maxZ==null||z<=rule.maxZ)&&
+  (rule.minY==null||y>=rule.minY)&&(rule.minDistance==null||Math.hypot(x,z)>=rule.minDistance);
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 
 // The same pieces compose deliberately uneven courses, snapped hewn
@@ -149,10 +148,10 @@ export function composeRuin(site,seed){
 
 // Reserve three small precincts near actual trails, before outer woodland
 // proposals. Camp geometry remains unchanged; no route or water is blocked.
-export function generateRuins(seed,occupied=[]){
+export function generateRuins(seed,occupied=[],geography=referenceGeography){
   const sites=[],parts=[],hulls=[];
   for(let i=0;i<ruinKinds.length;i++){
-    const kind=ruinKinds[i],{radius,hint,region}=precincts[kind],rng=randomStream(coordinateSeed(seed,i,0,0x7a190));
+    const kind=ruinKinds[i],rule=geography.ruins[kind],{radius,hint}=rule,rng=randomStream(coordinateSeed(seed,i,0,0x7a190));
     const candidates=trailSegments.map((segment,index)=>({segment,index,rank:Math.hypot((segment.a[0]+segment.b[0])*.5-hint[0],(segment.a[1]+segment.b[1])*.5-hint[1])+rng()*.65})).sort((a,b)=>a.rank-b.rank);
     let placed=null;
     for(const {segment,index} of candidates){
@@ -162,7 +161,7 @@ export function generateRuins(seed,occupied=[]){
         if(placed)continue;
         const d=radius+segment.width+gap,x=mx+dz/len*d*side,z=mz-dx/len*d*side;
         const elevation=terrainHeight(x,z);
-        if(!region(x,z,elevation)||
+        if(!suitable(rule,x,z,elevation)||
           Math.max(Math.abs(x),Math.abs(z))<campExtent+radius+.15||Math.max(Math.abs(x),Math.abs(z))+radius+.8>playableExtent||
           !clearOfWater(x,z,radius+.35)||!clearOfTrails(x,z,radius+.08)||Math.hypot(...terrainSlope(x,z))>.19||
           [...occupied,...sites].some(o=>distance(o,{x,z})<o.radius+radius+.30)||sites.some(o=>distance(o,{x,z})<14))continue;

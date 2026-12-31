@@ -9,6 +9,7 @@ import { ecologyAnchors,bushRadius,habitatRules,weightedHabitat,anchorPoint,reso
 import { stonePalette,rockShapes,blackberryBushScale } from "../game/catalog.js";
 import { solidHull } from "../game/collision.js";
 import { generateRuins } from "./ruins.js";
+import {definitionForLayout} from "../game/world-definition.js";
 import {createGrassCatalog} from "./grass-catalog.js";
 import { seededItemSurface } from "../game/item-surfaces.js";
 
@@ -112,7 +113,7 @@ function planLandscape(seed,core){
     ...core.treeHulls.map((h,i)=>({...h,kind:"tree",spec:core.trees[i],hull:h})),
     ...core.bushes.map(spec=>({x:spec.x,z:spec.z,radius:bushRadius(spec),kind:"bush",spec}))];
   if(core.version>=41)for(const row of majorCore){row.chunk=Math.floor(row.x/chunkSize)+":"+Math.floor(row.z/chunkSize);row.id=resourceAnchorId(row.hull??row.spec);}
-  const ruins=generateRuins(seed,majorCore),reservations=[
+  const ruins=generateRuins(seed,majorCore,definitionForLayout(core).geography),reservations=[
     ...ruins.sites.flatMap(site=>[{x:site.x,z:site.z,radius:1.85},{...site.entry,radius:.88},{...site.cache,radius:.62}]),
     ...ruins.parts.map(p=>({...p,radius:Math.max(...rockWorldVertices(p,surfaceAt(p.x,p.z).y).map(q=>Math.hypot(q.x-p.x,q.z-p.z)))+.12}))
   ].map(row=>({...row,kind:"ruin"}));

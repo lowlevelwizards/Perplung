@@ -8,6 +8,7 @@ import { createRemotePlayers } from "./network/remote-players.js";
 import { createSession, createWorld, tickSeconds,layoutForWorld } from "./game/world.js";
 import { createLocalClient } from "./game/local-client.js";
 import { generateLayout } from "./game/layout.js";
+import {seedFromUrl} from "./game/world-definition.js";
 import { createViewport } from "./workbench/viewport.js";
 import { bindControls } from "./workbench/controls.js";
 import { createCharacter } from "./character/model.js";
@@ -40,7 +41,7 @@ for(const type of ["gesturestart","gesturechange","gestureend"])
 
 try {
   const roomUI=createRoomUI(),online=await roomUI.connect();
-  const started=performance.now(),layout=online?layoutForWorld(online.world()):generateLayout(0),layoutMs=performance.now()-started;
+  const started=performance.now(),layout=online?layoutForWorld(online.world()):generateLayout(seedFromUrl(location.href)),layoutMs=performance.now()-started;
   const client=online??createLocalClient(createSession(createWorld(layout.seed,layout)));
   const viewport = createViewport(canvas,layout,client.motion().position,client.world().tick);
   const { engine, scene } = viewport;

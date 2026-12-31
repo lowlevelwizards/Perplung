@@ -1,5 +1,6 @@
 import {paintCaveApproach} from "../environment/cave-shape.js";
 import {dungeonLayout} from "../game/dungeon-layout.js";
+import {definitionForLayout} from "../game/world-definition.js";
 import {pointSpace,caveSpace,forestSpace,hollowSpace,isUnderground} from "../game/spaces.js";
 import {createHollowView,paintHollowApproaches,hollowTerrainPatches} from "../environment/hollow-render.js";
 import {createCaveView} from "../environment/cave-render.js";
@@ -15,7 +16,7 @@ import {reliefDetails,createReliefBatch,continuousReliefPaint} from "../environm
 import { createTerrainRenderer } from "../environment/terrain-render.js";
 import { indexHulls,chunkAt } from "../game/spatial.js";
 import { generateLayout,spawn,cells } from "../game/layout.js";
-import { groundY,groundSurface,groundNormal,localGroundProfile,dirtMaskForLayout,dirtCoverage,terrainNormal,terrainOrbitLimit,reliefAt } from "../environment/terrain.js";
+import { groundY,groundNormal,localGroundProfile,dirtCoverage,terrainNormal,terrainOrbitLimit,reliefAt } from "../environment/terrain.js";
 import { groundSupport } from "../game/item-surfaces.js";
 import { supportBelow,climbContact } from "../game/collision.js";
 import { createOutlines } from "./outline.js";
@@ -31,8 +32,8 @@ import { createWorldItemView } from "./scene/world-items.js";
 import { createScenePicking } from "./scene/picking.js";
 
 export function createViewport(canvas,layout=generateLayout(),start=spawn,startTick=0) {
-  const dungeon=dungeonLayout(layout),colliders=dungeon.hulls;indexHulls(colliders);
-  const dirtMask=dirtMaskForLayout(layout),surfaceAt=(x,z)=>groundSurface(colliders,x,z,dirtMask);
+  const field=definitionForLayout(layout).terrain,dungeon=dungeonLayout(layout),colliders=dungeon.hulls;indexHulls(colliders);
+  const dirtMask=field.dirtMaskForLayout(layout),surfaceAt=(x,z)=>field.groundSurface(colliders,x,z,dirtMask);
   const desktop=globalThis.matchMedia?.("(pointer:fine) and (hover:hover)")?.matches??false;
   const engine = new BABYLON.Engine(canvas, true),quality=createQuality(engine,undefined,undefined,desktop?"high":"balanced");
   const scene = new BABYLON.Scene(engine);
@@ -82,7 +83,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     const base = BABYLON.Color3.FromHexString(baseline);
     return new BABYLON.Color3(color.r / base.r, color.g / base.g, color.b / base.b);
   }
-  const hollowPatches=hollowTerrainPatches(dungeon.hollow),painted=paintHollowApproaches(paintCaveApproach(continuousReliefPaint(layout),dungeon.mouth),dungeon.hollow,hollowPatches),lods=createDetailManager(scene,camera,start,quality.profile,{ready:lighting.detailReady,keepShadow:lighting.keepShadow,changed(mesh){lighting.detailChanged(mesh);if(mesh.metadata?.cutawayRanges)cutaway.invalidate();}}),terrain=createTerrainRenderer(scene,lods,painted.dirt,painted.rock,hollowPatches.map(p=>p.bounds)),waterways=createWaterRenderer(scene,lighting,layout);
+  const hollowPatches=hollowTerrainPatches(dungeon.hollow),painted=paintHollowApproaches(paintCaveApproach(continuousReliefPaint(layout),dungeon.mouth),dungeon.hollow,hollowPatches),lods=createDetailManager(scene,camera,start,quality.profile,{ready:lighting.detailReady,keepShadow:lighting.keepShadow,changed(mesh){lighting.detailChanged(mesh);if(mesh.metadata?.cutawayRanges)cutaway.invalidate();}}),terrain=createTerrainRenderer(scene,lods,painted.dirt,painted.rock,hollowPatches.map(p=>p.bounds),field),waterways=createWaterRenderer(scene,lighting,layout);
   const cave=createCaveView(scene,dungeon,terrain.cliffTexture,layout),hollow=createHollowView(scene,dungeon.hollow,terrain.dirtTexture,layout,terrain.cliffTexture,terrain.bankMaterial,hollowPatches,terrain.material);
   const interiors=new Map([[caveSpace,cave],[hollowSpace,hollow]]),views=[...interiors.values()];
   for(const mesh of views.flatMap(v=>v.entrance.getChildMeshes()))if(!mesh.metadata?.noShadow)lighting.registerShadowMesh(mesh,true);

@@ -1,12 +1,14 @@
 import {generatedRGBA,generatedRG} from "./procedural-textures.js";
-import { groundY,campExtent,terrainExtent,dirtMask,rockMask,dirtMaskSize,terrainTileDescriptors,terrainTileData,terrainBackdropData,waterTileHasWater,terrainTileHasRelief } from "./terrain.js";
+import { groundY,campExtent,terrainExtent,dirtMaskSize,referenceTerrain } from "./terrain.js";
 import { sceneMeshBounds } from "./streaming/mesh-bounds.js";
 import { createGrassGroundTexture } from "./grass.js";
 import {createCliffTexture} from "./terrain-detail.js";
 
 // One opaque StandardMaterial and one mask. World-space UVs preserve the
 // existing textures/painted trails across tiles and future LOD swaps.
-export function createTerrainRenderer(scene,lods,coverageMask=dirtMask,mineralMask=rockMask,cutouts=[]){
+export function createTerrainRenderer(scene,lods,coverageMask,mineralMask,cutouts=[],field=referenceTerrain){
+  const {terrainTileDescriptors,terrainTileData,terrainBackdropData,waterTileHasWater,terrainTileHasRelief}=field;
+  coverageMask??=field.dirtMask;mineralMask??=field.rockMask;
   const B=BABYLON;
   function asset(name){
     const url=new URL("../../assets/textures/"+name+".webp",import.meta.url),fresh=new URL(import.meta.url).searchParams.get("_fresh");
