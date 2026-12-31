@@ -1,8 +1,8 @@
 import {caveSpace,forestSpace,caveOrigin,caveSections,caveFloor,caveContains,pointSpace,sameSpace,hollowSpace,hollowOrigin,hollowLength,hollowSections,hollowSection,chartAt,chartContains,chartSection} from "./spaces.js";
-import {indexHulls,nearbyHulls,around} from "./spatial.js";
+import {indexHulls,nearbyHulls,around,setGroundProfiles} from "./spatial.js";
 import {solidHull,hullContains,bodyRadius} from "./collision.js";
-import {hollowBankEnvelopes} from "../environment/hollow-bank.js";
-import {surfaceAt,terrainHeight,terrainSlope,steepTerrain,waterAt} from "../environment/terrain.js";
+import {hollowBankEnvelopes,hollowBankProfile} from "../environment/hollow-bank.js";
+import {surfaceAt,groundSurface,localGroundProfile,terrainHeight,terrainSlope,steepTerrain,waterAt} from "../environment/terrain.js";
 import {resolveItemSurface,pickupReachable,groundSupport} from "./item-surfaces.js";
 const layouts=new WeakMap();
 // These two seams collect seepage and organic debris, not random loot.
@@ -176,16 +176,16 @@ function findHollow(layout,caveMouth){
   return null;
 }
 function hollowMouthHulls(m,name,dir){
-  const {x,z,y}=m,at=(u,v)=>[x-dir*u,z+v],
+  const {x,z}=m,profile=hollowBankProfile(m,dir),y=profile.ground(x,z),lip=(m.x-profile.front)*dir+.08,roof=Math.max(1.96,profile.ground(profile.front-dir*.23,z)-y+1.86),at=(u,v)=>[x-dir*u,z+v],
     hull=(suffix,u0,u1,v0,v1,bottom,top,options)=>prism("hollow:"+name+":"+suffix,[at(u0,v0),at(u1,v0),at(u1,v1),at(u0,v1)],y+bottom,y+top,options);
   const bank=hollowBankEnvelopes(m,dir).map(e=>{
     const body=solidHull(e.points,e.x,e.z,{id:"hollow:"+name+":bank:"+e.i,indices:e.indices});
     return Object.assign(body,{overhead:false,traversable:false,dungeon:true,render:false});
   });
   return [
-    hull("left",-.65,1.25,-1.42,-.80,-.55,2.38),
-    hull("right",-.65,1.25,.80,1.42,-.55,2.38),
-    hull("roof",-.65,1.22,-1.42,1.42,2.04,2.63,{overhead:true}),
+    hull("left",-.65,lip,-1.42,-.80,-.55,2.38),
+    hull("right",-.65,lip,.80,1.42,-.55,2.38),
+    hull("roof",-.65,lip,-1.42,1.42,roof,roof+.27,{overhead:true}),
     hull("back",-.78,-.58,-.82,.82,-.55,2.38,{render:false}),...bank
   ];
 }
@@ -206,12 +206,13 @@ function buildHollow(site){
   for(let i=1;i<rings.length;i++)for(let j=0;j<cross.length;j++){const a=(i-1)*6+j,b=(i-1)*6+(j+1)%6,c=a+6,d=b+6;indices.push(a,d,b,a,c,d);}
   for(let j=1;j<5;j++){indices.push(0,j,j+1);const n=(rings.length-1)*6;indices.push(n,n+j+1,n+j);}
   const bridge=solidHull(points,169,-1.05,{id:"hollow:bridge",indices});Object.assign(bridge,{traversable:true,dungeon:true,render:true});interior.push(bridge);
-  const upperPortal={id:"hollow-upper",out:{...site.upper,nx:1,nz:0},inside:{x:start+.66,z:0,y:hollowSection(start+.66).y,nx:-1,nz:0}},
-    lowerPortal={id:"hollow-lower",out:{...site.lower,nx:-1,nz:0},inside:{x:end-.66,z:0,y:hollowSection(end-.66).y,nx:1,nz:0}};
+  const upperPortal={id:"hollow-upper",out:{...site.upper,y:hollowBankProfile(site.upper,1).ground(site.upper.x,site.upper.z),nx:1,nz:0},inside:{x:start+.66,z:0,y:hollowSection(start+.66).y,nx:-1,nz:0}},
+    lowerPortal={id:"hollow-lower",out:{...site.lower,y:hollowBankProfile(site.lower,-1).ground(site.lower.x,site.lower.z),nx:-1,nz:0},inside:{x:end-.66,z:0,y:hollowSection(end-.66).y,nx:1,nz:0}};
   return {...site,interior,outdoor:[...hollowMouthHulls(site.upper,"upper",1),...hollowMouthHulls(site.lower,"lower",-1)],portals:[upperPortal,lowerPortal]};
 }
 export function addHollowDiscoveries(layout){
-  const h=dungeonLayout(layout).hollow;if(!h)return layout;
+  const d=dungeonLayout(layout),h=d.hollow;if(!h)return layout;
+  for(const item of layout.items)if(item.supportId===groundSupport&&localGroundProfile(d.hulls,item.x,item.z))item.surfaceY=groundSurface(d.hulls,item.x,item.z).y;
   for(const [i,x,z] of [[0,165,2.25],[1,170,-1.9]]){
     const q=resolveItemSurface(h.interior,{x,z,supportId:groundSupport},"mushroom");
     if(!q||q.supportId!==groundSupport||!caveGroundReachable(h.interior,{...q,kind:"mushroom"}))continue;
@@ -234,14 +235,14 @@ export function dungeonLayout(layout){
   const portal=mouth?{id:"limestone-entrance",out:{x:mouth.x+.03,z:mouth.z,y:surfaceAt(mouth.x+.03,mouth.z).y},inside:{x:caveOrigin+13.34,z:0,y:caveFloor(caveOrigin+13.34)}}:null;
   const hollow=layout.version>=44&&layout.solidHulls&&layout.items?buildHollow(findHollow(layout,mouth)):null;
   const portals=[...(portal?[portal]:[]),...(hollow?.portals??[])];
-  const d={mouth,portal,portals,hollow,outdoor,interior,hulls:[...(layout.solidHulls??layout.rockHulls??[]),...outdoor,...interior,...(hollow?.outdoor??[]),...(hollow?.interior??[])]};layouts.set(layout,d);return d;
+  const d={mouth,portal,portals,hollow,outdoor,interior,hulls:[...(layout.solidHulls??layout.rockHulls??[]),...outdoor,...interior,...(hollow?.outdoor??[]),...(hollow?.interior??[])]};if(hollow)setGroundProfiles(d.hulls,[hollowBankProfile(hollow.upper,1),hollowBankProfile(hollow.lower,-1)]);layouts.set(layout,d);return d;
 }
 // Commit only on an actual grounded crossing, preserving lateral offset.
 // A single shared function also runs during network movement prediction.
-export function portalCrossing(portal,before,after,motion){
+export function portalCrossing(portal,before,after,motion,hulls){
   if(!portal||motion.traversal||motion.supportId!=="ground"||!sameSpace(before,after))return null;
   if(Array.isArray(portal)){
-    for(const link of portal){const hit=portalCrossing(link,before,after,motion);if(hit)return hit;}
+    for(const link of portal){const hit=portalCrossing(link,before,after,motion,hulls);if(hit)return hit;}
     return null;
   }
   const space=pointSpace(before),entering=space===pointSpace(portal.out);
@@ -256,5 +257,5 @@ export function portalCrossing(portal,before,after,motion){
   if(Math.abs(offset)>.53||Math.abs(after.y-from.y)>.42)return null;
   const x=to.x+dx*.57+dz*offset,z=to.z+dz*.57-dx*offset;
   const rotation=Math.atan2(-dx,-dz)-Math.atan2(-nx,-nz);
-  return {x,z,y:surfaceAt(x,z).y,spaceId:pointSpace(to),portalId:portal.id,yaw:(motion.yaw??0)+rotation};
+  return {x,z,y:groundSurface(hulls,x,z).y,spaceId:pointSpace(to),portalId:portal.id,yaw:(motion.yaw??0)+rotation};
 }

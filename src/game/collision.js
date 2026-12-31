@@ -1,6 +1,6 @@
 import { nearbyHulls,hullById,around,sweptBounds,withoutHull } from "./spatial.js";
 import { rockWorldVertices,rockGeometry } from "../environment/rock-geometry.js";
-import { surfaceAt,terrainNormal } from "../environment/terrain.js";
+import { surfaceAt,groundSurface,groundNormal } from "../environment/terrain.js";
 import { createCrownSampler } from "../environment/surface-query.js";
 
 // The motor uses the same authored solid envelopes as the renderer. Project
@@ -111,7 +111,7 @@ export function climbContact(h,x,z,minSlope=.44){
   return p&&!(h.dungeon&&h.traversable===false)?{id:h.id,y:p.y,normal:p.normal,slope:p.slope}:null;
 }
 export function supportOn(colliders,id,x,z,stable=false){
-  if(id==="ground"||!id)return {id:"ground",y:surfaceAt(x,z).y,normal:terrainNormal(x,z)};
+  if(id==="ground"||!id)return {id:"ground",y:groundSurface(colliders,x,z).y,normal:groundNormal(colliders,x,z)};
   const h=hullById(colliders,id),p=h?.traversable===false?null:crownAt(h,x,z,.60);
   if(!p||p.slope<.60)return null;
   if(stable){

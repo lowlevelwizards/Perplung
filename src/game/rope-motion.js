@@ -4,7 +4,7 @@ import {pointOnRope,ropeGrip,ropeContactAt,suspendedRope,swingRopePoint} from ".
 import {v,sub,scale,length,distance,dot,mix,settleFeet} from "./motor-state.js";
 import {beginAir} from "./vertical-motion.js";
 import {sweepContact,bodyRadius} from "./collision.js";
-import {surfaceAt,terrainNormal,steepTerrain} from "../environment/terrain.js";
+import {surfaceAt,groundSurface,terrainNormal,steepTerrain} from "../environment/terrain.js";
 import {clamp,lerp,smooth,angleDelta} from "../math.js";
 
 // One cable traversal owner. Upward climbing and downward rappelling
@@ -245,7 +245,7 @@ function advanceSuspended(m,a,dt,direction,strength,settings,view,obstacles){
       const old={...sw};sw.angle=angle;sw.speed=nextSpeed;
       const p=sampleRopeMotion(a).position;
       const hit=sweepContact(obstacles,m.position,p,bodyRadius-.04,h=>h.maxY>Math.min(m.position.y,p.y)+.08&&h.minY<Math.max(m.position.y,p.y)+1.20);
-      if(hit||p.y<surfaceAt(p.x,p.z).y-.02){sw.angle=old.angle;sw.speed=-old.speed*.28;}
+      if(hit||p.y<groundSurface(obstacles,p.x,p.z).y-.02){sw.angle=old.angle;sw.speed=-old.speed*.28;}
       if(Math.abs(angle)>=1.14||sw.driveX!==undefined&&angle<=0&&sw.speed<0)sw.speed*=-.3;
     }else{sw.angle*=Math.exp(-dt*8);sw.speed*=Math.exp(-dt*8);}
   }
@@ -263,8 +263,8 @@ function advanceSuspended(m,a,dt,direction,strength,settings,view,obstacles){
     // Retain the final hand contact through a brief planted exit instead
     // of switching to a relaxed rig on the exact endpoint frame.
     if(!balance&&!hang){a.exitElapsed=(a.exitElapsed??0)+dt;if(a.exitElapsed<.24){a.velocity=0;return true;}}
-    if(plan.dangling&&a.progress>=plan.length-.001&&m.position.y>surfaceAt(m.position.x,m.position.z).y+.20){releaseRope(m,a,direction,strength,settings);return true;}
-    m.traversal=null;m.supportId="ground";m.position.y=surfaceAt(m.position.x,m.position.z).y;m.velocityY=0;
+    if(plan.dangling&&a.progress>=plan.length-.001&&m.position.y>groundSurface(obstacles,m.position.x,m.position.z).y+.20){releaseRope(m,a,direction,strength,settings);return true;}
+    m.traversal=null;m.supportId="ground";m.position.y=groundSurface(obstacles,m.position.x,m.position.z).y;m.velocityY=0;
     settleFeet(m,obstacles);m.lastSpeed=Math.min(1.5,Math.abs(a.velocity));m.lastVelocity=scale(t,a.velocity<0?-m.lastSpeed:m.lastSpeed);
     m.walking=m.lastSpeed>.20;m.pace=Math.min(m.pace,.56);m.idleTime=0;
   }else a.exitElapsed=0;
@@ -358,8 +358,8 @@ export function advanceRope(m,a,dt,direction,strength,settings,view,obstacles,gr
   // Walk naturally out of the climb: feet take over while the lower hand
   // remains on the strand. Do not make the player mime climbing on grass.
   if(a.plan.type!=="balance"&&a.wasWall&&wall<.10&&moving&&ropeContactAt(a.plan,clamp(a.progress+sign*.25,0,a.plan.length)).wall<.12&&
-      Math.abs(m.position.y-surfaceAt(m.position.x,m.position.z).y)<.25&&!steepTerrain(m.position.x,m.position.z)&&!steepTerrain(m.position.x+tangent.x*sign*.12,m.position.z+tangent.z*sign*.12)){
-    a.phase="ground";a.edgeWeight=0;delete a.wallMount;chooseGroundRopeHand(m,a,sign);m.supportId="ground";m.position.y=surfaceAt(m.position.x,m.position.z).y;
+      Math.abs(m.position.y-groundSurface(obstacles,m.position.x,m.position.z).y)<.25&&!steepTerrain(m.position.x,m.position.z)&&!steepTerrain(m.position.x+tangent.x*sign*.12,m.position.z+tangent.z*sign*.12)){
+    a.phase="ground";a.edgeWeight=0;delete a.wallMount;chooseGroundRopeHand(m,a,sign);m.supportId="ground";m.position.y=groundSurface(obstacles,m.position.x,m.position.z).y;
     m.step=null;m.walking=false;m.lastSpeed=0;m.lastVelocity=v();settleFeet(m,obstacles);
     view?.traverse?.(dt,m,a,obstacles);return true;
   }
@@ -374,10 +374,10 @@ export function advanceRope(m,a,dt,direction,strength,settings,view,obstacles,gr
   const sample=sampleRopeMotion(a);m.position=sample.position;m.yaw+=angleDelta(m.yaw,sample.yaw)*(1-Math.exp(-dt/.065));
   view?.traverse?.(dt,m,a,obstacles);
   if(a.elapsed>.32&&(a.progress<=.00001&&input<-.10||a.progress>=a.plan.length-.00001&&input>.10)){
-    if(a.progress>=a.plan.length-.00001&&a.plan.dangling&&m.position.y>surfaceAt(m.position.x,m.position.z).y+.20){
+    if(a.progress>=a.plan.length-.00001&&a.plan.dangling&&m.position.y>groundSurface(obstacles,m.position.x,m.position.z).y+.20){
       m.lastVelocity=scale(tangent,.55);beginAir(m,direction,strength,settings,false);return true;
     }
-    m.traversal=null;m.supportId="ground";m.position.y=surfaceAt(m.position.x,m.position.z).y;m.velocityY=0;settleFeet(m,obstacles);
+    m.traversal=null;m.supportId="ground";m.position.y=groundSurface(obstacles,m.position.x,m.position.z).y;m.velocityY=0;settleFeet(m,obstacles);
     m.lastSpeed=m.lastFlight=m.lastTurn=0;m.lastVelocity=v();m.walking=false;m.pace=0;m.idleTime=0;
   }
   return true;

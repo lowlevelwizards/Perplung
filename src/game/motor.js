@@ -13,7 +13,7 @@ import {planLowStep,sampleLowStep} from "./low-step.js";
 import {planHandTraversal,planAirGrab,canQueueTraversalJump,planLower,handTraversalSample,isHandTraversal} from "./mantle.js";
 export {planMantle,planHandTraversal,isHandTraversal} from "./mantle.js";
 import {nearRock,resolveMove,supportOn,walkingObstacles,bodyRadius,sweepContact} from "./collision.js";
-import {surfaceAt,terrainSlope,reliefAt,steepTerrain,limitTerrainWalk} from "../environment/terrain.js";
+import {surfaceAt,groundSurface,groundNormal,localGroundProfile,terrainSlope,reliefAt,steepTerrain,limitTerrainWalk} from "../environment/terrain.js";
 import {clamp,lerp,smooth,angleDelta} from "../math.js";
 
 // Narrow support gets progressively more arm balance as the stride speeds up.
@@ -29,11 +29,11 @@ export function downhillArmBalance(grade,momentum,strength){
 }
 // A bounded, continuously accumulating speed bonus only while actively
 // running with the actual grade. Turns, stops, carries and traversal shed it.
-export function updateSlopeMomentum(m,dt,direction,strength,faceOnly,carrying){
+export function updateSlopeMomentum(m,dt,direction,strength,faceOnly,carrying,obstacles){
   const aligned=strength>.06?dot(forward(m.yaw),direction)/Math.max(.001,length(direction)):0;
   let target=0,grade=0;
   if(!faceOnly&&m.supportId==="ground"&&!m.traversal&&!m.step?.lowStep&&!m.step?.pivot&&carrying!=="pot"&&strength>.66&&aligned>.70&&(m.lastSpeed>.9||(m.step?.average??0)>.9)){
-    const [sx,sz]=terrainSlope(m.position.x,m.position.z);
+    const [sx,sz]=localGroundProfile(obstacles,m.position.x,m.position.z)?(()=>{const [nx,ny,nz]=groundNormal(obstacles,m.position.x,m.position.z);return [-nx/ny,-nz/ny];})():terrainSlope(m.position.x,m.position.z);
     grade=(sx*direction.x+sz*direction.z)/Math.max(.001,length(direction));
     target=clamp(-grade*1.65,-slopeRun.uphill,slopeRun.downhill)*smooth((m.pace-.58)/.38);
   }
@@ -70,7 +70,7 @@ function edgeCommitted(m,strength){return (m.edgeTime??0)>=lerp(.17,.12,smooth((
 // A fast reversal reserves one short, collision-checked braking stride.
 // The character turns sideways WHILE both boots slide, then completes
 // the turn around one planted boot. The angular curve spans both phases.
-export function sampleRunPivot(s,t){
+export function sampleRunPivot(s,t,obstacles){
   const p=s.pivot,brake=clamp(t/p.brake,0,1),turn=clamp((t-p.brake)/(1-p.brake),0,1);
   const slide=1-(1-brake)**2,arc=smooth(turn);
   // Ease into the sideways orientation early in the skid, and ease out
@@ -82,7 +82,7 @@ export function sampleRunPivot(s,t){
   // phases meet at the same position and sideways orientation.
   const position=t<=p.brake?add(mix(s.start,p.skidEnd,slide),scale(sub(pivotOffset(p.skidYaw??s.yawStart+p.angle*.5),offset),smooth(brake))):
     add(sub(p.anchor,offset),scale(forward(yaw),push));
-  position.y=surfaceAt(position.x,position.z).y;
+  position.y=groundSurface(obstacles,position.x,position.z).y;
   const feet={};
   for(const side of ["L","R"]){
     const lead=side===s.support,old=p.feet[side],stance=lead?.70:.86;
@@ -96,7 +96,7 @@ export function sampleRunPivot(s,t){
       // each boot across the opposite leg in world space.
       point=add(add(position,v(x*Math.cos(yaw),-x*Math.sin(yaw))),scale(forward(yaw),f));
     }else point=add(absoluteFoot(position,yaw,side,stance),scale(forward(yaw),lerp(-.075,.10,arc)));
-    point.y=surfaceAt(point.x,point.z).y;
+    point.y=groundSurface(obstacles,point.x,point.z).y;
     const lift=t<=p.brake?lerp(old.lift??0,0,slide):lead?0:.075*Math.sin(Math.PI*turn)**2;
     feet[side]={point,yaw:t<=p.brake?yaw+angleDelta(s.yawStart,old.yaw)*(1-smooth(brake)):yaw,
       lift,pitch:t<=p.brake?lerp(old.pitch??0,0,slide):lead?0:.08*Math.sin(turn*Math.PI*2),
@@ -113,15 +113,15 @@ function planRunPivot(m,change,obstacles){
   for(const distance of [clamp(speed*.09,.13,.28),.10]){
     const skidEnd=add(start,scale(heading,distance)),anchor=add(absoluteFoot(skidEnd,skidYaw,support,.70),scale(forward(skidYaw),.045));
     const feet=structuredClone(m.feet);
-    for(const f of Object.values(feet))if(f.heel){const contact=footPivot(f.point,f.yaw,f.heel);f.point={...contact.point,y:surfaceAt(contact.point.x,contact.point.z).y};f.lift=contact.lift;f.pitch=f.heel;}
+    for(const f of Object.values(feet))if(f.heel){const contact=footPivot(f.point,f.yaw,f.heel);f.point={...contact.point,y:groundSurface(obstacles,contact.point.x,contact.point.z).y};f.lift=contact.lift;f.pitch=f.heel;}
     const s={start,yawStart:m.yaw,yawEnd:m.yaw+angle,support,swing,elapsed:0,duration:.36+Math.min(.045,speed*.01),
       heading,average:speed,turnOnly:true,braking:true,flight:0,settling:false,
       pivot:{skidEnd,skidYaw,anchor,angle,brake,feet,speed}};
     // Check the curved body path and both boot paths once at reservation.
     // Failed reservations fall back to the ordinary guarded turn.
-    let previous=sampleRunPivot(s,0),valid=true;
+    let previous=sampleRunPivot(s,0,obstacles),valid=true;
     for(let i=1;i<=16;i++){
-      const q=sampleRunPivot(s,i/16);
+      const q=sampleRunPivot(s,i/16,obstacles);
       if(!insidePlayable(q.position)||
         steepTerrain(q.position.x,q.position.z)||limitTerrainWalk(previous.position,q.position)!==q.position||
         sweepContact(obstacles,previous.position,q.position,bodyRadius)||
@@ -269,7 +269,7 @@ function begin(m,direction,strength,faceOnly,settings,obstacles,carrying,lowStep
 function sample(m,t,settings,obstacles){
   const s=m.step;
   if(s.pivot){
-    const p=sampleRunPivot(s,t);m.position=p.position;m.yaw=p.yaw;m.supportLost=false;
+    const p=sampleRunPivot(s,t,obstacles);m.position=p.position;m.yaw=p.yaw;m.supportLost=false;
     s.swingPoint=p.feet[s.swing].point;s.swingLift=p.feet[s.swing].lift;
     s.supportPoint=p.feet[s.support].point;s.supportLift=p.feet[s.support].lift;
     return p.feet;
@@ -312,7 +312,7 @@ function advanceTraversal(m,dt,direction,strength,settings,view,obstacles,automa
 export function advanceMotion(m,dt,direction,faceOnly=false,carrying=null,settings=walkDefaults,view=null,obstacles=null,jumpId=0,jumpAllowed=true,lowStepAllowed=true,automatic=false){
   const strength=clamp(Math.hypot(direction.x,direction.z),0,carrying==="pot"?.48:1);
   m.pace=lerp(m.pace,strength,1-Math.exp(-dt/.16));
-  updateSlopeMomentum(m,dt,direction,strength,faceOnly,carrying);
+  updateSlopeMomentum(m,dt,direction,strength,faceOnly,carrying,obstacles);
   if(strength<.10)m.autoLaunch=null;
   updateEdgeIntent(m,dt,direction,strength,faceOnly,obstacles);
   const lookYaw=strength>.06?Math.atan2(-direction.x,-direction.z):null;

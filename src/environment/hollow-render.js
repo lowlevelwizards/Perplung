@@ -30,10 +30,10 @@ function ribbon(b,rows,flip=false){
     const a=base+(i-1)*n+j,d=a+n;b.quad(a,d,d+1,a+1,flip);
   }
 }
-export function hollowFloorShape(){
+export function hollowFloorShape(extended=false){
   const b=builder();
-  ribbon(b,stations.map(x=>{
-    const s=hollowSection(x);
+  ribbon(b,(extended?passageStations:stations).map(x=>{
+    const s=extended?sectionAt(x):hollowSection(x);
     return Array.from({length:9},(_,i)=>{
       const t=(i/8)*2-1,z=s.center+t*s.width;
       const edge=smooth(Math.abs(t)),patch=.92+.08*Math.sin(x*.88+z*1.2)*Math.cos(z*.73-x*.60);
@@ -96,7 +96,7 @@ function capRows(b,rows,upper){
 function sideShape(side,upper,part=null){
   const b=builder(),all=sideRows(side,upper),rows=part==="main"?all.slice(1,-1):part==="start"?all.slice(0,2):part==="end"?all.slice(-2):all;
   ribbon(b,rows,side<0);
-  if(upper)ribbon(b,rows.map(row=>[row.at(-1),row[0]]),side<0);
+  // The permanent lower wall owns the cut face; no coincident underside.
   // The vestibule owns the one shared end cap. Do not emit a
   // coincident cap on the adjoining main wall.
   return part==="main"?b:capRows(b,rows,upper);
@@ -120,14 +120,6 @@ function solidVaultShape(part="main"){
   ribbon(b,inner,true);ribbon(b,outer);
   for(const j of [0,8])ribbon(b,inner.map((row,i)=>[row[j],outer[i][j]]),j===0);
   if(part!=="main")for(const i of [0,inner.length-1])ribbon(b,[inner[i],outer[i]],i!==0);
-  return b;
-}
-function thresholdShape(){
-  const b=builder();
-  for(const part of [passageStations.slice(0,4),passageStations.slice(-4)]){
-    const rows=part.map(x=>{const s=sectionAt(x);return [-1,-.75,0,.75,1].map(t=>[[x,s.y,s.center+s.width*t],soil(x,.36,.90)]);});
-    ribbon(b,rows);
-  }
   return b;
 }
 function solidFloorFoundation(){
@@ -163,53 +155,58 @@ function loft(rows,hint,terrainUV=false){
 }
 const white=[1,1,1,1];
 export function entranceGeometry(m,dir,profile=hollowBankProfile(m,dir)){
-  const {bounds,front,approach,rear,cliff,zs,xs,rows,apronRows,approachXs,contact}=profile;
-  const shell=combine(loft(rows,()=>[0,1,0],true),loft(apronRows,()=>[0,1,0],true));
-  // A continuous front soil face is attached to the same roof edge.
-  // Its scalloped inner edge is the actual aperture, not a dark decal.
+  const {bounds,front,approach,rear,cliff,zs,xs,rows,apronRows,groundRows,approachXs,contact,ground}=profile;
+  // The permanent floor is one welded grid, including the descendable
+  // approach. Emit only genuinely raised crown cells above that floor.
+  const groundGrid=[...apronRows.slice(0,-1),...groundRows],foundation=loft(groundGrid,()=>[0,1,0],true),
+    boreFloor=builder(),insideCols=zs.map((z,j)=>Math.abs(z-m.z)<=halfWidth+1e-6?j:-1).filter(j=>j>=0),
+    begin=apronRows.length-1;
+  // The interior strip REPLACES the identical foundation triangles.
+  // Instead of the same grass mask on roof and floor, its soil darkens
+  // with depth. No near-coplanar overlay or floating green rectangle.
+  const floorIndices=foundation.indices,removed=new Set();
+  for(let i=begin;i<groundGrid.length-1;i++){
+    const u=(groundGrid[i][0][0][0]-m.x)*dir;
+    if(u>.78)break;
+    for(let j=insideCols[0];j<insideCols.at(-1);j++){
+      const a=(i*(zs.length-1)+j)*6;for(let k=0;k<6;k++)removed.add(a+k);
+      const vertices=[groundGrid[i][j][0],groundGrid[i+1][j][0],groundGrid[i+1][j+1][0],groundGrid[i][j+1][0]];
+      const ids=vertices.map(p=>{
+        const t=smooth(((p[0]-front)*dir)/Math.max(.2,(m.x-front)*dir+.66)),l=lerp(.88,.25,t);
+        return boreFloor.point(p,[l,l*.92,l*.90,1],[p[0]*.27,p[2]*.27]);
+      });
+      facingQuad(boreFloor,...ids,[0,1,0]);
+    }
+  }
+  foundation.indices=floorIndices.filter((_,i)=>!removed.has(i));
+  const shell=loft(rows,()=>[0,1,0],true),n=zs.length;
+  shell.indices=shell.indices.filter((_,i,all)=>{
+    const start=Math.floor(i/3)*3;
+    return [all[start],all[start+1],all[start+2]].some(k=>rows[Math.floor(k/n)][k%n][0][1]-groundRows[Math.floor(k/n)][k%n][0][1]>.008);
+  });
   const faceRows=zs.map((z,j)=>{
-    const v=z-m.z,g=apronRows.at(-1)[j][0][1],top=rows[0][j][0][1],h=mouthRise(v),
+    const v=z-m.z,g=groundRows[0][j][0][1],top=rows[0][j][0][1],h=mouthRise(v),
       bottom=Math.min(top,g+h),thickness=clamp((top-bottom)/.35,0,1),
-      over=h>0?(.18+.12*Math.sin(v*4.1))*smooth(h/.7):0,
+      over=h>0?(.12+.095*Math.sin(v*4.1+.7))*smooth(h/.7):0,
       lip=[front+dir*over,bottom,z];
-    const innerColor=cliff?[.95,.95,.96,1]:[1,.88,.77,1];
-    return [[lip,innerColor],[[front-dir*(.075+.11*Math.sin(v*4.6+.5))*thickness,lerp(bottom,top,.52),z],innerColor],[rows[0][j][0],white]];
+    const innerColor=cliff?[.93,.93,.94,1]:[.91,.79,.67,1];
+    return [[lip,innerColor],[[front-dir*(.035+.060*Math.sin(v*4.6+.5))*thickness,lerp(bottom,top,.55),z],innerColor],[rows[0][j][0],white]];
   });
   const face=loft(faceRows,()=>[-dir,0,0],true);
   const aperture=zs.map((z,j)=>({v:z-m.z,p:faceRows[j][0][0]})).filter(q=>Math.abs(q.v)<=halfWidth+1e-6);
-  const throat=aperture.map(({v,p},j)=>[0,.28,.65,1].map((t,k)=>{
+  const throat=aperture.map(({v,p})=>[0,.28,.65,1].map((t,k)=>{
     const x=lerp(p[0],m.x+dir*.73,t),z=m.z+v*lerp(1,.91,t),
-      g=lerp(terrainHeight(front,m.z+v),m.y-.025,t),y=g+(p[1]-terrainHeight(front,m.z+v))*lerp(1,.95,t),
-      c=cliff?[.72,.73,.75,1]:[.80,.68,.59,1],l=[.71,.53,.32,.18][k];
-    return [[x,y,z],c.map((n,i)=>i===3?n:n*l)];
+      y=ground(x,z)+(p[1]-ground(front,m.z+v))*lerp(1,.88,t),
+      c=cliff?[.72,.73,.75,1]:[.80,.68,.59,1],l=[.83,.64,.40,.22][k];
+    // Explicit shared cover prevents a liner from breaking the hill skin.
+    return [t===0?p:[x,Math.min(y,contact(x,z)-.035),z],c.map((n,i)=>i===3?n:n*l)];
   }));
   const recess=loft(throat,i=>{
     const v=(aperture[i].v+aperture[i+1].v)/2;return [0,-1,-v*.68];
   });
-  const n=throat[0].length,center=recess.point([m.x+dir*.74,m.y+.57,m.z],[.10,.085,.10,1],[.5,.5]);
-  for(let i=0;i<aperture.length;i++){const a=i*n+n-1,c=((i+1)%aperture.length)*n+n-1;recess.indices.push(center,a,c);}
-  // Preserve a supporting ground surface under the roof. It shares the
-  // exact boundary of the removed terrain cells and stays when cut away.
-  const allXs=[...approachXs.slice(0,-1),...xs];
-  const foundationRows=allXs.map((x,i)=>zs.map((z,j)=>{
-    const base=terrainHeight(x,z);
-    // The real walkable approach stays at its original height. Behind
-    // the transfer plane the dark lining may recess into the hillside.
-    const t=clamp((x-m.x)*dir/.8,0,1),recessed=cliff&&Math.abs(z-m.z)<halfWidth+.1?lerp(base,Math.min(base,m.y-.03),t):base;
-    return [[x,recessed-(i===0||i===allXs.length-1||j===0||j===zs.length-1?0:.045),z],white];
-  }));
-  const foundation=loft(foundationRows,()=>[0,1,0],true);
-  // The narrow shaded ground strip guides the eye into the real dark
-  // bore. Its height follows the existing walkable approach.
-  const floorRows=[0,.20,.46,.72,1].map((t,i)=>aperture.map(({v})=>{
-    const x=lerp(front-dir*.10,m.x+dir*.74,t),z=m.z+v*lerp(1,.91,t),base=terrainHeight(x,z),
-      y=(cliff?lerp(base,Math.min(base,m.y-.03),smooth((x-m.x)*dir/.8)):base)+.015,
-      shade=lerp(.74,.18,smooth(t));
-    return [[x,y,z],[shade,shade*.92,shade*.91,1]];
-  }));
-  const boreFloor=loft(floorRows,()=>[0,1,0]);
-
-  return {bounds,front,rear,approach,shell,face,recess,foundation,boreFloor,rows,apronRows,cliff,contact,aperture};
+  const cols=throat[0].length,center=recess.point([m.x+dir*.74,ground(m.x+dir*.74,m.z)+.55,m.z],[.07,.065,.08,1],[.5,.5]);
+  for(let i=0;i<aperture.length;i++){const a=i*cols+cols-1,c=((i+1)%aperture.length)*cols+cols-1;recess.indices.push(center,a,c);}
+  return {bounds,front,rear,approach,shell,face,recess,foundation,boreFloor,rows,apronRows,cliff,contact,ground,aperture};
 }
 export function hollowTerrainPatches(hollow){
   return hollow?[entranceGeometry(hollow.upper,1),entranceGeometry(hollow.lower,-1)]:[];
@@ -288,8 +285,7 @@ function sideRoots(side){
   }
   return {upper:bark(paths),lower:bark(runners)};
 }
-// Sample the actual triangles, not an independent guessed root arc.
-// Both root contacts and moss patches are seated on this exact surface.
+// Sample actual triangles so root contacts and moss stay on the surface.
 function bankPoint(rows,i,j){
   i=clamp(i/11*(rows.length-1),0,rows.length-1);j=clamp(j/7*(rows[0].length-1),0,rows[0].length-1);
   const a=Math.min(rows.length-2,Math.floor(i)),b=Math.min(rows[0].length-2,Math.floor(j)),u=i-a,v=j-b,
@@ -299,26 +295,18 @@ function bankPoint(rows,i,j){
 function exteriorRoots(m,dir,bank){
   if(!Number.isFinite(m.treeX))return bark([]);
   const paths=[],tx=m.treeX,tz=m.treeZ;
-  // Begin under actual bark, then follow the terrain to either shoulder.
-  // Most of the tube is buried; never bridge an open gap or wrap a rim.
-  const root=(x,z,r,buried=.30)=>[x,bank.contact(x,z)-r*buried,z,r];
+  const root=(x,z,r,buried=.68)=>[x,bank.contact(x,z)-r*buried,z,r];
   for(const side of [-1,1]){
-    const branchZ=m.z+side*1.26,endX=bank.front-dir*.20,
-      a=root(tx,tz+side*.17,.31,.60),b=root(lerp(tx,m.x,.32),lerp(tz,branchZ,.36),.24,.10),
-      c=root(lerp(tx,m.x,.66),branchZ+side*.23,.20,.16),d=root(m.x+dir*.12,branchZ,.14,.43),
-      e=root(lerp(m.x,endX,.75),branchZ+side*.30,.085,.62),f=root(endX,branchZ+side*.66,.014,1.6);
-    paths.push([a,b,c,d,e,f]);
-    paths.push([b,root(lerp(tx,m.x,.49),branchZ+side*1.08,.13,.44),
-      root(lerp(tx,m.x,.72),branchZ+side*1.46,.065,.68),root(m.x,branchZ+side*1.60,.012,1.5)]);
+    const z=m.z+side*1.14,
+      a=root(tx,tz+side*.11,.20,.85),
+      b=root(lerp(tx,m.x,.40),lerp(tz,z,.48),.16),
+      c=root(m.x+dir*.48,z+side*.28,.11),
+      d=root(bank.front+dir*.12,z+side*.25,.065),
+      e=root(bank.front-dir*.08,z+side*.25,.012,1.2);
+    paths.push([a,b,c,d,e]);
+
   }
-  paths.push([root(tx,tz,.33,.72),root(lerp(tx,m.x,.28),lerp(tz,m.z,.28),.26,.12),
-    root(lerp(tx,m.x,.64),lerp(tz,m.z,.66),.21,.04),
-    root(m.x+.06*dir,m.z-.15,.15,.10),
-    root(bank.front+dir*.30,m.z-.60,.075,.48),
-    root(bank.front+dir*.19,m.z-.95,.013,1.6)]);
-  // Re-seat the interpolated tubes, including between authored knots;
-  // interpolation through a concave bank cannot create a floating span.
-  return bark(paths,p=>{p[1]=Math.min(p[1],bank.contact(p[0],p[2])+p[3]*.035);});
+  return bark(paths,p=>{p[1]=bank.contact(p[0],p[2])-p[3]*.90;});
 }
 function patchMoss(rows,pockets,palettes,displace,normal){
   const b=builder();
@@ -447,15 +435,17 @@ export function createHollowView(scene,hollow,dirtTexture,layout,cliffTexture,te
       rootGeo=exteriorRoots(m,dir,bank),recess=mesh(name+" curved bore liner",bank.recess,surface,entrance);
     shell.receiveShadows=face.receiveShadows=true;
     // Keep lattice normals along the seam with unchanged terrain tiles.
-    const normals=shell.getVerticesData(B.VertexBuffer.NormalKind);
-    for(let i=0;i<bank.shell.positions.length;i+=3){
-      const [x,y,z]=bank.shell.positions.slice(i,i+3),b=bank.bounds;
-      if(Math.abs(y-terrainHeight(x,z))<1e-6&&(Math.abs(x-bank.rear)<1e-6||Math.abs(x-bank.approach)<1e-6||Math.abs(z-b.minZ)<1e-6||Math.abs(z-b.maxZ)<1e-6)){const n=terrainNormal(x,z);for(let j=0;j<3;j++)normals[i+j]=n[j];}
+    for(const [meshRef,geo] of [[shell,bank.shell],[foundation,bank.foundation]]){
+      const normals=meshRef.getVerticesData(B.VertexBuffer.NormalKind),b=bank.bounds;
+      for(let i=0;i<geo.positions.length;i+=3){
+        const [x,y,z]=geo.positions.slice(i,i+3);
+        if(Math.abs(y-terrainHeight(x,z))<1e-6&&(Math.abs(x-bank.rear)<1e-6||Math.abs(x-bank.approach)<1e-6||Math.abs(z-b.minZ)<1e-6||Math.abs(z-b.maxZ)<1e-6)){const n=terrainNormal(x,z);for(let j=0;j<3;j++)normals[i+j]=n[j];}
+      }
+      meshRef.setVerticesData(B.VertexBuffer.NormalKind,normals);
     }
-    shell.setVerticesData(B.VertexBuffer.NormalKind,normals);
     recess.metadata={noShadow:true};
-    const boreFloor=mesh(name+" shaded earthen passage floor",bank.boreFloor,earth,entrance);boreFloor.metadata={noShadow:true};
-    const meshes=[shell,face,recess,boreFloor],geo=[bank.shell,bank.face,bank.recess];
+    const innerFloor=mesh(name+" continuous recessed soil floor",bank.boreFloor,earth,entrance,true);innerFloor.metadata={terrain:true,noShadow:true};innerFloor.receiveShadows=true;
+    const meshes=[shell,face,recess],geo=[bank.shell,bank.face,bank.recess];
     if(rootGeo.indices.length){const roots=mesh(name+" buried oak buttresses",rootGeo,wood,entrance);roots.receiveShadows=true;meshes.push(roots);geo.push(rootGeo);}
     const probes=geo.flatMap(g=>occlusionRanges(g.positions,g.indices,[[0,g.indices.length]]));
     mouths.push({m,dir,hs,meshes,probes,amount:0,target:0,scan:0,hold:0});
@@ -463,8 +453,8 @@ export function createHollowView(scene,hollow,dirtTexture,layout,cliffTexture,te
   let built=false;
   function build(){
     if(built)return;built=true;
-    floors.add(mesh("root hollow physical floor",hollowFloorShape(),earth,root,true));
-    const lowEarth=[passageFloorSeal(passageStations,sectionAt,x=>soil(x,.14,.78)),thresholdShape(),solidFloorFoundation()],lowDetails=[organicDebris(),mossCushions(),earthFragments()];
+    floors.add(mesh("root hollow physical floor",hollowFloorShape(true),earth,root,true));
+    const lowEarth=[passageFloorSeal(passageStations,sectionAt,x=>soil(x,.14,.78)),solidFloorFoundation()],lowDetails=[organicDebris(),mossCushions(),earthFragments()];
     for(const side of [-1,1]){
       lowEarth.push(sideShape(side,false));
       const upperGeo=sideShape(side,true,"main"),upper=mesh("continuous earth wall "+side,upperGeo,earth,root);
@@ -544,12 +534,19 @@ export function createHollowView(scene,hollow,dirtTexture,layout,cliffTexture,te
     exteriorCutaway(eye,actor,dt){
       if(!actor)return;
       for(const g of mouths){
+        const inFront=(actor.x-g.m.x)*g.dir<-.20&&(eye.x-g.m.x)*g.dir<.10;
+        // A normal approach must never dither the entrance. Cancel an
+        // obsolete cutaway immediately when both player and camera have
+        // returned in front of it, rather than leaving checkerboard seams.
+        if(inFront){
+          if(g.amount||g.target||g.hold){g.amount=g.target=g.hold=0;g.blocked=false;for(const m of g.meshes){m.metadata??={};m.metadata.caveOpacity=1;}}
+          continue;
+        }
         g.scan-=dt;
         if(g.scan<=0){
-          g.scan=.055;const inFront=(actor.x-g.m.x)*g.dir<-.30&&(eye.x-g.m.x)*g.dir<-.30;
-          g.blocked=!inFront&&Math.hypot(actor.x-g.m.x,actor.z-g.m.z)<3.8&&playerObstructed(g.probes,eye,actor);
+          g.scan=.055;g.blocked=Math.hypot(actor.x-g.m.x,actor.z-g.m.z)<2.8&&playerObstructed(g.probes,eye,actor);
         }
-        g.hold=g.blocked?.16:Math.max(0,g.hold-dt);
+        g.hold=g.blocked?.10:Math.max(0,g.hold-dt);
         fade(g,Number(g.hold>0),dt);
       }
     },

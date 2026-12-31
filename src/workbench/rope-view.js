@@ -134,7 +134,7 @@ export function createRopeView(viewport,character,client,assets){
       let along=0;points=points.map((p,i)=>{if(i)along+=Math.hypot(p.x-curve.points[i-1].x,p.y-curve.points[i-1].y,p.z-curve.points[i-1].z);return swingRopePoint(swingPlan,p,along,swing);});
       length=points.slice(1).reduce((sum,p,i)=>sum+Math.hypot(p.x-points[i].x,p.y-points[i].y,p.z-points[i].z),0);
     }
-    const path=pins?.length?liftRopePath(points,length,pins,n,brace).map(v):Array.from({length:n+1},(_,i)=>v(pointOnRope(points,length*i/n)));
+    const path=pins?.length?liftRopePath(points,length,pins,n,brace,viewport.colliders).map(v):Array.from({length:n+1},(_,i)=>v(pointOnRope(points,length*i/n)));
     // The deployed curve is already known from the authoritative toss.
     // Ease slack onto the cliff in the final quarter of the actual
     // flight, with the moving free end still exactly attached.

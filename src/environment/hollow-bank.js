@@ -8,55 +8,58 @@ const ceilSnap=v=>Math.ceil(v/terrainStep)*terrainStep;
 const unique=values=>[...new Set(values.map(v=>Math.round(v*1e6)/1e6))].sort((a,b)=>a-b);
 const range=(a,b,step)=>Array.from({length:Math.round(Math.abs(b-a)/step)+1},(_,i)=>lerp(a,b,i/Math.max(1,Math.round(Math.abs(b-a)/step))));
 const white=[1,1,1,1];
-export const halfWidth=.94;
+export const halfWidth=.86;
 export function mouthRise(v){
   const t=Math.abs(v)/halfWidth;
-  return t>=1?0:1.83*Math.sqrt(1-t**5)*(1+.035*Math.sin(v*4.1));
+  return t>=1?0:1.80*Math.sqrt(1-t**4)*(1+.025*Math.sin(v*4.1));
 }
 const profiles=new WeakMap();
 export function hollowBankProfile(m,dir){
   const cached=profiles.get(m);if(cached?.dir===dir)return cached.profile;
-  const cliff=!Number.isFinite(m.treeX),front=snap(m.x-dir*1.03),approach=snap(m.x-dir*2.40),
-    rear=dir>0?ceilSnap(Math.max(m.x+4.5,m.treeX+.8)):floorSnap(m.x-3.75),
-    z0=floorSnap(Math.min(m.z-3.35,cliff?m.z-3.35:m.treeZ-1.05)),
-    z1=ceilSnap(Math.max(m.z+3.35,cliff?m.z+3.35:m.treeZ+1.05)),
+  const cliff=!Number.isFinite(m.treeX),front=snap(m.x-dir*.55),approach=snap(m.x-dir*3.30),
+    rear=dir>0?ceilSnap(Math.max(m.x+2.9,m.treeX+.35)):floorSnap(m.x-3.0),
+    z0=floorSnap(Math.min(m.z-2.7,cliff?m.z-2.7:m.treeZ-.5)),
+    z1=ceilSnap(Math.max(m.z+2.7,cliff?m.z+2.7:m.treeZ+.5)),
     bounds={minX:Math.min(approach,rear),maxX:Math.max(approach,rear),minZ:z0,maxZ:z1};
-  const zs=unique([...range(z0,z1,terrainStep/2),m.z-halfWidth,m.z+halfWidth,...[-.96,-.81,-.62,-.35,0,.35,.62,.81,.96].map(t=>m.z+halfWidth*t),m.z-halfWidth-.28,m.z+halfWidth+.28]),
-    xs=range(front,rear,terrainStep/2),length=Math.abs(rear-front);
+  const zs=unique([...range(z0,z1,terrainStep/2),m.z-halfWidth,m.z+halfWidth,...[-.97,-.82,-.64,-.36,0,.36,.64,.82,.97].map(t=>m.z+halfWidth*t),m.z-halfWidth-.25,m.z+halfWidth+.25]),
+    xs=range(front,rear,terrainStep/2),approachXs=range(approach,front,terrainStep/2);
+  // The approach is a real sunken, gently sloping path. Its height is
+  // sampled by the same ground/foot/item contact contract as the mesh.
+  function floor(x,z){
+    const u=(x-m.x)*dir,v=z-m.z,base=terrainHeight(x,z),
+      forward=smooth((x-approach)*dir/Math.max(.1,(m.x-approach)*dir)),
+      side=1-smooth((Math.abs(v)-.67)/1.24),
+      tail=1-smooth((u-.62)/Math.max(.2,Math.abs(rear-m.x)-.62)),
+      edge=smooth(Math.min(z-z0,z1-z)/.52);
+    return base-1.10*forward*side*tail*edge;
+  }
   function crown(x,z){
-    const t=clamp((x-front)*dir/length,0,1),side=z-m.z,
-      shift=(cliff?.10:-.12)+(cliff?0:clamp(m.treeZ-m.z,-1.9,1.9)*smooth(t)*.78),
-      span=cliff?1.77+.96*Math.sin(t*Math.PI):2.22+.96*Math.sin(t*Math.PI),
-      lateral=Math.max(0,1-(Math.abs(side-shift)/span)**1.7)**1.22,
-      axial=1-smooth((t-.075)/.925),base=terrainHeight(x,z),
-      crest=(cliff?2.19:2.24)+.10*Math.cos(side*2.2+t*5),
-      // The minimum cover follows the entire recessed bore through
-      // its capped end. Dark liner triangles may never poke through the
-      // grassy roof if the natural hillside drops away to one side.
-      lip=(Math.max(0,terrainHeight(front,m.z+side)-m.y)+mouthRise(side)+.30)*
-        (1-smooth(((x-m.x)*dir-.78)/.68)),
-      height=m.y+Math.max(crest*lateral*axial,Math.abs(side)<halfWidth?lip:0);
-    // Never raise the rear or perimeter. Keep the canopy tucked against
-    // the actual cliff, and taper the upper bank back to the oak's base.
-    const edge=smooth(Math.min(z-z0,z1-z)/.65),influence=smooth(lateral/.25)*smooth(axial/.25);
-    return lerp(base,Math.max(base,height),edge*influence);
+    const dist=(x-front)*dir,v=z-m.z,base=terrainHeight(x,z),g=floor(x,z),
+      lip=1-smooth((Math.abs(v)-halfWidth)/.34),
+      // At the mouth the roof is only the thin arched lip. Shoulders
+      // return to the sunken approach at identical vertices; no vertical
+      // dirt wings or broad freestanding mound. Behind it the original
+      // hillside gradually becomes the roof again.
+      cover=1-smooth((dist-1.20)/.85),
+      arch=(mouthRise(v)+.23*lip)*cover,
+      earth=Math.max(0,base-g)*smooth(dist/1.15);
+    return g+Math.max(arch,earth);
   }
   const rows=xs.map(x=>zs.map(z=>[[x,crown(x,z),z],white])),
-    approachXs=range(approach,front,terrainStep/2),
-    apronRows=approachXs.map((x,i)=>zs.map((z,j)=>{
-      const base=terrainHeight(x,z),frontLift=rows[0][j][0][1]-terrainHeight(front,z),
-        side=smooth((Math.abs(z-m.z)-halfWidth)/.28),fade=smooth(i/(approachXs.length-1));
-      return [[x,base+frontLift*side*fade,z],white];
-    }));
-  function contact(x,z){
-    if(x<bounds.minX||x>bounds.maxX||z<z0||z>z1)return terrainHeight(x,z);
-    const apron=(x-front)*dir<0,grid=apron?apronRows:rows,aX=apron?approach:front,bX=apron?front:rear;
+    apronRows=approachXs.map(x=>zs.map(z=>[[x,floor(x,z),z],white])),
+    groundRows=xs.map(x=>zs.map(z=>[[x,floor(x,z),z],white]));
+  function sample(grid,aX,bX,x,z){
     const f=clamp((x-aX)/(bX-aX),0,1)*(grid.length-1),i=Math.min(grid.length-2,Math.floor(f)),u=f-i;
     let j=0;while(j<zs.length-2&&zs[j+1]<z)j++;
     const v=clamp((z-zs[j])/(zs[j+1]-zs[j]),0,1),a=grid[i][j][0][1],b=grid[i+1][j][0][1],c=grid[i][j+1][0][1],d=grid[i+1][j+1][0][1];
     return u>=v?a+(b-a)*u+(d-b)*v:a+(d-c)*u+(c-a)*v;
   }
-  const profile={bounds,front,approach,rear,cliff,zs,xs,rows,apronRows,approachXs,contact};
+  function at(x,z,roof){
+    if(x<bounds.minX||x>bounds.maxX||z<z0||z>z1)return terrainHeight(x,z);
+    return (x-front)*dir<0?sample(apronRows,approach,front,x,z):sample(roof?rows:groundRows,front,rear,x,z);
+  }
+  const profile={bounds,front,approach,rear,cliff,zs,xs,rows,apronRows,groundRows,approachXs,
+    contact:(x,z)=>at(x,z,true),ground:(x,z)=>at(x,z,false)};
   profiles.set(m,{dir,profile});return profile;
 }
 

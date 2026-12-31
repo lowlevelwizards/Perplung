@@ -6,7 +6,7 @@ import { setGloss } from "../materials.js";
 import { berryShape,cookedMushroomTint,cookedFishTint,isFish,itemMeshKind,dynamicCraftKinds,craftedMeshKinds,renewableMeshKinds } from "../game/catalog.js";
 import { itemSurfaceNormal,groundSupport,itemSupport,waterSupport } from "../game/item-surfaces.js";
 import { profiles } from "../game/layout.js";
-import { seatTerrain,terrainNormal,terrainHeight,tiltVector,waterAt } from "./terrain.js";
+import { seatTerrain,groundNormal,groundHeight,localGroundProfile,terrainNormal,terrainHeight,tiltVector,waterAt } from "./terrain.js";
 import { bushWindWeights,fruitWind } from "./wind.js";
 import { createWoodBatch,createWoodMaterial } from "./deadwood.js";
 import { createBoulderBatch,createRockMaterial } from "./boulders.js";
@@ -83,7 +83,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
     const supportId=itemSupport(item),elevated=supportId!==groundSupport,surface=elevated?item.surfaceY:surfaceAt(item.x,item.z).y;
     const alignment=supportId.startsWith("bush:")?0:profile.align??0,m=matrix.m;
     if(alignment){
-      const n=elevated?itemSurfaceNormal(colliders,item):null;
+      const n=elevated||localGroundProfile(colliders,item.x,item.z)?itemSurfaceNormal(colliders,item):null;
       const raw=n?[n[0]*alignment,1+(n[1]-1)*alignment,n[2]*alignment]:null;
       const normal=raw?raw.map(v=>v/Math.hypot(...raw)):terrainNormal(item.x,item.z,alignment);
       for(let i=0;i<12;i+=4){
@@ -100,7 +100,7 @@ export function createOutdoorScatter(scene,assets,placements,surfaceAt,deadwood=
     // Flat leaf cards should sit above the actual terrain at their edge.
     // Fractional burial of a slope-rotated patch used to swallow the leaves.
     const sink=profile.surfaceClearance!=null?-profile.surfaceClearance:supportId===waterSupport?Math.min(buried,(waterAt(item.x,item.z)?.depth??0)+.018):buried;
-    const lift=item.fixedY??(elevated?surface-min-sink:seatTerrain(points,item.x,item.z,surface,sink).lift);
+    const lift=item.fixedY??(elevated?surface-min-sink:seatTerrain(points,item.x,item.z,surface,sink,localGroundProfile(colliders,item.x,item.z,1)?(x,z)=>groundHeight(colliders,x,z):terrainHeight).lift);
     matrix.setTranslationFromFloats(item.x,lift,item.z);
     const [rx,rz,strength]=item.ruinId?[.91,.9,.83]:profile.shadow;
     const offset=item.ruinId?0:height*(1-item.burial)*.16;

@@ -14,7 +14,7 @@ import { dropProfile, consuming, pitReach } from "./actions.js";
 import { createMotion, advanceMotion, walkDefaults, isTraversing, landingInjuryImpact,beginRopeTraversal } from "./motor.js";
 import { generateLayout, layoutVersion, spawn, firepitId, firepitRadius } from "./layout.js";
 import { vegetationForLayout,terrainPace } from "../environment/vegetation-query.js";
-import { surfaceAt } from "../environment/terrain.js";
+import { groundSurface,localGroundProfile,surfaceAt } from "../environment/terrain.js";
 import { angleDelta } from "../math.js";
 import { resolveItemSurface,pickupReachable,groundSupport } from "./item-surfaces.js";
 import { rockColliders } from "./collision.js";
@@ -412,10 +412,10 @@ export function advancePlayerMotion(motion,dt,input,mode,settings=walkDefaults,v
   }
   const clamped=clampInSpace(before,motion.position);
   if(clamped!==motion.position)Object.assign(motion,createMotion(clamped.x,clamped.z,motion.yaw));
-  const arrival=portalCrossing(mode.portal,before,motion.position,motion);
+  const arrival=portalCrossing(mode.portal,before,motion.position,motion,mode.obstacles);
   if(arrival){
     const serial=(motion.spaceSerial??0)+1,lastJumpId=motion.lastJumpId,traversalSerial=motion.traversalSerial;
-    Object.assign(motion,createMotion(arrival.x,arrival.z,arrival.yaw),{spaceId:arrival.spaceId,spaceSerial:serial,lastJumpId,traversalSerial});
+    Object.assign(motion,createMotion(arrival.x,arrival.z,arrival.yaw,mode.obstacles),{spaceId:arrival.spaceId,spaceSerial:serial,lastJumpId,traversalSerial});
     view?.idle?.(dt,motion);return true;
   }
   return changed;
@@ -477,7 +477,21 @@ export function restoreWorld(data){
   }
   return upgradeWorld(state,data.version);
 }
+function reseatHollowGround(state){
+  const hulls=obstacles(state);
+  for(const item of Object.values(state.items)){
+    if(!ground(item)||item.supportId!==groundSupport||!localGroundProfile(hulls,item.x,item.z))continue;
+    const y=groundSurface(hulls,item.x,item.z).y;
+    if(Math.abs(y-(item.surfaceY??y))>.001){item.surfaceY=y;itemsChanged(state,[item.id]);}
+  }
+  for(const p of Object.values(state.players)){
+    const m=p.motion,q=m.position;if(m.supportId!=="ground"||m.traversal||!localGroundProfile(hulls,q.x,q.z))continue;
+    const y=groundSurface(hulls,q.x,q.z).y;
+    if(Math.abs(q.y-y)>.045)Object.assign(m,createMotion(q.x,q.z,m.yaw,hulls),{lastJumpId:m.lastJumpId,spaceSerial:m.spaceSerial,traversalSerial:m.traversalSerial});
+  }
+}
 function upgradeWorld(state,version,wildlifeReady=false){
+  reseatHollowGround(state);
   if(!state.wildlife){state.wildlife=createWildlife(layoutForWorld(state));wildlifeReady=true;}state.wildlifeOffers??={};state.featherFalls??=[];
   initializeResourceGrowth(state,layoutForWorld(state));delete state.berryGrowth;
   if(version===protocolVersion||version===80||version===81||version===82||version===83||version===84||version===85){state.version=protocolVersion;return state;}

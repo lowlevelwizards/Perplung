@@ -2,7 +2,7 @@ import {chartAt,chartSection,forestExtent} from "../game/spaces.js";
 import { createWatershed } from "./watershed.js";
 import {localRelief,regionalRelief,regionalCrossings} from "./terrain-relief.js";
 import { outerHill } from "./landscape.js";
-import { chunkBounds,chunkKey,chunkSize,createSpatialIndex,around } from "../game/spatial.js";
+import { chunkBounds,chunkKey,chunkSize,createSpatialIndex,around,groundProfilesFor } from "../game/spatial.js";
 import { clamp,smooth,lerp } from "../math.js";
 
 // One renderer-independent height field. Keep the current camp level and
@@ -81,11 +81,11 @@ export function limitTerrainWalk(start,end){
 }
 // The camera uses the same height samples. Raise only the limiting
 // orbit angle when a ridge would occlude the player or bury the eye.
-export function terrainOrbitLimit(target,alpha,radius,focus=null){
+export function terrainOrbitLimit(target,alpha,radius,focus=null,hulls=null){
   const base=Math.PI/2-.025,c=Math.cos(alpha),s=Math.sin(alpha);
   let beta=base;
   for(let d=.30;d<radius;d+=.30){
-    const height=terrainHeight(target.x+c*d,target.z+s*d);
+    const height=groundHeight(hulls,target.x+c*d,target.z+s*d);
     // Aim clearance below the center, so the bank does not hide the
     // character’s legs while leaving only its head visible.
     const rise=height-target.y+.52+.10*d/radius;
@@ -104,7 +104,7 @@ export function terrainOrbitLimit(target,alpha,radius,focus=null){
         dx=ex-focus.x,dz=ez-focus.z,dist=Math.hypot(dx,dz),n=Math.max(1,Math.ceil(dist/.16));
       for(let i=1;i<=n;i++){
         const t=i/n;
-        if(lerp(fromY,ey,t)<terrainHeight(focus.x+dx*t,focus.z+dz*t)+.07+.06*t)return false;
+        if(lerp(fromY,ey,t)<groundHeight(hulls,focus.x+dx*t,focus.z+dz*t)+.07+.06*t)return false;
       }
       return true;
     };
@@ -316,13 +316,33 @@ export function surfaceAt(x,z,mask=dirtMask){
     {kind:dirt?"dirt":"grass",y:terrainHeight(x,z)+(originalDirt?clearingLift:0)};
 }
 
+// The ordinary terrain remains immutable. A dungeon approach owns only
+// its local sampled surface, scoped to the collision array of this world.
+export function localGroundProfile(hulls,x,z,margin=0){
+  const profiles=groundProfilesFor(hulls);if(!profiles)return null;
+  for(const p of profiles){const b=p.bounds;if(x>=b.minX-margin&&x<=b.maxX+margin&&z>=b.minZ-margin&&z<=b.maxZ+margin)return p;}
+  return null;
+}
+export function groundHeight(hulls,x,z){return localGroundProfile(hulls,x,z)?.ground(x,z)??terrainHeight(x,z);}
+export function groundSurface(hulls,x,z,mask=dirtMask){
+  const base=surfaceAt(x,z,mask),p=localGroundProfile(hulls,x,z);
+  if(!p)return base;
+  const delta=p.ground(x,z)-terrainHeight(x,z);
+  return Math.abs(delta)<1e-8?base:{...base,y:base.y+delta,kind:"dirt"};
+}
+export function groundNormal(hulls,x,z){
+  if(!localGroundProfile(hulls,x,z))return terrainNormal(x,z);
+  const step=.22,nx=-(groundHeight(hulls,x+step,z)-groundHeight(hulls,x-step,z))/(2*step),nz=-(groundHeight(hulls,x,z+step)-groundHeight(hulls,x,z-step))/(2*step),l=Math.hypot(nx,1,nz);
+  return [nx/l,1/l,nz/l];
+}
+
 // Seat rigid geometry against the ground at its actual vertex locations,
 // including slope/curvature. 'surface' can be an alternate vertical datum
 // for local geometry queries; elevated collectibles use their crown instead.
-export function seatTerrain(points,x,z,surface,burial){
-  const center=terrainHeight(x,z);let lift=-Infinity,min=Infinity,max=-Infinity;
+export function seatTerrain(points,x,z,surface,burial,height=terrainHeight){
+  const center=height(x,z);let lift=-Infinity,min=Infinity,max=-Infinity;
   for(const p of points){
-    lift=Math.max(lift,surface+terrainHeight(p.x,p.z)-center-p.y);
+    lift=Math.max(lift,surface+height(p.x,p.z)-center-p.y);
     min=Math.min(min,p.y);max=Math.max(max,p.y);
   }
   return {lift:lift-burial,min,max,height:max-min};

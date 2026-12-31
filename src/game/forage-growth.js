@@ -11,8 +11,8 @@ import {basketFind} from "./crafting.js";
 import {dormantBerryTemplates} from "../environment/forage.js";
 import {ecologyAnchors,resourceAnchorId,anchorPoint,habitatRules} from "../environment/ecology.js";
 import {randomStream} from "../environment/generation.js";
-import {surfaceAt,clearOfWater,clearOfSteepTerrain,playableExtent,dirtMaskForLayout} from "../environment/terrain.js";
-import {chunkAt,nearbyHulls,around} from "./spatial.js";
+import {groundSurface,surfaceAt,clearOfWater,clearOfSteepTerrain,playableExtent,dirtMaskForLayout} from "../environment/terrain.js";
+import {chunkAt,nearbyHulls,around,indexHulls} from "./spatial.js";
 import {hullContains,bodyRadius} from "./collision.js";
 import {resolveItemSurface,pickupReachable,groundSupport} from "./item-surfaces.js";
 export {berrySource} from "./item-index.js";
@@ -50,7 +50,8 @@ export function renewableSources(layout){
   }
   for(const item of layout.items)add(item);
   for(const item of dormantBerryTemplates(layout))add(item,true);
-  catalog={sources,targets,totals,origins:new Map(layout.items.map(i=>[i.id,pointSpace(i)])),ecology,hulls:layout.solidHulls,caveHulls:[...dungeonLayout(layout).interior,...(dungeonLayout(layout).hollow?.interior??[])],mask:dirtMaskForLayout(layout)};
+  const dungeon=dungeonLayout(layout);
+  catalog={sources,targets,totals,origins:new Map(layout.items.map(i=>[i.id,pointSpace(i)])),ecology,hulls:indexHulls(dungeon.hulls),caveHulls:[...dungeon.interior,...(dungeon.hollow?.interior??[])],mask:dirtMaskForLayout(layout)};
   catalogs.set(layout,catalog);return catalog;
 }
 function setDue(state,s,range=renewalRules[s.group]){
@@ -101,7 +102,7 @@ function reachable(catalog,p){
   return [.32,.47,.63,.78].some(r=>Array.from({length:8},(_,i)=>i*Math.PI/4).some(a=>{
     const x=p.x+Math.cos(a)*r,z=p.z+Math.sin(a)*r;
     if(!clearOfSteepTerrain(x,z,bodyRadius)||!clearOfWater(x,z,bodyRadius)||nearbyHulls(hulls,around(x,z,bodyRadius)).some(h=>hullContains(h,x,z,bodyRadius)))return false;
-    return pickupReachable({x,z,y:surfaceAt(x,z).y},p,hulls);
+    return pickupReachable({x,z,y:groundSurface(hulls,x,z).y},p,hulls);
   }));
 }
 function uncrowded(state,p,group){
@@ -119,7 +120,7 @@ function groundClear(catalog,p){
     const c=Math.cos(p.rotation[1]),s=Math.sin(p.rotation[1]),scale=p.scale[0];
     const steps=p.kind==="branch"?[[-.84,0],[-.56,0],[-.28,0],[0,0],[.29,0],[.58,0],[.88,0]]:[[.55,0],[0,0],[-.45,.36],[-.45,-.36]];
     if(!steps.every(([u,v])=>{const x=p.x+(u*c+v*s)*scale,z=p.z+(-u*s+v*c)*scale,rr=p.kind==="branch"&&u>.5?.20:.12;
-      return ecology.clear(x,z,rr)&&clearOfWater(x,z,rr)&&clearOfSteepTerrain(x,z,rr)&&Math.abs(surfaceAt(x,z).y-p.surfaceY)<.30;}))return false;
+      return ecology.clear(x,z,rr)&&clearOfWater(x,z,rr)&&clearOfSteepTerrain(x,z,rr)&&Math.abs(groundSurface(hulls,x,z).y-p.surfaceY)<.30;}))return false;
   }else if(!ecology.clear(p.x,p.z,r)||!clearOfWater(p.x,p.z,r)||!clearOfSteepTerrain(p.x,p.z,r))return false;
   return reachable(catalog,p);
 }

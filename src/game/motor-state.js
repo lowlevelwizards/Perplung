@@ -2,7 +2,7 @@ import {pointSpace,forestSpace} from "./spaces.js";
 import {stanceDimensions} from "./stance.js";
 import {nearRock,supportOn} from "./collision.js";
 import {hullById} from "./spatial.js";
-import {surfaceAt} from "../environment/terrain.js";
+import {groundSurface} from "../environment/terrain.js";
 import {clamp,lerp,angleDelta} from "../math.js";
 
 // One height-aware motor: planted strides and airborne traversal share the same state.
@@ -38,10 +38,10 @@ export function footPivot(anchor,a,pitch){
   const dz=z*(1-Math.cos(pitch))+ankleY*Math.sin(pitch);
   return {point:add(anchor,v(dz*Math.sin(a),dz*Math.cos(a))),lift,pitch,yaw:a};
 }
-export function createMotion(x=0,z=0,yaw=0){
-  const position={x,y:surfaceAt(x,z).y,z},feet={};
+export function createMotion(x=0,z=0,yaw=0,obstacles=null){
+  const position={x,y:groundSurface(obstacles,x,z).y,z},feet={};
   for(const side of ["L","R"]){
-    const point=absoluteFoot(position,yaw,side);point.y=surfaceAt(point.x,point.z).y;
+    const point=absoluteFoot(position,yaw,side);point.y=groundSurface(obstacles,point.x,point.z).y;
     feet[side]={point,supportId:"ground",yaw,lift:0,pitch:0,heel:0,grounded:true};
   }
   return {position,yaw,feet, ...(pointSpace(position)!==forestSpace&&pointSpace(position)?{spaceId:pointSpace(position)}:{}),supportId:"ground",velocityY:0,traversal:null,traversalSerial:0,lastJumpId:0,jumpBuffer:0,

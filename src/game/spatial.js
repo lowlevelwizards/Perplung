@@ -63,7 +63,9 @@ export function createSpatialIndex(cellSize=chunkSize){
   }
   return {set,remove,query,some,get size(){return entries.size;},get cellCount(){return buckets.size;}};
 }
-const hullIndices=new WeakMap();
+const hullIndices=new WeakMap(),groundProfiles=new WeakMap();
+export function setGroundProfiles(hulls,profiles){if(profiles?.length)groundProfiles.set(hulls,profiles);return hulls;}
+export function groundProfilesFor(hulls){return hulls?groundProfiles.get(hulls):undefined;}
 // Only persistent immutable layout arrays are indexed. Temporary filtered
 // collision lists keep their existing order without rebuilding grids.
 export function indexHulls(hulls){
@@ -100,10 +102,10 @@ export function hullById(hulls,id){
 export function withoutHull(hulls,id){
   if(!hulls)return hulls;
   const indexed=hullIndices.get(hulls);
-  if(!indexed||!indexed.views)return hulls.filter(h=>h.id!==id);
+  if(!indexed||!indexed.views)return setGroundProfiles(hulls.filter(h=>h.id!==id),groundProfilesFor(hulls));
   const {views}=indexed;
   if(views.has(id)){const view=views.get(id);views.delete(id);views.set(id,view);return view;}
-  const accept=h=>h.id!==id,view=hulls.filter(accept);
+  const accept=h=>h.id!==id,view=setGroundProfiles(hulls.filter(accept),groundProfilesFor(hulls));
   hullIndices.set(view,{index:indexed.index,byId:indexed.byId,accept});
   views.set(id,view);if(views.size>4)views.delete(views.keys().next().value);
   return view;

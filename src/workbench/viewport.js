@@ -15,7 +15,7 @@ import {reliefDetails,createReliefBatch,continuousReliefPaint} from "../environm
 import { createTerrainRenderer } from "../environment/terrain-render.js";
 import { indexHulls,chunkAt } from "../game/spatial.js";
 import { generateLayout,spawn,cells } from "../game/layout.js";
-import { groundY,surfaceAt as baseSurfaceAt,dirtMaskForLayout,dirtCoverage,terrainNormal,terrainOrbitLimit,reliefAt } from "../environment/terrain.js";
+import { groundY,groundSurface,groundNormal,localGroundProfile,dirtMaskForLayout,dirtCoverage,terrainNormal,terrainOrbitLimit,reliefAt } from "../environment/terrain.js";
 import { groundSupport } from "../game/item-surfaces.js";
 import { supportBelow,climbContact } from "../game/collision.js";
 import { createOutlines } from "./outline.js";
@@ -32,7 +32,7 @@ import { createScenePicking } from "./scene/picking.js";
 
 export function createViewport(canvas,layout=generateLayout(),start=spawn,startTick=0) {
   const dungeon=dungeonLayout(layout),colliders=dungeon.hulls;indexHulls(colliders);
-  const dirtMask=dirtMaskForLayout(layout),surfaceAt=(x,z)=>baseSurfaceAt(x,z,dirtMask);
+  const dirtMask=dirtMaskForLayout(layout),surfaceAt=(x,z)=>groundSurface(colliders,x,z,dirtMask);
   const desktop=globalThis.matchMedia?.("(pointer:fine) and (hover:hover)")?.matches??false;
   const engine = new BABYLON.Engine(canvas, true),quality=createQuality(engine,undefined,undefined,desktop?"high":"balanced");
   const scene = new BABYLON.Scene(engine);
@@ -128,10 +128,10 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
       if(t.rootY!=null)return true;
       if(dungeon.mouth&&t.x>dungeon.mouth.x-.45&&t.x<dungeon.mouth.x+2.25&&Math.abs(t.z-dungeon.mouth.z)<1.10)return false;
       if(dungeon.hollow&&[dungeon.hollow.upper,dungeon.hollow.lower].some((m,i)=>{
-        const dir=i?-1:1,u=(t.x-m.x)*dir;return u>-1.35&&u<.9&&Math.abs(t.z-m.z)<.98;
+        const dir=i?-1:1,u=(t.x-m.x)*dir;const bank=hollowPatches[i],roof=bank.contact(t.x,t.z),floor=bank.ground(t.x,t.z);return (u>-2.55&&u<.95&&Math.abs(t.z-m.z)<.95)||roof-floor>.06;
       }))return false;
       return dirtCoverage(t.x,t.z,painted.dirt)<.84||dirtCoverage(t.x,t.z,dirtMask)>=.5;
-    });
+    }).map(t=>t.rootY==null&&localGroundProfile(colliders,t.x,t.z)?{...t,rootY:surfaceAt(t.x,t.z).y-.038,surfaceNormal:groundNormal(colliders,t.x,t.z)}:t);
     const receivers=new Map(colliders.map(h=>[h.id,h]));
     const receiver=(x,z,c)=>c[6]&&c[6]!==groundSupport?climbContact(receivers.get(c[6]),x,z,.15):surfaceAt(x,z);
     const dynamic=new Set(collectibles.map(item=>item.contact)),shadowMaterial=createContactMaterial(scene);
@@ -223,7 +223,7 @@ export function createViewport(canvas,layout=generateLayout(),start=spawn,startT
     const old=orbitCache,fx=actor.x,fy=actor.y,fz=actor.z;
     if(!old||old.x!==x||old.y!==y||old.z!==z||old.a!==a||old.r!==r||old.fx!==fx||old.fy!==fy||old.fz!==fz){
       const needsBodyRay=Math.abs(reliefAt(fx,fz))>.015||Math.abs(reliefAt(x,z))>.015||y-fy>.9;
-      orbitCache={x,y,z,a,r,fx,fy,fz,beta:terrainOrbitLimit({x,y,z},a,r,needsBodyRay?actor:null)};
+      orbitCache={x,y,z,a,r,fx,fy,fz,beta:terrainOrbitLimit({x,y,z},a,r,needsBodyRay||localGroundProfile(colliders,fx,fz)?actor:null,colliders)};
     }
     camera.upperBetaLimit=orbitCache.beta;
     if(camera.beta>orbitCache.beta){camera.beta=orbitCache.beta;camera.inertialBetaOffset=0;}

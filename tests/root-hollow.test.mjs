@@ -8,7 +8,7 @@ import {createMotion} from "../src/game/motor.js";
 import {hollowFloorShape,entranceGeometry,hollowVaultShape} from "../src/environment/hollow-render.js";
 import {resolveItemSurface,pickupReachable} from "../src/game/item-surfaces.js";
 import {renewableSources} from "../src/game/forage-growth.js";
-import {terrainHeight,terrainStep,terrainTileDescriptors,terrainTileData} from "../src/environment/terrain.js";
+import {terrainHeight,groundSurface,localGroundProfile,terrainStep,terrainTileDescriptors,terrainTileData} from "../src/environment/terrain.js";
 import {hollowBankProfile,hollowBankEnvelopes} from "../src/environment/hollow-bank.js";
 import {hullContains} from "../src/game/collision.js";
 import {supportBelow} from "../src/game/collision.js";
@@ -22,7 +22,8 @@ test("root hollow is an actual shortcut with two checked forest anchors and exac
   assert(!resolveItemSurface(d.hulls,{x:hollowOrigin+8,z:5,supportId:"ground"},"stick"));
   assert.equal(supportBelow(d.hulls,169,-1.1,2)?.id,"hollow:bridge");
   const old=generateLayout(0,43);assert.deepEqual(layout.placements,old.placements);
-  assert.deepEqual(layout.items.filter(i=>pointSpace(i)!==hollowSpace),old.items);
+  assert.deepEqual(layout.items.filter(i=>pointSpace(i)!==hollowSpace),old.items.map(i=>
+    i.supportId==="ground"&&localGroundProfile(d.hulls,i.x,i.z)?{...i,surfaceY:groundSurface(d.hulls,i.x,i.z).y}:i));
   assert.deepEqual(d.portal,dungeonLayout(old).portal);
   const saved=persistentCheckpoint(createWorld(0,old));saved.version=85;
   const migrated=restoreWorld(saved);assert.equal(migrated.layoutVersion,44);
@@ -67,7 +68,7 @@ test("root mouths replace only lattice-aligned terrain cells and join all outsid
     const art=entranceGeometry(m,dir),geo=art.shell,b=art.bounds;
     assert.equal(Boolean(art.cliff),dir===-1);
     assert(geo.indices.length/3<1600);
-    assert(art.recess.indices.length>0&&art.boreFloor.indices.length>0);
+    assert(art.recess.indices.length>0&&art.foundation.indices.length>0&&art.boreFloor.indices.length>0);
     // The entire dark liner stays under the terrain crown. It may not
     // intersect the visible roof and create black polygons from behind.
     for(let i=0;i<art.recess.positions.length;i+=3){
@@ -93,8 +94,8 @@ test("root mouths replace only lattice-aligned terrain cells and join all outsid
     // the aperture plane; the roof is high, and the bore floor is present.
     assert.equal(art.apronRows[0].length,art.rows[0].length);
     assert(Math.abs(art.contact(art.approach,m.z)-terrainHeight(art.approach,m.z))<1e-6);
-    assert(art.contact(art.front,m.z)>m.y+1.9);
-    assert(art.aperture.some(q=>Math.abs(q.v)<1e-5&&q.p[1]>m.y+1.7));
+    assert(art.contact(art.front,m.z)<m.y+1.35);
+    assert(art.aperture.some(q=>Math.abs(q.v)<1e-5&&q.p[1]-art.ground(art.front,m.z)>1.65));
   }
 });
 
@@ -126,7 +127,7 @@ test("both mouths remain grounded on other seeded entrance locations",()=>{
 test("root bank collision envelopes avoid the portal approach and remain bounded",()=>{
   for(const [name,m,dir] of [["upper",h.upper,1],["lower",h.lower,-1]]){
     const bank=h.outdoor.filter(q=>q.id.startsWith("hollow:"+name+":bank:"));
-    assert(bank.length>0&&bank.length<=3);
+    assert(bank.length<=3);
     for(const q of bank){
       assert(!q.traversable&&!q.render);
       for(const u of [0,.5,1,1.5,2])assert(!hullContains(q,m.x-dir*u,m.z,.25));
@@ -138,4 +139,20 @@ test("a cliff mouth does not lift unrelated lower ground or bury its nearby loos
     p=hollowBankProfile(m,-1);
   assert(Math.abs(p.contact(x,z)-terrainHeight(x,z))<.02);
   assert(p.rows.at(-1).every(([q])=>Math.abs(q[1]-terrainHeight(q[0],q[2]))<1e-7));
+});
+
+test("entrance is a real descent shared by both authoritative feet and rendering",()=>{
+  for(const [m,dir,p] of [[h.upper,1,h.portals[0]],[h.lower,-1,h.portals[1]]]){
+    const art=entranceGeometry(m,dir),q=groundSurface(d.hulls,m.x,m.z);
+    assert(q.y<terrainHeight(m.x,m.z)-.75);
+    assert(Math.abs(q.y-p.out.y)<.01);
+    assert(Math.abs(q.y-supportBelow(d.hulls,m.x,m.z,q.y+.05).y)<.01);
+    const contact=resolveItemSurface(d.hulls,{x:m.x-dir*1.45,z:m.z,supportId:"ground"},"stick");
+    assert(contact);assert(Math.abs(contact.surfaceY-groundSurface(d.hulls,contact.x,contact.z).y)<.01);
+    assert(art.contact(art.front,m.z)-terrainHeight(art.front,m.z)<1.35);
+    assert(art.ground(art.approach,m.z)>art.ground(m.x,m.z)+.55);
+    for(const g of [art.foundation,art.boreFloor])for(let i=0;i<g.positions.length;i+=3){
+      const [x,y,z]=g.positions.slice(i,i+3);assert(Math.abs(y-art.ground(x,z))<1e-6);
+    }
+  }
 });

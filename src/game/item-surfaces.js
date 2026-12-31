@@ -3,7 +3,7 @@ import {featherKinds} from "./catalog.js";
 import { nearbyHulls,hullById,around,sweptBounds } from "./spatial.js";
 // One support contract for collectible generation, drop previews and authority.
 // The renderer can decorate a contact, but never choose a different landing.
-import { surfaceAt,terrainNormal,waterAt,clearOfSteepTerrain } from "../environment/terrain.js";
+import { surfaceAt,groundSurface,groundNormal,waterAt,clearOfSteepTerrain } from "../environment/terrain.js";
 import { climbContact,hullContains,clearUnder } from "./collision.js";
 import { pickupReach,throwReach,throwArc,isBasket,basketUse,basketContact } from "./actions.js";
 
@@ -11,7 +11,7 @@ export const groundSupport="ground",waterSupport="water";
 const rules={...Object.fromEntries(featherKinds.map(kind=>[kind,{slope:.64,radius:.12}])),basket:{slope:.83,radius:.48},openBasket:{slope:.83,radius:.48},cloth:{slope:.65,radius:.05},thread:{slope:.65,radius:.08},rope:{slope:.65,radius:.10},torch:{slope:.65,radius:.07},burntTorch:{slope:.65,radius:.07},berry:{slope:.64,radius:.035},stick:{slope:.62,radius:.06},forkedStick:{slope:.62,radius:.08},leafCache:{slope:.72,radius:.12},relicCache:{slope:.72,radius:.12},relic:{slope:.64,radius:.06},branch:{slope:.68,radius:.10},rod:{slope:.68,radius:.09},minnow:{slope:.64,radius:.05},perch:{slope:.64,radius:.07},trout:{slope:.64,radius:.08},carp:{slope:.64,radius:.12},stone:{slope:.64,radius:.055},mushroom:{slope:.64,radius:.04},pot:{slope:.92,radius:.22}};
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 export const itemSupport=item=>item.supportId??groundSupport;
-export const itemSurfaceY=item=>itemSupport(item)===groundSupport?surfaceAt(item.x,item.z).y:
+export const itemSurfaceY=item=>itemSupport(item)===groundSupport?(item.surfaceY??surfaceAt(item.x,item.z).y):
   itemSupport(item)===waterSupport?(waterAt(item.x,item.z)?.y??item.surfaceY):item.surfaceY;
 const contact=(x,z,supportId,y,normal)=>({x,z,supportId,surfaceY:y,normal});
 
@@ -21,10 +21,10 @@ export function seededItemSurface(colliders,p){
     for(const h of nearbyHulls(colliders,around(p.x,p.z))){const q=climbContact(h,p.x,p.z,.10);if(q&&Math.abs(q.y-p.surfaceY)<error){best=q;error=Math.abs(q.y-p.surfaceY);}}
     if(best)return {supportId:best.id,surfaceY:p.surfaceY};
   }
-  return {supportId:groundSupport,surfaceY:surfaceAt(p.x,p.z).y};
+  return {supportId:groundSupport,surfaceY:groundSurface(colliders,p.x,p.z).y};
 }
 export function itemSurfaceNormal(colliders,p){
-  if(itemSupport(p)===groundSupport)return terrainNormal(p.x,p.z);
+  if(itemSupport(p)===groundSupport)return groundNormal(colliders,p.x,p.z);
   if(itemSupport(p)===waterSupport)return [0,1,0];
   return climbContact(hullById(colliders,p.supportId),p.x,p.z,.01)?.normal??[0,1,0];
 }
@@ -38,12 +38,12 @@ function exactSurface(colliders,p,kind,id){
       if(nearbyHulls(colliders,around(p.x,p.z,r.radius*2)).some(h=>h.minY<=water.y+.08&&h.maxY>=water.y-.09&&hullContains(h,p.x,p.z,r.radius*.6)))return null;
       return contact(p.x,p.z,waterSupport,water.y,[0,1,0]);
     }
-    if(id===waterSupport||nearbyHulls(colliders,around(p.x,p.z,r.radius*2)).some(h=>!(h.overhead&&clearUnder(h,surfaceAt(p.x,p.z).y,.40))&&hullContains(h,p.x,p.z,r.radius*.6)))return null;
-    const n=terrainNormal(p.x,p.z);if(n[1]<r.slope||!clearOfSteepTerrain(p.x,p.z,r.radius))return null;
-    return contact(p.x,p.z,id,surfaceAt(p.x,p.z).y,n);
+    if(id===waterSupport||nearbyHulls(colliders,around(p.x,p.z,r.radius*2)).some(h=>!(h.overhead&&clearUnder(h,groundSurface(colliders,p.x,p.z).y,.40))&&hullContains(h,p.x,p.z,r.radius*.6)))return null;
+    const n=groundNormal(colliders,p.x,p.z);if(n[1]<r.slope||!clearOfSteepTerrain(p.x,p.z,r.radius))return null;
+    return contact(p.x,p.z,id,groundSurface(colliders,p.x,p.z).y,n);
   }
   const h=hullById(colliders,id),q=h&&climbContact(h,p.x,p.z,r.slope);
-  if(!q||q.y<surfaceAt(p.x,p.z).y+.015)return null;
+  if(!q||q.y<groundSurface(colliders,p.x,p.z).y+.015)return null;
   // Both small items and pots require actual surrounding material; pots
   // need a much broader, flatter base. Never "support" a hole or an edge.
   for(const [dx,dz] of [[r.radius,0],[-r.radius,0],[0,r.radius],[0,-r.radius]]){
@@ -65,7 +65,7 @@ export function resolveItemSurface(colliders,p,kind,snap=false){
     if(!validGroundPoint(q))return null;
     const found=exactSurface(colliders,q,kind,id);
     const match=!Number.isFinite(p.surfaceY)||Math.abs((found?.surfaceY??Infinity)-p.surfaceY)<=.32||
-      (id===groundSupport&&found?.supportId===waterSupport&&Math.abs(surfaceAt(q.x,q.z).y-p.surfaceY)<=.32);
+      (id===groundSupport&&found?.supportId===waterSupport&&Math.abs(groundSurface(colliders,q.x,q.z).y-p.surfaceY)<=.32);
     return found&&match?found:null;
   };
   const exact=attempt(p);if(exact||!snap)return exact;
@@ -151,7 +151,7 @@ export function dropReachable(position,point,kind,profile,colliders){
   const startY=position.y+(profile.style==="place"?.40:profile.style==="underhand"?.76:1.02),endY=point.surfaceY+.08,arc=throwArc[profile.style]??.65;
   for(let i=1;i<12;i++){
     const t=i/12,x=position.x+(point.x-position.x)*t,z=position.z+(point.z-position.z)*t,y=startY+(endY-startY)*t+arc*4*t*(1-t);
-    if(y<surfaceAt(x,z).y-.04)return false;
+    if(y<groundSurface(colliders,x,z).y-.04)return false;
     for(const h of nearbyHulls(colliders,around(x,z))){const q=climbContact(h,x,z,.01);if(q&&!clearUnder(h,y,.08)&&y<q.y-.04)return false;}
   }
   return true;
